@@ -1,0 +1,77 @@
+#!/bin/bash
+# shellcheck disable=SC2016,SC2012,SC2010  # single-quoted bash -c bodies and ls on known directories are intentional here
+# Checks what `make package` wrote to dist/: the .deb, its checksum and the
+# side-loadable plugin-store tarball. Run after `make package`.
+set -uo pipefail
+# shellcheck source=tests/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+cd "$ROOT" || exit 2
+
+VERSION=$(tr -d '[:space:]' <VERSION)
+DEB=dist/mos-nodecontrol_${VERSION}_${ARCH}.deb
+MD5=$DEB.md5
+TARBALL=dist/mos-nodecontrol-${VERSION}-release.tar.gz
+for f in "$DEB" "$MD5" "$TARBALL" dist/SHA256SUMS; do
+  [ -f "$f" ] || {
+    echo "missing $f (run 'make package')" >&2
+    exit 2
+  }
+done
+
+T=$(new_tmp)
+trap 'rm -rf "$T"' EXIT
+
+echo "== .deb"
+check "file name ends _<arch>.deb as MOS's arch detection expects" test "$(sed -n 's/.*_\([a-z0-9]*\)\.deb$/\1/p' <<<"$DEB")" = "$ARCH"
+check "control: Package is mos-nodecontrol" test "$(dpkg-deb -f "$DEB" Package)" = mos-nodecontrol
+check "control: Version is $VERSION" test "$(dpkg-deb -f "$DEB" Version)" = "$VERSION"
+check "control: Architecture is $ARCH" test "$(dpkg-deb -f "$DEB" Architecture)" = "$ARCH"
+
+contents=$(dpkg-deb --contents "$DEB")
+has() { grep -qE "$1" <<<"$contents"; }
+check "agent installed at /usr/bin/nodecontrold (0755)" has '^-rwxr-xr-x root/root .* \./usr/bin/nodecontrold$'
+check "ctl installed in /usr/bin/plugins (0755)" has '^-rwxr-xr-x root/root .* \./usr/bin/plugins/nodecontrol-ctl$'
+check "page entry point present" has '\./var/www/mos-plugins/mos-nodecontrol/remoteEntry\.js$'
+check "page manifest.json present" has '\./var/www/mos-plugins/mos-nodecontrol/manifest\.json$'
+check "functions copy present" has '\./var/www/mos-plugins/mos-nodecontrol/functions$'
+only_expected=$(awk '{print $NF}' <<<"$contents" | grep -vE '^\./(usr(/bin(/plugins(/nodecontrol-ctl)?|/nodecontrold)?)?|var(/www(/mos-plugins(/mos-nodecontrol(/.*)?)?)?)?)?/?$' || true)
+check "nothing outside /usr/bin and /var/www/mos-plugins/mos-nodecontrol" test -z "$only_expected"
+check "nothing is installed into /boot or /etc" bash -c '! grep -qE " \./(boot|etc)/" <<<"$1"' _ "$contents"
+scripts=$(dpkg-deb --ctrl-tarfile "$DEB" | tar -t | sed 's|^\./||' | grep -vE '^(control|)$' | sort | tr '\n' ' ')
+case "$scripts" in
+  "prerm " | "md5sums prerm ") pass "only a prerm maintainer script (it stays quick: MOS reinstalls at every boot)" ;;
+  *) fail "unexpected control files: $scripts" ;;
+esac
+
+dpkg-deb -x "$DEB" "$T/root"
+if [ "$ARCH" = "$(dpkg --print-architecture)" ]; then
+  check "the packaged agent reports version $VERSION" bash -c '"$1" -version | grep -q " $2 "' _ "$T/root/usr/bin/nodecontrold" "$VERSION"
+  check "the packaged ctl reports version $VERSION" bash -c '"$1" version | grep -q " $2 "' _ "$T/root/usr/bin/plugins/nodecontrol-ctl" "$VERSION"
+  check "the agent is a static binary" bash -c '! ldd "$1" >/dev/null 2>&1' _ "$T/root/usr/bin/nodecontrold"
+fi
+manifest=$T/root/var/www/mos-plugins/mos-nodecontrol/manifest.json
+check "manifest.json: name and version" python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["name"]=="mos-nodecontrol" and m["version"]==sys.argv[2]' "$manifest" "$VERSION"
+check "the packaged functions equals the repository's" cmp -s "$T/root/var/www/mos-plugins/mos-nodecontrol/functions" functions
+
+echo "== checksum"
+check "the .md5 file verifies the .deb" bash -c 'cd dist && md5sum -c --quiet "$1"' _ "$(basename "$MD5")"
+check "SHA256SUMS verifies" bash -c 'cd dist && sha256sum -c --quiet SHA256SUMS'
+
+echo "== release tarball (plugin-store layout)"
+mkdir -p "$T/plugins"
+tar -xzf "$TARBALL" -C "$T/plugins"
+P=$T/plugins/mos-nodecontrol
+check "top level is only mos-nodecontrol/" test "$(ls "$T/plugins")" = mos-nodecontrol
+check "template.json present and valid" python3 -I -c 'import json,sys; t=json.load(open(sys.argv[1])); assert t["name"]=="mos-nodecontrol" and t["tag"]==sys.argv[2] and t["version"]==sys.argv[2]' "$P/template.json" "$VERSION"
+check "settings.json present" test -f "$P/settings.json"
+check "one version folder, named plain X.Y.Z" test "$(ls -d "$P"/*/ | wc -l)" -eq 1 -a -d "$P/$VERSION"
+check "version folder matches the boot script's pattern" bash -c 'ls -d "$1"/*/ | grep -qE "/[0-9]+\.[0-9]+\.[0-9]+/?\$"' _ "$P"
+check "boot script's selection finds $VERSION" test "$(ls -d "$P"/*/ 2>/dev/null | grep -E '/[0-9]+\.[0-9]+\.[0-9]+/?$' | sort -V | tail -1)" = "$P/$VERSION/"
+check "the version folder holds exactly one .deb" test "$(ls "$P/$VERSION"/*.deb | wc -l)" -eq 1
+check "the .deb inside equals dist/" cmp -s "$P/$VERSION/$(basename "$DEB")" "$DEB"
+check "the .md5 inside equals dist/" cmp -s "$P/$VERSION/$(basename "$MD5")" "$MD5"
+check "functions inside equals the repository's" cmp -s "$P/$VERSION/functions" functions
+check "plugin.config.js inside equals the repository's" cmp -s "$P/$VERSION/plugin.config.js" page/plugin.config.js
+check "functions inside is executable" test -x "$P/$VERSION/functions"
+
+finish
