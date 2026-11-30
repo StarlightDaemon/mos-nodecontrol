@@ -1,0 +1,216 @@
+// Package agent runs the node agent: single-instance lock, logging, node
+// identity and the health server.
+//
+// Start-up never blocks on the network or on a pool. The health server comes
+// up first and reports "starting" or "degraded" while the identity is
+// established in the background, retrying with backoff until the state
+// directory's pool is mounted.
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/health"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/logging"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/version"
+)
+
+// ErrAlreadyRunning means another agent holds the instance lock.
+var ErrAlreadyRunning = errors.New("another nodecontrold instance is already running")
+
+// Options tunes Run. The zero value gives production behaviour.
+type Options struct {
+	// ReopenLog, when it receives a value, makes the agent reopen its log file.
+	ReopenLog <-chan struct{}
+	// InitialBackoff and MaxBackoff pace identity retries (default 1s and 60s).
+	InitialBackoff time.Duration
+	MaxBackoff     time.Duration
+	// MaxLogBytes caps the log file size (default 1 MiB).
+	MaxLogBytes int64
+}
+
+// Run runs the agent until ctx is cancelled. It returns ErrAlreadyRunning
+// (wrapped) when another instance holds the lock, and nil after a clean
+// shutdown.
+func Run(ctx context.Context, cfg *config.Config, opts Options) error {
+	if opts.InitialBackoff <= 0 {
+		opts.InitialBackoff = time.Second
+	}
+	if opts.MaxBackoff <= 0 {
+		opts.MaxBackoff = time.Minute
+	}
+
+	if err := os.MkdirAll(cfg.RunDir, 0o700); err != nil {
+		return fmt.Errorf("create run directory: %w", err)
+	}
+	lock, err := acquireLock(cfg.LockPath())
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+
+	collector := health.NewCollector(cfg, time.Now())
+	for _, w := range cfg.Warnings {
+		collector.AddWarning(w)
+	}
+
+	// Logging. A failure here degrades the report but does not stop the agent.
+	var logw io.Writer = io.Discard
+	logPath, logWarn := logging.ChoosePath(cfg)
+	lf, lerr := logging.Open(logPath, opts.MaxLogBytes)
+	switch {
+	case lerr != nil:
+		collector.AddWarning("log file unavailable: " + lerr.Error())
+	default:
+		logw = lf
+		defer lf.Close()
+		collector.SetLog(lf.Path(), logWarn != "")
+		if logWarn != "" {
+			collector.AddWarning(logWarn)
+		}
+	}
+	log := logging.NewLogger(logw)
+	log.Info("starting", "version", version.Version, "commit", version.Commit, "state_dir", cfg.StateDir, "log", logPath)
+	if logWarn != "" {
+		log.Warn(logWarn)
+	}
+	for _, w := range cfg.Warnings {
+		log.Warn(w)
+	}
+
+	srv, err := health.Listen(cfg.SocketPath(), collector.Report)
+	if err != nil {
+		log.Error("cannot open health socket", "path", cfg.SocketPath(), "err", err)
+		return fmt.Errorf("health socket: %w", err)
+	}
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve() }()
+	log.Info("health socket ready", "path", cfg.SocketPath())
+
+	initCtx, cancelInit := context.WithCancel(ctx)
+	defer cancelInit()
+	initDone := make(chan struct{})
+	go func() {
+		defer close(initDone)
+		establishIdentity(initCtx, cfg, collector, log, opts)
+	}()
+
+	var result error
+loop:
+	for {
+		select {
+		case <-ctx.Done():
+			log.Info("shutdown requested")
+			break loop
+		case err := <-serveErr:
+			if err != nil {
+				log.Error("health server failed", "err", err)
+				result = err
+			}
+			break loop
+		case <-opts.ReopenLog:
+			if lf != nil {
+				if err := lf.Reopen(); err != nil {
+					collector.AddWarning("log reopen failed: " + err.Error())
+				} else {
+					log.Info("log file reopened")
+				}
+			}
+		}
+	}
+
+	cancelInit()
+	<-initDone
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil && result == nil {
+		result = err
+	}
+	log.Info("stopped")
+	return result
+}
+
+// establishIdentity loads or creates the node identity, waiting (with
+// backoff) while the state directory's pool is not mounted. A corrupt
+// identity is reported and not retried, because retrying cannot fix it.
+func establishIdentity(ctx context.Context, cfg *config.Config, c *health.Collector, log *slog.Logger, opts Options) {
+	backoff := opts.InitialBackoff
+	var lastMsg string
+	for {
+		id, created, err := tryIdentity(cfg)
+		if err == nil {
+			c.SetIdentity(id)
+			log.Info("node identity ready", "node_id", id.NodeID, "fingerprint", id.Fingerprint, "created", created)
+			for _, w := range id.Warnings {
+				log.Warn(w)
+			}
+			return
+		}
+		c.SetIdentityError(err)
+		if msg := err.Error(); msg != lastMsg {
+			log.Warn("node identity not available", "err", err)
+			lastMsg = msg
+		}
+		if errors.Is(err, identity.ErrCorrupt) || errors.Is(err, errPermanent) {
+			log.Error("not retrying: operator action needed")
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(backoff):
+		}
+		if backoff *= 2; backoff > opts.MaxBackoff {
+			backoff = opts.MaxBackoff
+		}
+	}
+}
+
+var errPermanent = errors.New("permanent error")
+
+func tryIdentity(cfg *config.Config) (*identity.Identity, bool, error) {
+	if root := cfg.StatePoolRoot(); root != "" {
+		mounted, err := mos.IsMountPoint(cfg.MountInfoPath, root)
+		if err != nil {
+			return nil, false, fmt.Errorf("cannot check whether %s is mounted: %w", root, err)
+		}
+		if !mounted {
+			return nil, false, fmt.Errorf("waiting for %s to be mounted before using it for node state", root)
+		}
+	}
+	return identity.LoadOrCreate(cfg.StateDir)
+}
+
+// lockFile holds the single-instance lock for the life of the process.
+type lockFile struct{ f *os.File }
+
+func acquireLock(path string) (*lockFile, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, ErrAlreadyRunning
+		}
+		return nil, err
+	}
+	return &lockFile{f: f}, nil
+}
+
+func (l *lockFile) Close() { l.f.Close() } // closing releases the flock
