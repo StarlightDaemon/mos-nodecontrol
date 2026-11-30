@@ -21,7 +21,7 @@ import (
 const (
 	DefaultStateDir       = "/boot/optional/mos-nodecontrol"
 	DefaultRunDir         = "/run/mos-nodecontrol"
-	DefaultSettingsPath   = "/boot/optional/plugins/mos-nodecontrol/settings.json"
+	DefaultSettingsPath   = "/boot/optional/plugins/nodecontrol/settings.json"
 	DefaultLogDir         = "/var/log"
 	DefaultMOSReleasePath = "/etc/mos-release.json"
 	DefaultMountInfoPath  = "/proc/self/mountinfo"

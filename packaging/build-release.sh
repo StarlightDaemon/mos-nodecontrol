@@ -3,7 +3,7 @@
 #
 # Inputs (run `make build` first; `make package` does both):
 #   agent/bin/$ARCH/nodecontrold, nodecontrol-ctl   static binaries
-#   page/dist/mos-nodecontrol/                      built Vue plugin page
+#   page/dist/nodecontrol/                          built Vue plugin page
 # Environment: VERSION (default: contents of VERSION), ARCH (default amd64).
 #
 # Outputs in dist/:
@@ -22,7 +22,8 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
 
-NAME=mos-nodecontrol
+NAME=mos-nodecontrol # Debian package name; also used in the file names
+PLUGIN=nodecontrol   # MOS plugin id: plugin.config.js name, MOS's folder name
 VERSION=${VERSION:-$(tr -d '[:space:]' <VERSION)}
 ARCH=${ARCH:-amd64}
 REPO_URL=https://github.com/StarlightDaemon/mos-nodecontrol
@@ -34,7 +35,7 @@ fi
 
 AGENT_BIN=agent/bin/$ARCH/nodecontrold
 CTL_BIN=agent/bin/$ARCH/nodecontrol-ctl
-PAGE_DIST=page/dist/$NAME
+PAGE_DIST=page/dist/$PLUGIN
 for f in "$AGENT_BIN" "$CTL_BIN" "$PAGE_DIST/remoteEntry.js" "$PAGE_DIST/manifest.json"; do
   [ -e "$f" ] || { echo "missing build output: $f (run 'make build')" >&2; exit 1; }
 done
@@ -54,7 +55,7 @@ trap 'rm -rf "$STAGE"' EXIT
 
 # --- the .deb ---------------------------------------------------------------
 PKG=$STAGE/pkg
-WEB=$PKG/var/www/mos-plugins/$NAME
+WEB=$PKG/var/www/mos-plugins/$PLUGIN
 install -d -m 0755 "$PKG/usr/bin/plugins" "$WEB" "$PKG/DEBIAN"
 install -m 0755 "$AGENT_BIN" "$PKG/usr/bin/nodecontrold"
 install -m 0755 "$CTL_BIN" "$PKG/usr/bin/plugins/nodecontrol-ctl"
@@ -86,7 +87,7 @@ dpkg-deb --root-owner-group --build "$PKG" "$DIST/$DEB" >/dev/null
 (cd "$DIST" && md5sum "$DEB" >"$DEB.md5")
 
 # --- the side-loadable plugin-store tree ------------------------------------
-STORE=$STAGE/store/$NAME
+STORE=$STAGE/store/$PLUGIN
 install -d -m 0755 "$STORE/$VERSION"
 install -m 0644 settings.json "$STORE/settings.json"
 install -m 0755 functions "$STORE/$VERSION/functions"
@@ -94,7 +95,7 @@ install -m 0644 page/plugin.config.js "$STORE/$VERSION/plugin.config.js"
 install -m 0644 "$DIST/$DEB" "$DIST/$DEB.md5" "$STORE/$VERSION/"
 cat >"$STORE/template.json" <<EOF
 {
-  "name": "$NAME",
+  "name": "$PLUGIN",
   "displayName": "MOS NodeControl",
   "description": "One control for independent MOS servers",
   "version": "$VERSION",
@@ -114,7 +115,7 @@ EOF
 TARBALL=${NAME}-${VERSION}-release.tar.gz
 tar --sort=name --owner=0 --group=0 --numeric-owner \
   --mtime="@$SOURCE_DATE_EPOCH" --format=gnu \
-  -C "$STAGE/store" -cf - "$NAME" | gzip -n -9 >"$DIST/$TARBALL"
+  -C "$STAGE/store" -cf - "$PLUGIN" | gzip -n -9 >"$DIST/$TARBALL"
 
 (cd "$DIST" && sha256sum "$DEB" "$DEB.md5" "$TARBALL" >SHA256SUMS)
 

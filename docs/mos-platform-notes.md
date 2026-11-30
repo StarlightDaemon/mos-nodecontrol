@@ -77,11 +77,15 @@ So anything kept inside the plugin's own folder is lost on uninstall. The node i
 `updatePlugins` (L1199 to L1415) downloads the new `.deb` and source tarball, copies `functions`, `plugin.config.js` and the `.deb` into a new `<tag>/` folder, runs `dpkg -i`, then `plugin_update`, then deletes the old tag folder. Differences from install that matter:
 - **`pre_install` does not run on update.**
 - `settings.json` and `staticfiles/` are not copied on update (L1336). New settings keys in a later release will not reach existing nodes; the agent must treat every key as optional.
-- Updates are keyed by the folder name under `/boot/optional/plugins` (L1137 to L1170), so they work with the name `mos-nodecontrol`.
+- Updates are keyed by the folder name under `/boot/optional/plugins` (L1137 to L1170), so they work with the plugin id `nodecontrol`.
 
-## Name quirk
+## Plugin name
 
-On install, MOS derives one name from the repository (`repo` with a leading `mos-` removed, so `mos-nodecontrol` becomes `nodecontrol`, L734) and another from `plugin.config.js` (`mos-nodecontrol`, L874). The folder it creates uses the second (L888). The "is it already installed?" check uses the first (L737 to L773). For this plugin the check therefore never finds an existing install, and installing a different tag over an existing one does not remove the old tag folder or purge the old package before installing. The boot script still picks the newest `X.Y.Z` folder, and `dpkg -i` replaces the package of the same name, so the effect is a leftover folder. The reference plugin has the same name pattern. See OL-005.
+On install, MOS derives one name from the repository (`repo` with a leading `mos-` removed, so `mos-nodecontrol` becomes `nodecontrol`, L734) and takes another from `plugin.config.js` (L874). The folder it creates uses the second (L888). The "is it already installed?" check uses the first (L737 to L773). If the two differ, that check never finds an existing install, so installing a different tag over an existing one does not remove the old tag folder or purge the old package first. The boot script still picks the newest `X.Y.Z` folder and `dpkg -i` replaces the package of the same name, so the visible effect would be a leftover folder.
+
+The reference plugin has this mismatch (repository `mos-nethogs`, plugin name `mos-nethogs`). This plugin avoids it: the plugin id is `nodecontrol`, which equals the repository name without its `mos-` prefix (DECISIONS D-001, closed OL-005). `tests/pluginconfig_test.sh` enforces it.
+
+The Debian package keeps the name `mos-nodecontrol`. MOS reads the package name from the `.deb` only to run `dpkg --purge` (L1481, L1523), so it does not have to match.
 
 ## Boot sequence
 

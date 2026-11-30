@@ -6,6 +6,10 @@ Versions are plain `X.Y.Z`. Nothing has been released yet.
 
 The "foundation" slice: prove that the scaffold produces a package MOS can install, start, keep alive across reboots and uninstall without losing the node's identity.
 
+### Changed (before release)
+
+- The plugin id is `nodecontrol`, not `mos-nodecontrol`, so MOS's two derived plugin names agree (DECISIONS D-001). The Debian package, file names, repository and module keep `mos-nodecontrol`.
+
 ### Added
 
 - Repository scaffold: layout, conventions, `Makefile`, CI and release workflows, documentation.

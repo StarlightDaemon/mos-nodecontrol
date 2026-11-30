@@ -35,7 +35,7 @@ Preconditions: a node running 0.6.3-stable with a pool mounted; a way to reboot 
 
 **Acceptance**
 
-1. **Installs through MOS.** The plugin installs and appears in the plugin list. `/boot/optional/plugins/mos-nodecontrol/` holds `template.json`, `settings.json` and one `X.Y.Z/` folder with the `.deb`, `.md5`, `functions` and `plugin.config.js`. The agent is running.
+1. **Installs through MOS.** The plugin installs and appears in the plugin list. `/boot/optional/plugins/nodecontrol/` holds `template.json`, `settings.json` and one `X.Y.Z/` folder with the `.deb`, `.md5`, `functions` and `plugin.config.js`. The agent is running.
 2. **Status is healthy.** `nodecontrol-ctl status` (run directly, and through the MOS query API) reports `"status":"ok"`, a node id, the plugin version and MOS version `0.6.3-stable`.
 3. **The page shows status.** The plugin page shows the same node id, version, uptime and health, refreshes, and shows "Agent not running" when the agent is stopped.
 4. **Reboot.** After a reboot the agent is back without anyone starting it, the node id and key fingerprint are unchanged, and MOS's boot is not delayed (compare boot time with and without the plugin; check the boot log for the plugin's start line and "Start script finished successful").
@@ -43,8 +43,8 @@ Preconditions: a node running 0.6.3-stable with a pool mounted; a way to reboot 
 
 **From the open loops**
 
-6. **Reinstall keeps the identity.** Install again after uninstalling: same node id. (OL-002, OL-005)
-7. **Update path.** Install `X.Y.Z`, then a later release: exactly one version folder remains, the agent restarts, the node id is unchanged. (OL-005)
+6. **Reinstall keeps the identity.** Install again after uninstalling: same node id. (OL-002)
+7. **Update path.** Install `X.Y.Z`, then a later release: exactly one version folder remains, the agent restarts, the node id is unchanged. (D-001)
 8. **State directory.** Which filesystem backs `/boot`? Does the key file keep mode 0600? Does the health output show a permissions warning? (OL-002)
 9. **Version gate.** On a node reporting another MOS version (or with the release file temporarily unreadable), the install completes but the agent does not start and the log shows why. (OL-004)
 10. **Detach.** `ps` shows the agent with no controlling pipe to `logger` after boot; the boot log has no "timed out" line. (D-007)

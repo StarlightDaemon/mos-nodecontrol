@@ -1,6 +1,8 @@
 // MOS reads this file with regular expressions (the first `name:`, `version:`
 // and `displayName:` found), so keep those keys as plain string literals and
-// keep `name` first. VERSION at the repository root is the source of truth;
+// keep `name` first. The name is also MOS's folder name for the plugin, and it
+// must equal the repository name without its `mos-` prefix (see
+// docs/mos-platform-notes.md, "Plugin name"). VERSION at the repository root is the source of truth;
 // `make check-version` fails if `version` here differs.
 const translations = {
   en: {
@@ -10,7 +12,7 @@ const translations = {
 };
 
 export default {
-  name: 'mos-nodecontrol',
+  name: 'nodecontrol',
   displayName: translations.en.displayName,
   description: translations.en.description,
   version: '0.0.1',

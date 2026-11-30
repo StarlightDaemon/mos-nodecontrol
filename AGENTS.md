@@ -4,7 +4,7 @@
 
 `StarlightDaemon/mos-nodecontrol` is **MOS NodeControl**, an unofficial open-source community plugin for MOS (a Devuan-based NAS operating system). It turns independent MOS servers into nodes under one control: one dashboard for every node and, later, stopping a workload (an LXC container first, then Docker, then VMs) on one node and starting it on another. It is a federation of independent nodes, not a high-availability cluster: no automatic failover and no consensus in the early versions.
 
-Package and plugin id: `mos-nodecontrol`. Licence: MIT. First supported platform: MOS 0.6.3-stable only. Current milestone: 0.0.1 "foundation" (an agent that starts, keeps a node identity and reports health). See `docs/DESIGN.md` for what comes next.
+Plugin id: `nodecontrol` (MOS's folder name for the plugin). Repository, Go module and Debian package: `mos-nodecontrol`. Licence: MIT. First supported platform: MOS 0.6.3-stable only. Current milestone: 0.0.1 "foundation" (an agent that starts, keeps a node identity and reports health). See `docs/DESIGN.md` for what comes next.
 
 This file is the authoritative instruction set for every agent working here (Claude Code, Codex, Gemini CLI). `CLAUDE.md` only points to it.
 
@@ -46,18 +46,19 @@ Everything the build writes stays inside the working tree (`.cache`, `.tmp`, `ag
 
 ## Rules
 
-1. **Version.** Plain `X.Y.Z` only, in `VERSION`, `page/plugin.config.js`, tags and releases. No `v` prefix, no suffix. MOS silently ignores any other version folder at boot (DECISIONS D-003).
-2. **No MOS source code.** MOS's API and frontend are AGPL-3.0. Read them to learn interfaces; cite file, line and commit in the docs; never paste code.
-3. **Never write to `/boot/config`.** It belongs to MOS. The agent refuses a state directory inside it.
-4. **`functions` is sourced, not executed.** Function definitions only: no variables, no output, no commands at top level. `tests/functions_test.sh` checks this.
-5. **`mos_start` returns at once.** The agent starts fully detached with all three standard streams on `/dev/null`, or the MOS boot script never finishes.
-6. **Start-up must not need the network or a mounted pool.** Retry with backoff. Never write bulk data into RAM-backed paths.
-7. **Uninstall keeps the node identity and state.**
-8. **Public repository.** No private IP addresses, host names, lab details, topology or credentials anywhere: code, docs, tests, commit messages. `make hygiene` scans for the common cases. Never commit handoffs or research notes; they live outside this repository.
-9. **Host boundary.** Never connect to any host other than the development machine. Tests must not bind a network port; Unix sockets inside a test directory are fine.
-10. **Tests use short temporary directories** inside the working tree (`NC_TEST_TMP`, default `.tmp`), clean up every process they start, and never touch the system temp directory.
-11. **No sudo, no system changes.** Do not stop, start or reconfigure services, start Docker, or create users. If a build tool is missing, stop and report it.
-12. **Commits carry the maintainer's identity only.** No `Co-Authored-By` or other agent trailers.
+1. **Plugin id.** `nodecontrol` in `page/plugin.config.js` must equal the repository name without its `mos-` prefix, or MOS cannot tell an existing install from a new one (DECISIONS D-001). `tests/pluginconfig_test.sh` checks it.
+2. **Version.** Plain `X.Y.Z` only, in `VERSION`, `page/plugin.config.js`, tags and releases. No `v` prefix, no suffix. MOS silently ignores any other version folder at boot (DECISIONS D-003).
+3. **No MOS source code.** MOS's API and frontend are AGPL-3.0. Read them to learn interfaces; cite file, line and commit in the docs; never paste code.
+4. **Never write to `/boot/config`.** It belongs to MOS. The agent refuses a state directory inside it.
+5. **`functions` is sourced, not executed.** Function definitions only: no variables, no output, no commands at top level. `tests/functions_test.sh` checks this.
+6. **`mos_start` returns at once.** The agent starts fully detached with all three standard streams on `/dev/null`, or the MOS boot script never finishes.
+7. **Start-up must not need the network or a mounted pool.** Retry with backoff. Never write bulk data into RAM-backed paths.
+8. **Uninstall keeps the node identity and state.**
+9. **Public repository.** No private IP addresses, host names, lab details, topology or credentials anywhere: code, docs, tests, commit messages. `make hygiene` scans for the common cases. Never commit handoffs or research notes; they live outside this repository.
+10. **Host boundary.** Never connect to any host other than the development machine. Tests must not bind a network port; Unix sockets inside a test directory are fine.
+11. **Tests use short temporary directories** inside the working tree (`NC_TEST_TMP`, default `.tmp`), clean up every process they start, and never touch the system temp directory.
+12. **No sudo, no system changes.** Do not stop, start or reconfigure services, start Docker, or create users. If a build tool is missing, stop and report it.
+13. **Commits carry the maintainer's identity only.** No `Co-Authored-By` or other agent trailers.
 
 ## Efficiency
 

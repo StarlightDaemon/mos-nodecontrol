@@ -31,11 +31,11 @@ contents=$(dpkg-deb --contents "$DEB")
 has() { grep -qE "$1" <<<"$contents"; }
 check "agent installed at /usr/bin/nodecontrold (0755)" has '^-rwxr-xr-x root/root .* \./usr/bin/nodecontrold$'
 check "ctl installed in /usr/bin/plugins (0755)" has '^-rwxr-xr-x root/root .* \./usr/bin/plugins/nodecontrol-ctl$'
-check "page entry point present" has '\./var/www/mos-plugins/mos-nodecontrol/remoteEntry\.js$'
-check "page manifest.json present" has '\./var/www/mos-plugins/mos-nodecontrol/manifest\.json$'
-check "functions copy present" has '\./var/www/mos-plugins/mos-nodecontrol/functions$'
-only_expected=$(awk '{print $NF}' <<<"$contents" | grep -vE '^\./(usr(/bin(/plugins(/nodecontrol-ctl)?|/nodecontrold)?)?|var(/www(/mos-plugins(/mos-nodecontrol(/.*)?)?)?)?)?/?$' || true)
-check "nothing outside /usr/bin and /var/www/mos-plugins/mos-nodecontrol" test -z "$only_expected"
+check "page entry point present" has '\./var/www/mos-plugins/nodecontrol/remoteEntry\.js$'
+check "page manifest.json present" has '\./var/www/mos-plugins/nodecontrol/manifest\.json$'
+check "functions copy present" has '\./var/www/mos-plugins/nodecontrol/functions$'
+only_expected=$(awk '{print $NF}' <<<"$contents" | grep -vE '^\./(usr(/bin(/plugins(/nodecontrol-ctl)?|/nodecontrold)?)?|var(/www(/mos-plugins(/nodecontrol(/.*)?)?)?)?)?/?$' || true)
+check "nothing outside /usr/bin and /var/www/mos-plugins/nodecontrol" test -z "$only_expected"
 check "nothing is installed into /boot or /etc" bash -c '! grep -qE " \./(boot|etc)/" <<<"$1"' _ "$contents"
 scripts=$(dpkg-deb --ctrl-tarfile "$DEB" | tar -t | sed 's|^\./||' | grep -vE '^(control|)$' | sort | tr '\n' ' ')
 case "$scripts" in
@@ -49,9 +49,9 @@ if [ "$ARCH" = "$(dpkg --print-architecture)" ]; then
   check "the packaged ctl reports version $VERSION" bash -c '"$1" version | grep -q " $2 "' _ "$T/root/usr/bin/plugins/nodecontrol-ctl" "$VERSION"
   check "the agent is a static binary" bash -c '! ldd "$1" >/dev/null 2>&1' _ "$T/root/usr/bin/nodecontrold"
 fi
-manifest=$T/root/var/www/mos-plugins/mos-nodecontrol/manifest.json
-check "manifest.json: name and version" python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["name"]=="mos-nodecontrol" and m["version"]==sys.argv[2]' "$manifest" "$VERSION"
-check "the packaged functions equals the repository's" cmp -s "$T/root/var/www/mos-plugins/mos-nodecontrol/functions" functions
+manifest=$T/root/var/www/mos-plugins/nodecontrol/manifest.json
+check "manifest.json: name and version" python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["name"]=="nodecontrol" and m["version"]==sys.argv[2]' "$manifest" "$VERSION"
+check "the packaged functions equals the repository's" cmp -s "$T/root/var/www/mos-plugins/nodecontrol/functions" functions
 
 echo "== checksum"
 check "the .md5 file verifies the .deb" bash -c 'cd dist && md5sum -c --quiet "$1"' _ "$(basename "$MD5")"
@@ -60,9 +60,9 @@ check "SHA256SUMS verifies" bash -c 'cd dist && sha256sum -c --quiet SHA256SUMS'
 echo "== release tarball (plugin-store layout)"
 mkdir -p "$T/plugins"
 tar -xzf "$TARBALL" -C "$T/plugins"
-P=$T/plugins/mos-nodecontrol
-check "top level is only mos-nodecontrol/" test "$(ls "$T/plugins")" = mos-nodecontrol
-check "template.json present and valid" python3 -I -c 'import json,sys; t=json.load(open(sys.argv[1])); assert t["name"]=="mos-nodecontrol" and t["tag"]==sys.argv[2] and t["version"]==sys.argv[2]' "$P/template.json" "$VERSION"
+P=$T/plugins/nodecontrol
+check "top level is only nodecontrol/" test "$(ls "$T/plugins")" = nodecontrol
+check "template.json present and valid" python3 -I -c 'import json,sys; t=json.load(open(sys.argv[1])); assert t["name"]=="nodecontrol" and t["tag"]==sys.argv[2] and t["version"]==sys.argv[2]' "$P/template.json" "$VERSION"
 check "settings.json present" test -f "$P/settings.json"
 check "one version folder, named plain X.Y.Z" test "$(ls -d "$P"/*/ | wc -l)" -eq 1 -a -d "$P/$VERSION"
 check "version folder matches the boot script's pattern" bash -c 'ls -d "$1"/*/ | grep -qE "/[0-9]+\.[0-9]+\.[0-9]+/?\$"' _ "$P"

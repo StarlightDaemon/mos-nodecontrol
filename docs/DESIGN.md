@@ -19,10 +19,10 @@ MOS WebUI ── page (Plugin.vue)
 
 | Piece | Where | Job |
 |---|---|---|
-| `functions` | `/boot/optional/plugins/mos-nodecontrol/<X.Y.Z>/functions` | Hooks MOS calls. Version gate, start and stop the agent. |
+| `functions` | `/boot/optional/plugins/nodecontrol/<X.Y.Z>/functions` | Hooks MOS calls. Version gate, start and stop the agent. |
 | `nodecontrold` | `/usr/bin/nodecontrold` | The agent. |
 | `nodecontrol-ctl` | `/usr/bin/plugins/nodecontrol-ctl` | Reads the agent's health for the page. The only thing MOS's query API can run. |
-| Page | `/var/www/mos-plugins/mos-nodecontrol/` | Status view. |
+| Page | `/var/www/mos-plugins/nodecontrol/` | Status view. |
 
 Everything installed under `/usr` and `/var` lives in RAM on MOS and is put back from the `.deb` at each boot. Only the node identity must outlive the boot, and it is kept in a state directory chosen so that uninstall does not delete it (DECISIONS D-006).
 

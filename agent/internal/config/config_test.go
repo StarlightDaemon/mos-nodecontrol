@@ -78,7 +78,7 @@ func TestStateDirInsideMOSConfigIsRefused(t *testing.T) {
 }
 
 func TestStateDirInPluginStoreWarns(t *testing.T) {
-	c, err := Load(env(map[string]string{EnvSettings: "/nonexistent/s.json", EnvStateDir: "/boot/optional/plugins/mos-nodecontrol/state"}))
+	c, err := Load(env(map[string]string{EnvSettings: "/nonexistent/s.json", EnvStateDir: "/boot/optional/plugins/nodecontrol/state"}))
 	if err != nil {
 		t.Fatal(err)
 	}

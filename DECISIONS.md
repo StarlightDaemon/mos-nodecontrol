@@ -4,7 +4,11 @@ Durable design decisions, newest last. A decision that needs the maintainer's ca
 
 ## D-001 Name
 
-Display name **MOS NodeControl**; package and plugin id **`mos-nodecontrol`** (no spaces). "MOS Federation" was the old working name and is retired. The project is an unofficial community plugin and says so. Whether and how to raise the use of "MOS" in the name with the MOS developers is **pending** (OL-009).
+Display name **MOS NodeControl**. "MOS Federation" was the old working name and is retired. Repository, Go module and Debian package are named `mos-nodecontrol`.
+
+**Plugin id: `nodecontrol`** (no spaces). This is the `name` in `page/plugin.config.js` and so MOS's folder name for the plugin (`/boot/optional/plugins/nodecontrol/`, `/var/www/mos-plugins/nodecontrol/`). *Amended 2026-11-30 on the maintainer's decision (OL-005).* The first scaffold used `mos-nodecontrol`. MOS derives a second name from the repository (its name minus a leading `mos-`) for its "already installed?" check, so with the repository called `mos-nodecontrol` the two names only agree if the plugin id is `nodecontrol`; otherwise installing a different tag over an existing install leaves the old version folder behind (`docs/mos-platform-notes.md`, "Plugin name"). `tests/pluginconfig_test.sh` fails if the two ever differ. The Debian package name is a separate thing and stays `mos-nodecontrol`: MOS only reads it from the `.deb` to purge it, it matches the repository and release file names, and it cannot be mistaken for another package.
+
+The repository name is also fixed by this rule: if it were renamed, the plugin id would have to follow. The project is an unofficial community plugin and says so. Whether and how to raise the use of "MOS" in the name with the MOS developers is **pending** (OL-009).
 
 ## D-002 Licence and no copied MOS code
 
@@ -34,7 +38,7 @@ The scaffold handoff proposed a layout. Reading the installer changed these part
 |---|---|---|
 | `plugin/functions`, `plugin/settings.json` | `functions` and `settings.json` at the repository root | MOS reads both from the source tarball's root (`plugins.service.js` L893 to L920). |
 | a MOS "release tarball" of built parts | `.deb` plus `.md5` are the release assets; `dist/mos-nodecontrol-<X.Y.Z>-release.tar.gz` is a side-loadable copy of the plugin folder as MOS keeps it | MOS has no release tarball; it uses the `.deb` asset and GitHub's source archive. The tarball is for side-loading and inspection (OL-001). |
-| built page in `staticfiles/` | built page inside the `.deb`, under `/var/www/mos-plugins/mos-nodecontrol/` | Nothing in the installer places built page files; the reference plugin ships them in the `.deb`. |
+| built page in `staticfiles/` | built page inside the `.deb`, under `/var/www/mos-plugins/nodecontrol/` | Nothing in the installer places built page files; the reference plugin ships them in the `.deb`. |
 | `go.mod` in `agent/` with module path `github.com/StarlightDaemon/mos-nodecontrol` | as proposed | The decided path is used verbatim. Because the module sits in a sub-directory it is not importable as a library from that path; it is an application, so this does not matter. |
 | `agent/internal/...` as listed | added `internal/mos` (reads the MOS release file and mount points), `internal/agent` (run loop) and `internal/testutil` | Keeps `config` to configuration and makes the run loop testable. |
 | `tests/` for shell tests | also holds the metadata, hygiene and package checks | `make test` runs them. |

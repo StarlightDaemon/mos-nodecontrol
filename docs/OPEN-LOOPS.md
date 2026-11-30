@@ -6,7 +6,6 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 
 | ID | Question | Conservative choice now |
 |---|---|---|
-| OL-005 | **Plugin name versus repository name.** MOS derives `nodecontrol` from the repository `mos-nodecontrol` for its "already installed?" check but creates the folder `mos-nodecontrol` from `plugin.config.js` (`docs/mos-platform-notes.md`, "Name quirk"). Installing a different tag over an existing install leaves the old tag folder behind. Options: keep `mos-nodecontrol` (the reference plugin has the same pattern; the boot script still picks the newest folder), or name the plugin `nodecontrol` so the two agree (this changes the decided plugin id). | Keep `mos-nodecontrol`. Lab items 6 and 7 show whether it matters. |
 | OL-007 | Does the agent run as root in 0.0.1? | Yes (D-011). Privilege separation later. |
 | OL-008 | Which Git identity do the commits carry? | A placeholder noreply identity (D-013). History can be rewritten until a remote exists. |
 | OL-009 | When to open a discussion with the MOS developers about NodeControl and the use of "MOS" in the name. | Described as unofficial throughout. |
@@ -41,4 +40,6 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 
 ## Closed
 
-(none)
+| ID | Closed | Outcome |
+|---|---|---|
+| OL-005 | 2026-11-30 | Plugin id renamed to `nodecontrol` on the maintainer's decision, so MOS's two derived names agree. See DECISIONS D-001. Lab items 6 and 7 still check reinstall and update behaviour on a node. |
