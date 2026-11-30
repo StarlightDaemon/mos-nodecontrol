@@ -1,0 +1,20 @@
+#!/bin/sh
+# Stops the agent before the package is removed or upgraded.
+#
+# MOS reinstalls this package at every boot, so maintainer scripts must be
+# quick and harmless. This one only stops a running agent. It never touches
+# the node identity or any other state.
+set -e
+
+case "$1" in
+  remove | upgrade | deconfigure)
+    pidfile=/run/mos-nodecontrol/nodecontrold.pid
+    if [ -f "$pidfile" ] && [ -x /usr/sbin/start-stop-daemon ]; then
+      /usr/sbin/start-stop-daemon --stop --quiet --oknodo --retry TERM/15/KILL/5 \
+        --pidfile "$pidfile" --exec /usr/bin/nodecontrold || true
+      rm -f "$pidfile"
+    fi
+    ;;
+esac
+
+exit 0

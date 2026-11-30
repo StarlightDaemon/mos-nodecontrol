@@ -1,0 +1,10 @@
+{
+  "name": "MOS NodeControl",
+  "description": "One control for independent MOS servers: a dashboard for every node, and later moving workloads between them.",
+  "category": ["System"],
+  "repository": "https://github.com/StarlightDaemon/mos-nodecontrol",
+  "architecture": ["amd64"],
+  "author": "StarlightDaemon",
+  "homepage": "https://github.com/StarlightDaemon/mos-nodecontrol",
+  "support": "https://github.com/StarlightDaemon/mos-nodecontrol/issues"
+}

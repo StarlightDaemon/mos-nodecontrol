@@ -1,0 +1,157 @@
+#!/bin/bash
+# MOS NodeControl plugin hooks.
+#
+# MOS SOURCES this file; it never executes it. It must therefore contain only
+# function definitions and no top-level side effects (no variables, no output,
+# no commands). tests/functions_test.sh checks that.
+#
+# Hooks MOS calls: pre_install, install, mos_start, plugin_update,
+# mos_osupdate and uninstall. Everything else is a helper with the
+# nodecontrol_ prefix, so it cannot collide with other plugins' functions.
+#
+# Paths can be overridden with NODECONTROL_* environment variables. That is
+# for the test harness only; MOS never sets them.
+#
+# Facts these hooks are built around (docs/mos-platform-notes.md):
+#  - At boot, mos_start runs under `timeout -s KILL 300` with stdout and stderr
+#    piped to logger. The pipeline only ends when every holder of the pipe has
+#    closed it, so the agent must start fully detached.
+#  - MOS ignores a failing pre_install: the install carries on. So the
+#    compatibility check is repeated in install, mos_start and plugin_update,
+#    and the agent is never started on an unsupported MOS.
+#  - Uninstall deletes the plugin's whole folder under /boot/optional/plugins,
+#    so the node identity lives elsewhere and uninstall never touches it.
+
+nodecontrol_say() { echo "[mos-nodecontrol] $*"; }
+nodecontrol_warn() { echo "[mos-nodecontrol] $*" >&2; }
+
+nodecontrol_bin() { echo "${NODECONTROL_BIN:-/usr/bin/nodecontrold}"; }
+nodecontrol_run_dir() { echo "${NODECONTROL_RUN_DIR:-/run/mos-nodecontrol}"; }
+nodecontrol_pidfile() { echo "$(nodecontrol_run_dir)/nodecontrold.pid"; }
+nodecontrol_supported_mos() { echo "${NODECONTROL_SUPPORTED_MOS:-0.6.3-stable}"; }
+
+# start-stop-daemon is not always on PATH on MOS.
+nodecontrol_ssd() {
+  if [ -n "${NODECONTROL_SSD:-}" ]; then
+    echo "$NODECONTROL_SSD"
+  elif [ -x /usr/sbin/start-stop-daemon ]; then
+    echo /usr/sbin/start-stop-daemon
+  else
+    command -v start-stop-daemon
+  fi
+}
+
+# Prints the MOS version as <version>-<channel> (for example 0.6.3-stable), as
+# the MOS API builds it from /etc/mos-release.json. Both the nested ("mos"
+# object) and flat layouts are accepted. Uses jq when present, sed otherwise.
+nodecontrol_mos_version() {
+  local release="${NODECONTROL_MOS_RELEASE:-/etc/mos-release.json}" v="" c=""
+  [ -r "$release" ] || return 1
+  if command -v jq >/dev/null 2>&1; then
+    v=$(jq -r '(if (.mos | type) == "object" then .mos else . end) | (.version // "")' "$release" 2>/dev/null) || v=""
+    c=$(jq -r '(if (.mos | type) == "object" then .mos else . end) | (.channel // "")' "$release" 2>/dev/null) || c=""
+  else
+    v=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$release" | head -n 1)
+    c=$(sed -n 's/.*"channel"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$release" | head -n 1)
+  fi
+  [ -n "$v" ] || return 1
+  c=${c%%.*}
+  if [ -n "$c" ] && [ "${v%-"$c"}" = "$v" ]; then
+    echo "$v-$c"
+  else
+    echo "$v"
+  fi
+}
+
+# Succeeds when this MOS version is supported. On failure prints why to stderr.
+nodecontrol_check_mos() {
+  local have ok supported
+  supported=$(nodecontrol_supported_mos)
+  if ! have=$(nodecontrol_mos_version); then
+    nodecontrol_warn "cannot determine the MOS version; refusing to continue (supported: $supported)"
+    return 1
+  fi
+  for ok in $supported; do
+    [ "$have" = "$ok" ] && return 0
+  done
+  nodecontrol_warn "MOS $have is not supported by this plugin version (supported: $supported)"
+  return 1
+}
+
+nodecontrol_agent_running() {
+  "$(nodecontrol_ssd)" --status --quiet --pidfile "$(nodecontrol_pidfile)" --exec "$(nodecontrol_bin)"
+}
+
+# Starts the agent fully detached and returns at once. Safe to call twice.
+nodecontrol_start_agent() {
+  local bin ssd run
+  bin=$(nodecontrol_bin)
+  ssd=$(nodecontrol_ssd)
+  run=$(nodecontrol_run_dir)
+  if [ ! -x "$bin" ]; then
+    nodecontrol_warn "agent binary not found: $bin"
+    return 1
+  fi
+  if [ -z "$ssd" ] || [ ! -x "$ssd" ]; then
+    nodecontrol_warn "start-stop-daemon not found"
+    return 1
+  fi
+  if ! mkdir -p "$run" || ! chmod 0700 "$run"; then
+    nodecontrol_warn "cannot create $run"
+    return 1
+  fi
+  if nodecontrol_agent_running; then
+    nodecontrol_say "agent already running"
+    return 0
+  fi
+  # stdin, stdout and stderr go to /dev/null so the agent holds no end of the
+  # pipe MOS connects to this hook.
+  "$ssd" --start --quiet --oknodo --background --make-pidfile \
+    --pidfile "$(nodecontrol_pidfile)" --exec "$bin" \
+    </dev/null >/dev/null 2>&1
+}
+
+# Stops the agent if it is running (TERM, then KILL after 15 seconds).
+nodecontrol_stop_agent() {
+  local rc=0
+  if nodecontrol_agent_running; then
+    "$(nodecontrol_ssd)" --stop --quiet --oknodo --retry TERM/15/KILL/5 \
+      --pidfile "$(nodecontrol_pidfile)" --exec "$(nodecontrol_bin)" || rc=$?
+  fi
+  rm -f "$(nodecontrol_pidfile)"
+  return "$rc"
+}
+
+pre_install() {
+  nodecontrol_check_mos || return 1
+  nodecontrol_say "MOS version check passed"
+}
+
+install() {
+  nodecontrol_check_mos || return 1
+  nodecontrol_start_agent
+}
+
+mos_start() {
+  nodecontrol_check_mos || return 1
+  nodecontrol_start_agent
+}
+
+plugin_update() {
+  nodecontrol_check_mos || return 1
+  nodecontrol_stop_agent
+  nodecontrol_start_agent
+}
+
+# Reports only. After an OS update the agent keeps running and nothing it
+# protects is released; it is the operator's call whether to act.
+mos_osupdate() {
+  nodecontrol_check_mos || nodecontrol_warn "review compatibility before relying on this plugin"
+  return 0
+}
+
+# Stops the agent and nothing else. The node identity and state are kept.
+uninstall() {
+  nodecontrol_stop_agent
+  nodecontrol_say "agent stopped; node identity and state were kept"
+}

@@ -1,0 +1,28 @@
+{
+  "plugin_nodecontrol": {
+    "title": "MOS NodeControl",
+    "description": "One control for independent MOS servers. This version shows the status of this node only.",
+    "this_node": "This node",
+    "node_id": "Node ID",
+    "fingerprint": "Key fingerprint",
+    "plugin_version": "Plugin version",
+    "uptime": "Agent uptime",
+    "mos_version": "MOS version",
+    "mos_unsupported": "not supported",
+    "mos_unknown": "unknown",
+    "pool": "Log pool",
+    "pool_unconfigured": "not configured",
+    "pool_mounted": "mounted",
+    "pool_not_mounted": "not mounted",
+    "pool_unknown": "unknown",
+    "warnings": "Warnings",
+    "refresh": "Refresh",
+    "last_updated": "Last updated",
+    "status_ok": "Healthy",
+    "status_starting": "Starting",
+    "status_degraded": "Degraded",
+    "status_stopped": "Agent not running",
+    "status_unreachable": "Cannot reach the MOS API",
+    "none": "none"
+  }
+}
