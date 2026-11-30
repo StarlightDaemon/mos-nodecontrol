@@ -1,0 +1,13 @@
+# Build output
+/agent/bin/
+/page/dist/
+/page/node_modules/
+/dist/
+
+# Tool caches and test scratch space (kept inside the working tree on purpose)
+/.cache/
+/.tmp/
+
+# Editors and OS
+*.swp
+.DS_Store

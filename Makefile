@@ -1,0 +1,87 @@
+# MOS NodeControl build, test and packaging.
+#
+#   make test           Go unit tests, shell tests, shellcheck, version and hygiene checks
+#   make package        build everything and write dist/ (needs npm packages for the page)
+#   make test-package   check what `make package` produced
+#   make clean          remove build output
+#
+# Everything the build writes stays inside this working tree (.cache, .tmp,
+# agent/bin, page/dist, dist). Override ARCH=arm64 to cross-compile.
+
+SHELL := /bin/bash
+.SHELLFLAGS := -eu -o pipefail -c
+.DEFAULT_GOAL := help
+
+MODULE  := github.com/StarlightDaemon/mos-nodecontrol
+VERSION := $(shell tr -d '[:space:]' < VERSION)
+COMMIT  := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+ARCH    ?= amd64
+BIN_DIR := agent/bin/$(ARCH)
+LDFLAGS := -s -w -X $(MODULE)/internal/version.Version=$(VERSION) -X $(MODULE)/internal/version.Commit=$(COMMIT)
+
+export GOCACHE          ?= $(CURDIR)/.cache/go-build
+export GOMODCACHE       ?= $(CURDIR)/.cache/gomod
+export GOPATH           ?= $(CURDIR)/.cache/gopath
+export npm_config_cache ?= $(CURDIR)/.cache/npm
+export NC_TEST_TMP      ?= $(CURDIR)/.tmp
+
+SHELL_FILES := functions packaging/build-release.sh packaging/deb/prerm $(wildcard tests/*.sh)
+
+.PHONY: help build build-agent build-page test test-go test-race test-shell lint lint-go lint-shell \
+        check-version hygiene package test-package clean
+
+help:
+	@sed -n 's/^#   //p' Makefile | head -4
+
+build: build-agent build-page
+
+build-agent:
+	mkdir -p $(BIN_DIR)
+	cd agent && CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -buildvcs=false \
+	  -ldflags '$(LDFLAGS)' -o ../$(BIN_DIR)/nodecontrold ./cmd/nodecontrold
+	cd agent && CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -buildvcs=false \
+	  -ldflags '$(LDFLAGS)' -o ../$(BIN_DIR)/nodecontrol-ctl ./cmd/nodecontrol-ctl
+
+build-page:
+	cd page && npm ci --no-audit --no-fund
+	cd page && PLUGIN_VERSION=$(VERSION) npm run build
+
+test: lint check-version hygiene test-go test-shell
+
+test-go:
+	mkdir -p $(NC_TEST_TMP)
+	cd agent && go test -count=1 ./...
+
+# The race detector needs cgo, so it is a separate target.
+test-race:
+	mkdir -p $(NC_TEST_TMP)
+	cd agent && CGO_ENABLED=1 go test -race -count=1 ./...
+
+# The shell tests drive the real agent binary, so build it first.
+test-shell: build-agent
+	mkdir -p $(NC_TEST_TMP)
+	bash tests/functions_test.sh
+
+lint: lint-go lint-shell
+
+lint-go:
+	@test -z "$$(gofmt -l agent)" || { echo "gofmt needed on:"; gofmt -l agent; exit 1; }
+	cd agent && go vet ./...
+
+lint-shell:
+	shellcheck -s bash $(SHELL_FILES)
+
+check-version:
+	bash tests/pluginconfig_test.sh
+
+hygiene:
+	bash tests/hygiene.sh
+
+package: build
+	ARCH=$(ARCH) VERSION=$(VERSION) bash packaging/build-release.sh
+
+test-package:
+	ARCH=$(ARCH) VERSION=$(VERSION) bash tests/package_test.sh
+
+clean:
+	rm -rf agent/bin page/dist dist .tmp
