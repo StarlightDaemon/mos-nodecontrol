@@ -1,0 +1,32 @@
+# Development record
+
+Ordered record of bounded pieces of work, newest at the bottom, and a resume checkpoint. Update it after each piece. Lab results go here with the date.
+
+## Resume checkpoint
+
+- **Version:** 0.0.1, unreleased. Everything below ran on the development machine only; nothing has run on a MOS node.
+- **Next:** run the lab checklist in `docs/TESTING.md` on a disposable MOS 0.6.3-stable node, then settle the items under "Waiting for the maintainer" in `docs/OPEN-LOOPS.md` (above all OL-005, the plugin name, and OL-008, the Git identity) before the repository is published.
+- **Not started on purpose:** pairing and mutual TLS (0.0.2), migration logic, SQLite, Docker and VM support, any TCP listener.
+- **Remote:** none. Creating `StarlightDaemon/mos-nodecontrol` on GitHub and the first push are the maintainer's steps.
+
+## Log
+
+### 2026-11-30: repository scaffold
+
+Created the repository and everything in `CHANGELOG.md` under 0.0.1.
+
+How the layout was settled: the scaffold handoff proposed a layout and listed six things to verify in MOS's source. Reading the installer (see `docs/mos-platform-notes.md`) changed the plan in four ways, each recorded in `DECISIONS.md`:
+- There is no MOS release tarball. MOS takes the `.deb` and `.md5` from the release and `functions`, `settings.json` and `page/plugin.config.js` from the tag's source archive, so `functions` and `settings.json` sit at the repository root (D-005).
+- The built page ships inside the `.deb`, not as separate static files (D-005).
+- Uninstall deletes the plugin's whole folder, so the default state directory is not inside it (D-006).
+- A failing `pre_install` does not stop an install, so the version gate is repeated in the other hooks (D-009).
+
+Verified locally on 2026-11-30 (Debian 13, Go 1.24.4, Node 20.19.2):
+- `make test`: gofmt and `go vet` clean; shellcheck clean; metadata, hygiene, Go and shell tests pass.
+- `make package` and `make test-package`: the `.deb`, `.md5`, side-load tarball and `SHA256SUMS` build and pass their checks.
+- `make test-race`: Go tests pass under the race detector.
+- `make build-agent ARCH=arm64`: compiles.
+- Two builds of the same commit give identical `.deb` and tarball hashes.
+- Both workflow files parse as valid YAML (checked with a throwaway Go program using `gopkg.in/yaml.v3`; not kept in the repository). `ci.yml` has not run on GitHub and `release.yml` has not been triggered.
+
+Not verified: anything on a MOS node; the page in a browser; arm64 at run time.

@@ -1,0 +1,131 @@
+# MOS platform notes
+
+What this plugin relies on in MOS, with the source each fact comes from. Read these before changing packaging, hooks or state handling.
+
+**Scope:** MOS 0.6.3-stable, the only supported version. Sources are public upstream repositories, read on 2026-11-30 at the pinned commits below. Nothing was copied from them: MOS's API and frontend are AGPL-3.0, so this repository only cites file and line.
+
+## Sources and pinned commits
+
+| Short name | Repository | Commit | Licence at that commit |
+|---|---|---|---|
+| mos-api | `mos-nas/mos-api` | `e04778ed9803f731d3b2d0f562d55543ad6d5424` (2026-11-26) | AGPL-3.0-only (`LICENSE`, `package.json`) |
+| mos-rootfs | `mos-nas/mos-rootfs` | `dbb231c9c5c63a02a4258522db2bb39e5a7d3b62` | GPL-3.0 (`LICENSE`) |
+| mos-docs | `mos-nas/mos-docs` | `39f3413414cac43e54d1c2469d46b41707d5362d` (2026-11-30) | GPL-3.0 (`LICENSE`) |
+| mos-releases | `mos-nas/mos-releases` | `d713e7aefb87c0aee3a9b94636c44bea643ec2ee` | GPL-3.0 (`LICENSE`) |
+| mos-nethogs | `s3ppo/mos-nethogs` | `b8f2ee13ab8d26368fd3a5fa37c6c532626909de` (2026-06-09) | GPL-3.0 (`LICENSE`) |
+
+Line numbers below refer to those commits. "mos-api" means `src/services/plugins.service.js` unless a file is named.
+
+The mos-api commit is the repository head on the day of reading, not necessarily the code inside a 0.6.3-stable image. Whether the two match is unverified (OL-012).
+
+## How a plugin is installed
+
+The installer is `installPlugin(templatePath, tag)` (mos-api L699 to L1050). For a Hub template and a release tag it does the following.
+
+1. **Finds the release** through the GitHub API (any non-GitHub host is treated as Gitea): `releases/tags/<tag>` (L785 to L790; `_parseRepoUrl` L354 to L382).
+2. **Picks the `.deb`** from the release's assets: those ending `.deb` whose name matches `_<arch>.deb` for the system architecture (`amd64`, `arm64`, `armhf`), else `_all.deb`. Exactly one is allowed per architecture, otherwise the install fails (L792 to L802, `_filterDebByArch` L266 to L285, `_extractArchFromDeb` L234 to L245). It also fetches an optional `<deb>.md5` asset and refuses a mismatch (L805, L949 to L954; the file may hold only the hash or `hash  filename`, L487 to L496).
+3. **Downloads the repository's source tarball** for the tag (`/tarball/<tag>`, L831 to L848). It must be under 10 MB (L12, L838 to L845). It is GitHub's automatic source archive, not a build output.
+4. **Reads `page/plugin.config.js` from the source tree** with regular expressions: the first `name:`, `version:` and `displayName:` that match `key:\s*['"]value['"]` (L861 to L880). The file is never executed.
+5. **Creates `/boot/optional/plugins/<name>/<tag>/`**, where `<name>` is `plugin.config.js`'s `name` and `<tag>` is the release tag (L888 to L890). It copies in:
+   - `settings.json` from the source root, into the plugin folder itself rather than the version folder (L893 to L899);
+   - `staticfiles/` from the source root, if present (L901 to L911);
+   - `functions` from the source root (L913 to L920);
+   - `plugin.config.js` (L923) and the `.deb` and `.md5` (L944 to L947).
+6. **Writes `template.json`** in the plugin folder: `name`, `displayName`, `description`, `version`, `tag`, `repository`, `driver`, `settings`, `icon`, `author`, `donate`, `support`, `homepage`, `installed_at` (L925 to L942). Hub-template values win over `plugin.config.js` for most fields.
+7. **Runs the hooks:** `pre_install` (L969 to L981), then `dpkg -i --force-downgrade <deb>` (L984), then installs extra apt packages from a source-root `packages` file (L985, `_installAdditionalPackages` L506 to L548), then `install` (L990 to L1004). Each hook runs as `bash -c 'source functions; if declare -f <hook>; then <hook>; fi'` in the version folder. `pre_install` and `install` are limited to 60 seconds.
+8. **Page files come from the `.deb`.** Nothing in the installer copies built page files to `/var/www/mos-plugins`. The reference plugin ships them inside its `.deb` (mos-nethogs `.github/workflows/build-plugin.yml`, step "Create package structure"). This plugin does the same.
+
+### Answers to the scaffold handoff's unknowns
+
+**1. Release layout.** There is no release tarball. MOS uses two things from the GitHub release and one from the source tree:
+
+| From | What | This repository |
+|---|---|---|
+| Release asset | one `<name>_<version>_<arch>.deb` per architecture | `make package` writes `dist/mos-nodecontrol_<X.Y.Z>_amd64.deb` |
+| Release asset | optional `<deb>.md5` | written next to the `.deb` |
+| Source tarball of the tag | `page/plugin.config.js`, `functions`, `settings.json`, optional `staticfiles/`, optional `packages` | all at the paths MOS reads |
+
+`template.json` is written by MOS; the plugin does not ship one. Evidence: L792 to L947. The "release tarball" in `dist/` is therefore this project's own side-loading aid (unknown 4), not something MOS fetches.
+
+**2. Version folder name.** It is the release tag, verbatim (`pluginTagDir = <plugin dir>/<tag>`, L889). The boot script only considers folders matching `^[0-9]+\.[0-9]+\.[0-9]+$` (mos-rootfs `rootfs_files/etc/init.d/installplugins-mos` L54). A tag such as `v0.0.1` or `0.0.1-dev.1` installs fine but is ignored at the next boot. Tags must be plain `X.Y.Z`. The reference plugin's workflow also triggers only on tags starting with a digit (`'[0-9]*'`).
+
+Related: MOS treats the first release GitHub lists as "latest" (`getReleases` L603 to L619), pre-releases included, and offers an update whenever the installed tag differs from it (`checkUpdates` L1124 to L1198). Do not publish pre-releases of this plugin.
+
+**3. Uninstall.** `uninstallPlugin` (L1422 to L1572):
+1. runs `uninstall` from the version folder's `functions` (L1496 to L1518);
+2. runs `dpkg --purge <package>` (L1520 to L1527);
+3. **deletes the whole `/boot/optional/plugins/<name>/` folder and `/var/www/mos-plugins/<name>/`** (L1541 to L1547) and the cache.
+
+So anything kept inside the plugin's own folder is lost on uninstall. The node identity must live elsewhere. The default is `/boot/optional/mos-nodecontrol`, a sibling of `plugins/` (DECISIONS D-006). The boot script iterates only `/boot/optional/plugins/*` (L53), so a sibling folder is not mistaken for a plugin. Whether anything else in MOS touches other `/boot/optional` entries is unverified (OL-002).
+
+**4. Install from a local file.** Not through the API. `installPlugin` accepts only a Hub template path under `/var/mos/hub/repositories` and a tag, and always downloads from the repository host (L671 to L691, L784 to L834). Two other routes exist:
+- A self-hosted Gitea instance works as a repository host, because every non-GitHub host is treated as Gitea (L354 to L382, L453 to L455). That needs a server, which is the maintainer's call.
+- Side-loading by hand: the boot script needs only `/boot/optional/plugins/<name>/template.json` and a `<X.Y.Z>/` folder holding the `.deb` and `functions` (boot script L51 to L92). `dist/mos-nodecontrol-<X.Y.Z>-release.tar.gz` has exactly that layout. This is an inference from reading the scripts and is not yet tested on a node (OL-001).
+
+**5. MOS version.** `/etc/mos-release.json` (mos-api `src/services/mos.service.js` L5775, `getCurrentRelease` L5772 onward). The API accepts a nested `{"mos": {"version", "channel"}}` object or flat top-level keys, and builds `"<version>-<channel>"` with any suffix after a dot dropped from the channel (`alpha.4` becomes `alpha`) (L5840 to L5871). So `0.6.3` with channel `stable` is `0.6.3-stable`. The agent and `functions` read the file the same way. The raw file's exact shape was not seen, only how the API parses it (OL-003).
+
+**6. Hub repository format.** From mos-docs `docs/MOS-Hub/Creating-Your-Own-MOS-Hub-Repository.md` (L15 to L50, L113 to L126, L436 to L520) and mos-api `src/services/hub.service.js` (`_findInvalidField` L858 to L879):
+- `maintainer.json` at the root; required for the repository to be recognised. Fields `maintainer` and `donation`, both strings.
+- `plugins/<name>.json` with required `name`, `description`, `category` (array; case-sensitive values such as `System`), `repository`, `architecture` (array of `amd64`, `arm64`). Optional: `driver`, `icon`, `readme_url`, `author`, `homepage`, `support`, `donate`.
+- A template with a wrongly typed field is skipped, not repaired.
+- MOS decides whether a plugin is installed by comparing the template's `repository` URL with each installed plugin's `template.json` `repository` (hub.service.js L960 to L985), normalised to lower case without `.git` or a trailing slash. The URLs must therefore match exactly; `tests/pluginconfig_test.sh` checks this.
+
+`hub/` in this repository is a template for that separate repository.
+
+## Update flow
+
+`updatePlugins` (L1199 to L1415) downloads the new `.deb` and source tarball, copies `functions`, `plugin.config.js` and the `.deb` into a new `<tag>/` folder, runs `dpkg -i`, then `plugin_update`, then deletes the old tag folder. Differences from install that matter:
+- **`pre_install` does not run on update.**
+- `settings.json` and `staticfiles/` are not copied on update (L1336). New settings keys in a later release will not reach existing nodes; the agent must treat every key as optional.
+- Updates are keyed by the folder name under `/boot/optional/plugins` (L1137 to L1170), so they work with the name `mos-nodecontrol`.
+
+## Name quirk
+
+On install, MOS derives one name from the repository (`repo` with a leading `mos-` removed, so `mos-nodecontrol` becomes `nodecontrol`, L734) and another from `plugin.config.js` (`mos-nodecontrol`, L874). The folder it creates uses the second (L888). The "is it already installed?" check uses the first (L737 to L773). For this plugin the check therefore never finds an existing install, and installing a different tag over an existing one does not remove the old tag folder or purge the old package before installing. The boot script still picks the newest `X.Y.Z` folder, and `dpkg -i` replaces the package of the same name, so the effect is a leftover folder. The reference plugin has the same name pattern. See OL-005.
+
+## Boot sequence
+
+The boot script is `/etc/init.d/installplugins-mos` (mos-rootfs; it requires only `$local_fs`, L6 to L11). For each directory in `/boot/optional/plugins/*` it (L51 to L92):
+1. chooses the newest `X.Y.Z` folder (L54);
+2. runs `dpkg -i` on the `.deb` there (L56 to L62), so **the package is reinstalled at every boot** from a fresh RAM root;
+3. downloads and installs extra apt packages, if a `packages/packages` list exists (L64 to L72; needs network and may fail);
+4. runs `mos_start` from `functions` as `timeout -s KILL 300 bash -c '... mos_start' 2>&1 | logger` (L74 to L81). The function must exist or the step is skipped (exit 100 is ignored, L82 to L87).
+
+Consequences built into this plugin:
+- `mos_start` starts the agent fully detached with stdin, stdout and stderr on `/dev/null` and returns at once. The pipe to `logger` closes only when every holder has closed it. `tests/functions_test.sh` proves it with a real pipe.
+- The network may not be up; the agent never needs it in 0.0.1.
+- Plugins are processed one after another, so a slow `mos_start` delays the others.
+- `dpkg -i` runs the package's maintainer scripts at every boot. This plugin ships only a quick `prerm`.
+- A `mos_start_after_services` hook exists in MOS (it is on the list of hooks MOS refuses to run through `executefunction`, L1575). The boot script above does not call it. Where it is called from is not known (OL-011); this plugin does not use it.
+
+## Query API (how the page talks to the agent)
+
+`POST /mos/plugins/query` runs a command from `/usr/bin/plugins/` (`executeQuery`, L111 to L228):
+- only a bare command name, no path (L120 to L124);
+- a block list of names (L18 to L32) that includes `install`, `rsync`, `ssh`, `scp`, `sftp`, `eval`, `exec`, `tar`, `curl`, `dpkg`, `nohup`, `setsid`, `sh`, `bash`; `nodecontrol-ctl` is not on it;
+- arguments may not contain `` ; & | ` $ ( ) { } [ ] < > `` or line breaks (L170);
+- it runs the command through `bash` with a 10 second default timeout, 60 at most (L180 to L192);
+- **a non-zero exit makes the API return stderr (or the error) instead of stdout** (L199 to L212). This is why `nodecontrol-ctl status` exits 0 and prints `{"status":"stopped", ...}` when the agent is down.
+
+Plugin functions other than the lifecycle hooks can be run with `executefunction`; `pre_install`, `install`, `uninstall`, `mos_start`, `mos_start_after_services`, `plugin_update` and `mos_osupdate` cannot (L1575 to L1607).
+
+## Hook behaviour that shaped `functions`
+
+- A failing `pre_install` does **not** stop the install. MOS sends an alert notification and carries on (L969 to L981: the error is caught and only reported). The same is true of `install` (L999 to L1004). `functions` therefore repeats the version check in `install`, `mos_start` and `plugin_update` and refuses to start the agent on an unsupported MOS.
+- `install` and `pre_install` have a 60 second limit; `plugin_update` 10 minutes; `uninstall` 10 minutes.
+- `functions` is sourced by several callers, so it has only function definitions (`tests/functions_test.sh` checks).
+
+## Facts reported by the maintainer (not checked against source)
+
+These come from the maintainer's observations of live MOS 0.6.3-stable nodes, recorded in the scaffold handoff. They are constraints, not verified here:
+- The root filesystem runs in RAM; `/var/log` and `/tmp` are tmpfs; `/boot` and pools under `/mnt/<pool>` persist.
+- `/boot/config` is MOS-owned; this plugin never writes there (the agent refuses a state directory inside it).
+- Device names change between boots; pools are identified by name and carry a different `id` on each node.
+- MOS API: `/api/v1`, Bearer tokens; read-only tokens work across nodes. Not used in 0.0.1.
+- Devuan 6 with sysvinit; `start-stop-daemon` is at `/usr/sbin/start-stop-daemon` and may not be on `PATH`.
+
+## Reference plugin
+
+`s3ppo/mos-nethogs` at the pinned commit is the pattern for packaging. Its release workflow builds the page with Vite and Module Federation, lays out a `.deb` with the page in `/var/www/mos-plugins/<name>/`, the command in `/usr/bin/plugins/`, the `functions` and `settings.json` copied beside the page, and uploads the `.deb` and its `.md5` for a tag starting with a digit. It is GPL-3.0; nothing was copied, but the shape of `page/vite.config.js` follows it (OL-010).
+
+It has no long-running daemon, so this plugin's detached agent has no upstream precedent.

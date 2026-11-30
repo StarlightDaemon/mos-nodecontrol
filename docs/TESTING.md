@@ -1,0 +1,54 @@
+# Testing
+
+Two kinds of evidence exist here, and they are kept apart: what runs on the development machine, and what only a real MOS node can show.
+
+## Local tests (no MOS needed)
+
+`make test` runs all of these. Nothing in them binds a network port, starts a service or leaves a process behind. Temporary files go in short directories under `NC_TEST_TMP` (default `.tmp` in the working tree).
+
+| Check | Where | Covers |
+|---|---|---|
+| gofmt, `go vet` | `make lint-go` | Formatting and static checks. |
+| shellcheck | `make lint-shell` | `functions`, packaging scripts and the shell tests. |
+| Metadata | `tests/pluginconfig_test.sh` | `VERSION` is plain `X.Y.Z`; `plugin.config.js` parsed with MOS's own regular expressions gives the right name, version and display name and the same version as `VERSION`; Hub JSON is valid and consistent with the plugin. |
+| Hygiene | `tests/hygiene.sh` | No private IP addresses, lab host names, internal DNS suffixes, key material or tokens in any file that would be committed. |
+| Go unit tests | `agent/internal/...` | Config precedence and refusals; MOS release parsing and mount detection; identity creation, reload, corruption and permissions; health report and Unix-socket server; log rotation and reopen; the run loop (lock, restart keeps identity, waiting for a pool, no regeneration of a corrupt identity). |
+| Hook harness | `tests/functions_test.sh` | Sourcing `functions` has no side effects; version detection with and without `jq`; every hook refuses on an unsupported MOS; `mos_start` run the way the boot script runs it, with a pipe to a reader that only ends when all holders close it: returns in milliseconds, the agent keeps running, its descriptors 0 to 2 are `/dev/null`, it holds no end of the pipe; a second `mos_start` is a no-op; `plugin_update` restarts and keeps the identity; `uninstall` stops the agent and keeps the identity; the identity survives a simulated reboot. |
+| Package | `make test-package` | The `.deb`'s name, control fields and contents; nothing outside the expected paths; the packaged binaries run and report the version; the `.md5` verifies; the side-load tarball has the plugin-folder layout the boot script expects (version folder named plain `X.Y.Z`, one `.deb`, `functions`, `template.json`). |
+| Race detector | `make test-race` | Go tests under `-race` (needs cgo). |
+
+CI (`.github/workflows/ci.yml`) runs `make test`, builds the package and runs `make test-package` on a GitHub-hosted Ubuntu runner. `release.yml` exists but has not been run.
+
+### What local tests do not show
+
+- Anything that happens inside MOS: that MOS accepts the `.deb`, runs the hooks as expected, runs `nodecontrol-ctl` through its query API, or loads the page.
+- The page in a browser. It compiles and is packaged; it has not been rendered.
+- The boot disk's behaviour: its filesystem type, whether mode 0600 holds there, and what happens to `/boot/optional/mos-nodecontrol` on uninstall and reinstall.
+- Real boot ordering: pools mounted, network up or down.
+- An `arm64` package. `make build ARCH=arm64` compiles; nothing more is claimed.
+
+## Lab checklist for 0.0.1
+
+To be run on a disposable MOS 0.6.3-stable development node, never on a node holding data that matters. Items 1 to 5 are the acceptance tests the maintainer listed; the rest come from the open loops. Record each result (pass, fail, notes) in `docs/DEVELOPMENT.md` with the date.
+
+Preconditions: a node running 0.6.3-stable with a pool mounted; a way to reboot it; the built `dist/` files (or a published release).
+
+**Acceptance**
+
+1. **Installs through MOS.** The plugin installs and appears in the plugin list. `/boot/optional/plugins/mos-nodecontrol/` holds `template.json`, `settings.json` and one `X.Y.Z/` folder with the `.deb`, `.md5`, `functions` and `plugin.config.js`. The agent is running.
+2. **Status is healthy.** `nodecontrol-ctl status` (run directly, and through the MOS query API) reports `"status":"ok"`, a node id, the plugin version and MOS version `0.6.3-stable`.
+3. **The page shows status.** The plugin page shows the same node id, version, uptime and health, refreshes, and shows "Agent not running" when the agent is stopped.
+4. **Reboot.** After a reboot the agent is back without anyone starting it, the node id and key fingerprint are unchanged, and MOS's boot is not delayed (compare boot time with and without the plugin; check the boot log for the plugin's start line and "Start script finished successful").
+5. **Uninstall.** After uninstalling through MOS, the agent is stopped and the identity files are still in the state directory.
+
+**From the open loops**
+
+6. **Reinstall keeps the identity.** Install again after uninstalling: same node id. (OL-002, OL-005)
+7. **Update path.** Install `X.Y.Z`, then a later release: exactly one version folder remains, the agent restarts, the node id is unchanged. (OL-005)
+8. **State directory.** Which filesystem backs `/boot`? Does the key file keep mode 0600? Does the health output show a permissions warning? (OL-002)
+9. **Version gate.** On a node reporting another MOS version (or with the release file temporarily unreadable), the install completes but the agent does not start and the log shows why. (OL-004)
+10. **Detach.** `ps` shows the agent with no controlling pipe to `logger` after boot; the boot log has no "timed out" line. (D-007)
+11. **Query API as MOS runs it.** `nodecontrol-ctl status` works when run by MOS's query API (which user does it run as; can it reach a mode 0600 socket?). (OL-006)
+12. **Pool not mounted at start.** Configure a log pool, stop the pool or boot without it: the agent starts, reports `degraded`, writes nothing under the pool's mount path, and recovers when the pool mounts. (OL-002)
+13. **Side-load.** Extract `dist/mos-nodecontrol-<X.Y.Z>-release.tar.gz` into `/boot/optional/plugins/`, reboot: the agent starts. (OL-001)
+14. **MOS OS update.** After a MOS update, the plugin and its identity are intact and `mos_osupdate` reported the version. (OL-011)

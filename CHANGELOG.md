@@ -1,0 +1,18 @@
+# Changelog
+
+Versions are plain `X.Y.Z`. Nothing has been released yet.
+
+## 0.0.1 (unreleased)
+
+The "foundation" slice: prove that the scaffold produces a package MOS can install, start, keep alive across reboots and uninstall without losing the node's identity.
+
+### Added
+
+- Repository scaffold: layout, conventions, `Makefile`, CI and release workflows, documentation.
+- `nodecontrold`, a static Go agent: single-instance lock, size-capped log file (a mounted pool when configured, otherwise `/var/log`), persistent node identity (UUID plus ed25519 key, private key mode 0600), and `GET /health` on a Unix socket.
+- `nodecontrol-ctl status`, the command the page runs through MOS's plugin query API.
+- `functions` with the `pre_install`, `install`, `mos_start`, `plugin_update`, `mos_osupdate` and `uninstall` hooks. The agent starts fully detached and `mos_start` returns at once. A MOS 0.6.3-stable version gate sits in every hook.
+- A one-page Vue status view.
+- `.deb` packaging with `dpkg-deb`, an `.md5` checksum, and a side-loadable copy of the plugin folder.
+- Hub repository template.
+- Tests: Go unit tests for identity, health, config, logging, the MOS release reader and the run loop; shell tests that run the real agent through a harness imitating MOS's boot script; package, metadata and hygiene checks.

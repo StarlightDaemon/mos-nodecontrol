@@ -1,0 +1,44 @@
+# Open loops
+
+Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative choice" is what the code does until the loop closes. Mark a loop closed with the date and the evidence; do not delete it.
+
+## Waiting for the maintainer
+
+| ID | Question | Conservative choice now |
+|---|---|---|
+| OL-005 | **Plugin name versus repository name.** MOS derives `nodecontrol` from the repository `mos-nodecontrol` for its "already installed?" check but creates the folder `mos-nodecontrol` from `plugin.config.js` (`docs/mos-platform-notes.md`, "Name quirk"). Installing a different tag over an existing install leaves the old tag folder behind. Options: keep `mos-nodecontrol` (the reference plugin has the same pattern; the boot script still picks the newest folder), or name the plugin `nodecontrol` so the two agree (this changes the decided plugin id). | Keep `mos-nodecontrol`. Lab items 6 and 7 show whether it matters. |
+| OL-007 | Does the agent run as root in 0.0.1? | Yes (D-011). Privilege separation later. |
+| OL-008 | Which Git identity do the commits carry? | A placeholder noreply identity (D-013). History can be rewritten until a remote exists. |
+| OL-009 | When to open a discussion with the MOS developers about NodeControl and the use of "MOS" in the name. | Described as unofficial throughout. |
+| OL-013 | How development builds reach the lab: side-loading (OL-001) or GitHub releases plus a Hub repository, which means creating and pushing the public repository first. | Side-loading tarball provided; untested. |
+| OL-014 | Whether NodeControl becomes a RAIDEN instance later or keeps the lighter records style. | Lighter style, as in the maintainer's other repositories. |
+| OL-015 | Adding NodeControl to the maintainer's workspace map. | Not touched (not this task's to do). |
+
+## Needs a real MOS node
+
+| ID | Unknown | Conservative choice now |
+|---|---|---|
+| OL-001 | Side-loading by extracting the release tarball into `/boot/optional/plugins/` has been inferred from the boot script, not tried. | Documented as unverified. |
+| OL-002 | State directory `/boot/optional/mos-nodecontrol`: is another `/boot/optional` entry treated specially by MOS? Which filesystem backs `/boot` (FAT cannot enforce mode 0600 on the private key)? | The agent warns in its health output when it cannot enforce 0600. The key is never moved or copied elsewhere. |
+| OL-003 | The exact shape of `/etc/mos-release.json`. Only how the MOS API parses it is known. | Both nested and flat layouts accepted; anything else is "unknown" and the agent refuses to start. |
+| OL-004 | A failing `pre_install` does not stop an install (read from source). Confirm on a node, and confirm what the operator sees. | The version gate is repeated in `install`, `mos_start` and `plugin_update`. |
+| OL-006 | Which user MOS's query API runs commands as, and whether it can reach the agent's mode 0600 socket. | `nodecontrol-ctl` reports "stopped" with the connection error when it cannot connect. |
+| OL-010 | `page/vite.config.js` follows the overall shape of the reference plugin's build, which is GPL-3.0. Nothing was copied, but the maintainer should confirm that is acceptable or ask for a rewrite from the build tool's own documentation. | Left as is, flagged. |
+| OL-011 | Order of the plugin boot step relative to the LXC and storage init scripts; where `mos_start_after_services` is called from; what `mos_osupdate` is called with and when. | The agent depends on neither network nor pools; `mos_osupdate` only reports. |
+| OL-012 | The mos-api commit read is repository head on 2026-11-30, not necessarily the code in a 0.6.3-stable image. | Sources cited by commit; re-check against a node's installed code when one is available. |
+
+## Engineering follow-ups
+
+| ID | Item |
+|---|---|
+| OL-016 | The Vue page has not been rendered in a browser or in MOS. It relies on Vuetify components and the `$t` helper that the MOS host provides. |
+| OL-017 | `release.yml` and `ci.yml` were checked for valid syntax only. `ci.yml` has not run on GitHub. Action versions are pinned by tag, not commit hash. |
+| OL-018 | MOS's source-tarball limit is 10 MB. Keep the repository small; check `git archive` size before each release. |
+| OL-019 | `settings.json` is not copied on update, so settings added later never reach existing nodes. Every key must stay optional. |
+| OL-020 | arm64: only a cross-compile check exists. A release needs exactly one `.deb` per architecture; the 0.0.1 release is amd64 only. |
+| OL-021 | Reproducible builds: two builds from the same commit should give identical `.deb` and tarball hashes. Checked once locally (see `docs/DEVELOPMENT.md`); not enforced in CI. |
+| OL-022 | The `sed` fallback for reading the MOS version (used only without `jq`) is best effort and assumes one `version` key per line. MOS ships `jq` (the boot script uses it). |
+
+## Closed
+
+(none)

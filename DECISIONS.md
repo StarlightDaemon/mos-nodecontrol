@@ -1,0 +1,85 @@
+# Decisions
+
+Durable design decisions, newest last. A decision that needs the maintainer's call is marked **pending** and also listed in `docs/OPEN-LOOPS.md`.
+
+## D-001 Name
+
+Display name **MOS NodeControl**; package and plugin id **`mos-nodecontrol`** (no spaces). "MOS Federation" was the old working name and is retired. The project is an unofficial community plugin and says so. Whether and how to raise the use of "MOS" in the name with the MOS developers is **pending** (OL-009).
+
+## D-002 Licence and no copied MOS code
+
+MIT, "Copyright (c) 2026 StarlightDaemon". **No MOS source code is copied into this repository.** MOS's API and frontend are AGPL-3.0; its other repositories and the reference plugin are GPL-3.0 (`docs/mos-platform-notes.md`, licence table). Reading MOS source to learn its interfaces is fine; the repository cites file, line and commit instead. `page/vite.config.js` was written after reading the reference plugin's build and has the same overall shape; see OL-010.
+
+## D-003 Version scheme: plain `X.Y.Z`
+
+`VERSION` holds one plain `X.Y.Z` (starting `0.0.1`) and is the single source of truth. Git tags and GitHub releases use the same string with no `v` prefix and no `-dev.N` suffix.
+
+Why: MOS names the installed version folder after the release tag, and the boot script only starts versions whose folder matches `^[0-9]+\.[0-9]+\.[0-9]+$`. Any other tag installs but silently does not come back after a reboot. MOS also treats GitHub's first-listed release as "latest", pre-releases included, so pre-releases are not published. Evidence: `docs/mos-platform-notes.md`, "Answers to the scaffold handoff's unknowns", item 2.
+
+`page/plugin.config.js` must carry the same version as a literal (MOS reads it with a regular expression). `make check-version` fails if they differ, and `packaging/build-release.sh` refuses any other version shape.
+
+## D-004 Packaging: `dpkg-deb`, not nfpm
+
+The `.deb` is built with `dpkg-deb` from a staged tree by `packaging/build-release.sh`.
+
+Why: it is already on the development machine and on GitHub's Ubuntu runners, so the build downloads nothing; the package is tiny and fixed (two binaries, the page, one `prerm`); and it matches how the reference plugin builds its package. Output is reproducible: timestamps come from the commit (`SOURCE_DATE_EPOCH`), and `--root-owner-group`, `-trimpath` and sorted tar make it deterministic. Revisit if the package needs generated maintainer scripts, several architectures per run, or signing.
+
+The file is named `mos-nodecontrol_<X.Y.Z>_<arch>.deb`. MOS picks the `.deb` by the architecture in its last name segment, and allows exactly one per architecture. `Version` in the control file is plain `X.Y.Z`.
+
+## D-005 Repository layout: deviations from the proposal
+
+The scaffold handoff proposed a layout. Reading the installer changed these parts:
+
+| Proposed | Chosen | Why |
+|---|---|---|
+| `plugin/functions`, `plugin/settings.json` | `functions` and `settings.json` at the repository root | MOS reads both from the source tarball's root (`plugins.service.js` L893 to L920). |
+| a MOS "release tarball" of built parts | `.deb` plus `.md5` are the release assets; `dist/mos-nodecontrol-<X.Y.Z>-release.tar.gz` is a side-loadable copy of the plugin folder as MOS keeps it | MOS has no release tarball; it uses the `.deb` asset and GitHub's source archive. The tarball is for side-loading and inspection (OL-001). |
+| built page in `staticfiles/` | built page inside the `.deb`, under `/var/www/mos-plugins/mos-nodecontrol/` | Nothing in the installer places built page files; the reference plugin ships them in the `.deb`. |
+| `go.mod` in `agent/` with module path `github.com/StarlightDaemon/mos-nodecontrol` | as proposed | The decided path is used verbatim. Because the module sits in a sub-directory it is not importable as a library from that path; it is an application, so this does not matter. |
+| `agent/internal/...` as listed | added `internal/mos` (reads the MOS release file and mount points), `internal/agent` (run loop) and `internal/testutil` | Keeps `config` to configuration and makes the run loop testable. |
+| `tests/` for shell tests | also holds the metadata, hygiene and package checks | `make test` runs them. |
+
+The agent is installed at `/usr/bin/nodecontrold` and the CLI at `/usr/bin/plugins/nodecontrol-ctl`. Only the CLI goes into `/usr/bin/plugins`, because MOS lets the page run anything in that folder.
+
+## D-006 Default state location: `/boot/optional/mos-nodecontrol`
+
+The node identity (UUID and ed25519 key) is kept in a configurable state directory. The default is `/boot/optional/mos-nodecontrol`, a sibling of MOS's `plugins/` folder.
+
+Why not the plugin's own folder (the handoff's interim default): MOS deletes `/boot/optional/plugins/<name>/` entirely on uninstall, after running `dpkg --purge` (`plugins.service.js` L1541 to L1547). That would break the rule that uninstall keeps the identity. Why not `/boot/config`: MOS owns it, and the agent refuses any state directory inside it. Why not a pool by default: a pool may not be mounted when the agent starts, and its name is a per-node choice. The agent also refuses to create state under `/mnt/<pool>` until that pool is a real mount point, so it cannot write into the RAM-backed root by mistake.
+
+**Open:** whether MOS or the boot disk's filesystem treats other `/boot/optional` entries specially, and whether the boot disk can enforce mode 0600 on the private key (it may be FAT), are not known. The agent reports a warning in its health output when the key's mode cannot be enforced (OL-002). A later milestone may move the key to a pool or encrypt it.
+
+## D-007 Agent lifecycle
+
+- `mos_start` launches `nodecontrold` with `start-stop-daemon --start --background --make-pidfile` and `/dev/null` for all three standard streams, then returns immediately. It is idempotent.
+- The agent also redirects its own descriptors 0 to 2 to `/dev/null` at start and holds an exclusive `flock` on `/run/mos-nodecontrol/nodecontrold.lock`, so a second copy exits quietly (exit status 0) however it was started.
+- Not an `/etc/init.d` script: it lives in RAM and is reinstalled with the `.deb` at each boot, so it would add a second, unproven start path.
+- The agent never needs the network in 0.0.1. It opens its health socket first and establishes the identity in the background, retrying with backoff while a pool is not mounted. A corrupt identity is reported and not retried or regenerated.
+
+## D-008 Health over a Unix socket only
+
+`GET /health` is served on `/run/mos-nodecontrol/agent.sock` (mode 0600, directory 0700). There is no TCP listener in 0.0.1. The page reaches it through MOS's plugin query API by running `nodecontrol-ctl status`. Because MOS discards a failing command's stdout, `status` exits 0 and prints `"status": "stopped"` when the agent is not reachable; `--strict` gives a non-zero exit for scripts.
+
+## D-009 Version gate repeated in every hook
+
+MOS ignores a failing `pre_install`. `functions` therefore checks that MOS is 0.6.3-stable in `pre_install`, `install`, `mos_start` and `plugin_update`, and starts nothing otherwise. `mos_osupdate` only reports. Nothing ever releases anything the agent protects, which keeps room for the later fencing milestone.
+
+## D-010 `uninstall` keeps state
+
+`uninstall` stops the agent and nothing else. The identity and state stay. Later milestones depend on this.
+
+## D-011 Agent runs as root in 0.0.1
+
+The simplest option: MOS runs the boot script and the hooks as root, so the agent runs as root too, and its health socket is mode 0600. Privilege separation is planned for later. **Pending** the maintainer's confirmation (OL-007).
+
+## D-012 Settings hold non-secret values only
+
+`settings.json` (`stateDir`, `logPool`) is exposed by MOS's settings API and copied under the web root with the page. It never holds keys, tokens or pairing secrets. MOS does not copy `settings.json` on update, so every key is optional with a default.
+
+## D-013 Git identity
+
+Commits carry the maintainer's identity only, with no agent trailers. In this repository the identity is set to `StarlightDaemon <StarlightDaemon@users.noreply.github.com>`, a placeholder that avoids putting a personal address in a public history. **Pending:** the maintainer confirms the name and address to use before the repository is published. History can still be rewritten until a remote exists (OL-008).
+
+## D-014 Not in 0.0.1
+
+Pairing and mutual TLS, migration logic, SQLite, Docker and VM support, high-availability behaviour, a TCP listener and any change to MOS's own configuration are all out of scope for this version. `docs/DESIGN.md` says where each later milestone plugs in.
