@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test and package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.mod
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.19'
+          cache: npm
+          cache-dependency-path: page/package-lock.json
+
+      - name: Lint, metadata, hygiene, Go and shell tests
+        run: make test
+
+      - name: Cross-compile check (arm64)
+        run: make build-agent ARCH=arm64
+
+      - name: Build the package
+        run: make package
+
+      - name: Check the package
+        run: make test-package
+
+      - name: Upload the build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: mos-nodecontrol-dist
+          path: dist/
+          if-no-files-found: error
