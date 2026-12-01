@@ -1,0 +1,231 @@
+// Package federation implements bilateral enrollment and pinned read-only peer access.
+package federation
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"regexp"
+	"syscall"
+	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
+)
+
+const inviteLifetime = 10 * time.Minute
+const protocol = "mos-nodecontrol/enroll/1"
+
+var pinPattern = regexp.MustCompile("^[a-f0-9]{64}$")
+var nodePattern = regexp.MustCompile("^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$")
+
+// LANEndpoint requires a literal private unicast address to prevent DNS changes,
+// redirects or wildcard binds from extending trust outside the chosen LAN.
+func LANEndpoint(value string) error {
+	a, err := netip.ParseAddrPort(value)
+	if err != nil || !a.Addr().IsPrivate() || a.Addr().Zone() != "" || a.Port() == 0 {
+		return errors.New("expected a private LAN address and nonzero port")
+	}
+	return nil
+}
+
+type Peer struct {
+	NodeID      string `json:"node_id"`
+	Fingerprint string `json:"fingerprint"`
+	Endpoint    string `json:"endpoint"`
+}
+
+type invitation struct {
+	Protocol  string
+	Peer      Peer
+	Public    ed25519.PublicKey
+	Recipient string
+	Issued    int64
+	Nonce     []byte
+}
+
+type envelope struct {
+	Body      []byte
+	Signature []byte
+}
+
+func Invite(dir, endpoint, recipient string, now time.Time) (string, error) {
+	if err := LANEndpoint(endpoint); err != nil {
+		return "", err
+	}
+	id, key, err := identity.Signer(dir)
+	if err != nil {
+		return "", err
+	}
+	if !pinPattern.MatchString(recipient) || recipient == id.Fingerprint {
+		return "", errors.New("expected a different node's fingerprint")
+	}
+	n := make([]byte, 32)
+	if _, err := rand.Read(n); err != nil {
+		return "", err
+	}
+	inv := invitation{protocol, Peer{id.NodeID, id.Fingerprint, endpoint}, id.PublicKey, recipient, now.Unix(), n}
+	body, err := json.Marshal(inv)
+	if err != nil {
+		return "", err
+	}
+	packet, err := json.Marshal(envelope{body, ed25519.Sign(key, body)})
+	return base64.RawURLEncoding.EncodeToString(packet), err
+}
+
+type registry struct {
+	Version int             `json:"version"`
+	Peers   map[string]Peer `json:"peers"`
+	// Remember consumed invites until expiration, including after revocation.
+	Consumed map[string]int64 `json:"consumed"`
+}
+
+func read(dir string) (registry, error) {
+	r := registry{1, map[string]Peer{}, map[string]int64{}}
+	b, err := os.ReadFile(filepath.Join(dir, "peers.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return r, nil
+	}
+	if err != nil {
+		return registry{}, err
+	}
+	var saved registry
+	if err := json.Unmarshal(b, &saved); err != nil {
+		return registry{}, err
+	}
+	if saved.Version != 1 || saved.Peers == nil || saved.Consumed == nil {
+		return registry{}, errors.New("invalid peer registry")
+	}
+	ids := map[string]bool{}
+	for pin, peer := range saved.Peers {
+		if !pinPattern.MatchString(pin) || pin != peer.Fingerprint || !nodePattern.MatchString(peer.NodeID) || ids[peer.NodeID] || LANEndpoint(peer.Endpoint) != nil {
+			return registry{}, errors.New("invalid pinned peer")
+		}
+		ids[peer.NodeID] = true
+	}
+	return saved, nil
+}
+
+func Peers(dir string) (map[string]Peer, error) {
+	r, err := read(dir)
+	return r.Peers, err
+}
+
+func edit(dir string, fn func(registry) error) error {
+	lock, err := os.OpenFile(filepath.Join(dir, "peers.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	r, err := read(dir)
+	if err != nil {
+		return err
+	}
+	if err := fn(r); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".peers-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	err = json.NewEncoder(tmp).Encode(r)
+	if err == nil {
+		err = tmp.Sync()
+	}
+	closeErr := tmp.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if err := os.Rename(tmp.Name(), filepath.Join(dir, "peers.json")); err != nil {
+		return err
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
+}
+
+// Accept is an explicit local operator action. expected is the fingerprint
+// obtained independently from the sending node's local status page.
+func Accept(dir, expected, packet string, now time.Time) error {
+	if len(packet) > 8192 {
+		return errors.New("invitation too large")
+	}
+	id, _, err := identity.Signer(dir)
+	if err != nil {
+		return err
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(packet)
+	if err != nil {
+		return errors.New("invalid invitation encoding")
+	}
+	var env envelope
+	var inv invitation
+	if json.Unmarshal(raw, &env) != nil || json.Unmarshal(env.Body, &inv) != nil || len(inv.Public) != ed25519.PublicKeySize || !ed25519.Verify(inv.Public, env.Body, env.Signature) {
+		return errors.New("invalid signed invitation")
+	}
+	pin := fmt.Sprintf("%x", sha256.Sum256(inv.Public))
+	if inv.Protocol != protocol || inv.Recipient != id.Fingerprint || pin != expected || inv.Peer.Fingerprint != pin || pin == id.Fingerprint || len(inv.Nonce) != 32 || !nodePattern.MatchString(inv.Peer.NodeID) || inv.Peer.NodeID == id.NodeID {
+		return errors.New("invitation identity mismatch")
+	}
+	if err := LANEndpoint(inv.Peer.Endpoint); err != nil {
+		return err
+	}
+	issued := time.Unix(inv.Issued, 0)
+	expiry := issued.Add(inviteLifetime)
+	if now.Before(issued) || !now.Before(expiry) {
+		return errors.New("invitation outside validity window")
+	}
+	digest := sha256.Sum256(env.Body)
+	token := hex.EncodeToString(digest[:])
+	return edit(dir, func(r registry) error {
+		for hash, expires := range r.Consumed {
+			if expires <= now.Unix() {
+				delete(r.Consumed, hash)
+			}
+		}
+		if _, used := r.Consumed[token]; used {
+			return errors.New("invitation already used")
+		}
+		if len(r.Peers) >= 32 {
+			return errors.New("peer limit reached")
+		}
+		for _, peer := range r.Peers {
+			if peer.Fingerprint == pin || peer.NodeID == inv.Peer.NodeID {
+				return errors.New("peer already enrolled; revoke before replacing")
+			}
+		}
+		r.Peers[pin] = inv.Peer
+		r.Consumed[token] = expiry.Unix()
+		return nil
+	})
+}
+
+func Revoke(dir, pin string) error {
+	if !pinPattern.MatchString(pin) {
+		return errors.New("invalid fingerprint")
+	}
+	return edit(dir, func(r registry) error {
+		if _, ok := r.Peers[pin]; !ok {
+			return errors.New("peer is not enrolled")
+		}
+		delete(r.Peers, pin)
+		return nil
+	})
+}

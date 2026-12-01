@@ -21,6 +21,13 @@ import (
 func main() { os.Exit(run()) }
 
 func run() int {
+	if len(os.Args) > 1 && os.Args[1] == "peers" {
+		if err := peers(os.Args[2:], os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	foreground := flag.Bool("foreground", false, "keep stdin, stdout and stderr (default: redirect them to /dev/null)")
 	flag.Parse()

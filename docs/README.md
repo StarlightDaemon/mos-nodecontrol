@@ -15,3 +15,7 @@
 | [ROADMAP.md](ROADMAP.md) | Milestone acceptance criteria. |
 | [THREAT-MODEL.md](THREAT-MODEL.md) | Trust boundaries and verification. |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | Supported configurations and evidence gaps. |
+| [INSTALL.md](INSTALL.md) | Install and verify a development package. |
+| [USAGE.md](USAGE.md) | Local health and read-only peer enrollment. |
+| [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Diagnose status and enrollment problems. |
+| [../CONTRIBUTING.md](../CONTRIBUTING.md) | Build and verification requirements. |

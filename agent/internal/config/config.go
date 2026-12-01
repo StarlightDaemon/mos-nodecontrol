@@ -62,6 +62,7 @@ var poolNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // Settings is the on-disk settings file. It holds non-secret values only.
 type Settings struct {
+	PeerListen string `json:"peerListen,omitempty"`
 	// StateDir overrides where the node identity is kept.
 	StateDir string `json:"stateDir"`
 	// LogPool is the name of the pool whose mount should receive log files.
@@ -70,6 +71,7 @@ type Settings struct {
 
 // Config is the resolved configuration.
 type Config struct {
+	PeerListen     string
 	SettingsPath   string
 	StateDir       string
 	RunDir         string
@@ -119,6 +121,7 @@ func Load(getenv func(string) string) (*Config, error) {
 			c.StateDir = s.StateDir
 		}
 		c.LogPool = s.LogPool
+		c.PeerListen = s.PeerListen
 	case errors.Is(err, os.ErrNotExist):
 		// Defaults apply.
 	default:

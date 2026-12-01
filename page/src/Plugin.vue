@@ -43,6 +43,18 @@
               <td>{{ $t('plugin_nodecontrol.mos_version') }}</td>
               <td>{{ mosText }}</td>
             </tr>
+            <tr v-if="report.resources">
+              <td>{{ $t('plugin_nodecontrol.cpu') }}</td>
+              <td>{{ report.resources.logical_cpus }} · {{ $t('plugin_nodecontrol.load') }} {{ report.resources.load_1m ?? dash }}</td>
+            </tr>
+            <tr v-if="report.resources">
+              <td>{{ $t('plugin_nodecontrol.memory_available') }}</td>
+              <td>{{ capacity(report.resources.memory_available_bytes, report.resources.memory_total_bytes) }}</td>
+            </tr>
+            <tr v-if="report.pool?.space">
+              <td>{{ $t('plugin_nodecontrol.pool_available') }}</td>
+              <td>{{ capacity(report.pool.space.available_bytes, report.pool.space.total_bytes) }}</td>
+            </tr>
             <tr>
               <td>{{ $t('plugin_nodecontrol.pool') }}</td>
               <td>{{ poolText }}</td>
@@ -62,6 +74,33 @@
         </div>
       </v-card-text>
     </v-card>
+
+    <v-card v-if="peers.length || peersError" class="mt-4">
+      <v-card-title>{{ $t('plugin_nodecontrol.paired_nodes') }}</v-card-title>
+      <v-card-text>
+        <v-alert v-if="peersError" type="warning">{{ peersError }}</v-alert>
+        <v-table v-if="peers.length" density="compact">
+          <thead><tr>
+            <th>{{ $t('plugin_nodecontrol.node_id') }}</th>
+            <th>{{ $t('plugin_nodecontrol.status') }}</th>
+            <th>{{ $t('plugin_nodecontrol.mos_version') }}</th>
+            <th>{{ $t('plugin_nodecontrol.cpu') }}</th>
+            <th>{{ $t('plugin_nodecontrol.memory_available') }}</th>
+            <th>{{ $t('plugin_nodecontrol.pool_available') }}</th>
+            <th>{{ $t('plugin_nodecontrol.last_seen') }}</th>
+          </tr></thead>
+          <tbody><tr v-for="row in peers" :key="row.peer.fingerprint">
+            <td><code>{{ row.peer.node_id }}</code></td>
+            <td>{{ row.reachable ? $t('plugin_nodecontrol.status_' + row.node.status) : $t('plugin_nodecontrol.offline') }}</td>
+            <td>{{ row.node?.mos_version || dash }}</td>
+            <td>{{ row.node?.resources?.logical_cpus ?? dash }}</td>
+            <td>{{ capacity(row.node?.resources?.memory_available_bytes, row.node?.resources?.memory_total_bytes) }}</td>
+            <td>{{ capacity(row.node?.pool_space?.available_bytes, row.node?.pool_space?.total_bytes) }}</td>
+            <td>{{ row.last_seen ? new Date(row.last_seen).toLocaleString() : dash }}</td>
+          </tr></tbody>
+        </v-table>
+      </v-card-text>
+    </v-card>
   </div>
 </template>
 
@@ -78,13 +117,15 @@ const t = (key, params = {}) => {
 };
 
 const report = ref({});
+const peers = ref([]);
+const peersError = ref('');
 const loading = ref(false);
 const lastUpdated = ref(dash);
 let timer = null;
 
 // The page never talks to the agent directly. It asks MOS to run
 // `nodecontrol-ctl status`, which reads the agent's local Unix socket.
-const fetchStatus = async () => {
+const query = async (command) => {
   const res = await fetch('/api/v1/mos/plugins/query', {
     method: 'POST',
     headers: {
@@ -93,7 +134,7 @@ const fetchStatus = async () => {
     },
     body: JSON.stringify({
       command: 'nodecontrol-ctl',
-      args: ['status'],
+      args: [command],
       timeout: 10,
       parse_json: false,
     }),
@@ -104,12 +145,30 @@ const fetchStatus = async () => {
   return JSON.parse(String(data.output).trim());
 };
 
+const capacity = (available, total) => {
+  if (![available, total].every(Number.isFinite)) return dash;
+  const gib = (value) => (value / (1024 ** 3)).toLocaleString(undefined, { maximumFractionDigits: 2 });
+  return t('plugin_nodecontrol.capacity', { available: gib(available), total: gib(total) });
+};
+
 const refresh = async () => {
+  if (loading.value) return;
   loading.value = true;
   try {
-    report.value = await fetchStatus();
+    report.value = await query('status');
+    peers.value = [];
+    peersError.value = '';
+    if (report.value.resources) {
+      try {
+        peers.value = await query('peers');
+      } catch (e) {
+        peersError.value = e.message;
+      }
+    }
   } catch (e) {
     report.value = { status: 'unreachable', error: e.message };
+    peers.value = [];
+    peersError.value = '';
   } finally {
     loading.value = false;
     lastUpdated.value = new Date().toLocaleTimeString();

@@ -91,3 +91,7 @@ Pairing and mutual TLS, migration logic, SQLite, Docker and VM support, high-ava
 ## D-015 Milestone order and local transport tests
 
 The release roadmap places remote lifecycle before artifacts, then fencing before either migration adapter. This supersedes the preliminary research milestone numbers. Local transport tests use Unix sockets or in-memory connections to honor the development host's port restriction. Real LAN, MOS authorization and boot behavior require independent MOS evidence.
+
+## D-016 Discovery enrollment
+
+Bootstrap through the local administrator console. Each operator issues a ten-minute, signed invitation for the other node’s fingerprint and approves the reciprocal invitation against an independently authenticated pin. This avoids an unauthenticated network bootstrap listener. Each signed message includes a fresh random nonce and one explicit LAN endpoint. The receiver remembers its digest until expiration. Trust changes are serialized and fsynced. Standard TLS leaf certificates rotate automatically under the pinned Ed25519 key. Changing the long-lived identity requires a fresh enrollment. The page can read resource summaries. Authority to modify workloads remains deferred pending MOS read-only discovery and role verification.

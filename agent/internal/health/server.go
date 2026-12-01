@@ -23,7 +23,7 @@ type Server struct {
 // that answers GET /health with report(). A stale socket file left by a dead
 // process is replaced; anything else at path is an error. The caller must
 // already hold the single-instance lock.
-func Listen(path string, report func() Report) (*Server, error) {
+func Listen(path string, report func() Report, inventory ...http.Handler) (*Server, error) {
 	if st, err := os.Lstat(path); err == nil {
 		if st.Mode()&os.ModeSocket == 0 {
 			return nil, fmt.Errorf("%s exists and is not a socket", path)
@@ -42,6 +42,9 @@ func Listen(path string, report func() Report) (*Server, error) {
 	}
 
 	mux := http.NewServeMux()
+	if len(inventory) != 0 {
+		mux.Handle("GET /federation", inventory[0])
+	}
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(report())
@@ -75,6 +78,10 @@ func (s *Server) Shutdown(ctx context.Context) error {
 
 // Query fetches the raw health JSON from the socket at path.
 func Query(ctx context.Context, path string) ([]byte, error) {
+	return QueryPath(ctx, path, "/health")
+}
+
+func QueryPath(ctx context.Context, path, endpoint string) ([]byte, error) {
 	client := &http.Client{
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -84,7 +91,7 @@ func Query(ctx context.Context, path string) ([]byte, error) {
 			DisableKeepAlives: true,
 		},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://nodecontrol/health", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://nodecontrol"+endpoint, nil)
 	if err != nil {
 		return nil, err
 	}

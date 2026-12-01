@@ -178,6 +178,39 @@ func create(dir string) (*Identity, error) {
 	return id, nil
 }
 
+// Signer loads an established identity for authenticated peer operations.
+// It never initializes state. Refuse keys on storage with broad permissions.
+func Signer(dir string) (*Identity, ed25519.PrivateKey, error) {
+	id, err := load(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	st, err := os.Lstat(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !st.IsDir() || st.Mode().Perm()&0077 != 0 || len(id.Warnings) != 0 {
+		return nil, nil, errors.New("peer operations require a private identity directory and key")
+	}
+	keyPath := filepath.Join(dir, KeyFile)
+	st, err = os.Lstat(keyPath)
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
+		return nil, nil, errors.New("invalid identity key file or mode")
+	}
+	raw, err := os.ReadFile(keyPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	key, err := parseKey(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !key.Public().(ed25519.PublicKey).Equal(id.PublicKey) {
+		return nil, nil, errors.New("identity changed while loading")
+	}
+	return id, key, nil
+}
+
 func parseKey(keyPEM []byte) (ed25519.PrivateKey, error) {
 	block, _ := pem.Decode(keyPEM)
 	if block == nil {

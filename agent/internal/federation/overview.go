@@ -1,0 +1,172 @@
+package federation
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/health"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+)
+
+// Node exposes an allowlist of public inventory fields to a mutually enrolled
+// peer. Local paths, detailed errors, log settings and credentials stay local.
+type Node struct {
+	NodeID        string         `json:"node_id"`
+	Status        string         `json:"status"`
+	PluginVersion string         `json:"plugin_version"`
+	MOSVersion    *string        `json:"mos_version"`
+	ObservedAt    string         `json:"observed_at"`
+	Resources     mos.Resources  `json:"resources"`
+	PoolName      *string        `json:"pool_name,omitempty"`
+	PoolSpace     *mos.PoolSpace `json:"pool_space,omitempty"`
+}
+type Observation struct {
+	Peer      Peer       `json:"peer"`
+	Node      *Node      `json:"node,omitempty"`
+	Reachable bool       `json:"reachable"`
+	LastSeen  *time.Time `json:"last_seen,omitempty"`
+}
+type Overview struct {
+	dial   func(context.Context, string, string) (net.Conn, error) // nil uses the configured LAN endpoints
+	dir    string
+	report func() health.Report
+	mu     sync.Mutex
+	cache  map[string]Observation
+}
+
+func NewOverview(dir string, report func() health.Report) *Overview {
+	return &Overview{dir: dir, report: report, cache: map[string]Observation{}}
+}
+func (o *Overview) local() (Node, bool) {
+	r := o.report()
+	if r.NodeID == nil {
+		return Node{}, false
+	}
+	return Node{*r.NodeID, r.Status, r.PluginVersion, r.MOSVersion, r.ObservedAt, r.Resources, r.Pool.Name, r.Pool.Space}, true
+}
+
+func (o *Overview) PeerHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/node", func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil {
+			http.Error(w, "mutual TLS required", http.StatusForbidden)
+			return
+		}
+		if _, err := authenticate(o.dir, "", r.TLS.PeerCertificates, time.Now()); err != nil {
+			http.Error(w, "peer authorization failed", http.StatusForbidden)
+			return
+		}
+		n, ready := o.local()
+		if !ready {
+			http.Error(w, "identity unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(n)
+	})
+	return mux
+}
+
+func (o *Overview) fetch(ctx context.Context, p Peer) (*Node, error) {
+	c, err := NewTLS(o.dir, p.Fingerprint)
+	if err != nil {
+		return nil, err
+	}
+	client := http.Client{Transport: &http.Transport{TLSClientConfig: c, DialContext: o.dial, DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+p.Endpoint+"/v1/node", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, errors.New("peer inventory unavailable")
+	}
+	var n Node
+	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 64<<10)).Decode(&n); err != nil {
+		return nil, err
+	}
+	if n.NodeID != p.NodeID {
+		return nil, errors.New("inventory identity mismatch")
+	}
+	return &n, nil
+}
+
+func (o *Overview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	peers, err := Peers(o.dir)
+	if err != nil {
+		http.Error(w, "peer registry unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	results := make(chan Observation, len(peers))
+	for _, p := range peers {
+		go func() {
+			n, err := o.fetch(ctx, p)
+			result := Observation{Peer: p, Node: n, Reachable: err == nil}
+			if err == nil {
+				now := time.Now().UTC()
+				result.LastSeen = &now
+			}
+			results <- result
+		}()
+	}
+	rows := make([]Observation, 0, len(peers))
+	for range peers {
+		row := <-results
+		o.mu.Lock()
+		if row.Reachable {
+			o.cache[row.Peer.Fingerprint] = row
+		} else if old, ok := o.cache[row.Peer.Fingerprint]; ok {
+			row.Node = old.Node
+			row.LastSeen = old.LastSeen
+		}
+		o.mu.Unlock()
+		rows = append(rows, row)
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Peer.NodeID < rows[j].Peer.NodeID })
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(rows)
+}
+
+// ServePeers is called only when a LAN address was explicitly configured.
+// The agent keeps local health available when no peers have been approved.
+func (o *Overview) ServePeers(ctx context.Context, address string) error {
+	if err := LANEndpoint(address); err != nil {
+		return err
+	}
+	peers, err := Peers(o.dir)
+	if err != nil || len(peers) == 0 {
+		return err
+	}
+	c, err := NewTLS(o.dir, "")
+	if err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", address)
+	if err != nil {
+		return err
+	}
+	return serve(ctx, ln, c, o.PeerHandler())
+}
+func serve(ctx context.Context, ln net.Listener, c *tls.Config, handler http.Handler) error {
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
+	stop := context.AfterFunc(ctx, func() { _ = srv.Close() })
+	defer stop()
+	err := srv.Serve(tls.NewListener(ln, c))
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}

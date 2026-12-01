@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/health"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/logging"
@@ -89,7 +90,8 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		log.Warn(w)
 	}
 
-	srv, err := health.Listen(cfg.SocketPath(), collector.Report)
+	overview := federation.NewOverview(cfg.StateDir, collector.Report)
+	srv, err := health.Listen(cfg.SocketPath(), collector.Report, overview)
 	if err != nil {
 		log.Error("cannot open health socket", "path", cfg.SocketPath(), "err", err)
 		return fmt.Errorf("health socket: %w", err)
@@ -104,6 +106,11 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	go func() {
 		defer close(initDone)
 		establishIdentity(initCtx, cfg, collector, log, opts)
+		if cfg.PeerListen != "" && initCtx.Err() == nil && collector.Report().NodeID != nil {
+			if err := overview.ServePeers(initCtx, cfg.PeerListen); err != nil {
+				collector.AddWarning("peer listener unavailable: " + err.Error())
+			}
+		}
 	}()
 
 	var result error

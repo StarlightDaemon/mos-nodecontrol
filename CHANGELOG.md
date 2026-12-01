@@ -2,6 +2,10 @@
 
 Versions are plain `X.Y.Z`. Nothing has been released yet.
 
+## In development toward 0.0.2
+
+- Node resource observations, pinned mutual TLS discovery, reciprocal enrollment, local revocation and a peer dashboard. Acceptance on MOS is pending.
+
 ## 0.0.1 (unreleased)
 
 The "foundation" slice: prove that the scaffold produces a package MOS can install, start, keep alive across reboots and uninstall without losing the node's identity.

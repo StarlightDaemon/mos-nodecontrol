@@ -5,8 +5,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 ## Resume checkpoint
 
 - **Version:** 0.0.1, unreleased. Everything below ran on the development machine only; nothing has run on a MOS node.
-- **Next:** run the lab checklist in `docs/TESTING.md` on a disposable MOS 0.6.3-stable node, then settle the items under "Waiting for the maintainer" in `docs/OPEN-LOOPS.md` (above all OL-008, the Git identity) before the repository is published.
-- **Not started on purpose:** pairing and mutual TLS (0.0.2), migration logic, SQLite, Docker and VM support, any TCP listener.
+- **Next:** review returned foundation VM and read-only API evidence. Reconcile the adapter with sanitized MOS responses and verify MOS roles before exposing workload operations.
+- **Development branch:** pinned bilateral enrollment, mutually authenticated read-only node discovery, last-seen and resource display. The foundation lab artifact was frozen before those changes.
 - **Remote:** none. Creating `StarlightDaemon/mos-nodecontrol` on GitHub and the first push are the maintainer's steps.
 
 ## Log
@@ -34,3 +34,7 @@ Not verified: anything on a MOS node; the page in a browser; arm64 at run time.
 ### 2026-11-30: plugin id renamed to `nodecontrol`
 
 The maintainer decided OL-005: the plugin id is `nodecontrol`. Changed `page/plugin.config.js`, the default settings path in `agent/internal/config`, `packaging/build-release.sh` (web folder and side-load tree use the plugin id; the Debian package and file names keep `mos-nodecontrol`), the tests and the docs. Added a check that the plugin id equals the repository name without `mos-`. Re-verified on this machine: `make test` passes (90 shell checks plus the Go tests), `make package` and `make test-package` pass, and the package now installs the page under `/var/www/mos-plugins/nodecontrol/` and the side-load tree under `nodecontrol/`. Not re-run on a node.
+
+### 2026-12-01 • Read-only node discovery
+
+Added the first five planning documents, local console enrollment, pinned TLS, registry revocation, node resource observations and the dashboard. Three test identities exchanged reports over TLS on Unix sockets. Tests cover wrong pins, invalid signatures, replay, expired invitations, revocation and stale peer display. The Vue bundle compiled. Actual LAN and MOS WebUI behavior await lab evidence.

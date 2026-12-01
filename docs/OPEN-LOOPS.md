@@ -6,8 +6,8 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 
 | ID | Question | Conservative choice now |
 |---|---|---|
-| OL-007 | Does the agent run as root in 0.0.1? | Yes (D-011). Privilege separation later. |
-| OL-008 | Which Git identity do the commits carry? | A placeholder noreply identity (D-013). History can be rewritten until a remote exists. |
+| OL-007 | Does the agent run as root in 0.0.1? | Confirmed for the foundation on 2026-12-01. Privilege separation remains a release criterion. |
+| OL-008 | Which Git identity do the commits carry? | The maintainer approved the existing noreply identity for the foundation build on 2026-12-01. |
 | OL-009 | When to open a discussion with the MOS developers about NodeControl and the use of "MOS" in the name. | Described as unofficial throughout. |
 | OL-013 | How development builds reach the lab: side-loading (OL-001) or GitHub releases plus a Hub repository, which means creating and pushing the public repository first. | Side-loading tarball provided; untested. |
 | OL-014 | Whether NodeControl becomes a RAIDEN instance later or keeps the lighter records style. | Lighter style, as in the maintainer's other repositories. |
@@ -25,6 +25,12 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 | OL-010 | `page/vite.config.js` follows the overall shape of the reference plugin's build, which is GPL-3.0. Nothing was copied, but the maintainer should confirm that is acceptable or ask for a rewrite from the build tool's own documentation. | Left as is, flagged. |
 | OL-011 | Order of the plugin boot step relative to the LXC and storage init scripts; where `mos_start_after_services` is called from; what `mos_osupdate` is called with and when. | The agent depends on neither network nor pools; `mos_osupdate` only reports. |
 | OL-012 | The mos-api commit read is repository head on 2026-11-30, not necessarily the code in a 0.6.3-stable image. | Sources cited by commit; re-check against a node's installed code when one is available. |
+
+## Discovery acceptance
+
+- Capture sanitized successful and error responses for MOS LXC, Docker, Compose and pool reads. Verify admin-only query access on the installed MOS image.
+- The maintainer deferred local MOS write authority until read-only discovery passes on MOS.
+- Validate three-node enrollment, revocation, signed invitations, key storage modes, LAN startup and the dashboard in the real WebUI.
 
 ## Engineering follow-ups
 

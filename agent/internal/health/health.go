@@ -21,9 +21,10 @@ const (
 
 // PoolStatus describes the configured log pool.
 type PoolStatus struct {
-	Name      *string `json:"name"`
-	State     string  `json:"state"` // unconfigured | mounted | not_mounted | unknown
-	MountPath string  `json:"mount_path,omitempty"`
+	Space     *mos.PoolSpace `json:"space,omitempty"`
+	Name      *string        `json:"name"`
+	State     string         `json:"state"` // unconfigured | mounted | not_mounted | unknown
+	MountPath string         `json:"mount_path,omitempty"`
 }
 
 // IdentityStatus describes the node identity.
@@ -40,6 +41,8 @@ type LogStatus struct {
 
 // Report is the JSON document served at GET /health.
 type Report struct {
+	Resources            mos.Resources  `json:"resources"`
+	ObservedAt           string         `json:"observed_at"`
 	Status               string         `json:"status"`
 	PluginVersion        string         `json:"plugin_version"`
 	NodeID               *string        `json:"node_id"`
@@ -117,6 +120,8 @@ func (c *Collector) Report() Report {
 
 	now := c.now()
 	r := Report{
+		Resources:     mos.ReadResources(),
+		ObservedAt:    now.UTC().Format(time.RFC3339),
 		PluginVersion: version.Version,
 		StartedAt:     c.started.UTC().Format(time.RFC3339),
 		UptimeSeconds: int64(now.Sub(c.started).Seconds()),
@@ -176,6 +181,10 @@ func (c *Collector) poolStatus(degraded *bool, warnings *[]string) PoolStatus {
 		*warnings = append(*warnings, "cannot determine pool mount state: "+err.Error())
 	case mounted:
 		p.State = "mounted"
+		p.Space, err = mos.Space(path)
+		if err != nil {
+			*warnings = append(*warnings, "pool capacity unavailable: "+err.Error())
+		}
 	default:
 		p.State = "not_mounted"
 		*degraded = true

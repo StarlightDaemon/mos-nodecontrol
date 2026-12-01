@@ -1,0 +1,7 @@
+# Contributing to MOS NodeControl
+
+Read AGENTS.md, docs/mos-platform-notes.md and docs/DEVELOPMENT.md before changing MOS integration. Keep public fixtures synthetic and describe verified upstream interfaces in your own words. Document changes to a durable format or authority transition in DECISIONS.md.
+
+Use a short checkout path. Install the Go version in agent/go.mod, Node 20.19 or a compatible toolchain, npm, make, shellcheck, dpkg-deb and start-stop-daemon. Run make test, make test-race, make package and make test-package. The harness starts temporary processes with Unix sockets in the checkout. Add crash and retry coverage whenever behavior depends on journal state.
+
+Report the exact checks you ran, their environment, and the remaining MOS acceptance steps. Private lab output stays outside this repository. Release candidates require the acceptance evidence listed in docs/ROADMAP.md.

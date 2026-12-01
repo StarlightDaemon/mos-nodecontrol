@@ -34,24 +34,26 @@ func run(args []string) int {
 	case "version":
 		fmt.Println(version.String())
 		return 0
+	case "peers":
+		return query("/federation", true)
 	case "status":
 		fs := flag.NewFlagSet("status", flag.ContinueOnError)
 		strict := fs.Bool("strict", false, "exit non-zero when the agent is not reachable")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
-		return status(*strict)
+		return query("/health", *strict)
 	default:
 		return usage()
 	}
 }
 
 func usage() int {
-	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | version")
+	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | version")
 	return 2
 }
 
-func status(strict bool) int {
+func query(endpoint string, strict bool) int {
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "nodecontrol-ctl:", err)
@@ -60,7 +62,7 @@ func status(strict bool) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	out, err := health.Query(ctx, cfg.SocketPath())
+	out, err := health.QueryPath(ctx, cfg.SocketPath(), endpoint)
 	if err == nil {
 		fmt.Println(strings.TrimSpace(string(out)))
 		return 0
