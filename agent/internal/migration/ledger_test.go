@@ -96,6 +96,39 @@ func TestDurableAuthority(t *testing.T) {
 	if !b.MayStart(id) || a.MayStart(id) || a.Adopt(id) == nil {
 		t.Fatal("wrong owner after transfer")
 	}
+	if a.ConfirmActivation(altered) == nil || b.ConfirmActivation(grant) == nil {
+		t.Fatal("accepted a mismatched acknowledgement")
+	}
+	for range 2 {
+		if err := a.ConfirmActivation(grant); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a.MayStart(id) {
+		t.Fatal("confirmation authorized another start")
+	}
+	attempts := 0
+	remove := func() error {
+		attempts++
+		if attempts == 1 {
+			return errors.New("interrupted removal")
+		}
+		return nil
+	}
+	if a.RemoveRetained(grant, remove) == nil {
+		t.Fatal("recorded incomplete removal")
+	}
+	if phase, _, err := a.Observation(id); err != nil || phase != "transferred" {
+		t.Fatal(phase, err)
+	}
+	for range 2 {
+		if err := a.RemoveRetained(grant, remove); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if attempts != 2 {
+		t.Fatal("repeated completed removal")
+	}
 	back := Grant{uuid.NewString(), id, b.Node, a.Node, 3, g.Digest}
 	if err := b.Fence(back, run); err != nil {
 		t.Fatal(err)
@@ -108,6 +141,9 @@ func TestDurableAuthority(t *testing.T) {
 	}
 	if err := a.Accept(b.Node, back); err != nil {
 		t.Fatal(err)
+	}
+	if a.ConfirmActivation(grant) == nil {
+		t.Fatal("stale acknowledgement affected new owner")
 	}
 	if b.Accept(a.Node, grant) == nil || b.MayStart(id) || !a.MayStart(id) {
 		t.Fatal("stale grant revived old owner")

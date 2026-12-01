@@ -78,6 +78,47 @@ func (s *Service) addProfile(p Profile) error {
 	}
 	return s.saveProfiles(append(ps, p))
 }
+func ceilingMiB(bytes uint64) uint64 {
+	if bytes == 0 {
+		return 0
+	}
+	return 1 + ((bytes - 1) >> 20)
+}
+
+func validStorageIncrease(q Command) bool {
+	return id(q.Workload) && q.Archive > 0 && q.Archive <= 1<<30 && q.Expanded > 0 && q.Expanded <= 1<<30
+}
+
+// Only a local administrator may increase a node's approved storage limits.
+// Paths, network, peers, memory reservations and ownership stay bound to the profile.
+func (s *Service) increaseStorage(q Command) error {
+	if !validStorageIncrease(q) {
+		return errors.New("invalid workload or storage limits")
+	}
+	s.runtimeMu.Lock()
+	defer s.runtimeMu.Unlock()
+	profiles, err := s.profiles()
+	if err != nil {
+		return err
+	}
+	for i := range profiles {
+		p := &profiles[i]
+		if p.ID != q.Workload {
+			continue
+		}
+		archive, expanded := q.Archive<<20, q.Expanded<<20
+		if archive < p.Guest.Archive || expanded < p.Guest.Expanded {
+			return errors.New("updated limits must be at least as large as both existing limits")
+		}
+		if archive == p.Guest.Archive && expanded == p.Guest.Expanded {
+			return nil
+		}
+		p.Guest.Archive, p.Guest.Expanded = archive, expanded
+		return s.saveProfiles(profiles)
+	}
+	return errors.New("local migration profile unavailable")
+}
+
 func (s *Service) saveProfiles(ps []Profile) error {
 	if e := s.validateProfiles(ps); e != nil {
 		return e

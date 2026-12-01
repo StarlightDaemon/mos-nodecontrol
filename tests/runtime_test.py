@@ -125,6 +125,19 @@ class Moves(unittest.TestCase):
             a = self.setup_node("source",kind,True)
             b = self.setup_node("destination",kind,False)
             self.current = a.pool
+            with self.subTest("preflight rejects unportable data while the workload is running"):
+                pipe = a.data / "nonportable"
+                os.mkfifo(pipe)
+                with self.assertRaisesRegex(rt.Refusal, "special file"):
+                    a.source_check()
+                self.assertTrue(self.running[str(a.pool)])
+                pipe.unlink()
+            a.guest["expanded_bytes"] = 1024
+            with self.assertRaisesRegex(rt.Refusal, "increase storage limits"):
+                a.source_check()
+            self.assertTrue(self.running[str(a.pool)])
+            self.assertTrue(a.data.is_dir())
+            a.guest["expanded_bytes"] = 32 << 20
             a.adopt()
             a.source_check()
             self.current = b.pool

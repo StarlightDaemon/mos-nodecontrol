@@ -204,10 +204,77 @@ func TestPeerMoveRecoveryAndAudit(t *testing.T) {
 	if !strings.Contains(d.Events[len(d.Events)-1].Detail, "injected") || a.s.ledger().MayStart(workload) || destRuns {
 		t.Fatal(d)
 	}
+	phase, _, grant, err := a.s.ledger().Status(workload)
+	must(t, err)
+	if phase != "relinquished" {
+		t.Fatal("activation was acknowledged too early", phase)
+	}
+	stage := filepath.Join(a.s.Config.PoolMountPath(), ".mos-nodecontrol", "transfers")
+	archive := filepath.Join(stage, stageKey(grant)+".archive")
+	must(t, os.Rename(archive, archive+".retained"))
+	q.Key = uuid.NewString()
+	run("succeeded")
+	phase, observed, err := a.s.ledger().Observation(workload)
+	must(t, err)
+	if phase != "transferred" || observed != grant {
+		t.Fatal("missing durable activation acknowledgement", phase, observed)
+	}
 	q.Key = uuid.NewString()
 	run("succeeded")
 	if sourceRuns || !destRuns || fences != 1 || exports != 1 || starts != 1 {
 		t.Fatal("retry repeated cutover")
+	}
+	// Use the actual staging directory for cleanup. A symlink in the
+	// retained tree must leave its target untouched.
+	must(t, os.Rename(archive+".retained", archive))
+	retained := filepath.Join(stage, stageKey(grant)+".data")
+	must(t, os.Mkdir(retained, 0700))
+	sentinel := filepath.Join(a.s.Config.StateDir, "keep")
+	must(t, os.WriteFile(sentinel, []byte("independent file"), 0600))
+	must(t, os.Symlink(sentinel, filepath.Join(retained, "link")))
+	must(t, os.WriteFile(filepath.Join(retained, "payload"), []byte("retained"), 0600))
+	cleanup := Command{Node: a.id.NodeID, Operation: "remove-retained", Key: uuid.NewString(), Workload: workload, Transaction: grant.Transaction}
+	var reply tasks.Task
+	if err := b.s.rpc(context.Background(), a.id.NodeID, "command", cleanup, &reply); err == nil {
+		t.Fatal("accepted remote cleanup")
+	}
+	wrong := cleanup
+	wrong.Transaction = uuid.NewString()
+	if a.s.removeRetained(context.Background(), wrong) == nil {
+		t.Fatal("accepted stale cleanup")
+	}
+	if a.s.removeRetained(context.Background(), cleanup) == nil {
+		t.Fatal("missing native activation receipt accepted")
+	}
+	targetStage := filepath.Join(b.s.Config.PoolMountPath(), ".mos-nodecontrol", "transfers")
+	must(t, os.WriteFile(filepath.Join(targetStage, stageKey(grant)+".activated"), []byte(grant.Digest), 0600))
+	b.s.Federation.Inventory = inventory.WithTransport("http://127.0.0.1/api/v1", browserMOS(func(r *http.Request) (*http.Response, error) {
+		payload := "[]"
+		if r.URL.Path == "/api/v1/lxc/containers" {
+			payload = `[{"name":"guest","state":"RUNNING"}]`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(payload))}, nil
+	}))
+	if a.s.removeRetained(context.Background(), cleanup) == nil {
+		t.Fatal("locked destination inventory accepted")
+	}
+	must(t, b.s.Federation.Inventory.Unlock("fixture"))
+	for range 2 {
+		must(t, a.s.removeRetained(context.Background(), cleanup))
+	}
+	for _, p := range []string{retained, archive} {
+		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("retained payload still present", err)
+		}
+	}
+	got, err := os.ReadFile(sentinel)
+	if err != nil || string(got) != "independent file" {
+		t.Fatal("cleanup followed retained symlink", err)
+	}
+	phase, _, err = a.s.ledger().Observation(workload)
+	must(t, err)
+	if phase != "cleaned" || a.s.ledger().MayStart(workload) || !b.s.ledger().MayStart(workload) {
+		t.Fatal("cleanup changed execution authority", phase)
 	}
 	must(t, federation.Revoke(a.s.Config.StateDir, b.id.Fingerprint))
 	var res any
@@ -339,5 +406,33 @@ func TestRemoteMOSOperationsAndEvacuation(t *testing.T) {
 	defer mu.Unlock()
 	if writes != 1 {
 		t.Fatal("unexpected MOS writes", writes)
+	}
+}
+
+func TestStorageLimitsAndPeerAuthorization(t *testing.T) {
+	source, target := newPeer(t, 1), newPeer(t, 2)
+	pair(t, source, target)
+	pair(t, target, source)
+	workload := uuid.NewString()
+	fixture(t, target, source, workload)
+	q := Command{Operation: "increase-storage", Key: uuid.NewString(), Node: target.id.NodeID, Workload: workload, Archive: 4, Expanded: 8}
+	var reply tasks.Task
+	if err := source.s.rpc(context.Background(), target.id.NodeID, "command", q, &reply); err == nil {
+		t.Fatal("peer changed local storage approval")
+	}
+	must(t, target.s.increaseStorage(q))
+	must(t, target.s.increaseStorage(q))
+	p, err := target.s.profile(workload, source.id.NodeID)
+	must(t, err)
+	if p.Guest.Archive != 4<<20 || p.Guest.Expanded != 8<<20 || p.Guest.Memory != 100 {
+		t.Fatal("incorrect updated budgets", p.Guest)
+	}
+	q.Archive--
+	if target.s.increaseStorage(q) == nil {
+		t.Fatal("lowered approved budget")
+	}
+	q.Archive = 1 << 48
+	if target.s.increaseStorage(q) == nil {
+		t.Fatal("accepted overflowing budget")
 	}
 }

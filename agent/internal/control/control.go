@@ -26,6 +26,7 @@ import (
 )
 
 type Command struct {
+	Transaction string `json:"transaction,omitempty"`
 	RequestedBy string `json:"requested_by,omitempty"`
 	TargetName  string `json:"destination_name,omitempty"`
 	DataRoot    string `json:"bind_directory,omitempty"`
@@ -249,6 +250,9 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			Phase       string   `json:"phase"`
 			Destination string   `json:"destination,omitempty"`
 			Peers       []string `json:"peers"`
+			ArchiveMiB  uint64   `json:"archive_mib"`
+			ExpandedMiB uint64   `json:"expanded_mib"`
+			Transaction string   `json:"transaction,omitempty"`
 		}
 		rows := []row{}
 		for _, p := range profiles {
@@ -261,7 +265,7 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			if grant.Source == s.NodeID() {
 				dest = grant.Destination
 			}
-			rows = append(rows, row{p.ID, p.Kind, p.Name, s.ledger().MayStart(p.ID), phase, dest, p.Peers})
+			rows = append(rows, row{p.ID, p.Kind, p.Name, s.ledger().MayStart(p.ID), phase, dest, p.Peers, ceilingMiB(p.Guest.Archive), ceilingMiB(p.Guest.Expanded), grant.Transaction})
 		}
 		write(w, map[string]any{"maintenance": on, "unlocked": s.Write.Available(), "profiles": rows}, err)
 		return
@@ -293,6 +297,20 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			return
 		}
 	case "maintenance-on", "maintenance-off":
+	case "remove-retained":
+		if !local || !id(q.Workload) || !id(q.Transaction) {
+			write(w, nil, errors.New("retained data removal requires the source administrator and an exact move"))
+			return
+		}
+	case "increase-storage":
+		if !local {
+			write(w, nil, errors.New("open the workload owner or destination MOS page to change that node's approved storage limits"))
+			return
+		}
+		if !validStorageIncrease(q) {
+			write(w, nil, errors.New("select an existing workload and positive storage limits in MiB"))
+			return
+		}
 	case "prepare-compose", "prepare-lxc":
 		if !inventory.ValidAction("lxc", q.Name, "start") || !id(q.Destination) || q.Destination == q.Node {
 			write(w, nil, errors.New("invalid LXC placement"))
@@ -340,6 +358,16 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 		}
 	}
 	switch q.Operation {
+	case "remove-retained":
+		if id(t.Actor) {
+			return errors.New("retained data removal requires the source administrator")
+		}
+		return s.removeRetained(ctx, q)
+	case "increase-storage":
+		if id(t.Actor) {
+			return errors.New("storage limits require a local administrator")
+		}
+		return s.increaseStorage(q)
 	case "prepare-compose":
 		return s.prepareCompose(ctx, q, progress)
 	case "prepare-lxc":
@@ -392,6 +420,12 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 			phase, _, grant, statusErr := s.ledger().Status(p.ID)
 			if statusErr != nil {
 				return statusErr
+			}
+			if migration.TransferComplete(phase) && grant.Destination == q.Destination {
+				if err := progress(15, p.Name+" previously transferred"); err != nil {
+					return err
+				}
+				continue
 			}
 			if phase != "owner" && !(grant.Source == s.NodeID() && grant.Destination == q.Destination) {
 				if err := progress(10, p.Name+" skipped (no local ownership)"); err != nil {

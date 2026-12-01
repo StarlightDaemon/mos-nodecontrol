@@ -23,6 +23,10 @@ class Refusal(Exception):
     pass
 
 
+class ArchiveBudget(Refusal):
+    pass
+
+
 def require(ok, message):
     if not ok:
         raise Refusal(message)
@@ -142,7 +146,8 @@ def validate_archive(stream_input, limit):
         def read(self, size):
             data = stream_input.read(min(size, self.remaining + 1))
             self.remaining -= len(data)
-            require(self.remaining >= 0, "decompressed archive exceeds budget")
+            if self.remaining < 0:
+                raise ArchiveBudget("decompressed archive exceeds budget")
             return data
 
     reader = Reader()
@@ -158,7 +163,9 @@ def validate_archive(stream_input, limit):
                 require(seen.get(PurePosixPath(m.linkname)) == "file", "unsafe archive hard link")
             require(not any(k.lower().startswith(("gnu.volume", "schily.fflags")) for k in m.pax_headers), "unsupported archive metadata")
             expanded += m.size
-            require(expanded <= limit and len(seen) < 2000000, "archive exceeds approved expanded size or member count")
+            if expanded > limit:
+                raise ArchiveBudget("expanded archive exceeds budget")
+            require(len(seen) < 2000000, "archive exceeds approved member count")
             seen[name] = "dir" if m.isdir() else "file" if m.isreg() else "link"
     require(seen.get(PurePosixPath(".")) == "dir", "missing archive root")
     while reader.read(65536):
@@ -182,6 +189,8 @@ def unpack(archive, output, limit):
                                       "validate-archive", str(limit)], stdin=decoded,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                      timeout=10800, **archive_worker_options())
+            if checked.returncode == 42:
+                raise Refusal("expanded archive exceeds the destination limit; increase migration storage limits and reconcile the move")
             require(checked.returncode == 0, "archive validation failed")
         # Both passes use the same open inode in the locked private staging
         # directory. The parser and decompressor never receive a staging path.
@@ -435,9 +444,7 @@ class Runtime:
         require(self.data.is_dir() and self.data.stat().st_dev == self.stage.stat().st_dev, "workload data missing or on another device")
         require(run(["findmnt", "-n", "-o", "FSTYPE", "--mountpoint", str(self.pool)], capture=True) == "ext4",
                 "source requires a mounted ext4 pool")
-        mounts = Path("/proc/self/mountinfo").read_text().splitlines()
-        require(not any(Path(line.split()[4].replace("\\040", " ")).is_relative_to(self.data) for line in mounts),
-                "nested or independently mounted data refused")
+        roots = [self.data]
         data = private_file(self.definition)
         if self.lxc:
             def settings(raw):
@@ -453,7 +460,21 @@ class Runtime:
             require(settings(data) == settings(self.template_bytes), "source configuration changed since preparation")
         else:
             require(data == self.template_bytes, "MOS working and approved Compose definitions differ")
-            self.compose_check(self.definition, True)
+            volumes = self.compose_check(self.definition, True)
+            roots.extend(Path(self.volume(name)["Mountpoint"]) for name in sorted(set(volumes.values())))
+        for line in Path("/proc/self/mountinfo").read_text().splitlines():
+            mount = Path(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), line.split()[4]))
+            require(not any(mount.is_relative_to(root) for root in roots), "nested or independently mounted data refused")
+        special = run(["find", *map(str, roots), "-xdev", "!", "(", "-type", "f", "-o", "-type", "d", "-o",
+                       "-type", "l", ")", "-printf", "x", "-quit"], capture=True, timeout=10800)
+        require(not special, "the source contains a special file unsupported by the migration archive")
+        # Include sparse logical sizes and count shared hard links once, as the
+        # staging archive does. The workload may still be writing at this point.
+        usage = run(["du", "--bytes", "--summarize", "--total", "--one-file-system", "--",
+                     *map(str, roots)], capture=True, timeout=10800)
+        apparent = int(usage.splitlines()[-1].split("\t", 1)[0])
+        limit = self.guest["expanded_bytes"]
+        require(apparent <= limit, f"source needs at least {(apparent + 1048575) // 1048576} MiB expanded; increase storage limits on both nodes")
         require(self.guest.get("archive_bytes", 0) > 0 and self.guest.get("expanded_bytes", 0) > 0
                 and shutil.disk_usage(self.pool).free >= self.guest["archive_bytes"], "insufficient source archive budget")
 
@@ -534,7 +555,12 @@ class Runtime:
         with tempfile.NamedTemporaryFile(dir=self.stage, delete=False) as f:
             tmp = Path(f.name)
         try:
-            run(["tar", "--zstd", *METADATA, "--one-file-system", "--format=pax", "-cpf", str(tmp), "-C", str(source), "."], timeout=10800, file_limit=self.guest["archive_bytes"])
+            try:
+                run(["tar", "--zstd", *METADATA, "--one-file-system", "--format=pax", "-cpf", str(tmp), "-C", str(source), "."], timeout=10800, file_limit=self.guest["archive_bytes"])
+            except Refusal:
+                if tmp.stat().st_size >= self.guest["archive_bytes"]:
+                    raise Refusal("source archive reached its limit; increase migration storage limits on both nodes and reconcile the move")
+                raise
             require(tmp.stat().st_size <= self.guest["archive_bytes"], "archive exceeds source profile budget")
             with tmp.open("rb") as f:
                 os.fsync(f.fileno())
@@ -665,6 +691,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except ArchiveBudget:
+        sys.exit(42)
     except Refusal as e:
         sys.exit(str(e))
     except (OSError, ValueError, KeyError, tarfile.TarError, subprocess.SubprocessError) as e:

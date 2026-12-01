@@ -2,6 +2,12 @@
 
 Versions are plain `X.Y.Z`. Nothing has been released yet.
 
+## 0.9.2 (private migration acceptance candidate)
+
+- Source preflight compares apparent workload size to the approved expanded-data limit before cutover. A node administrator can increase the archive and expanded limits from the plugin.
+- An interrupted transfer resumes from its durable grant after relinquishment. The source records destination activation confirmation and shows it in the cluster view and report.
+- After independently verifying the destination application, the source administrator can remove the retained data for a confirmed move. The destination checks the current workload owner, activation receipt and MOS running state. The source retains its fence and audit record.
+
 ## 0.9.1 (private candidate for v1 acceptance)
 
 - The Windows kit stages boot files before changing the running package and verifies the existing node ID and fingerprint during upgrade.

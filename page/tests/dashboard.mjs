@@ -44,6 +44,7 @@ const replies = {
 };
 let refresh;
 let unlocked = false;
+let profiles = [];
 let accepted;
 const server = await webcrypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},false,['deriveBits']);
 const serverPublic = Buffer.from(await webcrypto.subtle.exportKey('raw',server.publicKey)).toString('base64url');
@@ -63,7 +64,7 @@ globalThis.fetch = async (path, opts) => {
   const { command, args } = JSON.parse(opts.body);
   assert.equal(command, 'nodecontrol-ctl');
   let result = replies[args[0]];
-  if (args[0] === 'control') result = args[2] === 'history' ? replies.tasks : args[2] === 'detail' ? {...replies.tasks[0],events:[],actor:'console'} : {maintenance:false,unlocked,profiles:[]};
+  if (args[0] === 'control') result = args[2] === 'history' ? replies.tasks : args[2] === 'detail' ? {...replies.tasks[0],events:[],actor:'console'} : {maintenance:false,unlocked,profiles};
   if (args[0] === 'challenge') result = serverPublic;
   if (args[0] === 'desktop') {
     assert.ok(!args.join(' ').includes('fixture-session'));
@@ -106,12 +107,34 @@ try {
   replies.peers[0].node.workloads.status = 'ok';
   await refresh(); await nextTick();
   assert.ok(text(root).includes('Inventory synchronized with 1 of 1 paired nodes.'));
+  profiles = [{id:'workload',kind:'lxc',name:'old-copy',phase:'relinquished',destination:'remote-node',
+                transaction:'move-one',archive_mib:10,expanded_mib:20,owner:false}];
+  await refresh(); await nextTick();
+  assert.ok(findClick(root,'Reconcile move'));
+  assert.equal(findClick(root,'Remove retained source data'),undefined);
+  profiles[0].phase='transferred';
+  await refresh(); await nextTick();
+  assert.equal(findClick(root,'Reconcile move'),undefined);
+  let question;
+  globalThis.confirm = message => { question=message; return false; };
+  await findClick(root,'Remove retained source data')();
+  assert.match(question,/Permanently remove.*old-copy/);
+  assert.equal(accepted.command.operation,'restart');
+  globalThis.confirm = () => true;
+  await findClick(root,'Remove retained source data')();
+  assert.equal(accepted.command.operation,'remove-retained');
+  assert.equal(accepted.command.transaction,'move-one');
+  profiles[0].phase='cleaned'; unlocked=false;
+  await refresh(); await nextTick();
+  assert.ok(text(root).includes('Retained source data removed after verification'));
+  assert.equal(findClick(root,'Remove retained source data'),undefined);
   let saved;
   let filename;
   globalThis.URL.createObjectURL = blob => { saved=blob; return 'blob:fixture'; };
   globalThis.document = {createElement:() => ({click(){filename=this.download;}})};
   await findClick(root,'Download cluster report')();
   const report=JSON.parse(await saved.text());
+  assert.equal(report.migrations[0].phase,'cleaned');
   assert.equal(report.local.status,'ok');
   assert.equal(report.local.inventory_status,'ok');
   assert.match(filename,/^mos-nodecontrol-local-node-.*\.json$/);

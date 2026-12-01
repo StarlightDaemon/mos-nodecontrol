@@ -2,6 +2,7 @@
 
 | Document | What it holds |
 |---|---|
+| [OPERATOR.md](OPERATOR.md) | Install, sign in, pair servers and manage workloads, transfers and recovery in MOS. |
 | [DESIGN.md](DESIGN.md) | Architecture of 0.0.1 and where later milestones plug in. |
 | [mos-platform-notes.md](mos-platform-notes.md) | What this plugin relies on in MOS, with upstream file, line and commit. |
 | [TESTING.md](TESTING.md) | What the local tests cover, and the lab checklist for 0.0.1. |

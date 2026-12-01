@@ -33,12 +33,25 @@ func (g Grant) valid() bool {
 func (g Grant) intent() Grant { g.Digest = ""; return g }
 
 type authority struct {
-	Version  int    `json:"version"`
-	Node     string `json:"node"`
-	Workload string `json:"workload"`
-	Epoch    uint64 `json:"epoch"`
-	Phase    string `json:"phase"`
-	Transfer Grant  `json:"transfer"`
+	Version             int    `json:"version"`
+	Node                string `json:"node"`
+	Workload            string `json:"workload"`
+	Epoch               uint64 `json:"epoch"`
+	Phase               string `json:"phase"`
+	Transfer            Grant  `json:"transfer"`
+	ActivationConfirmed bool   `json:"activation_confirmed,omitempty"`
+	RetainedRemoved     bool   `json:"retained_removed,omitempty"`
+}
+
+// Keep the durable relinquished phase readable by older installations.
+func (a authority) observedPhase() string {
+	if a.Phase == "relinquished" && a.ActivationConfirmed {
+		if a.RetainedRemoved {
+			return "cleaned"
+		}
+		return "transferred"
+	}
+	return a.Phase
 }
 
 // Ledger is the local authority component. Its directory must be persistent,
@@ -189,6 +202,8 @@ func (l Ledger) Prepare(g Grant, r Runtime) error {
 		}
 		a.Transfer = g
 		a.Epoch = g.Epoch
+		a.ActivationConfirmed = false
+		a.RetainedRemoved = false
 		a.Phase = "prepared"
 		return nil
 	})
@@ -216,6 +231,46 @@ func (l Ledger) Relinquish(preparedBy string, g Grant) (Grant, error) {
 		return Grant{}, err
 	}
 	return g, nil
+}
+
+// ConfirmActivation records the destination's acknowledgement for this exact
+// relinquished epoch. It never grants execution permission to the source.
+func (l Ledger) ConfirmActivation(g Grant) error {
+	if !g.valid() || g.Source != l.Node {
+		return ErrAuthority
+	}
+	return l.edit(g.Workload, func(a *authority) error {
+		if a.Phase != "relinquished" || a.Transfer != g || a.Epoch != g.Epoch {
+			return ErrAuthority
+		}
+		a.ActivationConfirmed = true
+		return nil
+	})
+}
+
+// RemoveRetained holds the same workload lock as any new ownership epoch
+// through removal and acknowledgement. An interrupted removal can be retried.
+func (l Ledger) RemoveRetained(g Grant, remove func() error) error {
+	if !g.valid() || g.Source != l.Node {
+		return ErrAuthority
+	}
+	return l.edit(g.Workload, func(a *authority) error {
+		if a.Phase != "relinquished" || a.Transfer != g || !a.ActivationConfirmed || a.Epoch != g.Epoch {
+			return ErrAuthority
+		}
+		if a.RetainedRemoved {
+			return nil
+		}
+		if err := remove(); err != nil {
+			return err
+		}
+		a.RetainedRemoved = true
+		return nil
+	})
+}
+
+func TransferComplete(phase string) bool {
+	return phase == "transferred" || phase == "cleaned"
 }
 
 func (l Ledger) Accept(authenticatedSource string, g Grant) error {
@@ -272,7 +327,7 @@ func (l Ledger) Status(id string) (string, uint64, Grant, error) {
 	var phase string
 	var epoch uint64
 	var grant Grant
-	err := l.edit(id, func(a *authority) error { phase, epoch, grant = a.Phase, a.Epoch, a.Transfer; return nil })
+	err := l.edit(id, func(a *authority) error { phase, epoch, grant = a.observedPhase(), a.Epoch, a.Transfer; return nil })
 	return phase, epoch, grant, err
 }
 
@@ -293,5 +348,5 @@ func (l Ledger) Observation(id string) (string, Grant, error) {
 	if json.Unmarshal(raw, &a) != nil || a.Version != 1 || a.Node != l.Node || a.Workload != id || a.Epoch == 0 {
 		return "", Grant{}, ErrAuthority
 	}
-	return a.Phase, a.Transfer, nil
+	return a.observedPhase(), a.Transfer, nil
 }

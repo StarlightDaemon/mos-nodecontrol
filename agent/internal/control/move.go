@@ -232,43 +232,21 @@ func (s *Service) move(ctx context.Context, workload, dest, txn string, progress
 		}
 		g = prior
 	}
-	// Bind a replayed queue item to its original epoch. Even if the workload
-	// has already returned to this node it cannot start a second move.
-	intent := filepath.Join(a.dir.Path(), txn+".intent")
-	proposed, _ := json.Marshal(g)
-	file, err := os.OpenFile(intent, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err == nil {
-		_, err = file.Write(proposed)
-		if err == nil {
-			err = file.Sync()
-		}
-		closeErr := file.Close()
-		if err == nil {
-			err = closeErr
-		}
-	} else if errors.Is(err, os.ErrExist) {
-		var saved migration.Grant
-		var raw []byte
-		raw, err = os.ReadFile(intent)
-		if err == nil {
-			err = json.Unmarshal(raw, &saved)
-		}
-		if err == nil && stageKey(saved) != stageKey(g) {
-			return errors.New("move superseded by a different ownership epoch")
-		}
-	}
-	if err != nil {
-		return errors.New("migration intent is unavailable or incomplete")
-	}
-	if err := syncDir(a.dir.Path()); err != nil {
+	if err := recordMoveIntent(a.dir.Path(), txn, g); err != nil {
 		return err
+	}
+	if migration.TransferComplete(phase) {
+		return progress(95, "Destination previously confirmed activation for this move.")
 	}
 	guest := a.p.Guest
 	guest.ID = workload
 	guest.Kind = a.p.Kind
 	guest.Name = a.p.Name
 	o := offer{Grant: g, Guest: guest}
-	if a.p.Kind == "compose" && phase != "relinquished" {
+	if phase == "relinquished" {
+		return s.finishMove(ctx, o, progress)
+	}
+	if a.p.Kind == "compose" {
 		if e := a.run("layout", g, &o.Layout); e != nil {
 			return e
 		}
@@ -287,19 +265,17 @@ func (s *Service) move(ctx context.Context, workload, dest, txn string, progress
 			return e
 		}
 	}
-	if phase != "relinquished" {
-		if e := progress(25, "denying source starts and quarantining workload"); e != nil {
-			return e
-		}
-		s.runtimeMu.Lock()
-		e = ledger.Fence(g, a)
-		s.runtimeMu.Unlock()
-		if e != nil {
-			return e
-		}
-		if e := a.run("export", g, nil); e != nil {
-			return e
-		}
+	if e := progress(25, "denying source starts and quarantining workload"); e != nil {
+		return e
+	}
+	s.runtimeMu.Lock()
+	e = ledger.Fence(g, a)
+	s.runtimeMu.Unlock()
+	if e != nil {
+		return e
+	}
+	if e := a.run("export", g, nil); e != nil {
+		return e
 	}
 	f, e := os.Open(filepath.Join(a.dir.Path(), stageKey(g)+".archive"))
 	if e != nil {
@@ -317,30 +293,76 @@ func (s *Service) move(ctx context.Context, workload, dest, txn string, progress
 	}
 	g.Digest = o.Manifest.SHA256
 	o.Grant = g
-	if phase != "relinquished" {
-		if e := progress(50, "transferring and verifying offline data"); e != nil {
-			return e
-		}
-		if e := s.rpc(ctx, dest, "prepare", o, &ok); e != nil {
-			return e
-		}
-		if !ok {
-			return errors.New("destination did not confirm preparation")
-		}
-		if _, e := ledger.Relinquish(dest, g); e != nil {
-			return e
-		}
+	if e := progress(50, "transferring and verifying offline data"); e != nil {
+		return e
 	}
+	if e := s.rpc(ctx, dest, "prepare", o, &ok); e != nil {
+		return e
+	}
+	if !ok {
+		return errors.New("destination did not confirm preparation")
+	}
+	if _, e := ledger.Relinquish(dest, g); e != nil {
+		return e
+	}
+	return s.finishMove(ctx, o, progress)
+}
+
+// Persist a complete intent before fencing. A crash may leave a temporary
+// file, but the visible intent is either absent or complete. Link refuses to
+// replace a task that was already bound to a different ownership epoch.
+func recordMoveIntent(dir, txn string, g migration.Grant) error {
+	intent := filepath.Join(dir, txn+".intent")
+	verify := func() error {
+		raw, err := os.ReadFile(intent)
+		if err != nil {
+			return err
+		}
+		var saved migration.Grant
+		if json.Unmarshal(raw, &saved) != nil || stageKey(saved) != stageKey(g) {
+			return errors.New("migration intent is incomplete or belongs to another ownership epoch")
+		}
+		return syncDir(dir)
+	}
+	if err := verify(); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	temp, err := os.CreateTemp(dir, ".intent-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	err = json.NewEncoder(temp).Encode(g)
+	if err == nil {
+		err = temp.Sync()
+	}
+	closeErr := temp.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if err := os.Link(temp.Name(), intent); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	return verify()
+}
+
+// Once the source has relinquished, the destination already holds the verified
+// data. Recover using the durable grant even if the source archive is unavailable.
+func (s *Service) finishMove(ctx context.Context, o offer, progress func(int, string) error) error {
+	var ok bool
 	if e := progress(85, "source relinquished; delivering durable grant"); e != nil {
 		return e
 	}
-	if e := s.rpc(ctx, dest, "commit", o, &ok); e != nil {
+	if e := s.rpc(ctx, o.Grant.Destination, "commit", o, &ok); e != nil {
 		return e
 	}
 	if !ok {
 		return errors.New("destination activation unconfirmed")
 	}
-	return nil
+	return s.ledger().ConfirmActivation(o.Grant)
 }
 func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request) {
 	if !s.Write.Authorized(r.Context()) {
@@ -348,6 +370,16 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/v1/control/")
+	if r.Method == "POST" && path == "verify-activation" {
+		var grant migration.Grant
+		if err := decode(http.MaxBytesReader(w, r.Body, 4096), &grant); err != nil {
+			write(w, nil, err)
+			return
+		}
+		err := s.verifyActivation(r.Context(), actor, grant)
+		write(w, err == nil, err)
+		return
+	}
 	if r.Method == "POST" && path == "placement-proof" {
 		s.placementProof(w, r, actor)
 		return
@@ -387,7 +419,7 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 	a.offer = o
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
-	phase, _, prior, e := s.ledger().Status(g.Workload)
+	phase, epoch, prior, e := s.ledger().Status(g.Workload)
 	if e != nil {
 		write(w, nil, e)
 		return
@@ -412,10 +444,15 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 				return
 			}
 			result := migration.Evaluate(migration.Request{SourceID: actor, SourceMOS: mos.SupportedVersion, Guest: o.Guest, Target: target, Name: a.p.Name, MAC: a.p.Guest.MAC})
-			if o.Guest.Kind != a.p.Kind || o.Guest.Expanded > a.p.Guest.Expanded || o.Guest.Archive > a.p.Guest.Archive || !result.Eligible {
+			switch {
+			case o.Guest.Kind != a.p.Kind:
+				e = errors.New("destination profile has a different workload kind")
+			case o.Guest.Expanded > a.p.Guest.Expanded || o.Guest.Archive > a.p.Guest.Archive:
+				e = fmt.Errorf("increase destination migration storage limits to at least %d MiB archive and %d MiB expanded", ceilingMiB(o.Guest.Archive), ceilingMiB(o.Guest.Expanded))
+			case !result.Eligible:
 				e = fmt.Errorf("placement refused: %s", strings.Join(result.Reasons, ", "))
 			}
-			if phase != "" && phase != "relinquished" {
+			if phase != "" && ((phase != "relinquished" && !migration.TransferComplete(phase)) || g.Epoch <= epoch) {
 				e = migration.ErrAuthority
 			}
 		}

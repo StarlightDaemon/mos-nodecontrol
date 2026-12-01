@@ -14,4 +14,6 @@ The 0.0.2 rough-test package contains both native adapters. Runtime prerequisite
 
 ## Graphical candidate
 
-The Windows kit uses Windows OpenSSH Client with a root login on the guest. Normal plugin operation uses an authenticated HTTPS MOS browser session. The 0.9.1 runtime on MOS and the Windows installer require operator acceptance. The WebUI accepts the current interactive administrator JWT. A real role-change and expiration check are part of the guest tests. NodeControl 0.0.2 observations established successful local LXC and Docker discovery on MOS 0.6.3-stable. For the exact migration profile supported by graphical preparation, see OPERATOR.md.
+The Windows kit uses Windows OpenSSH Client with a root login on the guest. Normal plugin operation uses an authenticated HTTPS MOS browser session. The 0.9.2 runtime on MOS and the Windows installer require operator acceptance. The WebUI accepts the current interactive administrator JWT. A real role-change and expiration check are part of the guest tests. NodeControl 0.0.2 observations established successful local LXC and Docker discovery on MOS 0.6.3-stable. For the exact migration profile supported by graphical preparation, see OPERATOR.md.
+
+Retained-data removal requires Linux openat2 with mount-crossing restrictions. A failed cleanup remains eligible for a retry. Source size estimation uses GNU du.

@@ -172,6 +172,26 @@
         <p v-if="controlError" role="alert">{{ controlError }}</p>
         <template v-if="controls">
           <p>{{ controls.maintenance ? 'Maintenance mode' : 'Accepting workloads' }} · {{ controls.unlocked ? 'MOS write access unlocked' : 'Read-only discovery' }}</p>
+          <div v-for="item in controls.profiles.filter(p=>p.destination && !p.owner)" :key="'transfer-'+item.id" class="mt-2">
+            <strong>{{ item.name }}</strong> · {{ movePhase(item.phase) }} · {{ nodeLabel(item.destination) }}
+            <v-btn v-if="!['transferred','cleaned'].includes(item.phase) && controls.unlocked && !httpsLink" :disabled="busy || !destinations.includes(item.destination)"
+                   @click="submit({operation:'move',workload:item.id,destination:item.destination},item.name,true)">Reconcile move</v-btn>
+            <v-btn v-if="item.phase==='transferred' && selected==='local' && controls.unlocked && !httpsLink"
+                   :disabled="busy || !destinations.includes(item.destination)"
+                   @click="submit({operation:'remove-retained',workload:item.id,transaction:item.transaction},item.name)">Remove retained source data</v-btn>
+          </div>
+          <details v-if="selected==='local' && controls.unlocked && !httpsLink && controls.profiles.length" class="mt-2">
+            <summary>Migration storage limits</summary>
+            <p>Increase this node’s limits for a prepared workload. A move uses the limits approved on both nodes.</p>
+            <label>Workload <select :value="limitProfile" @change="chooseLimits($event.target.value)">
+              <option value="">Select workload</option><option v-for="p in controls.profiles" :key="p.id" :value="p.id">{{ p.name }} ({{ p.kind }})</option>
+            </select></label>
+            <template v-if="limitRecord">
+              <label>Archive limit (MiB) <input v-model.number="newArchive" type="number" :min="limitRecord.archive_mib"/></label>
+              <label>Expanded limit (MiB) <input v-model.number="newExpanded" type="number" :min="limitRecord.expanded_mib"/></label>
+              <v-btn :disabled="busy || !limitsIncreased" @click="submit({operation:'increase-storage',workload:limitRecord.id,archive_mib:newArchive,expanded_mib:newExpanded},limitRecord.name)">Save increased limits</v-btn>
+            </template>
+          </details>
           <template v-if="controls.unlocked">
             <template v-if="!httpsLink">
               <v-btn @click="submit({ operation: controls.maintenance ? 'maintenance-off' : 'maintenance-on' })">{{ controls.maintenance ? 'Leave maintenance' : 'Enter maintenance' }}</v-btn>
@@ -206,10 +226,6 @@
                 <div v-for="item in controls.profiles.filter(p => p.owner && (!destination || p.peers?.includes(destination)))" :key="item.id">
                   <v-btn :disabled="!destination || busy" variant="text" @click="submit({operation:'preview', workload:item.id, destination}, item.name)">Check placement</v-btn>
                   <v-btn :disabled="!destination || busy" @click="submit({operation:'move', workload:item.id, destination}, item.name)">Move {{ item.name }}</v-btn>
-                </div>
-                <div v-for="item in controls.profiles.filter(p=>p.destination && !p.owner)" :key="'recover-'+item.id">
-                  {{ item.name }} · {{ item.phase }} · {{ nodeLabel(item.destination) }}
-                  <v-btn :disabled="busy || !destinations.includes(item.destination)" @click="submit({operation:'move',workload:item.id,destination:item.destination},item.name)">Reconcile move</v-btn>
                 </div>
                 <v-btn :disabled="!destination || busy" variant="text" @click="submit({operation:'preview-evacuation', destination})">Preview evacuation</v-btn>
                 <v-btn :disabled="!destination || busy" @click="submit({operation:'evacuate', destination})">Evacuate eligible workloads</v-btn>
@@ -415,6 +431,25 @@ const actionItems = computed(() => {
   }
   return Array.from(rows.values());
 });
+const movePhase = phase => ({
+  fencing:'Securing the source', fenced:'Source fenced, awaiting destination preparation',
+  relinquished:'Ownership transferred, awaiting activation confirmation', transferred:'Activation confirmed', cleaned:'Retained source data removed after verification'
+})[phase] || phase;
+const limitProfile = ref('');
+const newArchive = ref(0);
+const newExpanded = ref(0);
+const limitRecord = computed(() => controls.value?.profiles?.find(p=>p.id===limitProfile.value));
+const chooseLimits = id => {
+  limitProfile.value = id;
+  newArchive.value = limitRecord.value?.archive_mib || 0;
+  newExpanded.value = limitRecord.value?.expanded_mib || 0;
+};
+const limitsIncreased = computed(() => {
+  const p = limitRecord.value;
+  return p && [newArchive.value,newExpanded.value].every(n=>Number.isSafeInteger(n) && n>0 && n<=2**30) &&
+    newArchive.value>=p.archive_mib && newExpanded.value>=p.expanded_mib &&
+    (newArchive.value>p.archive_mib || newExpanded.value>p.expanded_mib);
+});
 const readControls = async () => {
   const node = selected.value;
   try {
@@ -435,6 +470,7 @@ const readControls = async () => {
 };
 const selectNode = node => {
   selected.value = node;
+  chooseLimits('');
   prepareName.value=''; composeName.value=''; targetName.value=''; bindDirectory.value='';
   detail.value = null;
   controls.value = null;
@@ -447,15 +483,25 @@ const inspectTask = async id => {
   try { const result = await query('control',node,'detail',id); if (selected.value === node) detail.value = result; }
   catch(e) { detail.value = null; taskError.value = e.message; }
 };
-const submit = async (fields, label = '') => {
-  const explanation = {
+const submit = async (fields, label = '', recovery = false) => {
+  const explanation = recovery ? 'Resume the recorded transfer from its last durable step.' : {
+    'remove-retained':'Confirm only after checking the application and its data on the destination. This permanently deletes the retained source data and archive for this move.',
+    'increase-storage':`Approve archive and expanded limits of ${fields.archive_mib} MiB and ${fields.expanded_mib} MiB on this node.`,
     'prepare-compose':'MOS will redeploy the source project and stage a stopped copy on the destination.',
     'prepare-lxc':'The source will keep running with an ownership check installed.',
     move:'The source will stop while its data is copied. The destination starts after ownership transfers.',
     evacuate:'The source will enter maintenance and move eligible workloads one at a time.',
   }[fields.operation];
   const target = [label || fields.name, 'on ' + nodeLabel(currentID.value), fields.destination && 'to ' + nodeLabel(fields.destination), fields.destination_name && 'as ' + fields.destination_name].filter(Boolean).join(' ');
-  if (busy.value || !globalThis.confirm([`Confirm ${fields.operation} ${target}?`,explanation].filter(Boolean).join('\n\n'))) return;
+  if (busy.value) return;
+  const verb = recovery ? 'Resume the move of' : ({
+    'remove-retained':'Permanently remove the retained source data for',
+    'increase-storage':'Increase the migration storage limits for',
+    'prepare-lxc':'Prepare', 'prepare-compose':'Prepare', move:'Move', evacuate:'Evacuate eligible workloads',
+    'maintenance-on':'Enter maintenance', 'maintenance-off':'Leave maintenance', start:'Start', stop:'Stop',
+    restart:'Restart', cancel:'Cancel task'
+  })[fields.operation];
+  if (verb && !globalThis.confirm([`${verb} ${target}?`,explanation].filter(Boolean).join('\n\n'))) return;
   busy.value = true;
   const node = selected.value;
   try {
@@ -509,6 +555,7 @@ const downloadReport=async()=>{
     local:{name:report.value.hostname,id:report.value.node_id,status:report.value.status,pool:report.value.pool?.state,...inventory(localWorkloads.value)},
     peers:peers.value.map(p=>({id:p.peer.node_id,name:p.node?.hostname,status:p.node?.status,reachable:p.reachable,last_seen:p.last_seen,observed_at:p.node?.observed_at,...inventory(p.node?.workloads)})),
     peer_error:peersError.value || undefined,task_node:currentID.value,task_error:taskError.value || undefined,
+    migrations:(controls.value?.profiles || []).map(({id,name,kind,phase,destination,transaction})=>({id,name,kind,phase,destination,transaction})),
     tasks:tasks.value.map(({id,operation,state,progress,updated_at})=>({id,operation,state,progress,updated_at}))};
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
   const a=document.createElement('a');a.href=url;const host=(report.value.hostname || report.value.node_id || 'local').replace(/[^a-zA-Z0-9_.-]/g,'_');
