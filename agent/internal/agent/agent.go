@@ -208,6 +208,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	initDone := make(chan struct{})
 	go func() {
 		defer close(initDone)
+		if cfg.NeedsPoolSetup {
+			return
+		}
 		establishIdentity(initCtx, cfg, collector, log, opts)
 		if initCtx.Err() == nil {
 			reloadPeers()
@@ -267,6 +270,10 @@ func establishIdentity(ctx context.Context, cfg *config.Config, c *health.Collec
 	for {
 		id, created, err := tryIdentity(cfg)
 		if err == nil {
+			if err := cfg.RememberLocation(id.NodeID); err != nil {
+				c.SetIdentityError(fmt.Errorf("cannot preserve node identity location: %w", err))
+				return
+			}
 			c.SetIdentity(id)
 			log.Info("node identity ready", "node_id", id.NodeID, "fingerprint", id.Fingerprint, "created", created)
 			for _, w := range id.Warnings {
@@ -305,6 +312,13 @@ func tryIdentity(cfg *config.Config) (*identity.Identity, bool, error) {
 		if !mounted {
 			return nil, false, fmt.Errorf("waiting for %s to be mounted before using it for node state", root)
 		}
+	}
+	if cfg.ExpectedNodeID != "" {
+		id, err := identity.Existing(cfg.StateDir)
+		if err != nil || id.NodeID != cfg.ExpectedNodeID {
+			return nil, false, fmt.Errorf("%w: saved node identity missing or changed; restore its original state", errPermanent)
+		}
+		return id, false, nil
 	}
 	return identity.LoadOrCreate(cfg.StateDir)
 }

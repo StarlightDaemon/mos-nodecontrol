@@ -1,12 +1,14 @@
 package control
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -74,8 +76,10 @@ func (s *Service) addProfile(p Profile) error {
 			return nil
 		}
 	}
-	ps = append(ps, p)
-	if e = s.validateProfiles(ps); e != nil {
+	return s.saveProfiles(append(ps, p))
+}
+func (s *Service) saveProfiles(ps []Profile) error {
+	if e := s.validateProfiles(ps); e != nil {
 		return e
 	}
 	file, e := os.CreateTemp(s.Config.StateDir, ".profiles-")
@@ -97,4 +101,67 @@ func (s *Service) addProfile(p Profile) error {
 		e = syncDir(s.Config.StateDir)
 	}
 	return e
+}
+
+// The owner can select another enrolled destination without assigning a new
+// workload identity or changing its registered local paths.
+func (s *Service) placementID(kind, name, initial string) (string, error) {
+	ps, e := s.profiles()
+	if e != nil {
+		return "", e
+	}
+	for _, p := range ps {
+		if p.Kind == kind && p.Name == name {
+			if p.ID != initial && !s.ledger().MayStart(p.ID) {
+				return "", errors.New("only the current owner can prepare another destination")
+			}
+			return p.ID, nil
+		}
+	}
+	return initial, nil
+}
+func (s *Service) addPlacement(p Profile, source bool) error {
+	ps, e := s.profiles()
+	if e != nil {
+		return e
+	}
+	for i, old := range ps {
+		if old.ID != p.ID {
+			continue
+		}
+		wanted := p.Peers[0]
+		p.Peers = old.Peers
+		if !reflect.DeepEqual(p, old) {
+			return errors.New("existing profile uses different local settings or budgets")
+		}
+		if slices.Contains(old.Peers, wanted) {
+			return nil
+		}
+		if !source || !s.ledger().MayStart(p.ID) {
+			return errors.New("the local owner must approve this additional destination")
+		}
+		ps[i].Peers = append(old.Peers, wanted)
+		return s.saveProfiles(ps)
+	}
+	return s.addProfile(p)
+}
+func (s *Service) placementProof(w http.ResponseWriter, r *http.Request, peer string) {
+	var q struct{ ID, Name, Kind string }
+	if err := decode(http.MaxBytesReader(w, r.Body, 1024), &q); err != nil {
+		write(w, nil, err)
+		return
+	}
+	p, e := s.profile(q.ID, peer)
+	write(w, e == nil && s.ledger().MayStart(q.ID) && p.Kind == q.Kind && p.Name == q.Name, e)
+}
+func (s *Service) verifyOrigin(ctx context.Context, actor, workload, name, kind, fresh string) error {
+	if workload == fresh {
+		return nil
+	}
+	var ok bool
+	e := s.rpc(ctx, actor, "placement-proof", map[string]string{"id": workload, "name": name, "kind": kind}, &ok)
+	if e != nil || !ok {
+		return errors.New("source did not confirm ownership of the existing workload")
+	}
+	return nil
 }

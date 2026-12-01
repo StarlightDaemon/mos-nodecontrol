@@ -4,6 +4,7 @@ package control
 
 import (
 	"bytes"
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdh"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 )
 
 var wire = base64.RawURLEncoding
@@ -123,7 +125,13 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		write(w, nil, err)
 		return
 	}
-	if err = s.ready(); err != nil {
+	if s.Config.NeedsPoolSetup && (req.Action == "pools" || req.Action == "pool") {
+		v, e := mos.ReadRelease(s.Config.MOSReleasePath)
+		if e != nil || !mos.Compatible(v) {
+			write(w, nil, errors.New("a supported MOS release is required"))
+			return
+		}
+	} else if err = s.ready(); err != nil {
 		write(w, nil, err)
 		return
 	}
@@ -172,11 +180,27 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 	case "accept":
 		err = federation.AcceptMatching(s.Config.StateDir, req.Pin, req.Invite, time.Now())
 	case "remove":
+		peers, e := federation.Peers(s.Config.StateDir)
+		if e != nil {
+			write(w, nil, e)
+			return
+		}
+		var remote bool
+		if peer, ok := peers[req.Pin]; ok {
+			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+			_ = s.rpc(ctx, peer.NodeID, "disconnect", struct{}{}, &remote)
+			cancel()
+		}
 		err = federation.Revoke(s.Config.StateDir, req.Pin)
+		if err == nil && s.ReloadPeers != nil {
+			s.ReloadPeers()
+		}
+		write(w, map[string]bool{"local": err == nil, "remote": remote}, err)
+		return
 	default:
 		err = errors.New("unknown plugin action")
 	}
-	if err == nil && (req.Action == "accept" || req.Action == "remove") && s.ReloadPeers != nil {
+	if err == nil && req.Action == "accept" && s.ReloadPeers != nil {
 		s.ReloadPeers()
 	}
 	write(w, err == nil, err)

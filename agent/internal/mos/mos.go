@@ -62,7 +62,7 @@ func Compatible(version string) bool { return version == SupportedVersion }
 // the RAM-backed root filesystem is not a mount point, which is exactly the
 // distinction the agent needs before it writes to a pool.
 func IsMountPoint(mountInfoPath, target string) (bool, error) {
-	return matchesMount(mountInfoPath, target, "")
+	return matchesMount(mountInfoPath, target, "", "")
 }
 
 // MatchesMount checks the kernel mount ID of an open descriptor against the live mount table.
@@ -74,14 +74,18 @@ func MatchesMount(mountInfoPath, target string, f *os.File) bool {
 	for _, line := range strings.Split(string(b), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 2 && fields[0] == "mnt_id:" {
-			matched, err := matchesMount(mountInfoPath, target, fields[1])
+			matched, err := matchesMount(mountInfoPath, target, fields[1], "")
 			return err == nil && matched
 		}
 	}
 	return false
 }
 
-func matchesMount(mountInfoPath, target, id string) (bool, error) {
+func IsExt4Mount(mountInfoPath, target string) (bool, error) {
+	return matchesMount(mountInfoPath, target, "", "ext4")
+}
+
+func matchesMount(mountInfoPath, target, id, filesystem string) (bool, error) {
 	f, err := os.Open(mountInfoPath)
 	if err != nil {
 		return false, err
@@ -97,6 +101,13 @@ func matchesMount(mountInfoPath, target, id string) (bool, error) {
 			continue
 		}
 		if filepath.Clean(unescape(fields[4])) == target && (id == "" || fields[0] == id) {
+			if filesystem != "" {
+				_, suffix, found := strings.Cut(sc.Text(), " - ")
+				options := strings.Fields(suffix)
+				if !found || len(options) == 0 || options[0] != filesystem {
+					continue
+				}
+			}
 			return true, nil
 		}
 	}

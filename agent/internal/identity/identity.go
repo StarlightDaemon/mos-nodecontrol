@@ -87,6 +87,9 @@ func LoadOrCreate(dir string) (id *Identity, created bool, err error) {
 	return id, true, nil
 }
 
+// Existing loads a previously initialized identity and never creates a replacement.
+func Existing(dir string) (*Identity, error) { return load(dir) }
+
 func load(dir string) (*Identity, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, RecordFile))
 	if err != nil {

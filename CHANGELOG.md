@@ -2,6 +2,13 @@
 
 Versions are plain `X.Y.Z`. Nothing has been released yet.
 
+## 0.9.0 (private candidate for v1 acceptance)
+
+- Cluster resource tree with node hostnames, workload selection and a downloadable cluster report.
+- First-install storage selection before generating a node identity. A separate public location record preserves the selected state path across uninstall and reinstall. Missing or changed recorded identities block startup.
+- Graphical LXC preparation with optional destination rename. Graphical MOS Compose preparation validates a portable project, pins images, maps data, stages a gated destination and verifies the protected source.
+- Evacuation preview, additional destination preparation, reconciliation of interrupted moves, and bilateral disconnection when the peer is reachable.
+
 ## 0.1.0 (private integration build)
 
 - Connect an existing interactive MOS administrator login from the plugin. Select a mounted task pool and a local cluster address in the page.

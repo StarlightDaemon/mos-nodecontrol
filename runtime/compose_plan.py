@@ -1,0 +1,193 @@
+"""Build a restricted Compose deployment description for both MOS installations.
+
+Only named images, published ports, restart policies, default networking and
+declared persistent mounts cross the peer boundary. MOS paths remain local.
+"""
+import copy
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from runtime import Refusal, private_file, require, run, trusted_parent
+
+
+def check_keys(obj, keys):
+    require(isinstance(obj, dict) and set(obj).issubset(keys),
+            "stack uses a setting outside the graphical portability profile")
+
+
+def identifier(value):
+    require(isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}", value), "invalid Compose name")
+    return value
+
+
+def safe_relative(value):
+    require(isinstance(value, str) and len(value) <= 512, "invalid bind mapping")
+    path = PurePosixPath(value)
+    require(not path.is_absolute() and ".." not in path.parts and
+            all(re.fullmatch(r"[a-zA-Z0-9_.-]+", part) for part in path.parts), "invalid portable bind directory")
+    return str(path)
+
+
+def portable_target(value):
+    require(isinstance(value, str) and value.startswith("/") and value != "/" and
+            str(PurePosixPath(value)) == value and value != "/run/nodecontrol.permit", "invalid container mount target")
+    safe_relative(value[1:])
+    return value
+
+
+def project_spec(model, data, permit, name):
+    check_keys(model, {"name", "services", "networks", "volumes"})
+    networks = model.get("networks", {})
+    require(set(networks) <= {"default"} and set(networks.get("default") or {}) <= {"name"}
+            and (networks.get("default") or {}).get("name", "compose_"+name+"_default") == "compose_"+name+"_default",
+            "custom networks need separate mapping")
+    out = {"services": {}, "volumes": []}
+    for k, v in model.get("volumes", {}).items():
+        identifier(k)
+        check_keys(v or {}, {"name", "driver"})
+        require((v or {}).get("name", "compose_"+name+"_"+k) == "compose_"+name+"_"+k and
+                (v or {}).get("driver", "local") == "local", "only project-owned local named volumes are portable")
+        out["volumes"].append(k)
+    for k, original in model["services"].items():
+        svc = copy.deepcopy(original)
+        identifier(k)
+        check_keys(svc, {"image", "networks", "restart", "ports", "volumes"})
+        require(svc.pop("networks", {"default": None}) in ({"default": None}, {"default": {}}, ["default"]),
+                "service requires a custom network")
+        mounts = []
+        for v in svc.pop("volumes", []):
+            if v.get("source") == str(permit) and v.get("target") == "/run/nodecontrol.permit":
+                require(v.get("type")=="bind" and v.get("read_only") and not v.get("bind",{}).get("create_host_path"),
+                        "existing permission mount is invalid")
+                continue
+            common = {"type": v["type"], "target": portable_target(v["target"]), "read_only": v.get("read_only", False)}
+            if v["type"] == "volume":
+                check_keys(v, {"type", "source", "target", "read_only", "volume"})
+                require(not v.get("volume") and v.get("source") in out["volumes"], "unmanaged or anonymous volume")
+                common["source"] = v["source"]
+            else:
+                check_keys(v, {"type", "source", "target", "read_only", "bind"})
+                check_keys(v.get("bind") or {}, {"create_host_path"})
+                path = Path(v["source"])
+                require(path.is_relative_to(data) and path.is_dir() and path.resolve() == path,
+                        "every bind directory must be under the selected data directory")
+                common["source"] = safe_relative(str(path.relative_to(data)))
+            mounts.append(common)
+        svc["volumes"] = mounts
+        out["services"][k] = svc
+    return out
+
+
+def deployment(spec, data, permit, inspect_image):
+    check_keys(spec, {"services","volumes"})
+    volumes = spec.get("volumes")
+    require(isinstance(volumes, list) and len(volumes)<=256, "invalid volume inventory")
+    doc = {"volumes": {identifier(v): {} for v in volumes}, "services": {}}
+    services=spec.get("services")
+    require(isinstance(services,dict) and 0<len(services)<=32,"invalid Compose services")
+    persistent=False
+    for name, row in services.items():
+        identifier(name)
+        check_keys(row, {"image","restart","ports","volumes"})
+        image=row["image"]
+        require(isinstance(image,str) and len(image)<=255 and re.fullmatch(r"[a-z0-9][a-z0-9._/:-]*@sha256:[a-f0-9]{64}",image),
+                "graphical preparation requires available images pinned by registry digest")
+        inspect_image(image)
+        service={"image":image}
+        if "restart" in row:
+            require(row["restart"] in ("always","unless-stopped","no","on-failure"),"unsupported restart policy")
+            service["restart"]=row["restart"]
+        if "ports" in row:
+            require(isinstance(row["ports"],list) and len(row["ports"])<=128,"invalid port list")
+            for port in row["ports"]:
+                check_keys(port,{"mode","target","published","protocol","host_ip"})
+                require(isinstance(port.get("target"),int) and 1<=port["target"]<=65535 and
+                        str(port.get("published","")).isdigit() and 1<=int(port["published"])<=65535 and
+                        port.get("protocol","tcp") in ("tcp","udp") and port.get("mode","ingress") in ("host","ingress")
+                        and port.get("host_ip","") in ("","127.0.0.1","0.0.0.0","::1","::"),"unsupported port mapping")
+            service["ports"]=row["ports"]
+        service["volumes"]=[]
+        for mount in row["volumes"]:
+            check_keys(mount,{"type","source","target","read_only"})
+            persistent=True
+            obj={"type":mount["type"],"target":portable_target(mount["target"]),"read_only":mount["read_only"]}
+            require(isinstance(obj["read_only"],bool),"invalid bind access")
+            if obj["type"]=="volume":
+                require(mount["source"] in volumes,"unknown named volume")
+                obj["source"]=mount["source"]
+            else:
+                require(obj["type"]=="bind","unsupported mount type")
+                obj.update(source=str(data / safe_relative(mount["source"])),bind={"create_host_path":False})
+            service["volumes"].append(obj)
+        service["volumes"].append(dict(type="bind",source=str(permit),target="/run/nodecontrol.permit",
+                                       read_only=True,bind={"create_host_path":False}))
+        doc["services"][name]=service
+    require(persistent,"stack has no declared persistent data")
+    return json.dumps(doc,sort_keys=True,indent=2)+"\n"
+
+
+def plan(q):
+    name, uid=identifier(q["name"]),q["id"]
+    require(re.fullmatch(r"[a-f0-9-]{36}",uid),"invalid workload")
+    pool=Path(q["pool"])
+    require(run(["findmnt","-n","-o","FSTYPE","--mountpoint",str(pool)],capture=True)=="ext4","mounted ext4 pool required")
+    appdir=Path(q["appdata"])/("compose_"+name)
+    definition=appdir/"compose.yaml"
+    require(appdir.is_relative_to(pool) and appdir.resolve()==appdir,"Docker AppData must be on the selected pool")
+    trusted_parent(appdir)
+    permit=pool/".mos-nodecontrol"/"transfers"/(uid+".permit")
+    state=Path(q["state"])
+    data=(pool/safe_relative(q["data"])) if q.get("data") else pool/"nodecontrol-apps"/uid
+    require(data!=pool and data.resolve()==data and not any(data.is_relative_to(x) or x.is_relative_to(data)
+            for x in (appdir,state,pool/".mos-nodecontrol")), "select a dedicated application data directory")
+    ancestor = data
+    while not ancestor.parent.exists():
+        ancestor = ancestor.parent
+    trusted_parent(ancestor)
+    require(not os.path.lexists(appdir/".env"),"stacks using environment files require separate handling")
+    template=state/"templates"/(uid+".yaml")
+    if q["side"]=="source":
+        trusted_parent(definition)
+        original=private_file(definition)
+        require(len(original)<=65536 and b"$" not in original and not re.search(
+            rb"(?im)^\s*(?:include|extends|env_file|environment|secrets|configs|build)\s*:",original),
+            "variable expansion, build inputs and environment settings require separate handling")
+        import hashlib
+        require(hashlib.sha256(original).hexdigest()==q["digest"],"MOS and its working Compose file differ")
+        tool=["docker-compose"] if shutil.which("docker-compose") else ["docker","compose"]
+        model=json.loads(run([*tool,"--env-file","/dev/null","--project-directory",str(appdir),"-p","compose_"+name,
+                              "-f",str(definition),"config","--no-interpolate","--format","json"],capture=True))
+        spec=project_spec(model,data,permit,name)
+        for svc in spec["services"].values():
+            image=svc["image"]
+            require(isinstance(image,str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/@:-]{0,254}",image),"invalid source image")
+            if "@sha256:" not in image:
+                digests=json.loads(run(["docker","image","inspect","--format","{{json .RepoDigests}}",image],capture=True))
+                require(digests and len(digests)==1,"pin the image to an unambiguous registry digest in MOS")
+                svc["image"]=digests[0]
+        binds=[data/m["source"] for s in spec["services"].values() for m in s["volumes"] if m["type"]=="bind"]
+        if binds:
+            require(q.get("data") and data.is_dir() and all(
+                any(path==data or path.is_relative_to(entry) for path in binds) for entry in data.iterdir()),
+                "select a dedicated data root containing only the mapped directories")
+        else:
+            require(not q.get("data"),"leave the bind directory empty for named-volume-only projects")
+    else:
+        spec=q["spec"]
+        require(not os.path.lexists(permit) and not os.path.lexists(data),"destination permission or data already exists")
+    yaml=deployment(spec,data,permit,lambda image: run(["docker","image","inspect",image]))
+    return {"spec":spec,"yaml":yaml,"data":str(data),"definition":str(definition),"template":str(template)}
+
+
+if __name__=="__main__":
+    try:
+        print(json.dumps(plan(json.load(sys.stdin))))
+    except Refusal as exc:
+        sys.exit(str(exc))
+    except (OSError,ValueError,KeyError,TypeError):
+        sys.exit("Compose preparation failed. Verify the MOS working directory, images and data mapping.")

@@ -1,0 +1,64 @@
+# Using MOS NodeControl
+
+For the current graphical workflow, follow the [operator guide](OPERATOR.md). The instructions below describe the earlier 0.0.2 lab build and its console tools.
+
+
+The plugin displays the local node ID, public fingerprint, MOS release, uptime and pool state. Open MOS NodeControl in the MOS plugin list, or run `/usr/bin/plugins/nodecontrol-ctl status` on the node. A stopped agent returns a JSON status. Use `status --strict` to make an unreachable socket fail a script.
+
+## Pairing and discovery
+
+The following commands are implemented on the development branch. Use a disposable system for acceptance. Each participating administrator must have a local root console, a private identity directory and a supported MOS release. On boot media that cannot enforce key permissions, enrollment refuses to proceed. Check that the node clocks agree.
+
+1. Set the optional `peerListen` string in each node's plugin settings to its explicitly chosen private LAN address and port. Enclose IPv6 addresses in brackets. Every node needs a stable, directly reachable address. An omitted address keeps the listener disabled.
+2. In each node's local UI or status command, read its public fingerprint. Compare fingerprints with the other administrator using an authenticated channel. Copy the remote fingerprint to the shell variable `peer_pin`.
+3. On each node, run `nodecontrold peers invite "$peer_pin"` and give the resulting recipient-bound invitation to that peer's administrator. It expires in ten minutes.
+4. On each recipient, run `nodecontrold peers accept "$peer_pin"`, paste the incoming invitation on standard input and press Enter. The command verifies the signature, expiration, recipient and fingerprint. Each direction needs its own invitation and acceptance.
+5. The agent reads its address at startup. Apply settings changes through the normal MOS lifecycle. Accepting or revoking a peer reloads the running listener. The last revocation closes it. Open the plugin page or run `nodecontrol-ctl peers` from the installed plugin binary directory. Repeat enrollment for each additional pair.
+6. To revoke a pin locally, run `nodecontrold peers revoke "$peer_pin"`. The server rechecks trust for every request and connection. Repeat on each node holding the retired pin. `nodecontrold peers list` displays the local registry.
+
+The dashboard shows the last successful observation during an outage. That cache is in memory. A restart clears it. Read-only discovery currently reports node resources and the configured pool. The MOS adapter supplies workload inventory after local unlock. Use the node controls panel to inspect history, approve a browser session and submit operations.
+
+## Workload inventory and tasks
+
+Set the optional mosAPIBase setting to the verified local MOS API base, using a literal loopback address and the /api/v1 path. In the local administrator's bash console, supply a read-only credential in memory. Repeat after an agent restart.
+
+```bash
+read -rsp 'Local read-only MOS token: ' nc_read_token
+echo
+printf '%s\n' "$nc_read_token" | nodecontrold inventory unlock
+unset nc_read_token
+```
+
+Use `nodecontrold inventory forget` to lock future reads. The adapter accepts a JSON list or a containers envelope from GET /lxc/containers and GET /docker/containers/json?all=1 and GET /docker/mos/compose/stacks. It projects the workload name, type, state and Compose project label. An unfamiliar response shape is reported as unavailable. These contracts are fixture-tested and await confirmation on MOS.
+
+Set logPool to a real mounted pool to enable the task journal. To submit an asynchronous read-only inventory refresh, run `nodecontrold task refresh REQUEST_UUID` with a newly generated UUID. Save the returned task ID. Repeating the same request UUID returns the same task. Run `nodecontrold task show TASK_UUID` for progress and audit events or `nodecontrold task cancel TASK_UUID` while queued. An interrupted inventory read resumes after restart. The page lists the most recent 100 local tasks.
+
+The SQLite journal resides under .mos-nodecontrol/tasks on the selected pool. Task access becomes unavailable when that mount disappears. No MOS write token is needed for these operations.
+
+## Offline placement checks
+
+The local helper accepts proposed placement facts as JSON on standard input. Run `nodecontrold preflight` for one move. It returns an eligibility boolean and the reasons for rejection. The caller must refresh these facts, reserve resources and establish execution authority before any actual move. For example, a request with the following shape can be piped from a file.
+
+```json
+{
+  "source_id":"00000000-0000-4000-8000-000000000001",
+  "source_mos":"0.6.3-stable",
+  "destination_name":"example",
+  "workload":{
+    "id":"00000000-0000-4000-8000-000000000003","kind":"lxc","name":"example",
+    "architecture":"amd64","required_cpu":[],"memory_bytes":268435456,
+    "archive_bytes":1048576,"expanded_bytes":4194304,"network":"guest",
+    "mac":"02:00:00:00:00:01","privileged":true,"backing":"directory","features":[]
+  },
+  "destination":{
+    "id":"00000000-0000-4000-8000-000000000002","mos":"0.6.3-stable",
+    "architecture":"amd64","cpu":[],"pool":"tank","filesystem":"ext4","mounted":true,
+    "available_memory_bytes":536870912,"available_pool_bytes":10485760,
+    "accepting_workloads":true,"workload_names":[],"macs":[],"networks":["guest"]
+  }
+}
+```
+
+For an evacuation preview, run `nodecontrold evacuation-plan`. Supply source_id, source_mos, a workloads array and a destinations array using the same records. The planner tries destinations in the order supplied, reserves space, memory, names and MACs in the proposed plan and marks subsequent moves skipped after the first blocked guest.
+
+Run `nodecontrold verify-archive LENGTH SHA256 FILE` to check an already prepared artifact against its manifest. Successful verification exits zero. For an executable placement check and offline cutover, follow the [workload migration guide](ROUGH-TEST.md).

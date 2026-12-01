@@ -26,6 +26,9 @@ import (
 )
 
 type Command struct {
+	RequestedBy string `json:"requested_by,omitempty"`
+	TargetName  string `json:"destination_name,omitempty"`
+	DataRoot    string `json:"bind_directory,omitempty"`
 	Memory      uint64 `json:"memory_mib,omitempty"`
 	Archive     uint64 `json:"archive_mib,omitempty"`
 	Expanded    uint64 `json:"expanded_mib,omitempty"`
@@ -159,6 +162,28 @@ func (s *Service) Peer(actor string, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/v1/control/disconnect":
+		if r.Method != "POST" {
+			http.Error(w, "POST required", 405)
+			return
+		}
+		peers, err := federation.Peers(s.Config.StateDir)
+		if err != nil {
+			write(w, nil, err)
+			return
+		}
+		for pin, peer := range peers {
+			if peer.NodeID == actor {
+				err = federation.Revoke(s.Config.StateDir, pin)
+				write(w, err == nil, err)
+				if err == nil && s.ReloadPeers != nil {
+					_ = http.NewResponseController(w).Flush()
+					s.ReloadPeers()
+				}
+				return
+			}
+		}
+		http.Error(w, "unknown peer", 403)
 	case "/v1/control/command":
 		s.command(actor, false, w, r)
 	default:
@@ -177,6 +202,12 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 	}
 	if err := s.ready(); err != nil {
 		write(w, nil, err)
+		return
+	}
+	if local {
+		q.RequestedBy = actor
+	} else if len(q.RequestedBy) > 180 || strings.ContainsAny(q.RequestedBy, "\r\n\t") {
+		write(w, nil, errors.New("invalid requesting identity"))
 		return
 	}
 	if q.Node == "local" && local {
@@ -211,14 +242,26 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			err = e
 		}
 		type row struct {
-			ID    string `json:"id"`
-			Kind  string `json:"kind"`
-			Name  string `json:"name"`
-			Owner bool   `json:"owner"`
+			ID          string   `json:"id"`
+			Kind        string   `json:"kind"`
+			Name        string   `json:"name"`
+			Owner       bool     `json:"owner"`
+			Phase       string   `json:"phase"`
+			Destination string   `json:"destination,omitempty"`
+			Peers       []string `json:"peers"`
 		}
 		rows := []row{}
 		for _, p := range profiles {
-			rows = append(rows, row{p.ID, p.Kind, p.Name, s.ledger().MayStart(p.ID)})
+			phase, grant, e := s.ledger().Observation(p.ID)
+			if e != nil {
+				err = e
+				break
+			}
+			dest := ""
+			if grant.Source == s.NodeID() {
+				dest = grant.Destination
+			}
+			rows = append(rows, row{p.ID, p.Kind, p.Name, s.ledger().MayStart(p.ID), phase, dest, p.Peers})
 		}
 		write(w, map[string]any{"maintenance": on, "unlocked": s.Write.Available(), "profiles": rows}, err)
 		return
@@ -250,13 +293,13 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			return
 		}
 	case "maintenance-on", "maintenance-off":
-	case "prepare-lxc":
+	case "prepare-compose", "prepare-lxc":
 		if !inventory.ValidAction("lxc", q.Name, "start") || !id(q.Destination) || q.Destination == q.Node {
 			write(w, nil, errors.New("invalid LXC placement"))
 			return
 		}
-	case "move", "preview", "evacuate":
-		if !id(q.Destination) || q.Destination == q.Node || q.Operation != "evacuate" && !id(q.Workload) {
+	case "move", "preview", "evacuate", "preview-evacuation":
+		if !id(q.Destination) || q.Destination == q.Node || q.Operation != "evacuate" && q.Operation != "preview-evacuation" && !id(q.Workload) {
 			write(w, nil, errors.New("invalid migration destination or workload"))
 			return
 		}
@@ -291,19 +334,29 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 			return errors.New("requesting peer revoked")
 		}
 	}
+	if id(t.Actor) && q.RequestedBy != "" {
+		if err := progress(10, fmt.Sprintf("Requested by %s on enrolled node %s", q.RequestedBy, t.Actor)); err != nil {
+			return err
+		}
+	}
 	switch q.Operation {
+	case "prepare-compose":
+		return s.prepareCompose(ctx, q, progress)
 	case "prepare-lxc":
 		return s.prepareLXC(ctx, q, progress)
 	case "preview":
 		return s.preview(ctx, q, t.ID, progress)
 	case "move":
 		return s.move(ctx, q.Workload, q.Destination, t.ID, progress)
-	case "evacuate":
-		s.runtimeMu.Lock()
-		err := s.setMaintenance(true)
-		s.runtimeMu.Unlock()
-		if err != nil {
-			return err
+	case "evacuate", "preview-evacuation":
+		execute := q.Operation == "evacuate"
+		if execute {
+			s.runtimeMu.Lock()
+			err := s.setMaintenance(true)
+			s.runtimeMu.Unlock()
+			if err != nil {
+				return err
+			}
 		}
 		profiles, err := s.profiles()
 		if err != nil {
@@ -330,6 +383,12 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 			}
 		}
 		for _, p := range profiles {
+			if !slices.Contains(p.Peers, q.Destination) {
+				if err := progress(15, p.Name+" skipped (destination has no approved mapping)"); err != nil {
+					return err
+				}
+				continue
+			}
 			phase, _, grant, statusErr := s.ledger().Status(p.ID)
 			if statusErr != nil {
 				return statusErr
@@ -341,6 +400,15 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 				continue
 			}
 			txn := uuid.NewSHA1(uuid.MustParse(t.ID), []byte(p.ID)).String()
+			if !execute {
+				candidate := Command{Node: q.Node, Operation: "preview", Workload: p.ID, Destination: q.Destination}
+				if err := s.preview(ctx, candidate, txn, func(_ int, msg string) error { return progress(50, msg) }); err != nil {
+					if auditErr := progress(50, p.Name+" blocked: "+err.Error()); auditErr != nil {
+						return auditErr
+					}
+				}
+				continue
+			}
 			if err := s.move(ctx, p.ID, q.Destination, txn, progress); err != nil {
 				return fmt.Errorf("%s: %w; remaining workloads deferred", p.Name, err)
 			}

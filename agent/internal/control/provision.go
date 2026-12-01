@@ -18,12 +18,13 @@ import (
 )
 
 type lxcPlacement struct {
-	ID       string            `json:"id"`
-	Name     string            `json:"name"`
-	Memory   uint64            `json:"memory_mib"`
-	Archive  uint64            `json:"archive_mib"`
-	Expanded uint64            `json:"expanded_mib"`
-	Fields   map[string]string `json:"fields"`
+	SourceName string            `json:"source_name"`
+	ID         string            `json:"id"`
+	Name       string            `json:"name"`
+	Memory     uint64            `json:"memory_mib"`
+	Archive    uint64            `json:"archive_mib"`
+	Expanded   uint64            `json:"expanded_mib"`
+	Fields     map[string]string `json:"fields"`
 }
 
 func (p lxcPlacement) valid() bool {
@@ -73,19 +74,31 @@ func (s *Service) localPlacement(ctx context.Context, side, peer string, p lxcPl
 	p.Fields = spec.Fields
 	g := migration.Guest{ID: p.ID, Kind: "lxc", Name: p.Name, Architecture: runtime.GOARCH, Backing: "directory", Privileged: true, Memory: p.Memory << 20, Archive: p.Archive << 20, Expanded: p.Expanded << 20, RequiredCPU: []string{}, Features: []string{}, Network: p.Fields["lxc.net.0.link"], MAC: p.Fields["lxc.net.0.hwaddr"]}
 	profile := Profile{ID: p.ID, Kind: "lxc", Name: p.Name, Peers: []string{peer}, Definition: spec.Definition, Data: spec.Data, Template: spec.Template, Guest: g}
-	return p, s.addProfile(profile)
+	return p, s.addPlacement(profile, side == "source")
 }
 func (s *Service) prepareLXC(ctx context.Context, q Command, progress func(int, string) error) error {
 	if _, _, err := s.client(q.Destination); err != nil {
 		return err
 	}
 	p := lxcPlacement{ID: sourceWorkload(s.NodeID(), q.Name), Name: q.Name, Memory: q.Memory, Archive: q.Archive, Expanded: q.Expanded}
-	p, err := s.localPlacement(ctx, "source", q.Destination, p)
+	if q.TargetName != "" && !inventory.ValidAction("lxc", q.TargetName, "start") {
+		return errors.New("invalid destination name")
+	}
+	uid, err := s.placementID("lxc", q.Name, p.ID)
+	if err != nil {
+		return err
+	}
+	p.ID = uid
+	p.SourceName = q.Name
+	p, err = s.localPlacement(ctx, "source", q.Destination, p)
 	if err != nil {
 		return err
 	}
 	if err = progress(30, "Source mapping checked. Verifying destination storage and bridge."); err != nil {
 		return err
+	}
+	if q.TargetName != "" {
+		p.Name = q.TargetName
 	}
 	var accepted bool
 	if err = s.rpc(ctx, q.Destination, "placement", p, &accepted); err != nil {
@@ -113,8 +126,12 @@ func (s *Service) prepareLXC(ctx context.Context, q Command, progress func(int, 
 }
 func (s *Service) receivePlacement(actor string, w http.ResponseWriter, r *http.Request) {
 	var p lxcPlacement
-	if err := decode(http.MaxBytesReader(w, r.Body, 8192), &p); err != nil || !p.valid() || p.ID != sourceWorkload(actor, p.Name) {
+	if err := decode(http.MaxBytesReader(w, r.Body, 8192), &p); err != nil || !p.valid() || !inventory.ValidAction("lxc", p.SourceName, "start") {
 		write(w, nil, errors.New("invalid source placement"))
+		return
+	}
+	if e := s.verifyOrigin(r.Context(), actor, p.ID, p.SourceName, "lxc", sourceWorkload(actor, p.SourceName)); e != nil {
+		write(w, nil, e)
 		return
 	}
 	on, err := s.maintenance()

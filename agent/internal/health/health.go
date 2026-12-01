@@ -3,6 +3,7 @@
 package health
 
 import (
+	"os"
 	"sync"
 	"time"
 
@@ -41,6 +42,8 @@ type LogStatus struct {
 
 // Report is the JSON document served at GET /health.
 type Report struct {
+	NeedsPoolSetup       bool           `json:"needs_pool_setup,omitempty"`
+	Hostname             string         `json:"hostname,omitempty"`
 	Resources            mos.Resources  `json:"resources"`
 	ObservedAt           string         `json:"observed_at"`
 	Status               string         `json:"status"`
@@ -127,7 +130,8 @@ func (c *Collector) Report() Report {
 	c.mu.RUnlock()
 
 	now := c.now()
-	r := Report{
+	hostname, _ := os.Hostname()
+	r := Report{Hostname: hostname, NeedsPoolSetup: c.cfg.NeedsPoolSetup,
 		Resources:     mos.ReadResources(),
 		ObservedAt:    now.UTC().Format(time.RFC3339),
 		PluginVersion: version.Version,

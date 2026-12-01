@@ -73,6 +73,9 @@ type Settings struct {
 
 // Config is the resolved configuration.
 type Config struct {
+	NeedsPoolSetup bool
+	ExpectedNodeID string
+	locationPath   string
 	NotifyTasks    bool
 	MOSAPIBase     string
 	PeerListen     string
@@ -137,6 +140,12 @@ func Load(getenv func(string) string) (*Config, error) {
 		return nil, fmt.Errorf("settings file %s: %w", c.SettingsPath, err)
 	}
 
+	if c.SettingsPath == DefaultSettingsPath {
+		c.locationPath = recoveryPath
+		if err := c.restoreLocation(c.locationPath); err != nil {
+			return nil, err
+		}
+	}
 	override := func(dst *string, env string) {
 		if v := getenv(env); v != "" {
 			*dst = v
@@ -152,6 +161,14 @@ func Load(getenv func(string) string) (*Config, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
+	if c.locationPath != "" && c.StateDir == DefaultStateDir && c.LogPool == "" && c.ExpectedNodeID == "" {
+		_, e := os.Lstat(filepath.Join(c.StateDir, "identity.json"))
+		if errors.Is(e, os.ErrNotExist) {
+			_, keyErr := os.Lstat(filepath.Join(c.StateDir, "node.key"))
+			c.NeedsPoolSetup = errors.Is(keyErr, os.ErrNotExist)
+		}
+	}
+
 	return c, nil
 }
 

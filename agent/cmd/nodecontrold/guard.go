@@ -31,7 +31,7 @@ func mayStart(args []string) error {
 		}
 	}
 	id, _, err := identity.Signer(cfg.StateDir)
-	if err != nil {
+	if err != nil || cfg.ExpectedNodeID != "" && id.NodeID != cfg.ExpectedNodeID {
 		return migration.ErrAuthority
 	}
 	ledger := migration.Ledger{Dir: filepath.Join(cfg.StateDir, "authority"), Node: id.NodeID}

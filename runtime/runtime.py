@@ -362,7 +362,17 @@ class Runtime:
                 "nested or independently mounted data refused")
         data = private_file(self.definition)
         if self.lxc:
-            self.lxc_config(data)
+            def settings(raw):
+                parsed = {}
+                for line in self.lxc_config(raw).splitlines():
+                    if not line.strip() or line.lstrip().startswith("#"):
+                        continue
+                    key, _, value = line.partition("=")
+                    key = key.strip()
+                    if key not in ("lxc.rootfs.path", "lxc.uts.name", "lxc.hook.pre-start"):
+                        parsed.setdefault(key, []).append(value.strip())
+                return parsed
+            require(settings(data) == settings(self.template_bytes), "source configuration changed since preparation")
         else:
             require(data == self.template_bytes, "MOS working and approved Compose definitions differ")
             self.compose_check(self.definition, True)

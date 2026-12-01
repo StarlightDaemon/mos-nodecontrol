@@ -19,6 +19,7 @@ import (
 // Node exposes an allowlist of public inventory fields to a mutually enrolled
 // peer. Local paths, detailed errors, log settings and credentials stay local.
 type Node struct {
+	Hostname      string             `json:"hostname,omitempty"`
 	Workloads     inventory.Snapshot `json:"workloads"`
 	NodeID        string             `json:"node_id"`
 	Status        string             `json:"status"`
@@ -53,7 +54,7 @@ func (o *Overview) local(ctx context.Context) (Node, bool) {
 	if r.NodeID == nil {
 		return Node{}, false
 	}
-	return Node{o.Inventory.Read(ctx), *r.NodeID, r.Status, r.PluginVersion, r.MOSVersion, r.ObservedAt, r.Resources, r.Pool.Name, r.Pool.Space}, true
+	return Node{r.Hostname, o.Inventory.Read(ctx), *r.NodeID, r.Status, r.PluginVersion, r.MOSVersion, r.ObservedAt, r.Resources, r.Pool.Name, r.Pool.Space}, true
 }
 
 func (o *Overview) PeerHandler() http.Handler {

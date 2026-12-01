@@ -28,7 +28,7 @@ export function pairing({admin, identity, status, review, changed, host = window
   function start(address) {
     if (!host.crypto?.subtle) throw new Error('Open MOS over HTTPS on both nodes.');
     const url = new URL(address.includes('://') ? address : 'https://' + address);
-    if (url.protocol !== 'https:' || url.origin === host.location.origin || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('Enter the HTTPS address of a different MOS node.');
+    if (url.protocol !== 'https:' || url.origin === host.location.origin || url.username || url.password || !['/','/plugins',host.location.pathname].includes(url.pathname)) throw new Error('Enter the HTTPS address of a different MOS node.');
     stop();
     const win = host.open(url.origin + host.location.pathname + host.location.search + host.location.hash,'_blank');
     if (!win) throw new Error('Allow the peer sign-in window in your browser.');

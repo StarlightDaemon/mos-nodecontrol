@@ -29,23 +29,50 @@ for dir in "$target"/*; do
     echo 'A newer version is already staged.'; exit 1
   fi
 done
+previous=
+for dir in "$target"/*; do
+  tag=${dir##*/}
+  [[ -d $dir && $tag =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+  if [[ -z $previous ]] || dpkg --compare-versions "$tag" gt "$previous"; then previous=$tag; fi
+done
 if [[ -e $target/$version ]]; then
   cmp -s "$src/$version/$deb" "$target/$version/$deb" || { echo 'A different build already uses this version.'; exit 1; }
-else
+fi
+if [[ ! -e $target/settings.json ]]; then install -m 0644 "$src/settings.json" "$target/settings.json"; fi
+
+# Keep the previously bootable directory selected until the new runtime answers.
+rollback() {
+  if [[ -n $previous && $previous != "$version" ]]; then
+    local old="$target/$previous" package="mos-nodecontrol_${previous}_amd64.deb"
+    if (cd "$old" && md5sum -c "$package.md5") && dpkg -i "$old/$package" && bash -c '. "$1"; plugin_update' bash "$old/functions"; then
+      echo "Restored the previous installed package ($previous)."
+    else
+      echo 'Restoring the previous package failed. Its staged files and node state remain available.'
+    fi
+  fi
+}
+if ! dpkg -i "$src/$version/$deb" || ! bash -c '. "$1"; plugin_update' bash "$src/$version/functions"; then
+  rollback
+  exit 1
+fi
+ready=0
+for ((i=0;i<20;i++)); do
+  if /usr/bin/plugins/nodecontrol-ctl status --strict 2>/dev/null | jq -e --arg v "$version" '.plugin_version==$v and (.node_id!=null or .needs_pool_setup==true)' >/dev/null; then
+    ready=1; break
+  fi
+  sleep 1
+done
+if [[ $ready != 1 ]]; then
+  echo 'The new agent did not report its identity or first-run setup. Check that its storage pool is mounted.'
+  rollback
+  exit 1
+fi
+if [[ ! -e $target/$version ]]; then
   pending=$(mktemp -d "$target/.install.XXXXXX")
   cp -a "$src/$version/." "$pending/"
   mv -T "$pending" "$target/$version"
 fi
-if [[ ! -e $target/settings.json ]]; then install -m 0644 "$src/settings.json" "$target/settings.json"; fi
 install -m 0644 "$src/template.json" "$target/.template.new"
 mv -T "$target/.template.new" "$target/template.json"
 sync -f "$target"
-dpkg -i "$target/$version/$deb"
-bash -c '. "$1"; plugin_update' bash "$target/$version/functions"
-for ((i=0;i<20;i++)); do
-  if /usr/bin/plugins/nodecontrol-ctl status --strict 2>/dev/null | jq -e --arg v "$version" '.plugin_version==$v and .node_id!=null' >/dev/null; then
-    echo "MOS NodeControl $version is running. Existing node identity and settings are preserved."; exit 0
-  fi
-  sleep 1
-done
-echo 'Package installed. The agent did not report its identity in time. Check the configured pool in MOS.'; exit 1
+echo "MOS NodeControl $version is running and staged for boot. Open the plugin to complete setup."

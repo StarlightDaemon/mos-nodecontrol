@@ -339,6 +339,14 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/v1/control/")
+	if r.Method == "POST" && path == "placement-proof" {
+		s.placementProof(w, r, actor)
+		return
+	}
+	if r.Method == "POST" && path == "compose-placement" {
+		s.receiveCompose(actor, w, r)
+		return
+	}
 	if r.Method == "POST" && path == "placement" {
 		s.receivePlacement(actor, w, r)
 		return

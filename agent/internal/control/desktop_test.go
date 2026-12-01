@@ -8,9 +8,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -121,6 +125,7 @@ func TestMOSBrowserEnrollment(t *testing.T) {
 			t.Fatal(r.Body.String())
 		}
 	}
+	a.s.clientFor = func(string) (*http.Client, string, error) { return nil, "", errors.New("fixture peer offline") }
 	r, _ := invoke(a, desktopRequest{Action: "remove", Pin: b.id.Fingerprint})
 	if r.Code != 200 {
 		t.Fatal(r.Body.String())
@@ -129,5 +134,39 @@ func TestMOSBrowserEnrollment(t *testing.T) {
 	must(t, e)
 	if len(peers) != 0 {
 		t.Fatal("revoke failed")
+	}
+}
+
+func TestFirstPoolBeforeNodeIdentity(t *testing.T) {
+	n := newPeer(t, 9)
+	cfg := *n.s.Config
+	setup := Service{Config: &cfg}
+	setup.Config.NeedsPoolSetup = true
+	setup.Config.SettingsPath = filepath.Join(n.s.Config.StateDir, "settings.json")
+	testutil.WriteFile(t, setup.Config.SettingsPath, `{"logPool":"","notifyTasks":true}`)
+	expected := n.s.Config.PoolMountPath()
+	setup.Config.LogPool = ""
+	list, e := setup.setupPools()
+	must(t, e)
+	if len(list) != 1 || list[0] != "pool" {
+		t.Fatal(list)
+	}
+	if e = setup.firstPool("missing"); e == nil {
+		t.Fatal("accepted an unmounted pool")
+	}
+	must(t, setup.firstPool("pool"))
+	raw, e := os.ReadFile(setup.Config.SettingsPath)
+	must(t, e)
+	var result struct {
+		StateDir, LogPool string
+		NotifyTasks       bool
+	}
+	must(t, json.Unmarshal(raw, &result))
+	if result.StateDir != filepath.Join(expected, ".mos-nodecontrol", "identity") || result.LogPool != "pool" || !result.NotifyTasks {
+		t.Fatal(result)
+	}
+	must(t, os.WriteFile(filepath.Join(result.StateDir, "existing"), []byte("marker"), 0600))
+	if setup.firstPool("pool") == nil {
+		t.Fatal("accepted a pool with existing identity data")
 	}
 }

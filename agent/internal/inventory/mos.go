@@ -352,10 +352,11 @@ func (a *Adapter) VerifyAdministrator(ctx context.Context, token string) (string
 	}
 	body, err := base64.RawURLEncoding.DecodeString(parts[1])
 	var claims struct {
-		Role    string
-		ID      json.RawMessage
-		Purpose string
-		Exp     int64
+		Role     string
+		Username string
+		ID       json.RawMessage
+		Purpose  string
+		Exp      int64
 	}
 	if err != nil || json.Unmarshal(body, &claims) != nil || claims.Role != "admin" || claims.Purpose != "" || len(claims.ID) == 0 || string(claims.ID) == "null" || claims.Exp <= time.Now().Unix() {
 		return "", denied
@@ -363,5 +364,9 @@ func (a *Adapter) VerifyAdministrator(ctx context.Context, token string) (string
 	if _, err = a.fetch(ctx, token, "lxc"); err != nil {
 		return "", denied
 	}
-	return fmt.Sprintf("mos-admin-%x", sha256.Sum256(claims.ID)), nil
+	if workloadName.MatchString(claims.Username) {
+		return "mos-admin/" + claims.Username, nil
+	}
+	digest := sha256.Sum256(claims.ID)
+	return fmt.Sprintf("mos-admin-%x", digest[:8]), nil
 }

@@ -35,7 +35,7 @@ check "native adapter installed" has '\./usr/lib/mos-nodecontrol/runtime\.py$'
 check "page entry point present" has '\./var/www/mos-plugins/nodecontrol/remoteEntry\.js$'
 check "page manifest.json present" has '\./var/www/mos-plugins/nodecontrol/manifest\.json$'
 check "functions copy present" has '\./var/www/mos-plugins/nodecontrol/functions$'
-only_expected=$(awk '{print $NF}' <<<"$contents" | grep -vE '^\./(usr(/bin(/plugins(/nodecontrol-ctl)?|/nodecontrold)?|/lib(/mos-nodecontrol(/(runtime|provision)\.py)?)?)?|var(/www(/mos-plugins(/nodecontrol(/.*)?)?)?)?)?/?$' || true)
+only_expected=$(awk '{print $NF}' <<<"$contents" | grep -vE '^\./(usr(/bin(/plugins(/nodecontrol-ctl)?|/nodecontrold)?|/lib(/mos-nodecontrol(/(runtime|provision|compose_plan)\.py)?)?)?|var(/www(/mos-plugins(/nodecontrol(/.*)?)?)?)?)?/?$' || true)
 check "only expected binaries, runtime helper and web assets" test -z "$only_expected"
 check "nothing is installed into /boot or /etc" bash -c '! grep -qE " \./(boot|etc)/" <<<"$1"' _ "$contents"
 scripts=$(dpkg-deb --ctrl-tarfile "$DEB" | tar -t | sed 's|^\./||' | grep -vE '^(control|)$' | sort | tr '\n' ' ')

@@ -275,3 +275,23 @@ func (l Ledger) Status(id string) (string, uint64, Grant, error) {
 	err := l.edit(id, func(a *authority) error { phase, epoch, grant = a.Phase, a.Epoch, a.Transfer; return nil })
 	return phase, epoch, grant, err
 }
+
+// Observation reads the last atomic ledger record for display without taking
+// the execution lock. Mutations always recheck under the lock.
+func (l Ledger) Observation(id string) (string, Grant, error) {
+	if !validID(id) || !validID(l.Node) {
+		return "", Grant{}, ErrAuthority
+	}
+	raw, e := os.ReadFile(filepath.Join(l.Dir, id+".json"))
+	if errors.Is(e, os.ErrNotExist) {
+		return "registered", Grant{}, nil
+	}
+	if e != nil {
+		return "", Grant{}, e
+	}
+	var a authority
+	if json.Unmarshal(raw, &a) != nil || a.Version != 1 || a.Node != l.Node || a.Workload != id || a.Epoch == 0 {
+		return "", Grant{}, ErrAuthority
+	}
+	return a.Phase, a.Transfer, nil
+}

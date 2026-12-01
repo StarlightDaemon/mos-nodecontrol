@@ -5,12 +5,27 @@
       <p class="text-body-2 text-medium-emphasis">{{ $t('plugin_nodecontrol.description') }}</p>
     </div>
 
-    <v-card v-if="report.node_id" class="mb-4">
+    <div class="cluster-layout">
+    <nav v-if="report.node_id" class="cluster-tree" aria-label="Cluster resources">
+      <h3>Cluster resources</h3>
+      <div v-for="node in treeNodes" :key="node.id" class="tree-node">
+        <button class="tree-row" :aria-pressed="currentID===node.id" @click="focusNode(node.id)">
+          <v-icon size="small">mdi-server</v-icon> {{ node.label }} <small v-if="!node.live">Offline</small>
+        </button>
+        <button v-for="item in node.items" :key="item.kind+'/'+item.name" class="tree-workload"
+                @click="focusWorkload(node.id,item)" :aria-label="item.kind+' '+item.name+' on '+node.label">
+          <v-icon size="small">{{ item.kind==='lxc'?'mdi-cube-outline':'mdi-docker' }}</v-icon> {{ item.name }}
+        </button>
+      </div>
+    </nav>
+    <main class="cluster-detail">
+    <v-card v-if="report.node_id || report.needs_pool_setup" class="mb-4">
       <v-card-title>Cluster</v-card-title>
       <v-card-text>
         <p v-if="httpsLink">Open the secure MOS page to connect nodes and manage workloads. <a :href="httpsLink">Open over HTTPS</a></p>
         <template v-else>
-          <v-btn :disabled="busy" @click="discover">Connect MOS session</v-btn>
+          <p v-if="report.needs_pool_setup">Choose storage for this node’s identity, tasks and migrations to finish setup.</p>
+          <v-btn :disabled="busy" @click="discover">{{ report.needs_pool_setup ? 'Choose storage' : 'Connect MOS session' }}</v-btn>
           <v-btn v-if="localWorkloads?.status==='ok' && selected==='local' && controls" :disabled="busy" @click="toggleWrite">{{ controls.unlocked ? 'Lock workload controls' : 'Enable workload controls' }}</v-btn>
           <p v-if="addressOptions.length && !activeAddress">
             <label>Local cluster address <select v-model="chosenAddress"><option v-for="ip in addressOptions" :key="ip" :value="ip">{{ ip }}</option></select></label>
@@ -21,12 +36,13 @@
             <v-btn :disabled="busy || !chosenPool" @click="savePool">Use pool</v-btn>
           </p>
           <p v-if="activeAddress">Cluster address · {{ activeAddress }}</p>
-          <label>Other MOS server <input v-model.trim="peerHost" type="text" placeholder="Hostname or address" /></label>
-          <v-btn :disabled="!peerHost || !activeAddress || busy" @click="addNode">Add node</v-btn>
+          <label v-if="report.node_id">Other MOS server <input v-model.trim="peerHost" type="text" placeholder="Hostname or address" /></label>
+          <v-btn v-if="report.node_id" :disabled="!peerHost || !activeAddress || busy" @click="addNode">Add node</v-btn>
           <p v-if="requestOrigin">Allow the administrator at <strong>{{ requestOrigin }}</strong> to connect this node and see its workloads?</p>
           <v-btn v-if="requestOrigin" :disabled="!activeAddress" @click="pair.approve()">Approve connection</v-btn>
           <v-btn v-if="requestOrigin" @click="pair.cancel()">Decline</v-btn>
         </template>
+        <v-btn v-if="report.node_id" variant="text" :disabled="loading" @click="downloadReport">Download cluster report</v-btn>
         <p v-if="setupMessage" role="status">{{ setupMessage }}</p>
       </v-card-text>
     </v-card>
@@ -116,7 +132,7 @@
             <th>{{ $t('plugin_nodecontrol.last_seen') }}</th>
           </tr></thead>
           <tbody><tr v-for="row in peers" :key="row.peer.fingerprint">
-            <td>{{ row.peer.endpoint }}<br><small>{{ row.peer.node_id }}</small><v-btn v-if="!httpsLink" size="small" variant="text" @click="removeNode(row.peer)">Remove link</v-btn></td>
+            <td>{{ nodeLabel(row.peer.node_id) }}<br><small>{{ row.peer.node_id }}</small><v-btn v-if="!httpsLink" size="small" variant="text" @click="removeNode(row.peer)">Remove link</v-btn></td>
             <td>{{ row.reachable ? $t('plugin_nodecontrol.status_' + row.node.status) : $t('plugin_nodecontrol.offline') }}</td>
             <td>{{ row.node?.mos_version || dash }}</td>
             <td>{{ row.node?.resources?.logical_cpus ?? dash }}</td>
@@ -127,7 +143,7 @@
         </v-table>
       </v-card-text>
     </v-card>
-    <v-card v-if="inventories.length" class="mt-4">
+    <v-card id="nc-workloads" v-if="inventories.length" class="mt-4">
       <v-card-title>{{ $t('plugin_nodecontrol.workloads') }}</v-card-title>
       <label class="pa-4">Filter workloads <input type="search" v-model="filter" placeholder="Name, node, kind or state" /></label>
       <v-card-text>
@@ -145,12 +161,12 @@
         </div>
       </v-card-text>
     </v-card>
-    <v-card v-if="report.node_id" class="mt-4">
-      <v-card-title>Node controls</v-card-title>
+    <v-card id="nc-controls" v-if="report.node_id" class="mt-4">
+      <v-card-title>Node controls · {{ nodeLabel(currentID) }}</v-card-title>
       <v-card-text>
         <label>Node <select :value="selected" @change="selectNode($event.target.value)">
           <option value="local">This node</option>
-          <option v-for="row in peers.filter(p => p.reachable)" :key="row.peer.node_id" :value="row.peer.node_id">{{ row.peer.endpoint }}</option>
+          <option v-for="row in peers.filter(p => p.reachable)" :key="row.peer.node_id" :value="row.peer.node_id">{{ nodeLabel(row.peer.node_id) }}</option>
         </select></label>
         <p v-if="controlError" role="alert">{{ controlError }}</p>
         <template v-if="controls">
@@ -170,15 +186,31 @@
                   <summary>Prepare an LXC container for migration</summary>
                   <p>Select a container and destination. Preparation keeps it on the source and installs the ownership check used during a move.</p>
                   <label>Container <select v-model="prepareName"><option value="" disabled>Select container</option><option v-for="item in actionItems.filter(item=>item.kind==='lxc')" :key="item.name">{{ item.name }}</option></select></label>
+                  <label>Destination container name <input v-model.trim="targetName" placeholder="Keep source name" /></label>
                   <label>Required RAM (MiB) <input v-model.number="memoryMiB" type="number" min="1"/></label>
                   <label>Maximum archive (MiB) <input v-model.number="archiveMiB" type="number" min="1"/></label>
                   <label>Maximum expanded data (MiB) <input v-model.number="expandedMiB" type="number" min="1"/></label>
-                  <v-btn :disabled="busy || !destination || !prepareName || !validBudgets" @click="submit({operation:'prepare-lxc',name:prepareName,destination,memory_mib:memoryMiB,archive_mib:archiveMiB,expanded_mib:expandedMiB})">Prepare container</v-btn>
+                  <v-btn :disabled="busy || !destination || !prepareName || !validBudgets" @click="submit({operation:'prepare-lxc',name:prepareName,destination_name:targetName,destination,memory_mib:memoryMiB,archive_mib:archiveMiB,expanded_mib:expandedMiB})">Prepare container</v-btn>
                 </details>
-                <div v-for="item in controls.profiles.filter(p => p.owner)" :key="item.id">
+                <details v-if="actionItems.some(item=>item.kind==='compose')" class="mt-2">
+                  <summary>Prepare a Compose project for migration</summary>
+                  <p>Choose a running project. Its images must be available by digest on both nodes. Preparation registers a stopped destination project and redeploys the source with an ownership check. The source can be briefly unavailable.</p>
+                  <label>Project <select v-model="composeName"><option value="" disabled>Select project</option><option v-for="item in actionItems.filter(item=>item.kind==='compose')" :key="item.name">{{ item.name }}</option></select></label>
+                  <label>Bind data directory, relative to the source pool <input v-model.trim="bindDirectory" placeholder="Leave empty for named volumes only" /></label>
+                  <label>Required RAM (MiB) <input v-model.number="memoryMiB" type="number" min="1"/></label>
+                  <label>Maximum archive (MiB) <input v-model.number="archiveMiB" type="number" min="1"/></label>
+                  <label>Maximum expanded data (MiB) <input v-model.number="expandedMiB" type="number" min="1"/></label>
+                  <v-btn :disabled="busy || !destination || !composeName || !validBudgets" @click="submit({operation:'prepare-compose',name:composeName,bind_directory:bindDirectory,destination,memory_mib:memoryMiB,archive_mib:archiveMiB,expanded_mib:expandedMiB})">Prepare project</v-btn>
+                </details>
+                <div v-for="item in controls.profiles.filter(p => p.owner && (!destination || p.peers?.includes(destination)))" :key="item.id">
                   <v-btn :disabled="!destination || busy" variant="text" @click="submit({operation:'preview', workload:item.id, destination}, item.name)">Check placement</v-btn>
                   <v-btn :disabled="!destination || busy" @click="submit({operation:'move', workload:item.id, destination}, item.name)">Move {{ item.name }}</v-btn>
                 </div>
+                <div v-for="item in controls.profiles.filter(p=>p.destination && !p.owner)" :key="'recover-'+item.id">
+                  {{ item.name }} · {{ item.phase }} · {{ nodeLabel(item.destination) }}
+                  <v-btn :disabled="busy || !destinations.includes(item.destination)" @click="submit({operation:'move',workload:item.id,destination:item.destination},item.name)">Reconcile move</v-btn>
+                </div>
+                <v-btn :disabled="!destination || busy" variant="text" @click="submit({operation:'preview-evacuation', destination})">Preview evacuation</v-btn>
                 <v-btn :disabled="!destination || busy" @click="submit({operation:'evacuate', destination})">Evacuate eligible workloads</v-btn>
               </div>
             </template>
@@ -203,6 +235,8 @@
         </div>
       </v-card-text>
     </v-card>
+    </main>
+    </div>
   </div>
 </template>
 
@@ -273,7 +307,25 @@ const poolOptions=ref([]);
 const chosenPool=ref('');
 const filter = ref('');
 const httpsLink = globalThis.location?.protocol === 'http:' ? globalThis.location.href.replace(/^http:/,'https:') : '';
-const nodeLabel = id => id === report.value.node_id ? 'This node · ' + id : peers.value.find(p => p.peer.node_id === id)?.peer.endpoint || id;
+const nodeLabel = id => {
+  if (id===report.value.node_id) return report.value.hostname || globalThis.location?.hostname || id;
+  const peer=peers.value.find(p=>p.peer.node_id===id);
+  return peer?.node?.hostname || peer?.peer.endpoint || id;
+};
+const treeNodes=computed(()=>[report.value.node_id,...peers.value.map(p=>p.peer.node_id)].filter(Boolean).map(id=>({
+  id,label:nodeLabel(id),live:id===report.value.node_id || peers.value.some(p=>p.peer.node_id===id && p.reachable),
+  items:inventories.value.find(s=>s.id===id)?.data.items || []
+})));
+const focusNode=id=>{
+  selectNode(id===report.value.node_id?'local':id);
+  globalThis.document?.getElementById('nc-controls')?.scrollIntoView({block:'start'});
+};
+const focusWorkload=(id,item)=>{
+  selectNode(id===report.value.node_id?'local':id); filter.value=item.name;
+  if(item.kind==='lxc') prepareName.value=item.name;
+  if(item.kind==='compose') composeName.value=item.name;
+  globalThis.document?.getElementById('nc-workloads')?.scrollIntoView({block:'start'});
+};
 const filtered = row => row.data.items.filter(item => [row.id,nodeLabel(row.id),item.name,item.kind,item.state,item.compose].join(' ').toLowerCase().includes(filter.value.trim().toLowerCase()));
 const admin = (action, fields) => administer(query, action, fields);
 let pair;
@@ -284,6 +336,12 @@ const setup = async fn => {
   finally {busy.value = false;}
 };
 const discover = () => setup(async () => {
+  if (report.value.needs_pool_setup) {
+    poolOptions.value=await admin('pools');
+    chosenPool.value=poolOptions.value.length===1 ? poolOptions.value[0] : '';
+    setupMessage.value=poolOptions.value.length ? 'Select the pool this node should use.' : 'Mount an ext4 pool in MOS, then choose storage again.';
+    return;
+  }
   await admin('discover');
   const addresses = await admin('addresses');
   activeAddress.value = addresses.selected;
@@ -315,12 +373,15 @@ const toggleWrite = () => setup(async () => {
 });
 const addNode = () => {try {pair.start(peerHost.value);} catch(e){setupMessage.value=e.message;}};
 const removeNode = peer => setup(async () => {
-  if (!globalThis.confirm('Remove the local trust entry for '+peer.endpoint+'?')) return;
-  await admin('remove',{pin:peer.fingerprint}); await refresh(); setupMessage.value='Local peer link removed.';
+  if (!globalThis.confirm('Disconnect this node from '+peer.endpoint+'?')) return;
+  const result=await admin('remove',{pin:peer.fingerprint}); await refresh(); setupMessage.value=result.remote?'Both nodes removed this link.':'Local link removed. The peer was unreachable. Remove its remaining entry when it returns.';
 });
 const busy = ref(false);
 const destination = ref('');
 const prepareName=ref('');
+const targetName=ref('');
+const composeName=ref('');
+const bindDirectory=ref('');
 const memoryMiB=ref(512);
 const archiveMiB=ref(2048);
 const expandedMiB=ref(4096);
@@ -357,7 +418,7 @@ const readControls = async () => {
 };
 const selectNode = node => {
   selected.value = node;
-  prepareName.value='';
+  prepareName.value=''; composeName.value=''; targetName.value=''; bindDirectory.value='';
   detail.value = null;
   controls.value = null;
   tasks.value = [];
@@ -370,7 +431,14 @@ const inspectTask = async id => {
   catch(e) { detail.value = null; taskError.value = e.message; }
 };
 const submit = async (fields, label = '') => {
-  if (busy.value || !globalThis.confirm([`Confirm ${fields.operation}`,label || fields.name, 'on ' + currentID.value, fields.destination && 'to ' + fields.destination].filter(Boolean).join(' '))) return;
+  const explanation = {
+    'prepare-compose':'MOS will redeploy the source project and stage a stopped copy on the destination.',
+    'prepare-lxc':'The source will keep running with an ownership check installed.',
+    move:'The source will stop while its data is copied. The destination starts after ownership transfers.',
+    evacuate:'The source will enter maintenance and move eligible workloads one at a time.',
+  }[fields.operation];
+  const target = [label || fields.name, 'on ' + nodeLabel(currentID.value), fields.destination && 'to ' + nodeLabel(fields.destination), fields.destination_name && 'as ' + fields.destination_name].filter(Boolean).join(' ');
+  if (busy.value || !globalThis.confirm([`Confirm ${fields.operation} ${target}?`,explanation].filter(Boolean).join('\n\n'))) return;
   busy.value = true;
   const node = selected.value;
   try {
@@ -393,7 +461,7 @@ const refresh = async () => {
   loading.value = true;
   try {
     report.value = await query('status');
-    if (report.value.resources) {
+    if (report.value.resources && !report.value.needs_pool_setup) {
       const [peerRead, localRead] = await Promise.allSettled([
         query('peers'), query('workloads'),
       ]);
@@ -417,6 +485,18 @@ const refresh = async () => {
   }
 };
 
+const downloadReport=async()=>{
+  await refresh();
+  const inventory=snapshot=>({status:snapshot?.status || 'unavailable',workloads:(snapshot?.items || []).map(({kind,name,state,compose})=>({kind,name,state,compose}))});
+  const data={observed_at:new Date().toISOString(),plugin_version:report.value.plugin_version,mos_version:report.value.mos_version,
+    local:{name:report.value.hostname,id:report.value.node_id,status:report.value.status,pool:report.value.pool?.state,...inventory(localWorkloads.value)},
+    peers:peers.value.map(p=>({id:p.peer.node_id,name:p.node?.hostname,reachable:p.reachable,last_seen:p.last_seen,...inventory(p.node?.workloads)})),
+    peer_error:peersError.value || undefined,task_node:currentID.value,task_error:taskError.value || undefined,
+    tasks:tasks.value.map(({id,operation,state,progress,updated_at})=>({id,operation,state,progress,updated_at}))};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download='mos-nodecontrol-cluster-report.json';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
 onMounted(() => {
   if (globalThis.window) pair = pairing({admin,identity:()=>report.value.public_key_fingerprint,status:s=>setupMessage.value=s,review:s=>requestOrigin.value=s,changed:refresh});
   refresh();
@@ -460,4 +540,14 @@ const warnings = computed(() => report.value.warnings || []);
 <style scoped>
 input, select { border: 1px solid currentColor; border-radius: 4px; padding: .35rem .55rem; margin: .25rem; max-width: 100%; }
 label { display: inline-block; }
+.cluster-layout { display: grid; grid-template-columns: minmax(10rem, 15rem) minmax(0, 1fr); gap: 1rem; }
+.cluster-detail { min-width: 0; }
+.cluster-tree { border-inline-end: 1px solid rgba(var(--v-theme-on-surface), .18); padding-inline-end: .75rem; }
+.cluster-tree h3 { font-size: 1rem; margin: .5rem 0 1rem; }
+.tree-node { margin-bottom: .6rem; }
+.tree-row, .tree-workload { display: block; width: 100%; text-align: start; border-radius: 4px; padding: .35rem; overflow-wrap: anywhere; }
+.tree-row[aria-pressed=true] { background: rgba(var(--v-theme-primary), .16); font-weight: 600; }
+.tree-workload { padding-inline-start: 1.4rem; }
+.tree-row:focus-visible, .tree-workload:focus-visible { outline: 2px solid currentColor; }
+@media (max-width: 820px) { .cluster-layout { display: block; } .cluster-tree { border: 0; margin-bottom: 1rem; } }
 </style>

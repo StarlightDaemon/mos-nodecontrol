@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"syscall"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 )
@@ -25,9 +24,8 @@ func (s *Service) setupPools() ([]string, error) {
 		if !entry.IsDir() || !poolName.MatchString(entry.Name()) {
 			continue
 		}
-		mounted, err := mos.IsMountPoint(s.Config.MountInfoPath, path)
-		var fs syscall.Statfs_t
-		if err == nil && mounted && syscall.Statfs(path, &fs) == nil && fs.Type == 0xef53 {
+		mounted, err := mos.IsExt4Mount(s.Config.MountInfoPath, path)
+		if err == nil && mounted {
 			pools = append(pools, entry.Name())
 		}
 	}
@@ -56,6 +54,22 @@ func (s *Service) firstPool(name string) error {
 	var old string
 	if b, ok := settings["logPool"]; ok && (json.Unmarshal(b, &old) != nil || old != "" && old != name) {
 		return errors.New("storage was changed by another administrator")
+	}
+	if s.Config.NeedsPoolSetup {
+		state := filepath.Join(s.Config.PoolsRoot, name, ".mos-nodecontrol", "identity")
+		anchor, e := mos.OpenPoolDir(s.Config.MountInfoPath, filepath.Join(s.Config.PoolsRoot, name), "identity")
+		if e != nil {
+			return e
+		}
+		defer anchor.Close()
+		entries, e := os.ReadDir(anchor.Path())
+		if e != nil || len(entries) > 0 || !anchor.Mounted() {
+			return errors.New("selected pool has existing node state; restore its identity before setup")
+		}
+		settings["stateDir"], err = json.Marshal(state)
+		if err != nil {
+			return err
+		}
 	}
 	settings["logPool"], err = json.Marshal(name)
 	if err != nil {

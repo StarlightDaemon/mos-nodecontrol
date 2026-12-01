@@ -123,3 +123,26 @@ func TestStatePoolRoot(t *testing.T) {
 		}
 	}
 }
+
+func TestRestoreLocationAfterPluginRemoval(t *testing.T) {
+	dir := testutil.TempDir(t)
+	c := Defaults()
+	c.StateDir = filepath.Join(dir, "state")
+	c.LogPool = "storage"
+	path := filepath.Join(dir, "location")
+	id := "bee7f951-4c2c-4201-9079-43373369ab13"
+	if err := c.saveLocation(path, id); err != nil {
+		t.Fatal(err)
+	}
+	restored := Defaults()
+	if err := restored.restoreLocation(path); err != nil {
+		t.Fatal(err)
+	}
+	if restored.StateDir != c.StateDir || restored.LogPool != "storage" || restored.ExpectedNodeID != id {
+		t.Fatal(restored)
+	}
+	restored.StateDir = filepath.Join(dir, "different")
+	if restored.restoreLocation(path) == nil {
+		t.Fatal("silently switched identity")
+	}
+}
