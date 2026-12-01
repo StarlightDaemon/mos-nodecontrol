@@ -2,6 +2,7 @@ package federation
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"net"
@@ -195,5 +196,54 @@ func TestThreeNodeDiscoveryAndRevocation(t *testing.T) {
 	paths[nodes[2].endpoint] = b.sock
 	if _, err := a.view.fetch(context.Background(), Peer{nodes[2].id.NodeID, nodes[2].id.Fingerprint, nodes[2].endpoint}); err == nil {
 		t.Fatal("wrong server accepted")
+	}
+}
+
+func TestCertificateRenewalKeepsPinAndHonorsRevocation(t *testing.T) {
+	source, peer := newNode(t, 1), newNode(t, 2)
+	now := time.Now()
+	enroll(t, source, peer, now)
+	cfg, err := NewTLS(source.dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := cfg.GetCertificate(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous, err := x509.ParseCertificate(first.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached, err := cfg.GetCertificate(nil)
+	if err != nil || cached != first {
+		t.Fatal("reissued a fresh certificate", err)
+	}
+	// Change only the renewal scheduler's cached expiry. The old signed DER
+	// and the verifier's copy of that certificate retain the real validity.
+	first.Leaf.NotAfter = now.Add(20 * time.Minute)
+	fresh, err := cfg.GetCertificate(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := x509.ParseCertificate(fresh.Certificate[0])
+	if err != nil || current.SerialNumber.Cmp(previous.SerialNumber) == 0 {
+		t.Fatal("certificate was not renewed", err)
+	}
+	verify := func(cert *x509.Certificate, at time.Time) error {
+		_, err := authenticate(peer.dir, source.id.Fingerprint, []*x509.Certificate{cert}, at)
+		return err
+	}
+	if err := verify(current, now); err != nil {
+		t.Fatal(err)
+	}
+	if verify(previous, previous.NotAfter) == nil {
+		t.Fatal("expired certificate accepted")
+	}
+	if err := Revoke(peer.dir, source.id.Fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if verify(current, now) == nil || verify(previous, now) == nil {
+		t.Fatal("revoked identity retained access")
 	}
 }
