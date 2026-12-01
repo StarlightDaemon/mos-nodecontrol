@@ -1,5 +1,8 @@
 # Operating the private rough-test build
 
+For the current graphical workflow, follow the [operator guide](OPERATOR.md). The instructions below describe the earlier 0.0.2 lab build and its console tools.
+
+
 Use disposable MOS 0.6.3-stable guests on one LAN. The Proxmox servers only host those guests. NodeControl operates inside MOS. Start with two nodes and a small test workload. Use the third guest to check the application from outside the migrating node.
 
 ## Discovery and lifecycle

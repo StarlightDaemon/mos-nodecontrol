@@ -67,7 +67,16 @@ func run() int {
 		}
 	}()
 
-	err = agent.Run(ctx, cfg, agent.Options{ReopenLog: reopen})
+	for {
+		err = agent.Run(ctx, cfg, agent.Options{ReopenLog: reopen})
+		if !errors.Is(err, agent.ErrReconfigure) || ctx.Err() != nil {
+			break
+		}
+		cfg, err = config.Load(os.Getenv)
+		if err != nil {
+			break
+		}
+	}
 	switch {
 	case err == nil:
 		return 0

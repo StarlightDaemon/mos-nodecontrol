@@ -5,6 +5,32 @@
       <p class="text-body-2 text-medium-emphasis">{{ $t('plugin_nodecontrol.description') }}</p>
     </div>
 
+    <v-card v-if="report.node_id" class="mb-4">
+      <v-card-title>Cluster</v-card-title>
+      <v-card-text>
+        <p v-if="httpsLink">Open the secure MOS page to connect nodes and manage workloads. <a :href="httpsLink">Open over HTTPS</a></p>
+        <template v-else>
+          <v-btn :disabled="busy" @click="discover">Connect MOS session</v-btn>
+          <v-btn v-if="localWorkloads?.status==='ok' && selected==='local' && controls" :disabled="busy" @click="toggleWrite">{{ controls.unlocked ? 'Lock workload controls' : 'Enable workload controls' }}</v-btn>
+          <p v-if="addressOptions.length && !activeAddress">
+            <label>Local cluster address <select v-model="chosenAddress"><option v-for="ip in addressOptions" :key="ip" :value="ip">{{ ip }}</option></select></label>
+            <v-btn :disabled="!chosenAddress || busy" @click="saveAddress">Use address</v-btn>
+          </p>
+          <p v-if="poolOptions.length && !report.pool?.name">
+            <label>Storage for tasks and migration <select v-model="chosenPool"><option disabled value="">Select mounted pool</option><option v-for="pool in poolOptions" :key="pool">{{ pool }}</option></select></label>
+            <v-btn :disabled="busy || !chosenPool" @click="savePool">Use pool</v-btn>
+          </p>
+          <p v-if="activeAddress">Cluster address · {{ activeAddress }}</p>
+          <label>Other MOS server <input v-model.trim="peerHost" type="text" placeholder="Hostname or address" /></label>
+          <v-btn :disabled="!peerHost || !activeAddress || busy" @click="addNode">Add node</v-btn>
+          <p v-if="requestOrigin">Allow the administrator at <strong>{{ requestOrigin }}</strong> to connect this node and see its workloads?</p>
+          <v-btn v-if="requestOrigin" :disabled="!activeAddress" @click="pair.approve()">Approve connection</v-btn>
+          <v-btn v-if="requestOrigin" @click="pair.cancel()">Decline</v-btn>
+        </template>
+        <p v-if="setupMessage" role="status">{{ setupMessage }}</p>
+      </v-card-text>
+    </v-card>
+
     <v-card elevation="2">
       <v-card-title class="d-flex align-center flex-wrap">
         <span>{{ $t('plugin_nodecontrol.this_node') }}</span>
@@ -90,7 +116,7 @@
             <th>{{ $t('plugin_nodecontrol.last_seen') }}</th>
           </tr></thead>
           <tbody><tr v-for="row in peers" :key="row.peer.fingerprint">
-            <td><code>{{ row.peer.node_id }}</code></td>
+            <td>{{ row.peer.endpoint }}<br><small>{{ row.peer.node_id }}</small><v-btn v-if="!httpsLink" size="small" variant="text" @click="removeNode(row.peer)">Remove link</v-btn></td>
             <td>{{ row.reachable ? $t('plugin_nodecontrol.status_' + row.node.status) : $t('plugin_nodecontrol.offline') }}</td>
             <td>{{ row.node?.mos_version || dash }}</td>
             <td>{{ row.node?.resources?.logical_cpus ?? dash }}</td>
@@ -103,15 +129,16 @@
     </v-card>
     <v-card v-if="inventories.length" class="mt-4">
       <v-card-title>{{ $t('plugin_nodecontrol.workloads') }}</v-card-title>
+      <label class="pa-4">Filter workloads <input type="search" v-model="filter" placeholder="Name, node, kind or state" /></label>
       <v-card-text>
         <div v-for="source in inventories" :key="source.id" class="mb-3">
-          <strong>{{ source.id }}</strong>
+          <strong>{{ nodeLabel(source.id) }}</strong>
           <span v-if="!source.live"> · {{ $t('plugin_nodecontrol.offline') }}</span>
           <p v-if="source.data.status !== 'ok'">{{ $t('plugin_nodecontrol.inventory_' + source.data.status) }} {{ source.data.unavailable?.join(', ') }}</p>
           <p v-else-if="!source.data.items.length">{{ $t('plugin_nodecontrol.empty_workloads') }}</p>
           <v-table v-if="source.data.items.length" density="compact">
             <thead><tr><th>{{ $t('plugin_nodecontrol.kind') }}</th><th>{{ $t('plugin_nodecontrol.name') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>Compose</th></tr></thead>
-            <tbody><tr v-for="item in source.data.items" :key="item.kind + '/' + item.name">
+            <tbody><tr v-for="item in filtered(source)" :key="item.kind + '/' + item.name">
               <td>{{ item.kind }}</td><td>{{ item.name }}</td><td>{{ item.state }}</td><td>{{ item.compose || dash }}</td>
             </tr></tbody>
           </v-table>
@@ -123,26 +150,31 @@
       <v-card-text>
         <label>Node <select :value="selected" @change="selectNode($event.target.value)">
           <option value="local">This node</option>
-          <option v-for="row in peers.filter(p => p.reachable)" :key="row.peer.node_id" :value="row.peer.node_id">{{ row.peer.node_id }}</option>
+          <option v-for="row in peers.filter(p => p.reachable)" :key="row.peer.node_id" :value="row.peer.node_id">{{ row.peer.endpoint }}</option>
         </select></label>
         <p v-if="controlError" role="alert">{{ controlError }}</p>
         <template v-if="controls">
           <p>{{ controls.maintenance ? 'Maintenance mode' : 'Accepting workloads' }} · {{ controls.unlocked ? 'MOS write access unlocked' : 'Read-only discovery' }}</p>
           <template v-if="controls.unlocked">
-            <v-btn v-if="!publicKey" @click="enableBrowser">Authorize this browser</v-btn>
-            <details v-else><summary>Browser authorization</summary><p>Run at this node’s administrator console. Approval lasts one hour.</p>
-              <code>nodecontrold approve-browser {{ publicKey }}</code>
-            </details>
-            <template v-if="publicKey">
+            <template v-if="!httpsLink">
               <v-btn @click="submit({ operation: controls.maintenance ? 'maintenance-off' : 'maintenance-on' })">{{ controls.maintenance ? 'Leave maintenance' : 'Enter maintenance' }}</v-btn>
               <div v-for="item in actionItems" :key="item.kind + item.name" class="mt-3">
                 <strong>{{ item.kind }} · {{ item.name }}</strong>
                 <v-btn v-for="verb in ['start','stop','restart']" :key="verb" size="small" variant="text"
                        :disabled="busy || (controls.maintenance && verb !== 'stop')" @click="submit({ operation: verb, kind: item.kind, name: item.name })">{{ verb }}</v-btn>
               </div>
-              <div v-if="destinations.length && controls.profiles.length" class="mt-4">
+              <div v-if="destinations.length" class="mt-4">
                 <label>Move to <select :value="destination" @change="destination = $event.target.value"><option disabled value="">Select destination</option>
-                  <option v-for="node in destinations" :key="node" :value="node">{{ node }}</option></select></label>
+                  <option v-for="node in destinations" :key="node" :value="node">{{ nodeLabel(node) }}</option></select></label>
+                <details v-if="actionItems.some(item=>item.kind==='lxc')" class="mt-2">
+                  <summary>Prepare an LXC container for migration</summary>
+                  <p>Select a container and destination. Preparation keeps it on the source and installs the ownership check used during a move.</p>
+                  <label>Container <select v-model="prepareName"><option value="" disabled>Select container</option><option v-for="item in actionItems.filter(item=>item.kind==='lxc')" :key="item.name">{{ item.name }}</option></select></label>
+                  <label>Required RAM (MiB) <input v-model.number="memoryMiB" type="number" min="1"/></label>
+                  <label>Maximum archive (MiB) <input v-model.number="archiveMiB" type="number" min="1"/></label>
+                  <label>Maximum expanded data (MiB) <input v-model.number="expandedMiB" type="number" min="1"/></label>
+                  <v-btn :disabled="busy || !destination || !prepareName || !validBudgets" @click="submit({operation:'prepare-lxc',name:prepareName,destination,memory_mib:memoryMiB,archive_mib:archiveMiB,expanded_mib:expandedMiB})">Prepare container</v-btn>
+                </details>
                 <div v-for="item in controls.profiles.filter(p => p.owner)" :key="item.id">
                   <v-btn :disabled="!destination || busy" variant="text" @click="submit({operation:'preview', workload:item.id, destination}, item.name)">Check placement</v-btn>
                   <v-btn :disabled="!destination || busy" @click="submit({operation:'move', workload:item.id, destination}, item.name)">Move {{ item.name }}</v-btn>
@@ -167,7 +199,7 @@
         <div v-if="detail">
           <strong>{{ detail.operation }} · {{ detail.actor }}</strong>
           <ul><li v-for="(event,i) in detail.events" :key="i">{{ event.time }} · {{ event.detail }}</li></ul>
-          <v-btn v-if="detail.state === 'queued' && publicKey" @click="submit({operation:'cancel',name:detail.id})">Cancel queued task</v-btn>
+          <v-btn v-if="detail.state === 'queued' && !httpsLink" @click="submit({operation:'cancel',name:detail.id})">Cancel queued task</v-btn>
         </div>
       </v-card-text>
     </v-card>
@@ -175,6 +207,7 @@
 </template>
 
 <script setup>
+import { administer, pairing } from './operator.js';
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const POLL_INTERVAL = 10000;
@@ -230,11 +263,70 @@ const selected = ref('local');
 const controls = ref(null);
 const controlError = ref('');
 const message = ref('');
-const publicKey = ref('');
+const peerHost = ref('');
+const setupMessage = ref('');
+const requestOrigin = ref('');
+const addressOptions = ref([]);
+const chosenAddress = ref('');
+const activeAddress = ref('');
+const poolOptions=ref([]);
+const chosenPool=ref('');
+const filter = ref('');
+const httpsLink = globalThis.location?.protocol === 'http:' ? globalThis.location.href.replace(/^http:/,'https:') : '';
+const nodeLabel = id => id === report.value.node_id ? 'This node · ' + id : peers.value.find(p => p.peer.node_id === id)?.peer.endpoint || id;
+const filtered = row => row.data.items.filter(item => [row.id,nodeLabel(row.id),item.name,item.kind,item.state,item.compose].join(' ').toLowerCase().includes(filter.value.trim().toLowerCase()));
+const admin = (action, fields) => administer(query, action, fields);
+let pair;
+const setup = async fn => {
+  if (busy.value) return;
+  busy.value = true;
+  try { await fn(); } catch(e) { setupMessage.value = e.message; }
+  finally {busy.value = false;}
+};
+const discover = () => setup(async () => {
+  await admin('discover');
+  const addresses = await admin('addresses');
+  activeAddress.value = addresses.selected;
+  addressOptions.value = addresses.choices || [];
+  chosenAddress.value = addressOptions.value.find(ip => ip === globalThis.location?.hostname + ':9443') || (addressOptions.value.length === 1 ? addressOptions.value[0] : '');
+  setupMessage.value = activeAddress.value ? 'Connected to MOS. Workload discovery is available.' : 'Choose the local network address other MOS nodes can reach.';
+  if (!report.value.pool?.name) {
+    poolOptions.value = await admin('pools');
+    if (poolOptions.value.length===1) chosenPool.value=poolOptions.value[0];
+    if (!poolOptions.value.length) setupMessage.value='Mount an ext4 pool in MOS, then connect again to configure task storage.';
+  }
+  await refresh();
+});
+const savePool = () => setup(async () => {
+  await admin('pool',{address:chosenPool.value}); poolOptions.value=[];
+  setupMessage.value='Storage saved. The agent is restarting. Connect your MOS session again when this node shows Healthy.';
+});
+const saveAddress = () => setup(async () => {
+  await admin('address',{address:chosenAddress.value});
+  activeAddress.value = chosenAddress.value;
+  setupMessage.value = 'Cluster address saved.';
+});
+const toggleWrite = () => setup(async () => {
+  const lock = controls.value.unlocked;
+  if (!lock && !globalThis.confirm('Allow enrolled peers and administrators to control workloads on this node using your current MOS session?')) return;
+  await admin(lock ? 'lock' : 'enable');
+  await refresh();
+  setupMessage.value = lock ? 'Workload controls locked.' : 'Workload controls enabled on this node.';
+});
+const addNode = () => {try {pair.start(peerHost.value);} catch(e){setupMessage.value=e.message;}};
+const removeNode = peer => setup(async () => {
+  if (!globalThis.confirm('Remove the local trust entry for '+peer.endpoint+'?')) return;
+  await admin('remove',{pin:peer.fingerprint}); await refresh(); setupMessage.value='Local peer link removed.';
+});
 const busy = ref(false);
 const destination = ref('');
+const prepareName=ref('');
+const memoryMiB=ref(512);
+const archiveMiB=ref(2048);
+const expandedMiB=ref(4096);
+const validBudgets=computed(()=>[memoryMiB.value,archiveMiB.value,expandedMiB.value].every(n=>Number.isSafeInteger(n)&&n>0&&n<=2**30));
 const detail = ref(null);
-let signingKey;
+
 const currentID = computed(() => selected.value === 'local' ? report.value.node_id : selected.value);
 const destinations = computed(() => [report.value.node_id, ...peers.value.filter(p => p.reachable).map(p => p.peer.node_id)].filter(id => id && id !== currentID.value));
 const actionItems = computed(() => {
@@ -245,16 +337,6 @@ const actionItems = computed(() => {
   }
   return Array.from(rows.values());
 });
-const encode = buffer => btoa(String.fromCharCode(...new Uint8Array(buffer))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/, '');
-const enableBrowser = async () => {
-  try {
-    if (!globalThis.crypto?.subtle) throw new Error('Open the MOS WebUI over HTTPS to authorize this browser, or use the node console.');
-    const pair = await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
-    signingKey = pair.privateKey;
-    publicKey.value = encode(await crypto.subtle.exportKey('raw',pair.publicKey));
-    message.value = 'Approve the displayed public key at the console of the node serving this page.';
-  } catch (e) { message.value = e.message; }
-};
 const readControls = async () => {
   const node = selected.value;
   try {
@@ -275,6 +357,7 @@ const readControls = async () => {
 };
 const selectNode = node => {
   selected.value = node;
+  prepareName.value='';
   detail.value = null;
   controls.value = null;
   tasks.value = [];
@@ -291,9 +374,7 @@ const submit = async (fields, label = '') => {
   busy.value = true;
   const node = selected.value;
   try {
-    const payload = new TextEncoder().encode(JSON.stringify({...fields,node:currentID.value,request_id:crypto.randomUUID()}));
-    const signature = await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},signingKey,payload);
-    const job = await query('signed',encode(payload),encode(signature));
+    const job = await admin('command',{command:{...fields,node:currentID.value,request_id:crypto.randomUUID()}});
     message.value = job.id ? 'Task accepted · ' + job.id : 'Task updated';
     await readControls();
     if (job.id && node === selected.value) await inspectTask(job.id);
@@ -337,10 +418,11 @@ const refresh = async () => {
 };
 
 onMounted(() => {
+  if (globalThis.window) pair = pairing({admin,identity:()=>report.value.public_key_fingerprint,status:s=>setupMessage.value=s,review:s=>requestOrigin.value=s,changed:refresh});
   refresh();
   timer = setInterval(refresh, POLL_INTERVAL);
 });
-onBeforeUnmount(() => clearInterval(timer));
+onBeforeUnmount(() => { clearInterval(timer); pair?.close(); });
 
 const statusKey = computed(() => report.value.status || 'unreachable');
 const statusText = computed(() => t('plugin_nodecontrol.status_' + statusKey.value));
@@ -374,3 +456,8 @@ const poolText = computed(() => {
 
 const warnings = computed(() => report.value.warnings || []);
 </script>
+
+<style scoped>
+input, select { border: 1px solid currentColor; border-radius: 4px; padding: .35rem .55rem; margin: .25rem; max-width: 100%; }
+label { display: inline-block; }
+</style>

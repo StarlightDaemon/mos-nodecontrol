@@ -2,6 +2,13 @@
 
 Versions are plain `X.Y.Z`. Nothing has been released yet.
 
+## 0.1.0 (private integration build)
+
+- Connect an existing interactive MOS administrator login from the plugin. Select a mounted task pool and a local cluster address in the page.
+- Add a node by its HTTPS address and approve in the other MOS window. The dashboards exchange signed invitations. Remove a local trust entry from its peer row.
+- Enable and lock workload controls in the page. Filter inventory and prepare eligible LXC containers for offline migration.
+- A Windows private installer verifies and stages the package, starts it immediately and checks the running version and identity.
+
 ## 0.0.2 (private rough-test build)
 
 - Node resource observations, pinned mutual TLS discovery, reciprocal enrollment, local revocation and a peer dashboard. Acceptance on MOS is pending.

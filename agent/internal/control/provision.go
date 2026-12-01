@@ -1,0 +1,127 @@
+package control
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"runtime"
+	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
+	"github.com/google/uuid"
+)
+
+type lxcPlacement struct {
+	ID       string            `json:"id"`
+	Name     string            `json:"name"`
+	Memory   uint64            `json:"memory_mib"`
+	Archive  uint64            `json:"archive_mib"`
+	Expanded uint64            `json:"expanded_mib"`
+	Fields   map[string]string `json:"fields"`
+}
+
+func (p lxcPlacement) valid() bool {
+	return id(p.ID) && inventory.ValidAction("lxc", p.Name, "start") && p.Memory > 0 && p.Archive > 0 && p.Expanded > 0 && p.Memory <= 1<<30 && p.Archive <= 1<<30 && p.Expanded <= 1<<30
+}
+func sourceWorkload(node, name string) string {
+	return uuid.NewSHA1(uuid.MustParse(node), []byte("lxc/"+name)).String()
+}
+func (s *Service) localPlacement(ctx context.Context, side, peer string, p lxcPlacement) (lxcPlacement, error) {
+	s.runtimeMu.Lock()
+	defer s.runtimeMu.Unlock()
+	if !p.valid() {
+		return p, errors.New("provide positive memory and storage budgets in MiB")
+	}
+	ps, err := s.profiles()
+	if err != nil {
+		return p, err
+	}
+	for _, existing := range ps {
+		if existing.Name == p.Name && existing.Kind == "lxc" && existing.ID != p.ID {
+			return p, errors.New("container already has a different migration identity")
+		}
+	}
+	input := map[string]any{"side": side, "name": p.Name, "id": p.ID, "pool": s.Config.PoolMountPath(), "state": s.Config.StateDir, "fields": p.Fields}
+	b, err := json.Marshal(input)
+	if err != nil {
+		return p, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/usr/bin/python3", "-I", "/usr/lib/mos-nodecontrol/provision.py")
+	cmd.Stdin = bytes.NewReader(b)
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
+	var log bytes.Buffer
+	cmd.Stderr = &log
+	out, err := cmd.Output()
+	if err != nil {
+		return p, fmt.Errorf("prepare LXC: %s", log.String())
+	}
+	var spec struct {
+		Definition, Data, Template string
+		Fields                     map[string]string
+	}
+	if err = json.Unmarshal(out, &spec); err != nil {
+		return p, err
+	}
+	p.Fields = spec.Fields
+	g := migration.Guest{ID: p.ID, Kind: "lxc", Name: p.Name, Architecture: runtime.GOARCH, Backing: "directory", Privileged: true, Memory: p.Memory << 20, Archive: p.Archive << 20, Expanded: p.Expanded << 20, RequiredCPU: []string{}, Features: []string{}, Network: p.Fields["lxc.net.0.link"], MAC: p.Fields["lxc.net.0.hwaddr"]}
+	profile := Profile{ID: p.ID, Kind: "lxc", Name: p.Name, Peers: []string{peer}, Definition: spec.Definition, Data: spec.Data, Template: spec.Template, Guest: g}
+	return p, s.addProfile(profile)
+}
+func (s *Service) prepareLXC(ctx context.Context, q Command, progress func(int, string) error) error {
+	if _, _, err := s.client(q.Destination); err != nil {
+		return err
+	}
+	p := lxcPlacement{ID: sourceWorkload(s.NodeID(), q.Name), Name: q.Name, Memory: q.Memory, Archive: q.Archive, Expanded: q.Expanded}
+	p, err := s.localPlacement(ctx, "source", q.Destination, p)
+	if err != nil {
+		return err
+	}
+	if err = progress(30, "Source mapping checked. Verifying destination storage and bridge."); err != nil {
+		return err
+	}
+	var accepted bool
+	if err = s.rpc(ctx, q.Destination, "placement", p, &accepted); err != nil {
+		return err
+	}
+	if !accepted {
+		return errors.New("destination declined registration")
+	}
+	s.runtimeMu.Lock()
+	defer s.runtimeMu.Unlock()
+	if err := os.MkdirAll(s.ledger().Dir, 0700); err != nil {
+		return err
+	}
+	phase, _, _, err := s.ledger().Status(p.ID)
+	if err != nil {
+		return err
+	}
+	if phase == "owner" {
+		return nil
+	}
+	if phase != "" {
+		return migration.ErrAuthority
+	}
+	return s.adopt(ctx, p.ID)
+}
+func (s *Service) receivePlacement(actor string, w http.ResponseWriter, r *http.Request) {
+	var p lxcPlacement
+	if err := decode(http.MaxBytesReader(w, r.Body, 8192), &p); err != nil || !p.valid() || p.ID != sourceWorkload(actor, p.Name) {
+		write(w, nil, errors.New("invalid source placement"))
+		return
+	}
+	on, err := s.maintenance()
+	if err != nil || on {
+		write(w, nil, errors.New("destination is unavailable or in maintenance"))
+		return
+	}
+	_, err = s.localPlacement(r.Context(), "destination", actor, p)
+	write(w, err == nil, err)
+}

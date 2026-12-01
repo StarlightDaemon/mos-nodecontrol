@@ -26,6 +26,9 @@ import (
 )
 
 type Command struct {
+	Memory      uint64 `json:"memory_mib,omitempty"`
+	Archive     uint64 `json:"archive_mib,omitempty"`
+	Expanded    uint64 `json:"expanded_mib,omitempty"`
 	Node        string `json:"node"`
 	Operation   string `json:"operation"`
 	Kind        string `json:"kind,omitempty"`
@@ -41,10 +44,13 @@ type Service struct {
 	Jobs       *tasks.Service
 	NodeID     func() string
 	// Serialize changes to local workload discovery, maintenance and activation.
-	clientFor func(string) (*http.Client, string, error)
-	native    func(runtimeAdapter, string, migration.Grant, any) error
-	runtimeMu sync.Mutex
-	browser   browserSession
+	clientFor    func(string) (*http.Client, string, error)
+	native       func(runtimeAdapter, string, migration.Grant, any) error
+	runtimeMu    sync.Mutex
+	browser      browserSession
+	desktop      challenges
+	ReloadPeers  func()
+	ReloadConfig func()
 }
 
 func id(s string) bool { u, e := uuid.Parse(s); return e == nil && u != uuid.Nil && u.String() == s }
@@ -181,7 +187,7 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 		return
 	}
 	read := slices.Contains([]string{"status", "history", "detail"}, q.Operation)
-	if !read && !s.Write.Available() {
+	if !read && !s.Write.Authorized(r.Context()) {
 		write(w, nil, errors.New("administrator control is locked on this node"))
 		return
 	}
@@ -244,6 +250,11 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			return
 		}
 	case "maintenance-on", "maintenance-off":
+	case "prepare-lxc":
+		if !inventory.ValidAction("lxc", q.Name, "start") || !id(q.Destination) || q.Destination == q.Node {
+			write(w, nil, errors.New("invalid LXC placement"))
+			return
+		}
 	case "move", "preview", "evacuate":
 		if !id(q.Destination) || q.Destination == q.Node || q.Operation != "evacuate" && !id(q.Workload) {
 			write(w, nil, errors.New("invalid migration destination or workload"))
@@ -272,7 +283,7 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 	if err := s.ready(); err != nil {
 		return err
 	}
-	if !s.Write.Available() {
+	if !s.Write.Authorized(ctx) {
 		return errors.New("write access locked")
 	}
 	if id(t.Actor) {
@@ -281,6 +292,8 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 		}
 	}
 	switch q.Operation {
+	case "prepare-lxc":
+		return s.prepareLXC(ctx, q, progress)
 	case "preview":
 		return s.preview(ctx, q, t.ID, progress)
 	case "move":

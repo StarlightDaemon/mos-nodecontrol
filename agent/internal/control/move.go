@@ -182,10 +182,13 @@ func (s *Service) Adopt(w http.ResponseWriter, r *http.Request) {
 	}
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
-	a, e := s.adapter(r.Context(), r.PathValue("id"), "")
+	err := s.adopt(r.Context(), r.PathValue("id"))
+	write(w, err == nil, err)
+}
+func (s *Service) adopt(ctx context.Context, id string) error {
+	a, e := s.adapter(ctx, id, "")
 	if e != nil {
-		write(w, nil, e)
-		return
+		return e
 	}
 	defer a.dir.Close()
 	phase, _, _, e := s.ledger().Status(a.p.ID)
@@ -198,7 +201,7 @@ func (s *Service) Adopt(w http.ResponseWriter, r *http.Request) {
 	if e == nil {
 		e = s.ledger().Adopt(a.p.ID)
 	}
-	write(w, true, e)
+	return e
 }
 func (s *Service) move(ctx context.Context, workload, dest, txn string, progress func(int, string) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Hour)
@@ -331,11 +334,15 @@ func (s *Service) move(ctx context.Context, workload, dest, txn string, progress
 	return nil
 }
 func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request) {
-	if !s.Write.Available() {
+	if !s.Write.Authorized(r.Context()) {
 		write(w, nil, errors.New("local write authority locked"))
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/v1/control/")
+	if r.Method == "POST" && path == "placement" {
+		s.receivePlacement(actor, w, r)
+		return
+	}
 	if r.Method == "GET" && strings.HasPrefix(path, "artifact/") {
 		s.serveArchive(actor, w, r, strings.Split(path, "/"))
 		return

@@ -11,10 +11,10 @@ const messages = JSON.parse(await readFile(new URL('../src/locales/en.json', imp
 const { descriptor, errors } = parse(source);
 assert.deepEqual(errors, []);
 const compiled = compileScript(descriptor, { id: 'test', inlineTemplate: true });
-const code = compiled.content.replace(/from ['"]vue['"]/g, 'from ' + JSON.stringify(import.meta.resolve('vue')));
+const code = compiled.content.replace("'./operator.js'", JSON.stringify(new URL('../src/operator.js',import.meta.url).href)).replace(/from ['"]vue['"]/g, 'from ' + JSON.stringify(import.meta.resolve('vue')));
 const { default: Page } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 
-function element(type, text = '') { return { type, text, children: [], parent: null }; }
+function element(type, text = '') { return { type, text, children: [], parent: null, addEventListener() {}, options: [] }; }
 function remove(child) {
   if (child.parent) child.parent.children.splice(child.parent.children.indexOf(child), 1);
   child.parent = null;
@@ -44,7 +44,9 @@ const replies = {
 };
 let refresh;
 let unlocked = false;
-let signed = null;
+let accepted;
+const server = await webcrypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},false,['deriveBits']);
+const serverPublic = Buffer.from(await webcrypto.subtle.exportKey('raw',server.publicKey)).toString('base64url');
 globalThis.confirm = () => true;
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -54,7 +56,7 @@ function findClick(node, label) {
 }
 globalThis.setInterval = callback => { refresh = callback; return 1; };
 globalThis.clearInterval = () => {};
-globalThis.localStorage = { getItem: () => null };
+globalThis.localStorage = { getItem: () => 'fixture-session' };
 globalThis.fetch = async (path, opts) => {
   assert.equal(path, '/api/v1/mos/plugins/query');
   assert.equal(opts.method, 'POST');
@@ -62,7 +64,17 @@ globalThis.fetch = async (path, opts) => {
   assert.equal(command, 'nodecontrol-ctl');
   let result = replies[args[0]];
   if (args[0] === 'control') result = args[2] === 'history' ? replies.tasks : args[2] === 'detail' ? {...replies.tasks[0],events:[],actor:'console'} : {maintenance:false,unlocked,profiles:[]};
-  if (args[0] === 'signed') { signed = args; result = {id:'job'}; }
+  if (args[0] === 'challenge') result = serverPublic;
+  if (args[0] === 'desktop') {
+    assert.ok(!args.join(' ').includes('fixture-session'));
+    const client = await webcrypto.subtle.importKey('raw',Buffer.from(args[2],'base64url'),{name:'ECDH',namedCurve:'P-256'},false,[]);
+    const shared = await webcrypto.subtle.deriveBits({name:'ECDH',public:client},server.privateKey,256);
+    const key = await webcrypto.subtle.importKey('raw',await webcrypto.subtle.digest('SHA-256',shared),'AES-GCM',false,['decrypt']);
+    const clear = await webcrypto.subtle.decrypt({name:'AES-GCM',iv:Buffer.from(args[3],'base64url')},key,Buffer.from(args[4],'base64url'));
+    accepted = JSON.parse(new TextDecoder().decode(clear));
+    assert.equal(accepted.token,'fixture-session');
+    result = accepted.action==='command' ? {id:'job'} : accepted.action==='addresses' ? {selected:'test',choices:[]} : true;
+  }
   return { ok: true, json: async () => ({ success: true, output: JSON.stringify(result) }) };
 };
 const app = renderer.createApp(Page);
@@ -84,15 +96,11 @@ try {
   }
   unlocked = true;
   await refresh(); await nextTick();
-  await findClick(root,'Authorize this browser')();
-  await settle(); await nextTick();
-  const publicKey = text(root).match(/approve-browser ([A-Za-z0-9_-]+)/)[1];
+  await findClick(root,'Connect MOS session')();
+  assert.equal(accepted.action,'addresses');
   await findClick(root,'restart')();
-  const document = Buffer.from(signed[1],'base64url');
-  const key = await webcrypto.subtle.importKey('raw',Buffer.from(publicKey,'base64url'),{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
-  assert.ok(await webcrypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,Buffer.from(signed[2],'base64url'),document));
-  assert.equal(JSON.parse(document).operation,'restart');
-  assert.equal(JSON.parse(document).name,'frontend');
+  assert.equal(accepted.command.operation,'restart');
+  assert.equal(accepted.command.name,'frontend');
   replies.status = { status: 'stopped' };
   await refresh();
   await nextTick();

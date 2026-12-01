@@ -4,6 +4,7 @@ package inventory
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,10 +31,12 @@ type Snapshot struct {
 	Unavailable []string   `json:"unavailable,omitempty"`
 }
 type Adapter struct {
-	mu     sync.RWMutex
-	base   string
-	token  string
-	client *http.Client
+	mu      sync.RWMutex
+	base    string
+	token   string
+	session bool
+	expires time.Time
+	client  *http.Client
 }
 
 func New(base string) *Adapter { return WithTransport(base, &http.Transport{DisableKeepAlives: true}) }
@@ -47,7 +50,7 @@ func WithTransport(base string, transport http.RoundTripper) *Adapter {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 }
-func (a *Adapter) Unlock(token string) error {
+func (a *Adapter) validateCredential(token string) error {
 	u, err := url.Parse(a.base)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.EscapedPath() != "/api/v1" {
 		return errors.New("configure mosAPIBase with a node-local /api/v1 endpoint")
@@ -59,10 +62,47 @@ func (a *Adapter) Unlock(token string) error {
 	if len(token) == 0 || len(token) > 4096 || strings.ContainsAny(token, " \r\n\t") {
 		return errors.New("invalid credential")
 	}
+	return nil
+}
+func (a *Adapter) Unlock(token string) error {
+	if err := a.validateCredential(token); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.session = false
+	a.expires = time.Time{}
+	a.token = token
+	return nil
+}
+
+// UseSession keeps an already verified interactive login in memory until expiry.
+func (a *Adapter) UseSession(token string) error {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return errors.New("interactive MOS login required")
+	}
+	b, err := base64.RawURLEncoding.DecodeString(parts[1])
+	var c struct{ Exp int64 }
+	if err != nil || json.Unmarshal(b, &c) != nil || c.Exp <= time.Now().Unix() {
+		return errors.New("MOS session expired")
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.token = token
+	a.session = true
+	a.expires = time.Unix(c.Exp, 0)
 	return nil
+}
+func (a *Adapter) Authorized(ctx context.Context) bool {
+	a.mu.RLock()
+	token, interactive := a.token, a.session
+	a.mu.RUnlock()
+	if !interactive {
+		return token != ""
+	}
+	_, err := a.VerifyAdministrator(ctx, token)
+	return err == nil
 }
 func (a *Adapter) Forget() { a.mu.Lock(); defer a.mu.Unlock(); a.token = "" }
 func (a *Adapter) Read(ctx context.Context) Snapshot {
@@ -190,7 +230,11 @@ var workloadName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
 func ValidAction(kind, name, verb string) bool {
 	return workloadName.MatchString(name) && (kind == "compose" || kind == "lxc" || kind == "docker") && (verb == "start" || verb == "stop" || verb == "restart")
 }
-func (a *Adapter) Available() bool { a.mu.RLock(); defer a.mu.RUnlock(); return a.token != "" }
+func (a *Adapter) Available() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.token != "" && (!a.session || time.Now().Before(a.expires))
+}
 func (a *Adapter) Action(ctx context.Context, kind, name, verb string) error {
 	if !ValidAction(kind, name, verb) {
 		return errors.New("invalid workload action")
@@ -292,4 +336,32 @@ func (a *Adapter) Confirm(ctx context.Context, kind, name, verb string) error {
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// VerifyAdministrator accepts an interactive MOS JWT. The authenticated MOS
+// endpoint checks its signature, expiration, MFA and current account role.
+// Reading claims alone cannot prove an administrator login.
+func (a *Adapter) VerifyAdministrator(ctx context.Context, token string) (string, error) {
+	denied := errors.New("sign in to this MOS node with an administrator account")
+	if err := a.validateCredential(token); err != nil {
+		return "", err
+	}
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return "", denied
+	}
+	body, err := base64.RawURLEncoding.DecodeString(parts[1])
+	var claims struct {
+		Role    string
+		ID      json.RawMessage
+		Purpose string
+		Exp     int64
+	}
+	if err != nil || json.Unmarshal(body, &claims) != nil || claims.Role != "admin" || claims.Purpose != "" || len(claims.ID) == 0 || string(claims.ID) == "null" || claims.Exp <= time.Now().Unix() {
+		return "", denied
+	}
+	if _, err = a.fetch(ctx, token, "lxc"); err != nil {
+		return "", denied
+	}
+	return fmt.Sprintf("mos-admin-%x", sha256.Sum256(claims.ID)), nil
 }

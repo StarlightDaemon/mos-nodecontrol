@@ -34,6 +34,8 @@ import (
 )
 
 // ErrAlreadyRunning means another agent holds the instance lock.
+var ErrReconfigure = errors.New("restart with selected task pool")
+
 var ErrAlreadyRunning = errors.New("another nodecontrold instance is already running")
 
 // Options tunes Run. The zero value gives production behaviour.
@@ -102,7 +104,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 			listener.Stop()
 			return
 		}
-		listener.Reload(ctx, cfg.PeerListen, func(err error) { log.Warn("peer listener unavailable", "err", err) })
+		listener.Reload(ctx, federation.ListenAddress(cfg.StateDir, cfg.PeerListen), func(err error) { log.Warn("peer listener unavailable", "err", err) })
 	}
 	jobs := tasks.NewService(cfg, func(ctx context.Context) (string, error) {
 		observations, err := overview.Observe(ctx)
@@ -124,6 +126,14 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		}
 		return *r.NodeID
 	}}
+	reconfigure := make(chan struct{}, 1)
+	ops.ReloadConfig = func() {
+		select {
+		case reconfigure <- struct{}{}:
+		default:
+		}
+	}
+	ops.ReloadPeers = reloadPeers
 	overview.Control = ops.Peer
 	jobs.Execute = ops.Execute
 	if cfg.NotifyTasks {
@@ -138,6 +148,8 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		m.Handle("GET /federation", overview)
 		jobs.Register(m)
 		m.HandleFunc("POST /control", ops.Local)
+		m.HandleFunc("GET /desktop/challenge", ops.Challenge)
+		m.HandleFunc("POST /desktop", ops.Desktop)
 		m.HandleFunc("POST /browser", ops.Browser)
 		m.HandleFunc("POST /browser/approve/{key}", ops.Approve)
 		m.HandleFunc("POST /adopt/{id}", ops.Adopt)
@@ -208,6 +220,9 @@ loop:
 		select {
 		case <-ctx.Done():
 			log.Info("shutdown requested")
+			break loop
+		case <-reconfigure:
+			result = ErrReconfigure
 			break loop
 		case err := <-serveErr:
 			if err != nil {

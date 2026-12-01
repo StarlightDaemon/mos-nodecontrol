@@ -33,10 +33,21 @@ func run(args []string) int {
 		return usage()
 	}
 	switch args[0] {
-	case "control", "signed":
+	case "challenge":
+		if len(args) != 1 {
+			return usage()
+		}
+		return query("/desktop/challenge", true)
+	case "control", "signed", "desktop":
 		var payload any
 		path := "/control"
-		if args[0] == "signed" {
+		if args[0] == "desktop" {
+			if len(args) != 5 {
+				return usage()
+			}
+			path = "/desktop"
+			payload = map[string]string{"server": args[1], "client": args[2], "iv": args[3], "data": args[4]}
+		} else if args[0] == "signed" {
 			if len(args) != 3 {
 				return usage()
 			}

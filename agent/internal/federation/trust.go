@@ -164,6 +164,14 @@ func edit(dir string, fn func(registry) error) error {
 // Accept is an explicit local operator action. expected is the fingerprint
 // obtained independently from the sending node's local status page.
 func Accept(dir, expected, packet string, now time.Time) error {
+	return accept(dir, expected, packet, now, false)
+}
+
+// AcceptMatching permits a retry after only one administrator received confirmation.
+func AcceptMatching(dir, expected, packet string, now time.Time) error {
+	return accept(dir, expected, packet, now, true)
+}
+func accept(dir, expected, packet string, now time.Time, matching bool) error {
 	if len(packet) > 8192 {
 		return errors.New("invitation too large")
 	}
@@ -199,6 +207,10 @@ func Accept(dir, expected, packet string, now time.Time) error {
 			if expires <= now.Unix() {
 				delete(r.Consumed, hash)
 			}
+		}
+		if matching && r.Peers[pin] == inv.Peer {
+			r.Consumed[token] = expiry.Unix()
+			return nil
 		}
 		if _, used := r.Consumed[token]; used {
 			return errors.New("invitation already used")

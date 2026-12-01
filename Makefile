@@ -64,11 +64,13 @@ test-shell: build-agent
 
 test-page:
 	cd page && node tests/dashboard.mjs
+	cd page && node tests/pairing.mjs
 
 .PHONY: test-runtime
 test-runtime:
 	mkdir -p $(NC_TEST_TMP)
 	python3 -I -B tests/runtime_test.py
+	python3 -I -B tests/provision_test.py
 
 test-artifact:
 	bash tests/artifact_metadata_test.sh

@@ -1,0 +1,183 @@
+// The MOS plugin runner accepts command-line arguments. Only ciphertext is
+// passed through it, so local process listings never contain a MOS session.
+package control
+
+import (
+	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/ecdh"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
+)
+
+var wire = base64.RawURLEncoding
+
+type challenge struct {
+	key     *ecdh.PrivateKey
+	expires time.Time
+}
+type challenges struct {
+	mu      sync.Mutex
+	pending map[string]challenge
+}
+
+func (s *Service) Challenge(w http.ResponseWriter, _ *http.Request) {
+	c := &s.desktop
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	if c.pending == nil {
+		c.pending = make(map[string]challenge)
+	}
+	for k, v := range c.pending {
+		if !now.Before(v.expires) {
+			delete(c.pending, k)
+		}
+	}
+	if len(c.pending) >= 128 {
+		http.Error(w, "Too many pending requests. Retry in a minute.", 429)
+		return
+	}
+	key, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		write(w, nil, err)
+		return
+	}
+	public := wire.EncodeToString(key.PublicKey().Bytes())
+	c.pending[public] = challenge{key, now.Add(time.Minute)}
+	write(w, public, nil)
+}
+
+type sealed struct{ Server, Client, IV, Data string }
+type desktopRequest struct {
+	Address string
+	Token   string
+	Action  string
+	Pin     string
+	Invite  string
+	Command Command
+}
+
+func (c *challenges) open(packet sealed) (desktopRequest, error) {
+	bad := errors.New("request expired or invalid; retry from the plugin")
+	c.mu.Lock()
+	ch, ok := c.pending[packet.Server]
+	delete(c.pending, packet.Server)
+	c.mu.Unlock()
+	var req desktopRequest
+	if !ok || !time.Now().Before(ch.expires) {
+		return req, bad
+	}
+	pub, err := wire.DecodeString(packet.Client)
+	if err != nil {
+		return req, bad
+	}
+	peer, err := ecdh.P256().NewPublicKey(pub)
+	if err != nil {
+		return req, bad
+	}
+	secret, err := ch.key.ECDH(peer)
+	if err != nil {
+		return req, bad
+	}
+	key := sha256.Sum256(secret)
+	block, err := aes.NewCipher(key[:])
+	if err != nil {
+		return req, bad
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return req, bad
+	}
+	iv, err := wire.DecodeString(packet.IV)
+	if err != nil || len(iv) != aead.NonceSize() {
+		return req, bad
+	}
+	data, err := wire.DecodeString(packet.Data)
+	if err != nil {
+		return req, bad
+	}
+	clear, err := aead.Open(nil, iv, data, nil)
+	if err != nil || decode(bytes.NewReader(clear), &req) != nil {
+		return req, bad
+	}
+	return req, nil
+}
+func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
+	var packet sealed
+	if err := decode(http.MaxBytesReader(w, r.Body, 32768), &packet); err != nil {
+		write(w, nil, err)
+		return
+	}
+	req, err := s.desktop.open(packet)
+	if err != nil {
+		write(w, nil, err)
+		return
+	}
+	if err = s.ready(); err != nil {
+		write(w, nil, err)
+		return
+	}
+	actor, err := s.Federation.Inventory.VerifyAdministrator(r.Context(), req.Token)
+	if err != nil {
+		http.Error(w, err.Error(), 403)
+		return
+	}
+	switch req.Action {
+	case "pools":
+		pools, err := s.setupPools()
+		write(w, pools, err)
+		return
+	case "pool":
+		err = s.firstPool(req.Address)
+		write(w, err == nil, err)
+		if err == nil && s.ReloadConfig != nil {
+			s.ReloadConfig()
+		}
+		return
+	case "addresses":
+		choices, err := federation.LocalEndpoints()
+		write(w, map[string]any{"selected": federation.ListenAddress(s.Config.StateDir, s.Config.PeerListen), "choices": choices}, err)
+		return
+	case "address":
+		err = federation.SelectAddress(s.Config.StateDir, req.Address, s.Config.PeerListen)
+	case "discover":
+		err = s.Federation.Inventory.UseSession(req.Token)
+	case "enable":
+		if s.Federation.Inventory.Read(r.Context()).Status != "ok" {
+			err = errors.New("finish workload discovery on this node first")
+		} else {
+			err = s.Write.UseSession(req.Token)
+		}
+	case "lock":
+		s.Write.Forget()
+	case "command":
+		b, _ := json.Marshal(req.Command)
+		sub, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, "/control", bytes.NewReader(b))
+		s.command(actor, true, w, sub)
+		return
+	case "invite":
+		packet, err := federation.Invite(s.Config.StateDir, federation.ListenAddress(s.Config.StateDir, s.Config.PeerListen), req.Pin, time.Now())
+		write(w, packet, err)
+		return
+	case "accept":
+		err = federation.AcceptMatching(s.Config.StateDir, req.Pin, req.Invite, time.Now())
+	case "remove":
+		err = federation.Revoke(s.Config.StateDir, req.Pin)
+	default:
+		err = errors.New("unknown plugin action")
+	}
+	if err == nil && (req.Action == "accept" || req.Action == "remove") && s.ReloadPeers != nil {
+		s.ReloadPeers()
+	}
+	write(w, err == nil, err)
+}

@@ -54,3 +54,7 @@ Implemented persistent per-workload authority records, restart-safe source relin
 ### 2026-12-01 · 0.0.2 rough-test implementation
 
 The operator requested a single private build spanning the planned discovery, lifecycle, migration and evacuation milestones before live acceptance. This checkout now exposes the complete workflow through the console and the MOS plugin page. It includes bilateral peer control, memory-only write unlock, per-tab signatures, runtime ownership with monotonically increasing epochs, offlined LXC and Compose archives, staged activation, restart reconciliation, maintenance and audit. The [rough-test guide](ROUGH-TEST.md) describes the supported profiles and the fixtures required on real nodes. The next acceptance round uses the same build on all guests.
+
+## Graphical operator integration
+
+The private 0.1.0 work adds MOS-session validation, bilateral graphical peer enrollment, first-run storage selection, filtering, workload actions and automatic preparation of supported LXC profiles. The test renderer exercises encrypted Web Crypto requests. A separate window-channel test covers approval and decline. The Go integration checks replay rejection and independent trust registries. Native MOS boot, live browser redirects, SSH setup on Windows, application health and failure-injection acceptance require the disposable guests. See OPERATOR.md.

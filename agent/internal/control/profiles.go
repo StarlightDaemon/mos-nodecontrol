@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 )
 
@@ -59,20 +60,27 @@ func (s *Service) RegisterProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
+	write(w, p.ID, s.addProfile(p))
+}
+
+// The caller holds runtimeMu. Identical registrations are safe to retry.
+func (s *Service) addProfile(p Profile) error {
 	ps, e := s.profiles()
 	if e != nil {
-		write(w, nil, e)
-		return
+		return e
+	}
+	for _, old := range ps {
+		if reflect.DeepEqual(old, p) {
+			return nil
+		}
 	}
 	ps = append(ps, p)
 	if e = s.validateProfiles(ps); e != nil {
-		write(w, nil, e)
-		return
+		return e
 	}
 	file, e := os.CreateTemp(s.Config.StateDir, ".profiles-")
 	if e != nil {
-		write(w, nil, e)
-		return
+		return e
 	}
 	defer os.Remove(file.Name())
 	if e = json.NewEncoder(file).Encode(ps); e == nil {
@@ -88,5 +96,5 @@ func (s *Service) RegisterProfile(w http.ResponseWriter, r *http.Request) {
 	if e == nil {
 		e = syncDir(s.Config.StateDir)
 	}
-	write(w, p.ID, e)
+	return e
 }

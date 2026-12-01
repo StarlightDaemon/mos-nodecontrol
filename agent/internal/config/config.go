@@ -93,6 +93,7 @@ type Config struct {
 func Defaults() *Config {
 	return &Config{
 		SettingsPath:   DefaultSettingsPath,
+		MOSAPIBase:     "http://127.0.0.1/api/v1",
 		StateDir:       DefaultStateDir,
 		RunDir:         DefaultRunDir,
 		FallbackLogDir: DefaultLogDir,
@@ -127,7 +128,9 @@ func Load(getenv func(string) string) (*Config, error) {
 		c.NotifyTasks = s.NotifyTasks
 		c.LogPool = s.LogPool
 		c.PeerListen = s.PeerListen
-		c.MOSAPIBase = s.MOSAPIBase
+		if s.MOSAPIBase != "" {
+			c.MOSAPIBase = s.MOSAPIBase
+		}
 	case errors.Is(err, os.ErrNotExist):
 		// Defaults apply.
 	default:
