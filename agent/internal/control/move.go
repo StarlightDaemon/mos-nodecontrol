@@ -168,6 +168,9 @@ func (r runtimeAdapter) Prepare(g migration.Grant) error {
 	if e := artifact.Receive(r.ctx, c, base+"artifact/"+g.Workload+"/"+g.Transaction, f, r.offer.Manifest); e != nil {
 		return e
 	}
+	if err := r.s.writeAuthority(r.ctx, g.Source); err != nil {
+		return err
+	}
 	return r.invoke("prepare", g, nil, f)
 }
 func (s *Service) adapter(ctx context.Context, workload, peer string) (runtimeAdapter, error) {
@@ -272,7 +275,9 @@ func (s *Service) move(ctx context.Context, workload, dest, txn string, progress
 		return e
 	}
 	s.runtimeMu.Lock()
-	e = ledger.Fence(g, a)
+	if e = s.writeAuthority(ctx, dest); e == nil {
+		e = ledger.Fence(g, a)
+	}
 	s.runtimeMu.Unlock()
 	if e != nil {
 		return e
@@ -304,6 +309,9 @@ func (s *Service) move(ctx context.Context, workload, dest, txn string, progress
 	}
 	if !ok {
 		return errors.New("destination did not confirm preparation")
+	}
+	if e := s.writeAuthority(ctx, dest); e != nil {
+		return e
 	}
 	if _, e := ledger.Relinquish(dest, g); e != nil {
 		return e
@@ -357,6 +365,9 @@ func recordMoveIntent(dir, txn string, g migration.Grant) error {
 func (s *Service) finishMove(ctx context.Context, o offer, progress func(int, string) error) error {
 	var ok bool
 	if e := progress(85, "source relinquished; delivering durable grant"); e != nil {
+		return e
+	}
+	if e := s.writeAuthority(ctx, o.Grant.Destination); e != nil {
 		return e
 	}
 	if e := s.rpc(ctx, o.Grant.Destination, "commit", o, &ok); e != nil {
@@ -422,6 +433,10 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 	a.offer = o
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
+	if e = s.writeAuthority(r.Context(), actor); e != nil {
+		write(w, nil, e)
+		return
+	}
 	phase, epoch, prior, e := s.ledger().Status(g.Workload)
 	if e != nil {
 		write(w, nil, e)

@@ -100,6 +100,11 @@ func pair(t *testing.T, local, remote testPeer) {
 	invite, e := federation.Invite(remote.s.Config.StateDir, remote.address, local.id.Fingerprint, time.Now())
 	must(t, e)
 	must(t, federation.Accept(local.s.Config.StateDir, remote.id.Fingerprint, invite, time.Now()))
+	routePeer(local, remote)
+}
+
+// Only the transport changes. Trust and actor checks use the real registries.
+func routePeer(local, remote testPeer) {
 	local.s.clientFor = func(id string) (*http.Client, string, error) {
 		c, base, e := local.s.Federation.Client(id)
 		if e != nil {
@@ -367,7 +372,9 @@ func TestRemoteMOSOperationsAndEvacuation(t *testing.T) {
 	a.s.Federation.Inventory = read
 	run := func(q Command, state string) tasks.Detail {
 		q.Node = a.id.NodeID
-		q.Key = uuid.NewString()
+		if q.Key == "" {
+			q.Key = uuid.NewString()
+		}
 		var job tasks.Task
 		end := time.Now().Add(4 * time.Second)
 		for {
@@ -391,7 +398,12 @@ func TestRemoteMOSOperationsAndEvacuation(t *testing.T) {
 		t.Fatal(d)
 		return d
 	}
-	run(Command{Operation: "start", Kind: "lxc", Name: "guest"}, "succeeded")
+	start := Command{Operation: "start", Kind: "lxc", Name: "guest", Key: uuid.NewString()}
+	first := run(start, "succeeded")
+	retry := run(start, "succeeded")
+	if first.ID != retry.ID || retry.RequestID != start.Key || retry.Actor != b.id.NodeID {
+		t.Fatal("lost acknowledgement created a second job or changed its audit identity")
+	}
 	report := run(Command{Operation: "evacuate", Destination: b.id.NodeID}, "succeeded")
 	raw, _ := json.Marshal(report.Events)
 	if !strings.Contains(string(raw), "guest skipped") {
@@ -420,19 +432,69 @@ func TestStorageLimitsAndPeerAuthorization(t *testing.T) {
 	if err := source.s.rpc(context.Background(), target.id.NodeID, "command", q, &reply); err == nil {
 		t.Fatal("peer changed local storage approval")
 	}
-	must(t, target.s.increaseStorage(q))
-	must(t, target.s.increaseStorage(q))
+	must(t, target.s.increaseStorage(context.Background(), q))
+	must(t, target.s.increaseStorage(context.Background(), q))
 	p, err := target.s.profile(workload, source.id.NodeID)
 	must(t, err)
 	if p.Guest.Archive != 4<<20 || p.Guest.Expanded != 8<<20 || p.Guest.Memory != 100 {
 		t.Fatal("incorrect updated budgets", p.Guest)
 	}
 	q.Archive--
-	if target.s.increaseStorage(q) == nil {
+	if target.s.increaseStorage(context.Background(), q) == nil {
 		t.Fatal("lowered approved budget")
 	}
 	q.Archive = 1 << 48
-	if target.s.increaseStorage(q) == nil {
+	if target.s.increaseStorage(context.Background(), q) == nil {
 		t.Fatal("accepted overflowing budget")
+	}
+}
+
+// The requester can be a third enrolled node. Recheck its identity and the
+// source delegation after placement succeeds and before denying source starts.
+func TestMoveAuthorizationAtFence(t *testing.T) {
+	for _, reason := range []string{"lock source", "remove requesting peer"} {
+		t.Run(reason, func(t *testing.T) {
+			a, b, caller := newPeer(t, 1), newPeer(t, 2), newPeer(t, 3)
+			pair(t, a, caller)
+			pair(t, a, b)
+			pair(t, b, a)
+			workload := uuid.NewString()
+			for _, endpoints := range [][2]testPeer{{a, b}, {b, a}} {
+				fixture(t, endpoints[0], endpoints[1], workload)
+				must(t, os.Mkdir(endpoints[0].s.ledger().Dir, 0700))
+			}
+			must(t, a.s.ledger().Adopt(workload))
+			a.s.native = func(_ runtimeAdapter, op string, _ migration.Grant, _ any) error {
+				if op != "source-check" {
+					t.Errorf("unexpected source operation %s", op)
+					return errors.New("unexpected source operation")
+				}
+				return nil
+			}
+			b.s.native = func(_ runtimeAdapter, op string, _ migration.Grant, out any) error {
+				if op != "target-check" {
+					return errors.New("unexpected destination operation")
+				}
+				*out.(*migration.Target) = migration.Target{Architecture: "amd64", CPU: []string{}, Memory: 1000, Space: 16384, Filesystem: "ext4", Pool: "pool", Mounted: true, Names: []string{}, MACs: []string{}, Networks: []string{"guestnet"}}
+				return nil
+			}
+			cmd, err := json.Marshal(Command{Operation: "move", Workload: workload, Destination: b.id.NodeID})
+			must(t, err)
+			changed := false
+			err = a.s.Execute(context.Background(), tasks.Task{ID: uuid.NewString(), Actor: caller.id.NodeID}, string(cmd), func(percent int, _ string) error {
+				if percent == 25 {
+					changed = true
+					if reason == "lock source" {
+						a.s.Write.Forget()
+					} else {
+						return federation.Revoke(a.s.Config.StateDir, caller.id.Fingerprint)
+					}
+				}
+				return nil
+			})
+			if !changed || err == nil || !a.s.ledger().MayStart(workload) || b.s.ledger().MayStart(workload) {
+				t.Fatal("lost authority crossed cutover", changed, err)
+			}
+		})
 	}
 }

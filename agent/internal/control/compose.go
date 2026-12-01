@@ -91,8 +91,13 @@ func (s *Service) configureStack(ctx context.Context, p composePlacement, peer s
 	// Serialize native registration, role changes and incoming placement on this node.
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
-	if !s.Write.Authorized(ctx) {
-		return errors.New("enable workload controls on this node")
+	if err := s.writeAuthority(ctx, peer); err != nil {
+		return err
+	}
+	if !source {
+		if on, err := s.maintenance(); err != nil || on {
+			return errors.New("destination unavailable or in maintenance")
+		}
 	}
 	phaseDir := s.ledger().Dir
 	if e := os.MkdirAll(phaseDir, 0700); e != nil {
@@ -175,6 +180,9 @@ func (s *Service) configureStack(ctx context.Context, p composePlacement, peer s
 		if !anchor.Mounted() {
 			return errors.New("storage disconnected")
 		}
+		if e = s.writeAuthority(ctx, peer); e != nil {
+			return e
+		}
 		if e = s.Write.SetStack(ctx, p.Name, f.YAML, !exists); e != nil {
 			return e
 		}
@@ -234,7 +242,9 @@ func (s *Service) prepareCompose(ctx context.Context, q Command, progress func(i
 		}
 		existing.Peers = []string{q.Destination}
 		s.runtimeMu.Lock()
-		e = s.addPlacement(existing, true)
+		if e = s.writeAuthority(ctx, q.Destination); e == nil {
+			e = s.addPlacement(existing, true)
+		}
 		s.runtimeMu.Unlock()
 		if e != nil {
 			return e

@@ -101,8 +101,14 @@ func (a *Adapter) Authorized(ctx context.Context) bool {
 	if !interactive {
 		return token != ""
 	}
-	_, err := a.VerifyAdministrator(ctx, token)
-	return err == nil
+	if _, err := a.VerifyAdministrator(ctx, token); err != nil {
+		return false
+	}
+	// Locking or replacing the delegated session during MOS verification
+	// takes effect before this operation is authorized.
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.session && a.token == token && time.Now().Before(a.expires)
 }
 func (a *Adapter) Forget() { a.mu.Lock(); defer a.mu.Unlock(); a.token = "" }
 func (a *Adapter) Read(ctx context.Context) Snapshot {

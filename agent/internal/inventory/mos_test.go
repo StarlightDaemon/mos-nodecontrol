@@ -2,11 +2,14 @@ package inventory
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 type roundTrip func(*http.Request) (*http.Response, error)
@@ -89,5 +92,32 @@ func TestWriteContracts(t *testing.T) {
 	a.Forget()
 	if a.Available() {
 		t.Fatal("credential retained")
+	}
+}
+
+func TestLockDuringSessionValidation(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	a := WithTransport("http://127.0.0.1/api/v1", roundTrip(func(*http.Request) (*http.Response, error) {
+		close(started)
+		<-release
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("[]"))}, nil
+	}))
+	claims := fmt.Sprintf(`{"id":"fixture","role":"admin","exp":%d}`, time.Now().Add(time.Hour).Unix())
+	token := "fixture." + base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".fixture"
+	if err := a.UseSession(token); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan bool, 1)
+	go func() { result <- a.Authorized(context.Background()) }()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		close(release)
+		t.Fatal("MOS validation did not start")
+	}
+	a.Forget()
+	close(release)
+	if <-result {
+		t.Fatal("locked session authorized after delayed MOS reply")
 	}
 }

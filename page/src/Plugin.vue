@@ -245,6 +245,7 @@
           <thead><tr><th>{{ $t('plugin_nodecontrol.operation') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>{{ $t('plugin_nodecontrol.progress') }}</th><th>{{ $t('plugin_nodecontrol.last_updated') }}</th></tr></thead>
           <tbody><tr v-for="job in tasks" :key="job.id"><td><v-btn variant="text" @click="inspectTask(job.id)">{{ job.operation }}</v-btn></td><td>{{ job.state }}</td><td>{{ job.progress }}%</td><td>{{ new Date(job.updated_at).toLocaleString() }}</td></tr></tbody>
         </v-table>
+        <p v-if="detailError" role="status">{{ detailError }}</p>
         <div v-if="detail">
           <strong>{{ detail.operation }} · {{ detail.actor }}</strong>
           <ul><li v-for="(event,i) in detail.events" :key="i">{{ event.time }} · {{ event.detail }}</li></ul>
@@ -258,7 +259,7 @@
 </template>
 
 <script setup>
-import { administer, pairing } from './operator.js';
+import { administer, pairing, taskSubmitter } from './operator.js';
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const POLL_INTERVAL = 10000;
@@ -361,6 +362,7 @@ const focusWorkload=(id,item)=>{
 };
 const filtered = row => row.data.items.filter(item => [row.id,nodeLabel(row.id),item.name,item.kind,item.state,item.compose].join(' ').toLowerCase().includes(filter.value.trim().toLowerCase()));
 const admin = (action, fields) => administer(query, action, fields);
+const submitTask = taskSubmitter(query);
 let pair;
 const setup = async fn => {
   if (busy.value) return;
@@ -420,6 +422,9 @@ const archiveMiB=ref(2048);
 const expandedMiB=ref(4096);
 const validBudgets=computed(()=>[memoryMiB.value,archiveMiB.value,expandedMiB.value].every(n=>Number.isSafeInteger(n)&&n>0&&n<=2**30));
 const detail = ref(null);
+const detailError = ref('');
+let selectedTask = '';
+let detailRequest = 0;
 
 const currentID = computed(() => selected.value === 'local' ? report.value.node_id : selected.value);
 const destinations = computed(() => [report.value.node_id, ...peers.value.filter(p => p.reachable).map(p => p.peer.node_id)].filter(id => id && id !== currentID.value));
@@ -463,7 +468,7 @@ const readControls = async () => {
   try {
     const list = await query('control',node,'history');
     if (selected.value === node) { tasks.value = list; taskError.value = ''; }
-    if (selected.value === node && detail.value) await inspectTask(detail.value.id);
+    if (selected.value === node && selectedTask) await inspectTask(selectedTask);
   } catch(e) {
     if (selected.value === node) { tasks.value = []; taskError.value = e.message; }
   }
@@ -472,6 +477,9 @@ const selectNode = node => {
   selected.value = node;
   chooseLimits('');
   prepareName.value=''; composeName.value=''; targetName.value=''; bindDirectory.value='';
+  selectedTask = '';
+  detailError.value = '';
+  ++detailRequest;
   detail.value = null;
   controls.value = null;
   tasks.value = [];
@@ -480,8 +488,15 @@ const selectNode = node => {
 };
 const inspectTask = async id => {
   const node = selected.value;
-  try { const result = await query('control',node,'detail',id); if (selected.value === node) detail.value = result; }
-  catch(e) { detail.value = null; taskError.value = e.message; }
+  const request = ++detailRequest;
+  if (selectedTask !== id) { detail.value = null; detailError.value = ''; }
+  selectedTask = id;
+  try {
+    const result = await query('control',node,'detail',id);
+    if (request === detailRequest) { detail.value = result; detailError.value = ''; }
+  } catch(e) {
+    if (request === detailRequest) { detail.value = null; detailError.value = e.message; }
+  }
 };
 const submit = async (fields, label = '', recovery = false) => {
   const explanation = recovery ? 'Resume the recorded transfer from its last durable step.' : {
@@ -505,11 +520,12 @@ const submit = async (fields, label = '', recovery = false) => {
   busy.value = true;
   const node = selected.value;
   try {
-    const job = await admin('command',{command:{...fields,node:currentID.value,request_id:crypto.randomUUID()}});
-    message.value = job.id ? 'Task accepted · ' + job.id : 'Task updated';
+    const job = await submitTask(report.value.node_id, {...fields,node:currentID.value});
+    if (node !== selected.value) return;
+    message.value = job.id ? 'Task recorded · ' + job.id : 'Task updated';
     await readControls();
     if (job.id && node === selected.value) await inspectTask(job.id);
-  } catch(e) { message.value = e.message; }
+  } catch(e) { if (selected.value === node) message.value = e.message; }
   finally { busy.value = false; }
 };
 

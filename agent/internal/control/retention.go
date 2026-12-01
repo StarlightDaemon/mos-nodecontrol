@@ -88,6 +88,9 @@ func (s *Service) removeRetained(ctx context.Context, q Command) error {
 		payload = ".bundle"
 	}
 	return ledger.RemoveRetained(g, func() error {
+		if err := s.writeAuthority(ctx, g.Destination); err != nil {
+			return err
+		}
 		if !a.dir.Mounted() || !mos.MatchesMount(s.Config.MountInfoPath, s.Config.PoolMountPath(), stage) {
 			return errors.New("transfer pool disconnected")
 		}

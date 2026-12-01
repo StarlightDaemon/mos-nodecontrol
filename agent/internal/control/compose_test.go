@@ -18,6 +18,8 @@ import (
 
 func TestMOSComposeRegistration(t *testing.T) {
 	a, b := newPeer(t, 7), newPeer(t, 8)
+	pair(t, a, b)
+	pair(t, b, a)
 	uid := composeID(a.id.NodeID, "app")
 	for _, test := range []struct {
 		n, peer testPeer

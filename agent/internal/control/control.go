@@ -339,6 +339,37 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 func (s *Service) ledger() migration.Ledger {
 	return migration.Ledger{Dir: filepath.Join(s.Config.StateDir, "authority"), Node: s.NodeID()}
 }
+
+// The initiating peer can be different from either side of a move. Carry its
+// authenticated identity across the worker's local phases and lock waits.
+type initiatingPeerKey struct{}
+
+func (s *Service) writeAuthority(ctx context.Context, participant string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !s.Write.Authorized(ctx) {
+		return errors.New("write access locked")
+	}
+	requester, _ := ctx.Value(initiatingPeerKey{}).(string)
+	if participant == "" && requester == "" {
+		return nil
+	}
+	peers, err := federation.Peers(s.Config.StateDir)
+	if err != nil {
+		return err
+	}
+	allowedRequester, allowedParticipant := requester == "", participant == ""
+	for _, peer := range peers {
+		allowedRequester = allowedRequester || peer.NodeID == requester
+		allowedParticipant = allowedParticipant || peer.NodeID == participant
+	}
+	if !allowedRequester || !allowedParticipant {
+		return errors.New("peer is no longer enrolled")
+	}
+	return nil
+}
+
 func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, progress func(int, string) error) error {
 	var q Command
 	if err := decode(strings.NewReader(payload), &q); err != nil {
@@ -347,13 +378,11 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 	if err := s.ready(); err != nil {
 		return err
 	}
-	if !s.Write.Authorized(ctx) {
-		return errors.New("write access locked")
-	}
 	if id(t.Actor) {
-		if _, _, err := s.client(t.Actor); err != nil {
-			return errors.New("requesting peer revoked")
-		}
+		ctx = context.WithValue(ctx, initiatingPeerKey{}, t.Actor)
+	}
+	if err := s.writeAuthority(ctx, ""); err != nil {
+		return err
 	}
 	if id(t.Actor) && q.RequestedBy != "" {
 		if err := progress(10, fmt.Sprintf("Requested by %s on enrolled node %s", q.RequestedBy, t.Actor)); err != nil {
@@ -370,7 +399,7 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 		if id(t.Actor) {
 			return errors.New("storage limits require a local administrator")
 		}
-		return s.increaseStorage(q)
+		return s.increaseStorage(ctx, q)
 	case "prepare-compose":
 		return s.prepareCompose(ctx, q, progress)
 	case "prepare-lxc":
@@ -389,6 +418,9 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
 	if q.Operation == "maintenance-on" || q.Operation == "maintenance-off" {
+		if err := s.writeAuthority(ctx, ""); err != nil {
+			return err
+		}
 		return s.setMaintenance(q.Operation == "maintenance-on")
 	}
 	if q.Operation != "stop" {
@@ -422,6 +454,9 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 		}
 	}
 	if err := progress(25, fmt.Sprintf("%s %s %s on node %s", q.Operation, q.Kind, q.Name, q.Node)); err != nil {
+		return err
+	}
+	if err := s.writeAuthority(ctx, ""); err != nil {
 		return err
 	}
 	if err := s.Write.Action(ctx, q.Kind, q.Name, q.Operation); err != nil {

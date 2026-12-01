@@ -2,6 +2,12 @@
 
 Versions are plain `X.Y.Z`. Nothing has been released yet.
 
+## 0.9.4 (private task recovery and authorization candidate)
+
+- When MOS loses the response to a GUI action, the page checks the target task journal. Repeating an unconfirmed action from the same account and tab reuses the original request ID, including after refreshing the page.
+- Task detail follows the operator’s latest selection when responses arrive out of order. A lost cancellation reply can be recovered from the existing task.
+- Control and migration workers recheck session delegation and peer enrollment before new privileged phases. A withdrawn authorization before fencing leaves the source owner in place.
+
 ## 0.9.3 (private evacuation acceptance candidate)
 
 - Evacuation checks combined memory, disk, mapped workload names and pinned MAC addresses before entering maintenance for a fresh batch. A blocked plan identifies the workload in the task history.

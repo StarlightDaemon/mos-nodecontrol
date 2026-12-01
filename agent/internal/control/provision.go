@@ -36,6 +36,14 @@ func sourceWorkload(node, name string) string {
 func (s *Service) localPlacement(ctx context.Context, side, peer string, p lxcPlacement) (lxcPlacement, error) {
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
+	if err := s.writeAuthority(ctx, peer); err != nil {
+		return p, err
+	}
+	if side == "destination" {
+		if on, err := s.maintenance(); err != nil || on {
+			return p, errors.New("destination is unavailable or in maintenance")
+		}
+	}
 	if !p.valid() {
 		return p, errors.New("provide positive memory and storage budgets in MiB")
 	}
@@ -109,6 +117,9 @@ func (s *Service) prepareLXC(ctx context.Context, q Command, progress func(int, 
 	}
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
+	if err := s.writeAuthority(ctx, q.Destination); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(s.ledger().Dir, 0700); err != nil {
 		return err
 	}
@@ -134,11 +145,6 @@ func (s *Service) receivePlacement(actor string, w http.ResponseWriter, r *http.
 		write(w, nil, e)
 		return
 	}
-	on, err := s.maintenance()
-	if err != nil || on {
-		write(w, nil, errors.New("destination is unavailable or in maintenance"))
-		return
-	}
-	_, err = s.localPlacement(r.Context(), "destination", actor, p)
+	_, err := s.localPlacement(r.Context(), "destination", actor, p)
 	write(w, err == nil, err)
 }

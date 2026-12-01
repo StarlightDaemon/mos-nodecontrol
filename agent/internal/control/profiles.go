@@ -91,12 +91,15 @@ func validStorageIncrease(q Command) bool {
 
 // Only a local administrator may increase a node's approved storage limits.
 // Paths, network, peers, memory reservations and ownership stay bound to the profile.
-func (s *Service) increaseStorage(q Command) error {
+func (s *Service) increaseStorage(ctx context.Context, q Command) error {
 	if !validStorageIncrease(q) {
 		return errors.New("invalid workload or storage limits")
 	}
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
+	if err := s.writeAuthority(ctx, ""); err != nil {
+		return err
+	}
 	profiles, err := s.profiles()
 	if err != nil {
 		return err

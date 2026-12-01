@@ -46,7 +46,7 @@ build-page:
 	cd page && npm ci --no-audit --no-fund
 	cd page && PLUGIN_VERSION=$(VERSION) npm run build
 
-test: lint check-version hygiene test-go test-shell test-runtime
+test: lint check-version hygiene test-go test-shell test-runtime test-operator
 
 test-go:
 	mkdir -p $(NC_TEST_TMP)
@@ -61,6 +61,11 @@ test-race:
 test-shell: build-agent
 	mkdir -p $(NC_TEST_TMP)
 	bash tests/functions_test.sh
+
+.PHONY: test-operator
+test-operator: build-agent
+	mkdir -p $(NC_TEST_TMP)
+	cd agent && NC_TEST_CTL="$(CURDIR)/$(BIN_DIR)/nodecontrol-ctl" go test -count=1 -v ./internal/control -run '^TestGraphicalCommandsThroughCLI$$'
 
 test-page:
 	cd page && node tests/dashboard.mjs

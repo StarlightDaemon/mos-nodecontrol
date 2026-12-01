@@ -2,6 +2,7 @@
 // supplies translations, Vuetify slots and the plugin query response envelope.
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
+import { taskSubmitter } from '../src/operator.js';
 import { readFile } from 'node:fs/promises';
 import { createRenderer, h, nextTick } from 'vue';
 import { compileScript, parse } from 'vue/compiler-sfc';
@@ -57,24 +58,50 @@ function findClick(node, label) {
 }
 globalThis.setInterval = callback => { refresh = callback; return 1; };
 globalThis.clearInterval = () => {};
-globalThis.localStorage = { getItem: () => 'fixture-session' };
+const token = 'fixture.' + Buffer.from(JSON.stringify({id:7,username:'fixture-admin'})).toString('base64url') + '.fixture';
+globalThis.localStorage = { getItem: () => token };
+const receipts = new Map();
+globalThis.sessionStorage = {
+  getItem: key => receipts.get(key) ?? null,
+  setItem: (key,value) => receipts.set(key,value),
+  removeItem: key => receipts.delete(key),
+};
+const journal = new Map();
+const sentRequests = [];
+let loseReply = false;
+let historyOffline = false;
+let holdDetail;
 globalThis.fetch = async (path, opts) => {
   assert.equal(path, '/api/v1/mos/plugins/query');
   assert.equal(opts.method, 'POST');
   const { command, args } = JSON.parse(opts.body);
   assert.equal(command, 'nodecontrol-ctl');
   let result = replies[args[0]];
-  if (args[0] === 'control') result = args[2] === 'history' ? replies.tasks : args[2] === 'detail' ? {...replies.tasks[0],events:[],actor:'console'} : {maintenance:false,unlocked,profiles};
+  if (args[0] === 'control') {
+    if (args[2] === 'history') {
+      if (historyOffline) throw new Error('history unavailable');
+      result = [...journal.values(),...replies.tasks];
+    } else if (args[2] === 'detail') {
+      if (args[3] === 'slow-task' && holdDetail) await holdDetail;
+      result = {...replies.tasks[0],id:args[3],events:[{detail:'event for '+args[3]}],actor:'console'};
+    } else result = {maintenance:false,unlocked,profiles};
+  }
   if (args[0] === 'challenge') result = serverPublic;
   if (args[0] === 'desktop') {
-    assert.ok(!args.join(' ').includes('fixture-session'));
+    assert.ok(!args.join(' ').includes(token));
     const client = await webcrypto.subtle.importKey('raw',Buffer.from(args[2],'base64url'),{name:'ECDH',namedCurve:'P-256'},false,[]);
     const shared = await webcrypto.subtle.deriveBits({name:'ECDH',public:client},server.privateKey,256);
     const key = await webcrypto.subtle.importKey('raw',await webcrypto.subtle.digest('SHA-256',shared),'AES-GCM',false,['decrypt']);
     const clear = await webcrypto.subtle.decrypt({name:'AES-GCM',iv:Buffer.from(args[3],'base64url')},key,Buffer.from(args[4],'base64url'));
     accepted = JSON.parse(new TextDecoder().decode(clear));
-    assert.equal(accepted.token,'fixture-session');
-    result = accepted.action==='command' ? {id:'job'} : accepted.action==='addresses' ? {selected:'test',choices:[]} : true;
+    assert.equal(accepted.token,token);
+    if (accepted.action === 'command') {
+      const {request_id,operation} = accepted.command;
+      sentRequests.push(request_id);
+      if (!journal.has(request_id)) journal.set(request_id,{...replies.tasks[0], id:'job-'+journal.size, request_id, operation});
+      result = journal.get(request_id);
+      if (loseReply) throw new Error('MOS reply lost');
+    } else result = accepted.action==='addresses' ? {selected:'test',choices:[]} : true;
   }
   return { ok: true, json: async () => ({ success: true, output: JSON.stringify(result) }) };
 };
@@ -102,6 +129,58 @@ try {
   await findClick(root,'restart')();
   assert.equal(accepted.command.operation,'restart');
   assert.equal(accepted.command.name,'frontend');
+  // MOS committed the restart, but the page lost its acknowledgement.
+  loseReply = true;
+  await findClick(root,'restart')();
+  await nextTick();
+  assert.equal(journal.size,2);
+  assert.equal(receipts.size,0);
+  assert.ok(text(root).includes('Task recorded · job-1'));
+
+  // Lose both the acknowledgement and the subsequent history query. A fresh
+  // plugin instance in the same tab must submit the original request ID.
+  historyOffline = true;
+  await findClick(root,'restart')();
+  await nextTick();
+  assert.ok(text(root).includes('The task is unconfirmed'));
+  assert.equal(receipts.size,1);
+  assert.ok(!JSON.stringify([...receipts]).includes(token));
+  const original = sentRequests.at(-1);
+  loseReply = false;
+  historyOffline = false;
+  const queryFromReload = async (...args) => {
+    const reply = await fetch('/api/v1/mos/plugins/query', {method:'POST',body:JSON.stringify({command:'nodecontrol-ctl',args})});
+    return JSON.parse((await reply.json()).output);
+  };
+  const recovered = await taskSubmitter(queryFromReload)('local-node',{name:'frontend',kind:'docker',node:'local-node',operation:'restart'});
+  assert.equal(recovered.request_id,original);
+  assert.equal(sentRequests.at(-1),original);
+  assert.equal(journal.size,3);
+  assert.equal(receipts.size,0);
+  await findClick(root,'restart')();
+  assert.notEqual(sentRequests.at(-1),original);
+  assert.equal(journal.size,4);
+  // Cancellation is immediate. Its existing task ID is the recovery handle.
+  const cancelJob = {...replies.tasks[0],id:'cancelled-job',state:'cancelled'};
+  const cancelQuery = (...args) => {
+    if (args[0] === 'desktop') throw new Error('MOS reply lost');
+    if (args[0] === 'control') {
+      assert.deepEqual(args,['control','remote-node','detail',cancelJob.id]);
+      return cancelJob;
+    }
+    return queryFromReload(...args);
+  };
+  assert.equal((await taskSubmitter(cancelQuery)('local-node',{operation:'cancel',node:'remote-node',name:cancelJob.id})).state,'cancelled');
+
+  replies.tasks.push({...replies.tasks[0],id:'slow-task',operation:'Earlier task'});
+  await refresh(); await nextTick();
+  let releaseDetail;
+  holdDetail = new Promise(resolve => { releaseDetail = resolve; });
+  const earlier = findClick(root,'Earlier task')();
+  await findClick(root,'inventory-refresh')();
+  releaseDetail(); await earlier; await nextTick();
+  assert.ok(text(root).includes('event for job'));
+  assert.ok(!text(root).includes('event for slow-task'));
   replies.peers[0].reachable = true;
   replies.peers[0].node.status = 'ok';
   replies.peers[0].node.workloads.status = 'ok';
@@ -143,5 +222,5 @@ try {
   await nextTick();
   assert.ok(text(root).includes('Agent not running'));
   assert.ok(!text(root).includes('frontend'));
-  console.log('PASS dashboard renders node, stale peer, inventory, task history and stopped state');
+  console.log('PASS dashboard, task acknowledgements, tab reload, cancellation recovery and ordered task selection');
 } finally { app.unmount(); }

@@ -84,6 +84,9 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 	maintenance := func() error {
 		s.runtimeMu.Lock()
 		defer s.runtimeMu.Unlock()
+		if err := s.writeAuthority(ctx, q.Destination); err != nil {
+			return err
+		}
 		return s.setMaintenance(true)
 	}
 	if len(interrupted) > 0 {
