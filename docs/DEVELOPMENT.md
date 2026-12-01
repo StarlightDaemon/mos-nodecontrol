@@ -38,3 +38,7 @@ The maintainer decided OL-005: the plugin id is `nodecontrol`. Changed `page/plu
 ### 2026-12-01 • Read-only node discovery
 
 Added the first five planning documents, local console enrollment, pinned TLS, registry revocation, node resource observations and the dashboard. Three test identities exchanged reports over TLS on Unix sockets. Tests cover wrong pins, invalid signatures, replay, expired invitations, revocation and stale peer display. The Vue bundle compiled. Actual LAN and MOS WebUI behavior await lab evidence.
+
+### 2026-12-01 • Workload reads and inventory tasks
+
+Implemented a loopback-only, GET-only MOS adapter with a memory-only credential, projected workload fields and explicit locked, partial and empty results. The two candidate list routes and JSON shapes have synthetic contract tests. The task journal uses a pure-Go SQLite driver, WAL, full synchronous commits and a mount-ID check. Duplicate submissions, queued cancellation, restart recovery and history are covered locally. The only runnable job refreshes read-only peer inventory. The normal CLI and plugin page expose read-only task history. MOS roles, routes, returned field shapes and three-node behavior remain open.

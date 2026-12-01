@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -23,7 +24,7 @@ type Server struct {
 // that answers GET /health with report(). A stale socket file left by a dead
 // process is replaced; anything else at path is an error. The caller must
 // already hold the single-instance lock.
-func Listen(path string, report func() Report, inventory ...http.Handler) (*Server, error) {
+func Listen(path string, report func() Report, routes ...func(*http.ServeMux)) (*Server, error) {
 	if st, err := os.Lstat(path); err == nil {
 		if st.Mode()&os.ModeSocket == 0 {
 			return nil, fmt.Errorf("%s exists and is not a socket", path)
@@ -42,8 +43,8 @@ func Listen(path string, report func() Report, inventory ...http.Handler) (*Serv
 	}
 
 	mux := http.NewServeMux()
-	if len(inventory) != 0 {
-		mux.Handle("GET /federation", inventory[0])
+	for _, register := range routes {
+		register(mux)
 	}
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -82,6 +83,15 @@ func Query(ctx context.Context, path string) ([]byte, error) {
 }
 
 func QueryPath(ctx context.Context, path, endpoint string) ([]byte, error) {
+	return Request(ctx, path, http.MethodGet, endpoint, "")
+}
+
+// Request sends a typed CLI operation over the restricted local socket.
+func Request(ctx context.Context, path, method, endpoint, key string) ([]byte, error) {
+	return RequestBody(ctx, path, method, endpoint, key, nil)
+}
+
+func RequestBody(ctx context.Context, path, method, endpoint, key string, body io.Reader) ([]byte, error) {
 	client := &http.Client{
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -91,9 +101,12 @@ func QueryPath(ctx context.Context, path, endpoint string) ([]byte, error) {
 			DisableKeepAlives: true,
 		},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://nodecontrol"+endpoint, nil)
+	req, err := http.NewRequestWithContext(ctx, method, "http://nodecontrol"+endpoint, body)
 	if err != nil {
 		return nil, err
+	}
+	if key != "" {
+		req.Header.Set("Idempotency-Key", key)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -101,7 +114,8 @@ func QueryPath(ctx context.Context, path, endpoint string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("agent answered %s", resp.Status)
+		detail, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, fmt.Errorf("agent answered %s: %s", resp.Status, strings.TrimSpace(string(detail)))
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 }

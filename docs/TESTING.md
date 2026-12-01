@@ -52,3 +52,9 @@ Preconditions: a node running 0.6.3-stable with a pool mounted; a way to reboot 
 12. **Pool not mounted at start.** Configure a log pool, stop the pool or boot without it: the agent starts, reports `degraded`, writes nothing under the pool's mount path, and recovers when the pool mounts. (OL-002)
 13. **Side-load.** Extract `dist/mos-nodecontrol-<X.Y.Z>-release.tar.gz` into `/boot/optional/plugins/`, reboot: the agent starts. (OL-001)
 14. **MOS OS update.** After a MOS update, the plugin and its identity are intact and `mos_osupdate` reported the version. (OL-011)
+
+## Development branch evidence, 2026-12-01
+
+The foundation build passed make test, package creation and package inspection on the development machine. A frozen copy is reserved for the VM installation round.
+
+The development build passed make test, make test-race, make package and make test-package locally. Three test nodes exchanged authenticated HTTPS responses over Unix sockets. A wrong pin, expired or replayed invitation, invalid signature and revoked identity were rejected. A failed peer read retained the previous observation. Synthetic MOS responses verified the workload projection and missing-schema behavior. A local filesystem fixture verified task idempotency, restart recovery, cancellation, audit ordering and refusal of an absent pool. The page compiled. MOS acceptance, actual LAN networking and hosted CI remain pending.

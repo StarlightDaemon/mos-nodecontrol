@@ -32,6 +32,17 @@
     "status_degraded": "Degraded",
     "status_stopped": "Agent not running",
     "status_unreachable": "Cannot reach the MOS API",
-    "none": "none"
+    "none": "none",
+    "workloads": "Workloads",
+    "empty_workloads": "No workloads reported.",
+    "inventory_locked": "Local MOS inventory access is locked.",
+    "inventory_partial": "Inventory unavailable for",
+    "inventory_unknown": "Workload inventory unavailable.",
+    "kind": "Type",
+    "name": "Name",
+    "tasks": "Local task history",
+    "empty_tasks": "No recorded tasks.",
+    "operation": "Operation",
+    "progress": "Progress"
   }
 }

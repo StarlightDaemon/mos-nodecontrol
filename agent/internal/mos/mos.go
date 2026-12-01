@@ -62,6 +62,26 @@ func Compatible(version string) bool { return version == SupportedVersion }
 // the RAM-backed root filesystem is not a mount point, which is exactly the
 // distinction the agent needs before it writes to a pool.
 func IsMountPoint(mountInfoPath, target string) (bool, error) {
+	return matchesMount(mountInfoPath, target, "")
+}
+
+// MatchesMount checks the kernel mount ID of an open descriptor against the live mount table.
+func MatchesMount(mountInfoPath, target string, f *os.File) bool {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/self/fdinfo/%d", f.Fd()))
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[0] == "mnt_id:" {
+			matched, err := matchesMount(mountInfoPath, target, fields[1])
+			return err == nil && matched
+		}
+	}
+	return false
+}
+
+func matchesMount(mountInfoPath, target, id string) (bool, error) {
 	f, err := os.Open(mountInfoPath)
 	if err != nil {
 		return false, err
@@ -76,7 +96,7 @@ func IsMountPoint(mountInfoPath, target string) (bool, error) {
 		if len(fields) < 5 {
 			continue
 		}
-		if filepath.Clean(unescape(fields[4])) == target {
+		if filepath.Clean(unescape(fields[4])) == target && (id == "" || fields[0] == id) {
 			return true, nil
 		}
 	}

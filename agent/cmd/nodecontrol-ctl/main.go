@@ -34,6 +34,10 @@ func run(args []string) int {
 	case "version":
 		fmt.Println(version.String())
 		return 0
+	case "workloads":
+		return query("/workloads", true)
+	case "tasks":
+		return query("/tasks", true)
 	case "peers":
 		return query("/federation", true)
 	case "status":
@@ -49,7 +53,7 @@ func run(args []string) int {
 }
 
 func usage() int {
-	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | version")
+	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | workloads | tasks | version")
 	return 2
 }
 

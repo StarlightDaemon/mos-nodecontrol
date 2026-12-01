@@ -4,9 +4,11 @@ An unofficial, open-source community plugin for [MOS](https://docs.mos-official.
 
 It is a federation of independent nodes, **not** a high-availability cluster. Every node stays a normal, separately administered MOS server. There is no automatic failover and no consensus in the early versions.
 
-> **Status: early scaffold, version 0.0.1 (not released).** This version only proves the packaging and boot model: it installs through MOS, starts a small agent, keeps a persistent node identity and reports health for the node it runs on. There is no pairing between nodes and no migration yet.
+> **Development status.** The frozen 0.0.1 foundation package is awaiting MOS installation and reboot evidence. This checkout also contains work toward read-only discovery and durable tasks. The package version will advance after milestone acceptance.
 
 This project is not affiliated with or endorsed by the MOS developers.
+
+Development work toward federation is on the local development branch. See the [usage guide](docs/USAGE.md) for read-only discovery, workload inventory and durable inventory tasks. For milestone evidence and remaining gates, see the [development record](docs/DEVELOPMENT.md).
 
 ## What 0.0.1 does
 

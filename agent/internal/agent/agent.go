@@ -13,17 +13,22 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
+	"encoding/json"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/health"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/logging"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/tasks"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/version"
 )
 
@@ -91,7 +96,44 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	}
 
 	overview := federation.NewOverview(cfg.StateDir, collector.Report)
-	srv, err := health.Listen(cfg.SocketPath(), collector.Report, overview)
+	overview.Inventory = inventory.New(cfg.MOSAPIBase)
+	jobs := tasks.NewService(cfg, func(ctx context.Context) (string, error) {
+		observations, err := overview.Observe(ctx)
+		if err != nil {
+			return "", err
+		}
+		reachable := 0
+		for _, o := range observations {
+			if o.Reachable {
+				reachable++
+			}
+		}
+		return fmt.Sprintf("%d of %d enrolled peers reachable", reachable, len(observations)), nil
+	})
+	srv, err := health.Listen(cfg.SocketPath(), collector.Report, func(m *http.ServeMux) {
+		m.Handle("GET /federation", overview)
+		jobs.Register(m)
+		m.HandleFunc("GET /workloads", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(overview.Inventory.Read(r.Context()))
+		})
+		m.HandleFunc("POST /inventory/unlock", func(w http.ResponseWriter, r *http.Request) {
+			b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4097))
+			if err != nil {
+				http.Error(w, "invalid credential input", 400)
+				return
+			}
+			if err := overview.Inventory.Unlock(strings.TrimSuffix(string(b), "\n")); err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		})
+		m.HandleFunc("POST /inventory/forget", func(w http.ResponseWriter, _ *http.Request) {
+			overview.Inventory.Forget()
+			w.WriteHeader(http.StatusOK)
+		})
+	})
 	if err != nil {
 		log.Error("cannot open health socket", "path", cfg.SocketPath(), "err", err)
 		return fmt.Errorf("health socket: %w", err)
@@ -102,6 +144,8 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 
 	initCtx, cancelInit := context.WithCancel(ctx)
 	defer cancelInit()
+	jobsDone := make(chan struct{})
+	go func() { defer close(jobsDone); jobs.Run(initCtx) }()
 	initDone := make(chan struct{})
 	go func() {
 		defer close(initDone)
@@ -139,6 +183,7 @@ loop:
 
 	cancelInit()
 	<-initDone
+	<-jobsDone
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil && result == nil {

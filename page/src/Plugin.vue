@@ -101,6 +101,34 @@
         </v-table>
       </v-card-text>
     </v-card>
+    <v-card v-if="inventories.length" class="mt-4">
+      <v-card-title>{{ $t('plugin_nodecontrol.workloads') }}</v-card-title>
+      <v-card-text>
+        <div v-for="source in inventories" :key="source.id" class="mb-3">
+          <strong>{{ source.id }}</strong>
+          <span v-if="!source.live"> · {{ $t('plugin_nodecontrol.offline') }}</span>
+          <p v-if="source.data.status !== 'ok'">{{ $t('plugin_nodecontrol.inventory_' + source.data.status) }} {{ source.data.unavailable?.join(', ') }}</p>
+          <p v-else-if="!source.data.items.length">{{ $t('plugin_nodecontrol.empty_workloads') }}</p>
+          <v-table v-if="source.data.items.length" density="compact">
+            <thead><tr><th>{{ $t('plugin_nodecontrol.kind') }}</th><th>{{ $t('plugin_nodecontrol.name') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>Compose</th></tr></thead>
+            <tbody><tr v-for="item in source.data.items" :key="item.kind + '/' + item.name">
+              <td>{{ item.kind }}</td><td>{{ item.name }}</td><td>{{ item.state }}</td><td>{{ item.compose || dash }}</td>
+            </tr></tbody>
+          </v-table>
+        </div>
+      </v-card-text>
+    </v-card>
+    <v-card v-if="showTasks" class="mt-4">
+      <v-card-title>{{ $t('plugin_nodecontrol.tasks') }}</v-card-title>
+      <v-card-text>
+        <p v-if="taskError">{{ taskError }}</p>
+        <p v-else-if="!tasks.length">{{ $t('plugin_nodecontrol.empty_tasks') }}</p>
+        <v-table v-else density="compact">
+          <thead><tr><th>{{ $t('plugin_nodecontrol.operation') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>{{ $t('plugin_nodecontrol.progress') }}</th><th>{{ $t('plugin_nodecontrol.last_updated') }}</th></tr></thead>
+          <tbody><tr v-for="job in tasks" :key="job.id"><td>{{ job.operation }}</td><td>{{ job.state }}</td><td>{{ job.progress }}%</td><td>{{ new Date(job.updated_at).toLocaleString() }}</td></tr></tbody>
+        </v-table>
+      </v-card-text>
+    </v-card>
   </div>
 </template>
 
@@ -119,6 +147,17 @@ const t = (key, params = {}) => {
 const report = ref({});
 const peers = ref([]);
 const peersError = ref('');
+const localWorkloads = ref(null);
+const tasks = ref([]);
+const taskError = ref('');
+const showTasks = computed(() => report.value.resources && report.value.pool?.name);
+const inventories = computed(() => {
+  const nodes = peers.value.filter(row => row.node?.workloads).map(row => ({
+    id: row.peer.node_id, live: row.reachable, data: row.node.workloads,
+  }));
+  if (localWorkloads.value) nodes.unshift({ id: report.value.node_id || dash, live: true, data: localWorkloads.value });
+  return nodes;
+});
 const loading = ref(false);
 const lastUpdated = ref(dash);
 let timer = null;
@@ -156,17 +195,23 @@ const refresh = async () => {
   loading.value = true;
   try {
     report.value = await query('status');
-    peers.value = [];
-    peersError.value = '';
     if (report.value.resources) {
-      try {
-        peers.value = await query('peers');
-      } catch (e) {
-        peersError.value = e.message;
-      }
+      const [peerRead, localRead, taskRead] = await Promise.allSettled([
+        query('peers'), query('workloads'), showTasks.value ? query('tasks') : Promise.resolve([]),
+      ]);
+      peers.value = peerRead.status === 'fulfilled' ? peerRead.value : [];
+      peersError.value = peerRead.status === 'rejected' ? peerRead.reason.message : '';
+      localWorkloads.value = localRead.status === 'fulfilled' ? localRead.value : { status: 'unknown', items: [] };
+      tasks.value = taskRead.status === 'fulfilled' ? taskRead.value : [];
+      taskError.value = taskRead.status === 'rejected' ? taskRead.reason.message : '';
+    } else {
+      peers.value = [];
+      localWorkloads.value = null;
+      peersError.value = '';
     }
   } catch (e) {
     report.value = { status: 'unreachable', error: e.message };
+    localWorkloads.value = null;
     peers.value = [];
     peersError.value = '';
   } finally {

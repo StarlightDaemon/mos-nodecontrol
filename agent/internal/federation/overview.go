@@ -12,20 +12,22 @@ import (
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/health"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 )
 
 // Node exposes an allowlist of public inventory fields to a mutually enrolled
 // peer. Local paths, detailed errors, log settings and credentials stay local.
 type Node struct {
-	NodeID        string         `json:"node_id"`
-	Status        string         `json:"status"`
-	PluginVersion string         `json:"plugin_version"`
-	MOSVersion    *string        `json:"mos_version"`
-	ObservedAt    string         `json:"observed_at"`
-	Resources     mos.Resources  `json:"resources"`
-	PoolName      *string        `json:"pool_name,omitempty"`
-	PoolSpace     *mos.PoolSpace `json:"pool_space,omitempty"`
+	Workloads     inventory.Snapshot `json:"workloads"`
+	NodeID        string             `json:"node_id"`
+	Status        string             `json:"status"`
+	PluginVersion string             `json:"plugin_version"`
+	MOSVersion    *string            `json:"mos_version"`
+	ObservedAt    string             `json:"observed_at"`
+	Resources     mos.Resources      `json:"resources"`
+	PoolName      *string            `json:"pool_name,omitempty"`
+	PoolSpace     *mos.PoolSpace     `json:"pool_space,omitempty"`
 }
 type Observation struct {
 	Peer      Peer       `json:"peer"`
@@ -34,22 +36,23 @@ type Observation struct {
 	LastSeen  *time.Time `json:"last_seen,omitempty"`
 }
 type Overview struct {
-	dial   func(context.Context, string, string) (net.Conn, error) // nil uses the configured LAN endpoints
-	dir    string
-	report func() health.Report
-	mu     sync.Mutex
-	cache  map[string]Observation
+	Inventory *inventory.Adapter
+	dial      func(context.Context, string, string) (net.Conn, error) // nil uses the configured LAN endpoints
+	dir       string
+	report    func() health.Report
+	mu        sync.Mutex
+	cache     map[string]Observation
 }
 
 func NewOverview(dir string, report func() health.Report) *Overview {
-	return &Overview{dir: dir, report: report, cache: map[string]Observation{}}
+	return &Overview{Inventory: inventory.New(""), dir: dir, report: report, cache: map[string]Observation{}}
 }
-func (o *Overview) local() (Node, bool) {
+func (o *Overview) local(ctx context.Context) (Node, bool) {
 	r := o.report()
 	if r.NodeID == nil {
 		return Node{}, false
 	}
-	return Node{*r.NodeID, r.Status, r.PluginVersion, r.MOSVersion, r.ObservedAt, r.Resources, r.Pool.Name, r.Pool.Space}, true
+	return Node{o.Inventory.Read(ctx), *r.NodeID, r.Status, r.PluginVersion, r.MOSVersion, r.ObservedAt, r.Resources, r.Pool.Name, r.Pool.Space}, true
 }
 
 func (o *Overview) PeerHandler() http.Handler {
@@ -63,7 +66,7 @@ func (o *Overview) PeerHandler() http.Handler {
 			http.Error(w, "peer authorization failed", http.StatusForbidden)
 			return
 		}
-		n, ready := o.local()
+		n, ready := o.local(r.Context())
 		if !ready {
 			http.Error(w, "identity unavailable", http.StatusServiceUnavailable)
 			return
@@ -93,7 +96,7 @@ func (o *Overview) fetch(ctx context.Context, p Peer) (*Node, error) {
 		return nil, errors.New("peer inventory unavailable")
 	}
 	var n Node
-	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 64<<10)).Decode(&n); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 4<<20)).Decode(&n); err != nil {
 		return nil, err
 	}
 	if n.NodeID != p.NodeID {
@@ -103,12 +106,21 @@ func (o *Overview) fetch(ctx context.Context, p Peer) (*Node, error) {
 }
 
 func (o *Overview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	peers, err := Peers(o.dir)
+	rows, err := o.Observe(r.Context())
 	if err != nil {
 		http.Error(w, "peer registry unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(rows)
+}
+
+func (o *Overview) Observe(parent context.Context) ([]Observation, error) {
+	peers, err := Peers(o.dir)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
 	results := make(chan Observation, len(peers))
 	for _, p := range peers {
@@ -136,8 +148,7 @@ func (o *Overview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, row)
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Peer.NodeID < rows[j].Peer.NodeID })
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(rows)
+	return rows, nil
 }
 
 // ServePeers is called only when a LAN address was explicitly configured.
