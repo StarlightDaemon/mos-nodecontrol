@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -117,7 +118,7 @@ class Moves(unittest.TestCase):
                                 network="guestnet",mac="02:00:00:00:00:01")))
         return rt.Runtime(req)
 
-    def drive(self, kind):
+    def drive(self, kind, interrupt=False):
         # Project worktrees on the test host have shared writable ancestors.
         # Test only beneath our private temp directory. Production checks all ancestors.
         with patch.object(rt, "trusted_parent", lambda path: self.assertTrue(path.is_relative_to(self.base))), patch.object(rt,"run",self.command):
@@ -136,9 +137,26 @@ class Moves(unittest.TestCase):
             self.grant["sha256"] = hashlib.sha256(backup.read_bytes()).hexdigest()
             self.current = b.pool
             shutil.copyfile(backup,b.file("incoming"))
-            b.prepare(); b.prepare()
+            incoming = b.file("incoming")
+            with incoming.open("rb+") as verified:
+                # An interrupted housekeeping pass can move a directory entry.
+                # The importer must consume the descriptor verified by the agent.
+                incoming.rename(b.file("verified"))
+                incoming.write_bytes(b"unverified replacement")
+                b.archive_fd = verified.fileno()
+                b.prepare(); b.prepare()
             self.assertFalse(b.data.exists())
             self.assertFalse(self.running[str(b.pool)])
+            if interrupt:
+                persist = rt.write
+                def interrupt_receipt(path, *args, **kwargs):
+                    if path == b.file("activated"):
+                        raise OSError("simulated interruption before activation receipt")
+                    return persist(path, *args, **kwargs)
+                with patch.object(rt, "write", interrupt_receipt), self.assertRaises(OSError):
+                    b.activate()
+                self.assertFalse(self.running[str(a.pool)])
+                self.assertTrue(self.running[str(b.pool)])
             b.activate(); b.activate()
             self.assertTrue(self.running[str(b.pool)])
             self.assertFalse(a.data.exists())
@@ -160,6 +178,22 @@ class Moves(unittest.TestCase):
 
     def test_compose(self):
         self.drive("compose")
+
+    def test_lxc_activation_receipt_retry(self):
+        self.drive("lxc", interrupt=True)
+
+    def test_compose_activation_receipt_retry(self):
+        self.drive("compose", interrupt=True)
+
+    def test_archive_workers(self):
+        probe = "import os; print(os.geteuid(), os.getegid()); print(open('/proc/self/status').read())"
+        observed = subprocess.check_output([sys.executable, "-I", "-B", "-c", probe],
+                                           text=True, **rt.archive_worker_options())
+        uid, gid = map(int, observed.splitlines()[0].split())
+        self.assertGreater(uid, 0)
+        self.assertGreater(gid, 0)
+        self.assertRegex(observed, r"NoNewPrivs:\s+1")
+        self.assertRegex(observed, r"CapEff:\s+0+\n")
 
     def test_hostile_namespace(self):
         archive = self.base / "in.tar"

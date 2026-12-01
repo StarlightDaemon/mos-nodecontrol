@@ -7,9 +7,11 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import platform
+import pwd
 import re
 import resource
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -92,21 +94,37 @@ def trusted_parent(path):
         require(st.st_uid in (0, os.geteuid()) and not st.st_mode & 0o022, "runtime directory is writable by another identity")
 
 
+def restrict_archive_worker():
+    # This helper is single-threaded. Run before exec so resource limits and
+    # no_new_privs also apply to the native decompressor.
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(38, 1, 0, 0, 0) != 0:  # PR_SET_NO_NEW_PRIVS
+        raise OSError(ctypes.get_errno(), "cannot restrict archive worker")
+    resource.setrlimit(resource.RLIMIT_AS, (1024**3, 1024**3))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    signal.alarm(10800)
+
+
+def archive_worker_options():
+    options = dict(cwd="/", env={"PATH": os.defpath, "LC_ALL": "C"},
+                   preexec_fn=restrict_archive_worker, close_fds=True)
+    if os.geteuid() == 0:
+        account = pwd.getpwnam("nobody")
+        require(account.pw_uid > 0 and account.pw_gid > 0, "unprivileged archive account unavailable")
+        options.update(user=account.pw_uid, group=account.pw_gid, extra_groups=[])
+    return options
+
+
 @contextlib.contextmanager
-def decompress(archive, limit):
-    class Reader:
-        remaining = limit + 256 * 1024 * 1024
-        def read(self, size):
-            data = child.stdout.read(min(size, self.remaining + 1))
-            self.remaining -= len(data)
-            require(self.remaining >= 0, "decompressed archive exceeds budget")
-            return data
-    with subprocess.Popen(["zstd", "-qdc", "--memory=128MB", "--", str(archive)], stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL) as child:
-        reader = Reader()
+def decoded_archive(source):
+    source.seek(0)
+    with subprocess.Popen(["zstd", "-qdc", "--memory=128MB"], stdin=source,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          **archive_worker_options()) as child:
         try:
-            yield reader
-            while reader.read(65536):
+            yield child.stdout
+            # GNU tar may stop reading at the end marker before zstd exits.
+            while child.stdout.read(65536):
                 pass
             require(child.wait() == 0, "compressed archive is incomplete")
         finally:
@@ -115,13 +133,22 @@ def decompress(archive, limit):
                 child.kill()
 
 
-def unpack(archive, output, limit):
-    # GNU tar restores numeric owners, ACLs, xattrs, hard links and sparse files.
-    # Check the entire namespace before extraction, including symlink ancestors
-    # and hard-link targets. Every extract starts in a fresh private directory.
+def validate_archive(stream_input, limit):
+    require(os.geteuid() != 0 and os.getegid() != 0, "archive validator requires an unprivileged identity")
+
+    class Reader:
+        remaining = limit + 256 * 1024 * 1024
+
+        def read(self, size):
+            data = stream_input.read(min(size, self.remaining + 1))
+            self.remaining -= len(data)
+            require(self.remaining >= 0, "decompressed archive exceeds budget")
+            return data
+
+    reader = Reader()
     seen = {}
     expanded = 0
-    with decompress(archive, limit) as reader, tarfile.open(fileobj=reader, mode="r|") as stream:
+    with tarfile.open(fileobj=reader, mode="r|") as stream:
         for m in stream:
             name = PurePosixPath(m.name)
             require(not name.is_absolute() and ".." not in name.parts and name not in seen, "unsafe or duplicate archive member")
@@ -134,11 +161,59 @@ def unpack(archive, output, limit):
             require(expanded <= limit and len(seen) < 2000000, "archive exceeds approved expanded size or member count")
             seen[name] = "dir" if m.isdir() else "file" if m.isreg() else "link"
     require(seen.get(PurePosixPath(".")) == "dir", "missing archive root")
-    run(["tar", "--zstd", *METADATA, "-xpf", str(archive), "-C", str(output)], timeout=10800)
+    while reader.read(65536):
+        pass
+
+
+def unpack(archive, output, limit):
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    if isinstance(archive, int):
+        # Reopen the agent's verified inode read-only. A duplicate of the
+        # original descriptor would retain its receive-time write permission.
+        fd = os.open(f"/proc/self/fd/{archive}", os.O_RDONLY | os.O_NONBLOCK)
+    else:
+        fd = os.open(archive, flags)
+    with os.fdopen(fd, "rb") as source:
+        original = os.fstat(source.fileno())
+        require(stat.S_ISREG(original.st_mode) and original.st_uid == os.geteuid() and
+                not original.st_mode & 0o022, "archive must be an administrator-owned regular file")
+        with decoded_archive(source) as decoded:
+            checked = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).resolve()),
+                                      "validate-archive", str(limit)], stdin=decoded,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                     timeout=10800, **archive_worker_options())
+            require(checked.returncode == 0, "archive validation failed")
+        # Both passes use the same open inode in the locked private staging
+        # directory. The parser and decompressor never receive a staging path.
+        require(os.fstat(source.fileno()).st_ctime_ns == original.st_ctime_ns, "staged archive changed")
+        with decoded_archive(source) as decoded:
+            restored = subprocess.run(["tar", *METADATA, "-xpf", "-", "-C", str(output)],
+                                      stdin=decoded, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                      env={"PATH": os.defpath, "LC_ALL": "C"}, timeout=10800)
+            require(restored.returncode == 0, "archive restoration failed")
+        require(os.fstat(source.fileno()).st_ctime_ns == original.st_ctime_ns, "staged archive changed")
     run(["sync", "-f", str(output)])
 
 
 METADATA = ["--numeric-owner", "--acls", "--xattrs", "--xattrs-include=*", "--sparse"]
+
+
+def check_lxc_network(fields, interfaces=Path("/sys/class/net")):
+    kind = fields.get("lxc.net.0.type")
+    link = fields.get("lxc.net.0.link", "")
+    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}", link), "invalid LXC parent interface")
+    device = interfaces / link
+    if kind == "veth":
+        require((device / "bridge").is_dir(), "configured Linux bridge is unavailable on this node")
+    elif kind == "macvlan":
+        mode = fields.get("lxc.net.0.macvlan.mode")
+        require(mode in (None, "bridge", "private", "vepa"), "unsupported macvlan mode")
+        require((device / "type").is_file() and (device / "flags").is_file() and
+                (device / "type").read_text().strip() == "1", "macvlan requires an Ethernet parent on this node")
+        flags = int((device / "flags").read_text().strip(), 16)
+        require(flags & 1 and not flags & 8, "macvlan parent is down or is a loopback interface")
+    else:
+        raise Refusal("supported LXC network types are veth and macvlan")
 
 
 class Runtime:
@@ -147,6 +222,7 @@ class Runtime:
         self.g = request["grant"]
         self.pool = Path(request["pool"]).resolve(strict=True)
         self.stage = Path(f"/proc/{os.getpid()}/fd/{request['stagefd']}") if "stagefd" in request else Path(request["stage"])
+        self.archive_fd = request.get("archivefd")
         self.state = Path(request["state"]).resolve(strict=True)
         self.data, self.definition, self.template = (Path(p[k]) for k in ("data", "definition", "template"))
         for path in (self.data, self.definition, self.template):
@@ -203,6 +279,8 @@ class Runtime:
             require(k not in ("lxc.mount.entry", "lxc.mount.fstab", "lxc.idmap", "lxc.execute.cmd") and
                     not k.startswith(("lxc.cgroup.devices", "lxc.cgroup2.devices", "lxc.net.1.")), "unsupported LXC host dependency")
         values = dict(pairs)
+        if "lxc.net.0.type" in values:
+            check_lxc_network(values)
         rootfs = Path(values.get("lxc.rootfs.path", "").removeprefix("dir:"))
         require(rootfs.is_absolute() and rootfs.name == "rootfs" and rootfs.parent.samefile(self.data.parent)
                 and not rootfs.is_symlink(), "LXC rootfs mapping differs")
@@ -509,7 +587,8 @@ class Runtime:
             ordinary = self.compose_check(self.template, False)
             write(self.file("expected-volumes"), json.dumps(ordinary).encode(), replace=True)
             self.compose("down", "--remove-orphans")
-        unpack(self.file("incoming"), output, self.guest["expanded_bytes"])
+        archive = self.archive_fd if self.archive_fd is not None else self.file("incoming")
+        unpack(archive, output, self.guest["expanded_bytes"])
         data = output
         if not self.lxc:
             require({p.name for p in output.iterdir()} == {"bind", "volumes"}, "invalid Compose bundle")
@@ -568,6 +647,9 @@ class Runtime:
 
 
 def main():
+    if sys.argv[1] == "validate-archive":
+        validate_archive(sys.stdin.buffer, int(sys.argv[2]))
+        return
     if sys.argv[1] == "prepare":
         resource.setrlimit(resource.RLIMIT_AS, (1024**3,1024**3))
     actions = {"layout": "layout", "source-check": "source_check", "target-check": "target_check", "quarantine": "quarantine",

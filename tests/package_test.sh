@@ -50,7 +50,12 @@ if [ "$ARCH" = "$(dpkg --print-architecture)" ]; then
   check "the packaged ctl reports version $VERSION" bash -c '"$1" version | grep -q " $2 "' _ "$T/root/usr/bin/plugins/nodecontrol-ctl" "$VERSION"
   check "the agent is a static binary" bash -c '! ldd "$1" >/dev/null 2>&1' _ "$T/root/usr/bin/nodecontrold"
 fi
-manifest=$T/root/var/www/mos-plugins/nodecontrol/manifest.json
+web=$T/root/var/www/mos-plugins/nodecontrol
+check "plugin license is bundled" cmp -s "$web/LICENSE.txt" LICENSE
+check "Go dependency notices include SQLite" grep -Fq modernc.org/sqlite "$web/THIRD-PARTY-NOTICES.txt"
+check "musl copyright notice is bundled" grep -Fq COPYRIGHT-MUSL "$web/THIRD-PARTY-NOTICES.txt"
+check "UI runtime licenses are bundled" grep -iq vue "$web/UI-LICENSES.md"
+manifest=$web/manifest.json
 check "manifest.json: name and version" python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["name"]=="nodecontrol" and m["version"]==sys.argv[2]' "$manifest" "$VERSION"
 check "the packaged functions equals the repository's" cmp -s "$T/root/var/www/mos-plugins/nodecontrol/functions" functions
 

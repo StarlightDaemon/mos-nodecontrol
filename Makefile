@@ -25,7 +25,7 @@ export GOPATH           ?= $(CURDIR)/.cache/gopath
 export npm_config_cache ?= $(CURDIR)/.cache/npm
 export NC_TEST_TMP      ?= $(CURDIR)/.tmp
 
-SHELL_FILES := functions packaging/build-release.sh packaging/deb/prerm $(wildcard tests/*.sh)
+SHELL_FILES := functions packaging/windows/install.sh.in packaging/build-release.sh packaging/deb/prerm $(wildcard tests/*.sh)
 
 .PHONY: help build build-agent build-page test test-go test-race test-shell test-artifact test-page lint lint-go lint-shell \
         check-version hygiene package test-package clean
@@ -70,6 +70,7 @@ test-page:
 test-runtime:
 	mkdir -p $(NC_TEST_TMP)
 	python3 -I -B tests/runtime_test.py
+	python3 -I -B tests/installer_test.py
 	python3 -I -B tests/provision_test.py
 	python3 -I -B tests/compose_plan_test.py
 

@@ -36,7 +36,7 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 
 | ID | Item |
 |---|---|
-| OL-016 | The Vue page has not been rendered in a browser or in MOS. It relies on Vuetify components and the `$t` helper that the MOS host provides. |
+| OL-016 | The operator supplied the 0.0.2 page on MOS. The 0.9.0 page rendered in local Firefox with a simulated MOS host. Pairing and migration on the current MOS build still require guest evidence. |
 | OL-017 | `release.yml` and `ci.yml` were checked for valid syntax only. `ci.yml` has not run on GitHub. Action versions are pinned by tag, not commit hash. |
 | OL-018 | MOS's source-tarball limit is 10 MB. Keep the repository small; check `git archive` size before each release. |
 | OL-019 | `settings.json` is not copied on update, so settings added later never reach existing nodes. Every key must stay optional. |
@@ -59,4 +59,4 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 | Remote lifecycle | Maintainer deferred local MOS write authority until discovery passes. Validate typed requests, task recovery and audit against every permitted adapter. |
 | Migration | Compare the implemented archive and staged import with native backups. Exercise hooks, Compose permission mounts, crashes, cold boots and ownership on real nodes. |
 | Evacuation | Run sequential evacuation, revalidation, interruption, report and optional MOS notification on the three guests. |
-| Hardening and release | Privilege separation, upgrade and OS-update survival, recovery of lost identities, three-node acceptance, dependency notices, hosted CI, Hub install and publication approval. |
+| Hardening and release | Privilege separation, upgrade and OS-update survival, recovery of lost identities, three-node acceptance, verification of the bundled dependency notices, hosted CI, Hub install and publication approval. |

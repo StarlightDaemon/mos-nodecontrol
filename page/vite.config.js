@@ -55,6 +55,7 @@ export default defineConfig({
   ],
   build: {
     target: 'esnext',
+    license: { fileName: 'UI-LICENSES.md' },
     minify: false,
     cssCodeSplit: false,
     outDir: `dist/${PLUGIN_NAME}`,

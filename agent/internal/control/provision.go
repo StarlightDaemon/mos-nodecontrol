@@ -94,7 +94,7 @@ func (s *Service) prepareLXC(ctx context.Context, q Command, progress func(int, 
 	if err != nil {
 		return err
 	}
-	if err = progress(30, "Source mapping checked. Verifying destination storage and bridge."); err != nil {
+	if err = progress(30, "Source mapping checked. Verifying destination storage and network interface."); err != nil {
 		return err
 	}
 	if q.TargetName != "" {

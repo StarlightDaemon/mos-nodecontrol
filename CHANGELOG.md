@@ -2,6 +2,15 @@
 
 Versions are plain `X.Y.Z`. Nothing has been released yet.
 
+## 0.9.1 (private candidate for v1 acceptance)
+
+- The Windows kit stages boot files before changing the running package and verifies the existing node ID and fingerprint during upgrade.
+- Graphical pairing retries dropped messages, detects a closed peer window and allows cancellation from either node. The cluster panel reports how many paired nodes have current workload inventory.
+- Graphical LXC preparation supports a pinned-MAC macvlan interface on a matching active Ethernet parent. Both nodes check the interface during preparation and preflight.
+- The importer keeps the verified archive descriptor through validation and restoration. It runs decompression and namespace validation with a restricted non-root identity.
+- Debian and Windows packages include project, Go dependency and bundled browser library license notices.
+- Cluster reports retain node health and inventory status separately and identify the reporting node and observation time in the filename.
+
 ## 0.9.0 (private candidate for v1 acceptance)
 
 - Cluster resource tree with node hostnames, workload selection and a downloadable cluster report.

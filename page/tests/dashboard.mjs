@@ -91,7 +91,7 @@ app.mount(root);
 try {
   await new Promise(resolve => setImmediate(resolve));
   await nextTick();
-  for (const label of ['local-node','remote-node','Offline','frontend','project','inventory-refresh','100%','Read-only discovery','Inventory unavailable for']) {
+  for (const label of ['local-node','remote-node','Offline','frontend','project','inventory-refresh','100%','Read-only discovery','Inventory unavailable for','1 offline.']) {
     assert.ok(text(root).includes(label), 'missing rendered field ' + label);
   }
   unlocked = true;
@@ -101,6 +101,20 @@ try {
   await findClick(root,'restart')();
   assert.equal(accepted.command.operation,'restart');
   assert.equal(accepted.command.name,'frontend');
+  replies.peers[0].reachable = true;
+  replies.peers[0].node.status = 'ok';
+  replies.peers[0].node.workloads.status = 'ok';
+  await refresh(); await nextTick();
+  assert.ok(text(root).includes('Inventory synchronized with 1 of 1 paired nodes.'));
+  let saved;
+  let filename;
+  globalThis.URL.createObjectURL = blob => { saved=blob; return 'blob:fixture'; };
+  globalThis.document = {createElement:() => ({click(){filename=this.download;}})};
+  await findClick(root,'Download cluster report')();
+  const report=JSON.parse(await saved.text());
+  assert.equal(report.local.status,'ok');
+  assert.equal(report.local.inventory_status,'ok');
+  assert.match(filename,/^mos-nodecontrol-local-node-.*\.json$/);
   replies.status = { status: 'stopped' };
   await refresh();
   await nextTick();

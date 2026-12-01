@@ -5,14 +5,15 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from runtime import Refusal, private_file, require, run, trusted_parent, write
+from runtime import Refusal, check_lxc_network, private_file, require, run, trusted_parent, write
 
 
 # Only these data fields cross nodes. Rebuild paths and the ownership hook locally.
 FIELDS = {
     "lxc.arch": r"(?:linux64|linux32|amd64|x86_64|aarch64|arm64|i686)",
     "lxc.include": r"/usr/share/lxc/config/common\.conf",
-    "lxc.net.0.type": r"veth",
+    "lxc.net.0.type": r"(?:veth|macvlan)",
+    "lxc.net.0.macvlan.mode": r"(?:bridge|private|vepa)",
     "lxc.net.0.flags": r"up",
     "lxc.net.0.link": r"[a-zA-Z0-9_.-]{1,15}",
     "lxc.net.0.name": r"[a-zA-Z0-9_.-]{1,15}",
@@ -31,7 +32,9 @@ def validate(fields):
     require(isinstance(fields, dict) and all(k in FIELDS and isinstance(v, str) and
             re.fullmatch(FIELDS[k], v) for k, v in fields.items()), "unsupported portable LXC setting")
     require(all(k in fields for k in ("lxc.include", "lxc.net.0.type", "lxc.net.0.hwaddr", "lxc.net.0.link")),
-            "the container needs a standard include, veth bridge and fixed MAC")
+            "the container needs a standard include, one veth or macvlan interface and a fixed MAC")
+    require("lxc.net.0.macvlan.mode" not in fields or fields["lxc.net.0.type"] == "macvlan",
+            "macvlan mode requires a macvlan interface")
     return fields
 
 
@@ -64,10 +67,6 @@ def pool_base(pool):
     return result
 
 
-def has_bridge(name):
-    return (Path("/sys/class/net") / name / "bridge").is_dir()
-
-
 def provision(q):
     pool, state = Path(q["pool"]), Path(q["state"])
     require(run(["findmnt", "-n", "-o", "FSTYPE", "--mountpoint", str(pool)], capture=True) == "ext4",
@@ -85,11 +84,12 @@ def provision(q):
         fields = read_fields(definition, name, root, state / "authority" / (uid + ".hook"))
     else:
         fields = validate(q["fields"])
+    check_lxc_network(fields)
+    if not source:
         require(not root.exists() and not definition.exists(), "destination name is occupied")
         directory.mkdir(mode=0o700, exist_ok=True)
         trusted_parent(definition)
         require(not any(directory.iterdir()), "destination container directory has existing content")
-    require(has_bridge(fields["lxc.net.0.link"]), "configured Linux bridge is unavailable on this node")
     template.parent.mkdir(mode=0o700, exist_ok=True)
     trusted_parent(template)
     text = "".join(f"{key} = {value}\n" for key, value in sorted(fields.items()))

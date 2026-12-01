@@ -63,6 +63,8 @@ install -D -m 0644 runtime/provision.py "$PKG/usr/lib/mos-nodecontrol/provision.
 install -D -m 0644 runtime/compose_plan.py "$PKG/usr/lib/mos-nodecontrol/compose_plan.py"
 install -m 0755 "$CTL_BIN" "$PKG/usr/bin/plugins/nodecontrol-ctl"
 cp -R "$PAGE_DIST/." "$WEB/"
+python3 -I -B packaging/notices.py "$AGENT_BIN" "$CTL_BIN" > "$WEB/THIRD-PARTY-NOTICES.txt"
+install -m 0644 LICENSE "$WEB/LICENSE.txt"
 install -m 0755 functions "$WEB/functions"
 install -m 0644 settings.json "$WEB/settings.json"
 find "$WEB" -type d -exec chmod 0755 {} +

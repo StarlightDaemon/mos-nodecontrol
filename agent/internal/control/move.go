@@ -98,6 +98,10 @@ type runtimeAdapter struct {
 }
 
 func (r runtimeAdapter) run(op string, g migration.Grant, out any) error {
+	return r.invoke(op, g, out, nil)
+}
+
+func (r runtimeAdapter) invoke(op string, g migration.Grant, out any, verifiedArchive *os.File) error {
 	if r.s.native != nil {
 		return r.s.native(r, op, g, out)
 	}
@@ -124,6 +128,11 @@ func (r runtimeAdapter) run(op string, g migration.Grant, out any) error {
 	}
 	defer dir.Close()
 	input := map[string]any{"profile": r.p, "pool": r.s.Config.PoolMountPath(), "state": r.s.Config.StateDir, "stagefd": 3, "grant": g, "stagekey": stageKey(g)}
+	files := []*os.File{dir}
+	if verifiedArchive != nil {
+		input["archivefd"] = 4
+		files = append(files, verifiedArchive)
+	}
 	b, e := json.Marshal(input)
 	if e != nil {
 		return e
@@ -131,7 +140,7 @@ func (r runtimeAdapter) run(op string, g migration.Grant, out any) error {
 	cmd := exec.CommandContext(r.ctx, "/usr/bin/python3", "-I", "/usr/lib/mos-nodecontrol/runtime.py", op)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.ExtraFiles = []*os.File{dir}
+	cmd.ExtraFiles = files
 	cmd.Stdin = bytes.NewReader(b)
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
 	var stderr bytes.Buffer
@@ -159,7 +168,7 @@ func (r runtimeAdapter) Prepare(g migration.Grant) error {
 	if e := artifact.Receive(r.ctx, c, base+"artifact/"+g.Workload+"/"+g.Transaction, f, r.offer.Manifest); e != nil {
 		return e
 	}
-	return r.run("prepare", g, nil)
+	return r.invoke("prepare", g, nil, f)
 }
 func (s *Service) adapter(ctx context.Context, workload, peer string) (runtimeAdapter, error) {
 	p, e := s.profile(workload, peer)

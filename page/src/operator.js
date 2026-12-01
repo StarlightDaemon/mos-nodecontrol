@@ -20,65 +20,130 @@ export async function administer(query, action, fields = {}) {
 
 // The administrator chooses the other MOS origin. Each authenticated page
 // creates only its own invitation and releases it to that exact window/origin.
-export function pairing({admin, identity, status, review, changed, host = window}) {
-  let outgoing, incoming, timer;
+
+export function pairing({admin, identity, status, review, changed, active = () => {}, host = window}) {
   const tag = 'mos-nodecontrol-pair-v1';
-  const send = (peer, type, fields = {}) => peer.win.postMessage({tag, type, id:peer.id,...fields},peer.origin);
-  const stop = () => { clearInterval(timer); outgoing = incoming = null; review(''); };
+  const lifetime = 5 * 60 * 1000;
+  let pending, previous, timer;
+  const send = (p, type, fields = {}) => p.win.postMessage({tag, type, id:p.id, ...fields}, p.origin);
+  const sameWindow = (p, event) => p && p.id === event.data.id && p.win === event.source &&
+    p.origin === event.origin && Date.now() < p.until;
+
+  function stop(confirmedInvite) {
+    if (pending) {
+      const {id, win, origin, until} = pending;
+      previous = {id, win, origin, until, confirmedInvite};
+    }
+    clearInterval(timer);
+    pending = null;
+    review('');
+    active(false);
+  }
+  function tick() {
+    const p = pending;
+    if (!p) return;
+    if (p.win.closed || Date.now() >= p.until) {
+      stop();
+      status('Pairing interrupted. Choose Add node again to complete the connection.');
+      return;
+    }
+    if (p.confirm) send(p, 'confirm', {invite:p.confirm});
+    else if (p.offer) send(p, 'offer', {pin:p.localPin, invite:p.offer});
+    else if (p.initiator && !p.busy) send(p, 'hello', {pin:p.localPin});
+  }
+  function begin(p) {
+    pending = p;
+    active(true);
+    timer = setInterval(tick, 1200);
+  }
   function start(address) {
+    if (pending) throw new Error('Finish or cancel the current connection first.');
     if (!host.crypto?.subtle) throw new Error('Open MOS over HTTPS on both nodes.');
+    const localPin = identity();
+    if (!/^[a-f0-9]{64}$/.test(localPin)) throw new Error('Wait for the local node identity to load.');
     const url = new URL(address.includes('://') ? address : 'https://' + address);
-    if (url.protocol !== 'https:' || url.origin === host.location.origin || url.username || url.password || !['/','/plugins',host.location.pathname].includes(url.pathname)) throw new Error('Enter the HTTPS address of a different MOS node.');
-    stop();
-    const win = host.open(url.origin + host.location.pathname + host.location.search + host.location.hash,'_blank');
+    if (url.protocol !== 'https:' || url.origin === host.location.origin || url.username || url.password ||
+        !['/', '/plugins', host.location.pathname].includes(url.pathname)) {
+      throw new Error('Enter the HTTPS address of a different MOS node.');
+    }
+    const win = host.open(url.origin + host.location.pathname + host.location.search + host.location.hash, '_blank');
     if (!win) throw new Error('Allow the peer sign-in window in your browser.');
-    const peer = outgoing = {win,origin:url.origin,id:host.crypto.randomUUID(),until:Date.now()+300000};
-    const hello = () => {
-      if (win.closed || Date.now()>peer.until) { stop(); status('Pairing ended. Choose Add node to retry.'); return; }
-      const pin = identity(); if (pin && !peer.busy) send(peer,'hello',{pin});
-    };
-    hello(); timer = setInterval(hello,1200);
+    begin({win, origin:url.origin, id:host.crypto.randomUUID(), localPin, initiator:true, until:Date.now()+lifetime});
     status('Sign in and open MOS NodeControl in the other window, then approve the connection.');
+    tick();
   }
   async function approve() {
-    const p = incoming;
-    if (!p || p.busy || Date.now()>p.until) return;
+    const p = pending;
+    if (!p || p.initiator || p.busy || p.offer || Date.now() >= p.until) return;
     p.busy = true;
     try {
-      p.invite = await admin('invite',{pin:p.pin});
-      if (incoming!==p) return;
-      send(p,'offer',{pin:identity(),invite:p.invite});
+      const localPin = identity();
+      if (!/^[a-f0-9]{64}$/.test(localPin)) throw new Error('Wait for the local node identity to load.');
+      const invite = await admin('invite', {pin:p.pin});
+      if (pending !== p) return;
+      p.localPin = localPin;
+      p.offer = invite;
+      review('');
       status('Waiting for the other node to confirm.');
-    } catch(e) {p.busy=false;status(e.message);}
+      tick();
+    } catch (e) {
+      if (pending === p) status(e.message);
+    } finally { p.busy = false; }
   }
   async function receive(event) {
     const m = event.data;
-    if (!m || m.tag!==tag || !event.origin.startsWith('https://') || event.origin===host.location.origin || !event.source || typeof m.id!=='string' || m.id.length!==36) return;
-    const same = p => p && p.id===m.id && p.win===event.source && p.origin===event.origin && Date.now()<=p.until;
+    if (!m || m.tag !== tag || !event.origin.startsWith('https://') || event.origin === host.location.origin ||
+        !event.source || event.source.closed || typeof m.id !== 'string' || m.id.length !== 36) return;
+    if (sameWindow(previous, event)) {
+      if (previous.confirmedInvite && m.type === 'confirm' && m.invite === previous.confirmedInvite) send(previous, 'done');
+      return;
+    }
+    if (!pending && m.type === 'hello' && event.source === host.opener && /^[a-f0-9]{64}$/.test(m.pin)) {
+      begin({id:m.id, win:event.source, origin:event.origin, pin:m.pin, until:Date.now()+lifetime});
+      review(event.origin);
+      status('');
+      return;
+    }
+    const p = pending;
+    if (!sameWindow(p, event)) return;
+    if (m.type === 'cancel') {
+      stop();
+      status('The other node ended pairing. Choose Add node to reconnect.');
+      return;
+    }
+    if (p.busy) return;
     try {
-      if (m.type==='hello' && event.source===host.opener && /^[a-f0-9]{64}$/.test(m.pin)) {
-        if (!incoming || Date.now()>incoming.until) {
-          incoming={id:m.id,win:event.source,origin:event.origin,pin:m.pin,until:Date.now()+300000};
-          review(event.origin);status('');
-        }
-      } else if (m.type==='offer' && same(outgoing) && !outgoing.busy && /^[a-f0-9]{64}$/.test(m.pin)) {
-        const p=outgoing; p.busy=true;
-        const invite=await admin('invite',{pin:m.pin});
-        if (outgoing!==p) return;
-        await admin('accept',{pin:m.pin,invite:m.invite});
-        send(p,'confirm',{invite});status('Waiting for confirmation from '+p.origin);
-      } else if (m.type==='confirm' && same(incoming) && incoming.invite) {
-        const p=incoming;
-        await admin('accept',{pin:p.pin,invite:m.invite});
-        send(p,'done');stop();status('Node paired. Refreshing cluster inventory.');changed();
-      } else if (m.type==='done' && same(outgoing) && outgoing.busy) {
-        stop();status('Node paired. Refreshing cluster inventory.');changed();
-      } else if (m.type==='cancel' && (same(incoming)||same(outgoing))) {
-        stop();status('The other node ended pairing. You can retry.');
+      if (p.initiator && m.type === 'offer' && !p.confirm && /^[a-f0-9]{64}$/.test(m.pin)) {
+        p.busy = true;
+        const invite = await admin('invite', {pin:m.pin});
+        if (pending !== p) return;
+        await admin('accept', {pin:m.pin, invite:m.invite});
+        if (pending !== p) return;
+        p.confirm = invite;
+        status('Waiting for confirmation from '+p.origin);
+        tick();
+      } else if (!p.initiator && m.type === 'confirm' && p.offer) {
+        p.busy = true;
+        await admin('accept', {pin:p.pin, invite:m.invite});
+        if (pending !== p) return;
+        send(p, 'done');
+        stop(m.invite);
+        status('Node paired. Refreshing cluster inventory.');
+        changed();
+      } else if (p.initiator && m.type === 'done' && p.confirm) {
+        stop();
+        status('Node paired. Refreshing cluster inventory.');
+        changed();
       }
-    } catch(e) {cancel();status(e.message);}
+    } catch (e) {
+      if (pending === p) { cancel(); status(e.message); }
+    } finally { p.busy = false; }
   }
-  function cancel() {const p=incoming||outgoing;if(p)send(p,'cancel');stop();}
-  host.addEventListener('message',receive);
-  return {start, approve, cancel, close(){host.removeEventListener('message',receive);stop();}};
+  function cancel() {
+    if (pending) send(pending, 'cancel');
+    stop();
+    status('Pairing ended. Choose Add node to reconnect.');
+  }
+  host.addEventListener('message', receive);
+  return {start, approve, cancel, close() {host.removeEventListener('message', receive); stop();}};
 }

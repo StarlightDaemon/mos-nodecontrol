@@ -37,12 +37,13 @@
           </p>
           <p v-if="activeAddress">Cluster address · {{ activeAddress }}</p>
           <label v-if="report.node_id">Other MOS server <input v-model.trim="peerHost" type="text" placeholder="Hostname or address" /></label>
-          <v-btn v-if="report.node_id" :disabled="!peerHost || !activeAddress || busy" @click="addNode">Add node</v-btn>
+          <v-btn v-if="report.node_id" :disabled="!peerHost || !activeAddress || busy || pairingActive" @click="addNode">Add node</v-btn>
           <p v-if="requestOrigin">Allow the administrator at <strong>{{ requestOrigin }}</strong> to connect this node and see its workloads?</p>
           <v-btn v-if="requestOrigin" :disabled="!activeAddress" @click="pair.approve()">Approve connection</v-btn>
-          <v-btn v-if="requestOrigin" @click="pair.cancel()">Decline</v-btn>
+          <v-btn v-if="pairingActive" @click="pair.cancel()">{{ requestOrigin ? 'Decline' : 'Cancel pairing' }}</v-btn>
         </template>
         <v-btn v-if="report.node_id" variant="text" :disabled="loading" @click="downloadReport">Download cluster report</v-btn>
+        <p v-if="syncSummary" aria-live="polite">{{ syncSummary }}</p>
         <p v-if="setupMessage" role="status">{{ setupMessage }}</p>
       </v-card-text>
     </v-card>
@@ -267,6 +268,21 @@ const inventories = computed(() => {
   if (localWorkloads.value) nodes.unshift({ id: report.value.node_id || dash, live: true, data: localWorkloads.value });
   return nodes;
 });
+const syncSummary = computed(() => {
+  if (!report.value.node_id || peersError.value || !peers.value.length) return '';
+  const ready = peers.value.filter(p => p.reachable && p.node?.workloads?.status === 'ok').length;
+  const total = peers.value.length;
+  if (ready === total && localWorkloads.value?.status === 'ok') {
+    return `Inventory synchronized with ${ready} of ${total} paired nodes.`;
+  }
+  const offline = peers.value.filter(p => !p.reachable).length;
+  const incomplete = total - ready - offline;
+  const states = [`Current peer inventories: ${ready} of ${total}.`];
+  if (offline) states.push(`${offline} offline.`);
+  if (incomplete) states.push(`${incomplete} awaiting complete MOS inventory.`);
+  if (localWorkloads.value?.status !== 'ok') states.push('Local inventory incomplete.');
+  return states.join(' ');
+});
 const loading = ref(false);
 const lastUpdated = ref(dash);
 let timer = null;
@@ -300,6 +316,7 @@ const message = ref('');
 const peerHost = ref('');
 const setupMessage = ref('');
 const requestOrigin = ref('');
+const pairingActive = ref(false);
 const addressOptions = ref([]);
 const chosenAddress = ref('');
 const activeAddress = ref('');
@@ -487,18 +504,19 @@ const refresh = async () => {
 
 const downloadReport=async()=>{
   await refresh();
-  const inventory=snapshot=>({status:snapshot?.status || 'unavailable',workloads:(snapshot?.items || []).map(({kind,name,state,compose})=>({kind,name,state,compose}))});
+  const inventory=snapshot=>({inventory_status:snapshot?.status || 'unavailable',workloads:(snapshot?.items || []).map(({kind,name,state,compose})=>({kind,name,state,compose}))});
   const data={observed_at:new Date().toISOString(),plugin_version:report.value.plugin_version,mos_version:report.value.mos_version,
     local:{name:report.value.hostname,id:report.value.node_id,status:report.value.status,pool:report.value.pool?.state,...inventory(localWorkloads.value)},
-    peers:peers.value.map(p=>({id:p.peer.node_id,name:p.node?.hostname,reachable:p.reachable,last_seen:p.last_seen,...inventory(p.node?.workloads)})),
+    peers:peers.value.map(p=>({id:p.peer.node_id,name:p.node?.hostname,status:p.node?.status,reachable:p.reachable,last_seen:p.last_seen,observed_at:p.node?.observed_at,...inventory(p.node?.workloads)})),
     peer_error:peersError.value || undefined,task_node:currentID.value,task_error:taskError.value || undefined,
     tasks:tasks.value.map(({id,operation,state,progress,updated_at})=>({id,operation,state,progress,updated_at}))};
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
-  const a=document.createElement('a');a.href=url;a.download='mos-nodecontrol-cluster-report.json';a.click();
+  const a=document.createElement('a');a.href=url;const host=(report.value.hostname || report.value.node_id || 'local').replace(/[^a-zA-Z0-9_.-]/g,'_');
+  a.download=`mos-nodecontrol-${host}-${data.observed_at.replace(/:/g,'-')}.json`;a.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 onMounted(() => {
-  if (globalThis.window) pair = pairing({admin,identity:()=>report.value.public_key_fingerprint,status:s=>setupMessage.value=s,review:s=>requestOrigin.value=s,changed:refresh});
+  if (globalThis.window) pair = pairing({admin,active:value=>pairingActive.value=value,identity:()=>report.value.public_key_fingerprint,status:s=>setupMessage.value=s,review:s=>requestOrigin.value=s,changed:refresh});
   refresh();
   timer = setInterval(refresh, POLL_INTERVAL);
 });
