@@ -8,10 +8,21 @@ set -e
 
 case "$1" in
   remove | upgrade | deconfigure)
-    pidfile=/run/mos-nodecontrol/nodecontrold.pid
+    run=/run/mos-nodecontrol
+    pidfile=$run/nodecontrold.pid
+    if [ ! -e "$run" ] && [ ! -L "$run" ]; then exit 0; fi
+    if [ -z "$(find "$run" -maxdepth 0 -type d -uid 0 -perm 0700 -print)" ]; then
+      echo "mos-nodecontrol: unsafe runtime directory" >&2
+      exit 1
+    fi
+    if [ ! -e "$pidfile" ] && [ ! -L "$pidfile" ]; then exit 0; fi
+    if [ -z "$(find "$pidfile" -maxdepth 0 -type f -uid 0 -links 1 ! -perm /022 -print)" ]; then
+      echo "mos-nodecontrol: unsafe agent PID file" >&2
+      exit 1
+    fi
     if [ -f "$pidfile" ] && [ -x /usr/sbin/start-stop-daemon ]; then
       /usr/sbin/start-stop-daemon --stop --quiet --oknodo --retry TERM/15/KILL/5 \
-        --pidfile "$pidfile" --exec /usr/bin/nodecontrold || true
+        --pidfile "$pidfile" --exec /usr/bin/nodecontrold
       rm -f "$pidfile"
     fi
     ;;

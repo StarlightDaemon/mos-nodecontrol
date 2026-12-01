@@ -78,6 +78,25 @@ nodecontrol_check_mos() {
   return 1
 }
 
+# The parent of the production run directory is /run. Never change the
+# permissions of an existing directory or use a PID file through a link.
+nodecontrol_check_runtime() {
+  local run pid
+  run=$(nodecontrol_run_dir)
+  pid=$(nodecontrol_pidfile)
+  if [[ -L "$run" || ! -d "$run" || ! -O "$run" || $(stat -c %a -- "$run") != 700 ]]; then
+    nodecontrol_warn "expected a private service-owned runtime directory at $run"
+    return 1
+  fi
+  if [[ -L "$pid" || -e "$pid" ]]; then
+    if [[ -L "$pid" || ! -f "$pid" || ! -O "$pid" ]] ||
+       [[ -z $(find "$pid" -maxdepth 0 -links 1 ! -perm /022 -print) ]]; then
+      nodecontrol_warn "unsafe agent PID file at $pid"
+      return 1
+    fi
+  fi
+}
+
 nodecontrol_agent_running() {
   "$(nodecontrol_ssd)" --status --quiet --pidfile "$(nodecontrol_pidfile)" --exec "$(nodecontrol_bin)"
 }
@@ -96,29 +115,37 @@ nodecontrol_start_agent() {
     nodecontrol_warn "start-stop-daemon not found"
     return 1
   fi
-  if ! mkdir -p "$run" || ! chmod 0700 "$run"; then
+  if ! (umask 077 && mkdir -p -- "$run"); then
     nodecontrol_warn "cannot create $run"
     return 1
   fi
+  nodecontrol_check_runtime || return 1
   if nodecontrol_agent_running; then
     nodecontrol_say "agent already running"
     return 0
   fi
   # stdin, stdout and stderr go to /dev/null so the agent holds no end of the
   # pipe MOS connects to this hook.
-  "$ssd" --start --quiet --oknodo --background --make-pidfile \
-    --pidfile "$(nodecontrol_pidfile)" --exec "$bin" \
-    </dev/null >/dev/null 2>&1
+  (
+    umask 022
+    "$ssd" --start --quiet --oknodo --background --make-pidfile \
+      --pidfile "$(nodecontrol_pidfile)" --exec "$bin" \
+      </dev/null >/dev/null 2>&1
+  )
 }
 
 # Stops the agent if it is running (TERM, then KILL after 15 seconds).
 nodecontrol_stop_agent() {
-  local rc=0
+  local rc=0 run
+  run=$(nodecontrol_run_dir)
+  [[ -e "$run" || -L "$run" ]] || return 0
+  nodecontrol_check_runtime || return 1
   if nodecontrol_agent_running; then
     "$(nodecontrol_ssd)" --stop --quiet --oknodo --retry TERM/15/KILL/5 \
       --pidfile "$(nodecontrol_pidfile)" --exec "$(nodecontrol_bin)" || rc=$?
   fi
-  rm -f "$(nodecontrol_pidfile)"
+  [ "$rc" -eq 0 ] || return "$rc"
+  rm -f "$(nodecontrol_pidfile)" || return 1
   return "$rc"
 }
 
@@ -139,7 +166,7 @@ mos_start() {
 
 plugin_update() {
   nodecontrol_check_mos || return 1
-  nodecontrol_stop_agent
+  nodecontrol_stop_agent || return 1
   nodecontrol_start_agent
 }
 
@@ -152,6 +179,6 @@ mos_osupdate() {
 
 # Stops the agent and nothing else. The node identity and state are kept.
 uninstall() {
-  nodecontrol_stop_agent
+  nodecontrol_stop_agent || return 1
   nodecontrol_say "agent stopped; node identity and state were kept"
 }

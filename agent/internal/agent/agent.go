@@ -60,9 +60,6 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		opts.MaxBackoff = time.Minute
 	}
 
-	if err := os.MkdirAll(cfg.RunDir, 0o700); err != nil {
-		return fmt.Errorf("create run directory: %w", err)
-	}
 	lock, err := acquireLock(cfg.LockPath())
 	if err != nil {
 		return err
@@ -144,7 +141,14 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		}
 	}
 	jobs.CanExecute = func() bool { return ops.Write.Available() && collector.Report().NodeID != nil }
-	srv, err := health.Listen(cfg.SocketPath(), collector.Report, func(m *http.ServeMux) {
+	localReport := func() health.Report {
+		report := collector.Report()
+		if report.NodeID != nil {
+			report.ClusterAddress = federation.ListenAddress(cfg.StateDir, cfg.PeerListen)
+		}
+		return report
+	}
+	srv, err := health.Listen(cfg.SocketPath(), localReport, func(m *http.ServeMux) {
 		m.Handle("GET /federation", overview)
 		jobs.Register(m)
 		m.HandleFunc("POST /control", ops.Local)
@@ -327,12 +331,30 @@ func tryIdentity(cfg *config.Config) (*identity.Identity, bool, error) {
 type lockFile struct{ f *os.File }
 
 func acquireLock(path string) (*lockFile, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	st, err := os.Lstat(dir)
 	if err != nil {
 		return nil, err
+	}
+	if !st.IsDir() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return nil, errors.New("agent runtime directory must be private and owned by the service account")
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	st, err = f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	stat := st.Sys().(*syscall.Stat_t)
+	if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || stat.Uid != uint32(os.Geteuid()) || stat.Nlink != 1 {
+		f.Close()
+		return nil, errors.New("unsafe agent lock file")
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()

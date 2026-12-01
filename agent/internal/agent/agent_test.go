@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -124,6 +125,23 @@ func TestRunServesHealthAndShutsDownCleanly(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(cfg.FallbackLogDir, config.LogFileName)); err != nil {
 		t.Fatalf("log file missing: %v", err)
+	}
+}
+
+func TestLocalHealthRestoresSavedClusterAddress(t *testing.T) {
+	cfg := testConfig(t)
+	r := start(t, cfg, Options{})
+	waitHealthy(t, cfg)
+	const endpoint = "[fd00::1]:9443"
+	if err := os.WriteFile(filepath.Join(cfg.StateDir, "peer-address"), []byte(endpoint), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.stop(t); err != nil {
+		t.Fatal(err)
+	}
+	start(t, cfg, Options{})
+	if got := waitHealthy(t, cfg).ClusterAddress; got != endpoint {
+		t.Fatalf("restored address %q, want %q", got, endpoint)
 	}
 }
 
@@ -257,4 +275,42 @@ func TestReopenLogSignal(t *testing.T) {
 		return err == nil && len(b) > 0
 	})
 	_ = r.stop(t)
+}
+
+func TestLockRefusesUnsafeRuntimePaths(t *testing.T) {
+	for _, kind := range []string{"directory symlink", "shared directory", "lock symlink", "lock hard link", "shared lock", "FIFO"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := testutil.RunDir(t)
+			path := filepath.Join(dir, "agent.lock")
+			target := filepath.Join(filepath.Dir(dir), "target")
+			var err error
+			switch kind {
+			case "directory symlink":
+				err = os.Symlink(dir, target)
+				path = filepath.Join(target, "agent.lock")
+			case "shared directory":
+				err = os.Chmod(dir, 0755)
+			case "lock symlink":
+				err = os.Symlink(target, path)
+			case "lock hard link":
+				if err = os.WriteFile(target, nil, 0600); err == nil {
+					err = os.Link(target, path)
+				}
+			case "shared lock":
+				if err = os.WriteFile(path, nil, 0600); err == nil {
+					err = os.Chmod(path, 0660)
+				}
+			case "FIFO":
+				err = syscall.Mkfifo(path, 0600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			lock, err := acquireLock(path)
+			if err == nil {
+				lock.Close()
+				t.Fatal("accepted unsafe path")
+			}
+		})
+	}
 }

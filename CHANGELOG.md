@@ -2,6 +2,11 @@
 
 Versions are plain `X.Y.Z`. Nothing has been released yet.
 
+## 0.9.5 (local development)
+
+- Reopening a configured node in MOS shows its saved cluster address and makes pairing available immediately. The administrator can lock enabled workload controls even if the inventory becomes partial.
+- The local CLI and service check each other's Linux process UID before exchanging administration requests. Startup and removal hooks check runtime directory and PID file ownership and permissions. The daemon rejects linked, shared and special lock files.
+
 ## 0.9.4 (private task recovery and authorization candidate)
 
 - When MOS loses the response to a GUI action, the page checks the target task journal. Repeating an unconfirmed action from the same account and tab reuses the original request ID, including after refreshing the page.

@@ -4,10 +4,9 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
-- **Version:** 0.0.1, unreleased. Everything below ran on the development machine only; nothing has run on a MOS node.
-- **Next:** review returned foundation VM and read-only API evidence. Reconcile the adapter with sanitized MOS responses and verify MOS roles before exposing workload operations.
-- **Development branch:** pinned bilateral enrollment, mutually authenticated read-only node discovery, last-seen and resource display. The foundation lab artifact was frozen before those changes.
-- **Remote:** none. Creating `StarlightDaemon/mos-nodecontrol` on GitHub and the first push are the maintainer's steps.
+The released-to-testers baseline is 0.9.4. Development version 0.9.5 adds local administrative peer credentials, service-owned runtime path checks and restoration of the saved cluster address when the page opens. All graphical pairing and migration evidence for these versions comes from local fixtures. Two MOS 0.0.2 guests previously demonstrated local read-only discovery.
+
+The next guest run covers three HTTPS dashboards and read-only inventories before lifecycle and migration. The peer-facing agent's process privileges, native start fencing across reboot and update, and the MOS Hub lifecycle remain release gates. The repository has no remote.
 
 ## Log
 
@@ -70,3 +69,5 @@ The 0.9.2 candidate records activation acknowledgement without changing the on-d
 The 0.9.3 evacuation planner requests each approved destination mapping and remaining capacity over the authenticated peer connection. It checks the whole batch before a fresh drain enters maintenance. A retry reconciles existing transfers first. The two-node test exercises insufficient combined memory and disk, a destination rename, loss of activation and a successful retry using persisted ownership. Real multi-workload evacuation remains a guest acceptance item.
 
 The 0.9.4 GUI stores an unconfirmed request ID in tab session storage. It looks up a lost reply in the receiving node’s recent journal. A matching retry reuses the request ID while the server authenticates the current session and checks the entire original command. Local regressions cover response loss, unavailable history, tab reload, deliberate subsequent restarts, cancellation recovery and reordered task detail responses. Authenticated fixtures exercise a third node losing its enrollment before a source fence and withdrawal during session verification. Release and real-guest gates are in the private acceptance record.
+
+The 0.9.5 local administrative socket checks the kernel UID of each endpoint before passing HTTP requests. Regression fixtures use real local sockets with both the expected and an intentionally mismatched UID, plus the production CLI and hook-started daemon as the same development user. Runtime tests cover linked, shared and special lock files and refuse unsafe paths during installation, update and removal. The MOS query process UID on a guest remains unmeasured. The page reads the previously selected cluster address from local health when it opens. Read-only discovery and workload write delegation retain their separate operator actions.

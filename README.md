@@ -2,7 +2,7 @@
 
 MOS NodeControl is a community MOS plugin for managing independent MOS servers on one LAN. Each node has a WebUI dashboard, a local agent and its own persistent identity. The Proxmox hosts running MOS guests require no integration.
 
-**0.9.4 is a private integration build for MOS 0.6.3-stable on amd64.** It includes paired-node inventory, LXC, Docker and Compose lifecycle actions, task history, offline moves, maintenance mode and sequential evacuation. Live MOS acceptance, Hub installation and the public release are pending.
+**The private acceptance kit targets MOS 0.6.3-stable on amd64.** It includes paired-node inventory, LXC, Docker and Compose lifecycle actions, task history, offline moves, maintenance mode and sequential evacuation. Live MOS acceptance, Hub installation and the public release are pending.
 
 Start with the [operator guide](docs/OPERATOR.md) for installation, login, pairing and moving workloads.
 

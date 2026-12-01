@@ -120,6 +120,30 @@ done
 check "no agent was started" test ! -e "$PIDFILE"
 check "mos_osupdate only reports" hook mos_osupdate
 
+echo "== runtime ownership checks"
+write_release "$SUPPORTED"
+mkdir -m 0755 "$T/link-target"
+ln -s "$T/link-target" "$T/unsafe-run"
+for h in install plugin_update uninstall; do
+  if NODECONTROL_RUN_DIR=$T/unsafe-run hook "$h" >/dev/null 2>&1; then
+    fail "$h accepted a linked runtime directory"
+  else
+    pass "$h refused a linked runtime directory"
+  fi
+done
+check "hooks preserve linked directory mode" test "$(stat -c %a "$T/link-target")" = 755
+mkdir -m 0700 "$T/unsafe-pid"
+touch "$T/pid-target"
+ln -s "$T/pid-target" "$T/unsafe-pid/nodecontrold.pid"
+for h in install plugin_update uninstall; do
+  if NODECONTROL_RUN_DIR=$T/unsafe-pid hook "$h" >/dev/null 2>&1; then
+    fail "$h accepted a linked PID file"
+  else
+    pass "$h refused a linked PID file"
+  fi
+done
+check "hooks preserve the rejected PID link" test -L "$T/unsafe-pid/nodecontrold.pid"
+
 echo "== mos_start the way the boot script runs it"
 write_release "$SUPPORTED"
 

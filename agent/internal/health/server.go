@@ -52,7 +52,7 @@ func Listen(path string, report func() Report, routes ...func(*http.ServeMux)) (
 	})
 	return &Server{
 		path: path,
-		ln:   ln,
+		ln:   localAdminListener{Listener: ln, uid: uint32(os.Geteuid())},
 		srv: &http.Server{
 			Handler:           mux,
 			ReadHeaderTimeout: 5 * time.Second,
@@ -95,8 +95,7 @@ func RequestBody(ctx context.Context, path, method, endpoint, key string, body i
 	client := &http.Client{
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				var d net.Dialer
-				return d.DialContext(ctx, "unix", path)
+				return dialLocalPeer(ctx, path, uint32(os.Geteuid()))
 			},
 			DisableKeepAlives: true,
 		},

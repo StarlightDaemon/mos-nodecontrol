@@ -38,7 +38,7 @@ const renderer = createRenderer({
 function text(node) { return [node.text, ...node.children.map(text)].join(' '); }
 const workloads = { status: 'ok', items: [{ name: 'frontend', kind: 'docker', state: 'running', compose: 'project' }] };
 const replies = {
-  status: { status: 'ok', node_id: 'local-node', resources: { logical_cpus: 4 }, pool: { name: 'pool', state: 'mounted' } },
+  status: { status: 'ok', cluster_address:'mesh.example:9443', node_id: 'local-node', resources: { logical_cpus: 4 }, pool: { name: 'pool', state: 'mounted' } },
   peers: [{ peer: { node_id: 'remote-node', fingerprint: 'pin' }, reachable: false,
     node: { resources: {}, workloads: { status: 'partial', items: [], unavailable: ['lxc'] } } }],
   workloads, tasks: [{ id: 'job', operation: 'inventory-refresh', state: 'succeeded', progress: 100, updated_at: new Date().toISOString() }],
@@ -122,7 +122,13 @@ try {
   for (const label of ['local-node','remote-node','Offline','frontend','project','inventory-refresh','100%','Read-only discovery','Inventory unavailable for','1 offline.']) {
     assert.ok(text(root).includes(label), 'missing rendered field ' + label);
   }
+  assert.ok(text(root).includes('Cluster address · mesh.example:9443'));
+  assert.equal(accepted,undefined,'opening the page must not delegate a session');
   unlocked = true;
+  replies.workloads.status='partial';
+  await refresh(); await nextTick();
+  assert.ok(findClick(root,'Lock workload controls'));
+  replies.workloads.status='ok';
   await refresh(); await nextTick();
   await findClick(root,'Connect MOS session')();
   assert.equal(accepted.action,'addresses');

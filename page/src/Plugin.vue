@@ -26,7 +26,7 @@
         <template v-else>
           <p v-if="report.needs_pool_setup">Choose storage for this node’s identity, tasks and migrations to finish setup.</p>
           <v-btn :disabled="busy" @click="discover">{{ report.needs_pool_setup ? 'Choose storage' : 'Connect MOS session' }}</v-btn>
-          <v-btn v-if="localWorkloads?.status==='ok' && selected==='local' && controls" :disabled="busy" @click="toggleWrite">{{ controls.unlocked ? 'Lock workload controls' : 'Enable workload controls' }}</v-btn>
+          <v-btn v-if="selected==='local' && controls && (controls.unlocked || localWorkloads?.status==='ok')" :disabled="busy" @click="toggleWrite">{{ controls.unlocked ? 'Lock workload controls' : 'Enable workload controls' }}</v-btn>
           <p v-if="addressOptions.length && !activeAddress">
             <label>Local cluster address <select v-model="chosenAddress"><option v-for="ip in addressOptions" :key="ip" :value="ip">{{ ip }}</option></select></label>
             <v-btn :disabled="!chosenAddress || busy" @click="saveAddress">Use address</v-btn>
@@ -540,6 +540,7 @@ const refresh = async () => {
   loading.value = true;
   try {
     report.value = await query('status');
+    activeAddress.value = report.value.cluster_address || '';
     if (report.value.resources && !report.value.needs_pool_setup) {
       const [peerRead, localRead] = await Promise.allSettled([
         query('peers'), query('workloads'),
@@ -555,6 +556,7 @@ const refresh = async () => {
     }
   } catch (e) {
     report.value = { status: 'unreachable', error: e.message };
+    activeAddress.value = '';
     localWorkloads.value = null;
     peers.value = [];
     peersError.value = '';

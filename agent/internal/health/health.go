@@ -42,6 +42,7 @@ type LogStatus struct {
 
 // Report is the JSON document served at GET /health.
 type Report struct {
+	ClusterAddress       string         `json:"cluster_address"`
 	NeedsPoolSetup       bool           `json:"needs_pool_setup,omitempty"`
 	Hostname             string         `json:"hostname,omitempty"`
 	Resources            mos.Resources  `json:"resources"`

@@ -44,6 +44,22 @@ case "$scripts" in
   *) fail "unexpected control files: $scripts" ;;
 esac
 
+for section in --fsys-tarfile --ctrl-tarfile; do
+  if dpkg-deb "$section" "$DEB" | python3 -I -c '
+import sys, tarfile
+with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as archive:
+    for member in archive:
+        if (member.uid or member.gid or member.mode & 0o7022
+                or not (member.isdir() or member.isfile())
+                or any("security.capability" in key for key in member.pax_headers)):
+            sys.exit("unexpected ownership, permissions, capability or type for " + member.name)
+'; then
+    pass "package entries have restricted modes and ownership ($section)"
+  else
+    fail "package permissions or entry type ($section)"
+  fi
+done
+
 dpkg-deb -x "$DEB" "$T/root"
 if [ "$ARCH" = "$(dpkg --print-architecture)" ]; then
   check "the packaged agent reports version $VERSION" bash -c '"$1" -version | grep -q " $2 "' _ "$T/root/usr/bin/nodecontrold" "$VERSION"
