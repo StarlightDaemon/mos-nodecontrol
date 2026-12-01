@@ -19,7 +19,7 @@ func (p *PoolDir) Mounted() bool { return MatchesMount(p.mountinfo, p.pool, p.mo
 func (p *PoolDir) Close()        { p.dir.Close(); p.mount.Close() }
 
 func OpenPoolDir(mountinfo, pool, child string) (*PoolDir, error) {
-	if child != "tasks" && child != "logs" {
+	if child != "tasks" && child != "logs" && child != "transfers" {
 		return nil, errors.New("unknown private pool directory")
 	}
 	anchor, err := os.Open(pool)
@@ -43,6 +43,13 @@ func OpenPoolDir(mountinfo, pool, child string) (*PoolDir, error) {
 	dir, err := privateChild(parent, child)
 	if err != nil {
 		return nil, err
+	}
+	if child == "transfers" {
+		st, e := dir.Stat()
+		if e != nil || st.Mode().Perm()&0077 != 0 {
+			dir.Close()
+			return nil, errors.New("transfer storage must be private")
+		}
 	}
 	ok = true
 	return &PoolDir{anchor, dir, mountinfo, pool}, nil

@@ -57,6 +57,6 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 | Foundation | VM install, WebUI query as actual roles, boot ID/fingerprint across restart, uninstall/reinstall and update. |
 | Discovery | Reconcile MOS response schemas, verify all three LAN pairs, stale status, Compose attribution, revocation, MOS user permissions and enforceable identity storage. |
 | Remote lifecycle | Maintainer deferred local MOS write authority until discovery passes. Validate typed requests, task recovery and audit against every permitted adapter. |
-| Migration | Compare native and raw archives, implement helper confinement and persistent quarantine, durably journal authority on both nodes, and exercise every real start path. |
-| Evacuation | Turn an accepted preview into sequential, revalidated migration tasks with per-node maintenance state, resumable reports and MOS notifications. |
+| Migration | Compare the implemented archive and staged import with native backups. Exercise hooks, Compose permission mounts, crashes, cold boots and ownership on real nodes. |
+| Evacuation | Run sequential evacuation, revalidation, interruption, report and optional MOS notification on the three guests. |
 | Hardening and release | Privilege separation, upgrade and OS-update survival, recovery of lost identities, three-node acceptance, dependency notices, hosted CI, Hub install and publication approval. |

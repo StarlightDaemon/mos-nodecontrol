@@ -3,12 +3,15 @@ package inventory
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -33,9 +36,13 @@ type Adapter struct {
 	client *http.Client
 }
 
-func New(base string) *Adapter {
+func New(base string) *Adapter { return WithTransport(base, &http.Transport{DisableKeepAlives: true}) }
+
+// WithTransport allows the node-local MOS client to use a private Unix socket
+// transport in integration tests. Credential validation still checks the base.
+func WithTransport(base string, transport http.RoundTripper) *Adapter {
 	return &Adapter{base: base, client: &http.Client{
-		Transport:     &http.Transport{DisableKeepAlives: true},
+		Transport:     transport,
 		Timeout:       1500 * time.Millisecond,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
@@ -71,12 +78,12 @@ func (a *Adapter) Read(ctx context.Context) Snapshot {
 		items []Workload
 		err   error
 	}
-	results := make(chan result, 2)
-	for _, kind := range []string{"lxc", "docker"} {
+	results := make(chan result, 3)
+	for _, kind := range []string{"lxc", "docker", "compose"} {
 		go func() { items, err := a.fetch(ctx, token, kind); results <- result{kind, items, err} }()
 	}
 	s.Status = "ok"
-	for range 2 {
+	for range 3 {
 		r := <-results
 		if r.err != nil {
 			s.Unavailable = append(s.Unavailable, r.kind)
@@ -95,7 +102,14 @@ func (a *Adapter) Read(ctx context.Context) Snapshot {
 	return s
 }
 func (a *Adapter) fetch(ctx context.Context, token, kind string) ([]Workload, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.base+"/"+kind+"/containers", nil)
+	path := "/lxc/containers"
+	if kind == "docker" {
+		path = "/docker/containers/json?all=1"
+	}
+	if kind == "compose" {
+		path = "/docker/mos/compose/stacks"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.base+path, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -120,10 +134,11 @@ func (a *Adapter) fetch(ctx context.Context, token, kind string) ([]Workload, er
 // so a schema change cannot make populated nodes look empty.
 func project(kind string, data []byte) ([]Workload, error) {
 	type entry struct {
-		Name   string            `json:"name"`
-		Names  []string          `json:"Names"`
-		State  string            `json:"state"`
-		Labels map[string]string `json:"labels"`
+		Name    string            `json:"name"`
+		Running *bool             `json:"running"`
+		Names   []string          `json:"Names"`
+		State   string            `json:"state"`
+		Labels  map[string]string `json:"labels"`
 	}
 	var rows []entry
 	if err := json.Unmarshal(data, &rows); err != nil {
@@ -142,6 +157,12 @@ func project(kind string, data []byte) ([]Workload, error) {
 	seen := map[string]bool{}
 	for _, r := range rows {
 		name := r.Name
+		if kind == "compose" && r.Running != nil {
+			r.State = "stopped"
+			if *r.Running {
+				r.State = "running"
+			}
+		}
 		if kind == "docker" && name == "" && len(r.Names) > 0 {
 			name = strings.TrimPrefix(r.Names[0], "/")
 		}
@@ -151,7 +172,10 @@ func project(kind string, data []byte) ([]Workload, error) {
 		seen[name] = true
 		w := Workload{Kind: kind, Name: name, State: r.State}
 		if kind == "docker" {
-			w.Compose = r.Labels["com.docker.compose.project"]
+			w.Compose = r.Labels["mos.stack.name"]
+			if w.Compose == "" {
+				w.Compose = r.Labels["com.docker.compose.project"]
+			}
 			if len(w.Compose) > 255 {
 				return nil, errors.New("invalid project name")
 			}
@@ -159,4 +183,113 @@ func project(kind string, data []byte) ([]Workload, error) {
 		out = append(out, w)
 	}
 	return out, nil
+}
+
+var workloadName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
+
+func ValidAction(kind, name, verb string) bool {
+	return workloadName.MatchString(name) && (kind == "compose" || kind == "lxc" || kind == "docker") && (verb == "start" || verb == "stop" || verb == "restart")
+}
+func (a *Adapter) Available() bool { a.mu.RLock(); defer a.mu.RUnlock(); return a.token != "" }
+func (a *Adapter) Action(ctx context.Context, kind, name, verb string) error {
+	if !ValidAction(kind, name, verb) {
+		return errors.New("invalid workload action")
+	}
+	a.mu.RLock()
+	token := a.token
+	a.mu.RUnlock()
+	if token == "" {
+		return errors.New("local MOS write access is locked")
+	}
+	path := map[string]string{"compose": "/docker/mos/compose/stacks/", "lxc": "/lxc/containers/", "docker": "/docker/containers/"}[kind]
+	req, err := http.NewRequestWithContext(ctx, "POST", a.base+path+name+"/"+verb, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	client := *a.client
+	client.Timeout = 2 * time.Minute
+	resp, err := client.Do(req)
+	if err != nil {
+		return errors.New("MOS action transport failed; inspect workload before retry")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 || kind == "docker" && verb != "restart" && resp.StatusCode == 304 {
+		if strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") && resp.StatusCode != 204 {
+			var result struct {
+				Success *bool
+				Error   string
+			}
+			err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result)
+			if err != nil && err != io.EOF || result.Success != nil && !*result.Success || result.Error != "" {
+				return errors.New("MOS reported an unsuccessful action; inspect the native workload")
+			}
+		}
+		return nil
+	}
+	return fmt.Errorf("MOS refused %s %s %s (HTTP %d)", kind, name, verb, resp.StatusCode)
+}
+
+// CheckStack confirms MOS's persistent stack definition matches the locally
+// approved document. The response can contain environment data, so never log it.
+func (a *Adapter) CheckStack(ctx context.Context, name string, digest [32]byte) error {
+	if !workloadName.MatchString(name) {
+		return errors.New("invalid stack")
+	}
+	a.mu.RLock()
+	token := a.token
+	a.mu.RUnlock()
+	if token == "" {
+		return errors.New("stack discovery locked")
+	}
+	req, e := http.NewRequestWithContext(ctx, "GET", a.base+"/docker/mos/compose/stacks/"+name, nil)
+	if e != nil {
+		return e
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, e := a.client.Do(req)
+	if e != nil {
+		return errors.New("stack lookup failed")
+	}
+	defer resp.Body.Close()
+	var stack struct {
+		Name string
+		Yaml string
+		Env  string
+	}
+	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&stack) != nil || stack.Name != name || stack.Env != "" || sha256.Sum256([]byte(stack.Yaml)) != digest {
+		return errors.New("MOS stack must match the locally approved template and use self-contained settings")
+	}
+	return nil
+}
+
+// Confirm reads back the state independently after MOS accepts the action.
+func (a *Adapter) Confirm(ctx context.Context, kind, name, verb string) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	for {
+		a.mu.RLock()
+		token := a.token
+		a.mu.RUnlock()
+		if token == "" {
+			return errors.New("action sent; discovery locked before state verification")
+		}
+		items, err := a.fetch(ctx, token, kind)
+		if err == nil {
+			for _, w := range items {
+				if w.Name != name {
+					continue
+				}
+				state := strings.ToLower(w.State)
+				if verb != "stop" && state == "running" || verb == "stop" && (state == "stopped" || state == "exited" || state == "created") {
+					return nil
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("action sent; requested workload state was not observed")
+		case <-time.After(time.Second):
+		}
+	}
 }

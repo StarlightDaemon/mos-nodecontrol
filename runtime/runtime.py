@@ -1,0 +1,579 @@
+"""Native operations for the private MOS NodeControl agent. Input is local profile data."""
+import contextlib
+import ctypes
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import platform
+import re
+import resource
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+
+class Refusal(Exception):
+    pass
+
+
+def require(ok, message):
+    if not ok:
+        raise Refusal(message)
+
+
+def run(args, *, capture=False, timeout=180, file_limit=None):
+    # Native output can include interpolated Compose settings. Only fixed
+    # operation names and exit status cross the helper boundary.
+    result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, timeout=timeout, check=False,
+                            preexec_fn=(lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (file_limit, file_limit))) if file_limit else None)
+    require(result.returncode == 0, f"{args[0]} operation failed with status {result.returncode}")
+    return result.stdout.decode().strip() if capture else None
+
+
+def sync_dir(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def move_new(src, dst):
+    # renameat2 is atomic on the approved Linux ext4 pool and never replaces.
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(-100, os.fsencode(src), -100, os.fsencode(dst), 1) != 0:
+        raise OSError(ctypes.get_errno(), "exclusive rename failed")
+    sync_dir(src.parent)
+    sync_dir(dst.parent)
+
+
+def exchange(a, b):
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(-100, os.fsencode(a), -100, os.fsencode(b), 2) != 0:
+        raise OSError(ctypes.get_errno(), "atomic directory exchange failed")
+    sync_dir(a.parent)
+    sync_dir(b.parent)
+
+
+def write(path, data, mode=0o600, replace=False):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        temp = Path(f.name)
+        try:
+            f.write(data)
+            f.flush()
+            os.fchmod(f.fileno(), mode)
+            os.fsync(f.fileno())
+            if replace:
+                os.replace(temp, path)
+                sync_dir(path.parent)
+            else:
+                move_new(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def private_file(path):
+    st = path.lstat()
+    require(stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid() and not st.st_mode & 0o022,
+            "local definition must be a regular administrator-owned file")
+    return path.read_bytes()
+
+
+def trusted_parent(path):
+    require(path.is_absolute() and path.resolve(strict=False) == path, "configure canonical absolute paths")
+    for directory in (path.parent, *path.parent.parents):
+        st = directory.stat()
+        require(st.st_uid in (0, os.geteuid()) and not st.st_mode & 0o022, "runtime directory is writable by another identity")
+
+
+@contextlib.contextmanager
+def decompress(archive, limit):
+    class Reader:
+        remaining = limit + 256 * 1024 * 1024
+        def read(self, size):
+            data = child.stdout.read(min(size, self.remaining + 1))
+            self.remaining -= len(data)
+            require(self.remaining >= 0, "decompressed archive exceeds budget")
+            return data
+    with subprocess.Popen(["zstd", "-qdc", "--memory=128MB", "--", str(archive)], stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as child:
+        reader = Reader()
+        try:
+            yield reader
+            while reader.read(65536):
+                pass
+            require(child.wait() == 0, "compressed archive is incomplete")
+        finally:
+            child.stdout.close()
+            if child.poll() is None:
+                child.kill()
+
+
+def unpack(archive, output, limit):
+    # GNU tar restores numeric owners, ACLs, xattrs, hard links and sparse files.
+    # Check the entire namespace before extraction, including symlink ancestors
+    # and hard-link targets. Every extract starts in a fresh private directory.
+    seen = {}
+    expanded = 0
+    with decompress(archive, limit) as reader, tarfile.open(fileobj=reader, mode="r|") as stream:
+        for m in stream:
+            name = PurePosixPath(m.name)
+            require(not name.is_absolute() and ".." not in name.parts and name not in seen, "unsafe or duplicate archive member")
+            require(all(seen.get(parent) == "dir" for parent in name.parents), "archive contains an unsafe parent")
+            require(m.isdir() or m.isreg() or m.issym() or m.islnk(), "unsupported special file in archive")
+            if m.islnk():
+                require(seen.get(PurePosixPath(m.linkname)) == "file", "unsafe archive hard link")
+            require(not any(k.lower().startswith(("gnu.volume", "schily.fflags")) for k in m.pax_headers), "unsupported archive metadata")
+            expanded += m.size
+            require(expanded <= limit and len(seen) < 2000000, "archive exceeds approved expanded size or member count")
+            seen[name] = "dir" if m.isdir() else "file" if m.isreg() else "link"
+    require(seen.get(PurePosixPath(".")) == "dir", "missing archive root")
+    run(["tar", "--zstd", *METADATA, "-xpf", str(archive), "-C", str(output)], timeout=10800)
+    run(["sync", "-f", str(output)])
+
+
+METADATA = ["--numeric-owner", "--acls", "--xattrs", "--xattrs-include=*", "--sparse"]
+
+
+class Runtime:
+    def __init__(self, request):
+        self.p = p = request["profile"]
+        self.g = request["grant"]
+        self.pool = Path(request["pool"]).resolve(strict=True)
+        self.stage = Path(f"/proc/{os.getpid()}/fd/{request['stagefd']}") if "stagefd" in request else Path(request["stage"])
+        self.state = Path(request["state"]).resolve(strict=True)
+        self.data, self.definition, self.template = (Path(p[k]) for k in ("data", "definition", "template"))
+        for path in (self.data, self.definition, self.template):
+            trusted_parent(path)
+        for path in (self.data, self.definition):
+            require(path.is_relative_to(self.pool) and path != self.pool and
+                    not path.is_relative_to(self.pool / ".mos-nodecontrol") and
+                    path.parent.stat().st_dev == self.stage.stat().st_dev, "workload must be on the selected pool")
+        require(not self.definition.is_relative_to(self.data) and not self.template.is_relative_to(self.data)
+                and self.template != self.definition and not self.state.is_relative_to(self.data)
+                and self.template.is_relative_to(self.state), "overlapping runtime paths")
+        self.name = p["name"]
+        self.guest = p["guest"]
+        self.lxc = p["kind"] == "lxc"
+        self.key = request["stagekey"]
+        self.gate = self.state / "authority" / (p["id"] + ".hook")
+        require(re.fullmatch(r"[/a-zA-Z0-9_.-]+", str(self.gate)), "unsupported hook pathname")
+        self.template_bytes = private_file(self.template)
+        if self.lxc:
+            require(not os.statvfs(self.state).f_flag & os.ST_NOEXEC, "state filesystem must permit the LXC pre-start hook")
+            base = self.lxc_base()
+            require(self.definition.name == "config" and self.definition.parent.name == self.name
+                    and self.definition.parent.parent.samefile(base) and self.data == self.definition.parent / "rootfs",
+                    "profile must map the runtime's directory-backed LXC")
+        else:
+            self.permit = self.pool / ".mos-nodecontrol" / "transfers" / (p["id"] + ".permit")
+            require(self.definition.parent.name == "compose_" + self.name, "MOS Compose working directory required")
+            self.project = self.definition.parent.name
+            self.compose_bin = ["docker-compose"] if shutil.which("docker-compose") else ["docker", "compose"]
+            require(self.definition.name in ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"),
+                    "expected the MOS Compose project definition")
+
+    def lxc_base(self):
+        return Path(run(["lxc-config", "lxc.lxcpath"], capture=True)).resolve(strict=True)
+
+    def file(self, suffix):
+        return self.stage / (self.key + "." + suffix)
+
+    def lxc_config(self, data):
+        text = data.decode()
+        pairs = []
+        for line in text.splitlines():
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            k, sep, v = line.partition("=")
+            require(sep and not v.rstrip().endswith("\\"), "unsupported LXC config syntax")
+            pairs.append((k.strip(), v.strip()))
+        for k, v in pairs:
+            if k == "lxc.include":
+                require(v in ("/usr/share/lxc/config/common.conf", "/usr/share/lxc/config/common.conf.d/"),
+                        "nonstandard host configuration include")
+            if k.startswith("lxc.hook."):
+                require(k == "lxc.hook.pre-start" and v == str(self.gate), "custom LXC hook refused")
+            require(k not in ("lxc.mount.entry", "lxc.mount.fstab", "lxc.idmap", "lxc.execute.cmd") and
+                    not k.startswith(("lxc.cgroup.devices", "lxc.cgroup2.devices", "lxc.net.1.")), "unsupported LXC host dependency")
+        values = dict(pairs)
+        rootfs = Path(values.get("lxc.rootfs.path", "").removeprefix("dir:"))
+        require(rootfs.is_absolute() and rootfs.name == "rootfs" and rootfs.parent.samefile(self.data.parent)
+                and not rootfs.is_symlink(), "LXC rootfs mapping differs")
+        require(values.get("lxc.net.0.hwaddr", "").lower() == self.guest["mac"].lower() and
+                values.get("lxc.net.0.link") == self.guest["network"], "LXC network or pinned MAC differs")
+        require(values.get("lxc.uts.name", self.name) == self.name, "LXC name differs")
+        return text
+
+    def install_gate(self, data):
+        text = self.lxc_config(data)
+        hook = ("#!/bin/sh\nexec /usr/bin/nodecontrold may-start " + self.p["id"] + "\n").encode()
+        if self.gate.exists():
+            require(private_file(self.gate) == hook, "existing hook differs")
+        else:
+            write(self.gate, hook, 0o700)
+        if not re.search(r"^\s*lxc\.hook\.pre-start\s*=\s*" + re.escape(str(self.gate)) + r"\s*$", text, re.M):
+            text += "\nlxc.hook.pre-start = " + str(self.gate) + "\n"
+        return text.encode()
+
+    def compose(self, *args, definition=None, capture=False):
+        override = self.definition.parent / "mos.override.yaml"
+        extras = ["-f", str(override)] if override.is_file() else []
+        return run([*self.compose_bin, "--project-directory", str(self.definition.parent), "-p", self.project,
+                    "-f", str(definition or self.definition), *extras, *args], capture=capture)
+
+    def compose_check(self, definition, source):
+        model = json.loads(self.compose("config", "--format", "json", definition=definition, capture=True))
+        require(model.get("services") and not model.get("secrets") and not model.get("configs"), "unsupported Compose dependencies")
+        volumes = model.get("volumes", {})
+        managed = set()
+        ordinary = {}
+        for service in model["services"].values():
+            gated = False
+            require(service.get("image") and not any(service.get(k) for k in
+                    ("build", "devices", "volumes_from", "privileged", "develop", "profiles", "deploy")),
+                    "Compose requires locally available images and ordinary services")
+            run(["docker", "image", "inspect", service["image"]])
+            for v in service.get("volumes", []):
+                if v["type"] == "bind":
+                    path = Path(v["source"])
+                    if path == self.permit:
+                        require(v.get("read_only") and v.get("target") == "/run/nodecontrol.permit"
+                                and not v.get("bind", {}).get("create_host_path", False),
+                                "permission mount must be read-only with create_host_path false")
+                        gated = True
+                        continue
+                    require(not v.get("bind", {}).get("create_host_path", False), "bind mounts must disable automatic host directory creation")
+                else:
+                    require(v["type"] == "volume" and v.get("source") in volumes, "anonymous or unsupported volume")
+                    spec = volumes[v["source"]]
+                    opts = spec.get("driver_opts", {})
+                    require(not spec.get("external") and spec.get("driver", "local") == "local", "external or nonlocal volume")
+                    if not opts:
+                        key = v["source"]
+                        require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", key), "invalid volume key")
+                        ordinary[key] = spec["name"]
+                        if source:
+                            actual = self.volume(spec["name"])
+                            require((actual.get("Labels") or {}).get("com.docker.compose.project") == self.project or
+                                    (actual.get("Labels") or {}).get("org.mos-nodecontrol.workload") == self.p["id"],
+                                    "volume is owned by another project")
+                            managed.add(actual["Mountpoint"])
+                        else:
+                            if spec["name"] in run(["docker", "volume", "ls", "-q"], capture=True).splitlines():
+                                v = self.volume(spec["name"])
+                                require((v.get("Labels") or {}).get("com.docker.compose.project") == self.project and
+                                        not any(Path(v["Mountpoint"]).iterdir()), "destination named volume has data or a different owner")
+                        continue
+                    require(opts.get("type") == "none" and opts.get("o") == "bind", "unsupported local volume driver options")
+                    path = Path(opts["device"])
+                    if source:
+                        actual = json.loads(run(["docker", "volume", "inspect", spec["name"]], capture=True))[0]
+                        require(actual["Options"] == opts, "existing named-volume mapping differs")
+                require(path.is_relative_to(self.data) and path.resolve() == path and (not source or path.exists()), "unmapped data mount")
+                managed.add(str(path))
+            require(gated, "every Compose service needs the persistent permission mount")
+        require(managed or ordinary, "explicit persistent mappings required")
+        if source:
+            members = set(self.project_containers())
+            for cid in run(["docker", "ps", "-aq", "--no-trunc"], capture=True).splitlines():
+                obj = json.loads(run(["docker", "inspect", cid], capture=True))[0]
+                for m in obj.get("Mounts", []):
+                    path = Path(m["Source"]).resolve()
+                    if m["Type"] == "volume":
+                        v = json.loads(run(["docker", "volume", "inspect", m["Name"]], capture=True))[0]
+                        if (v.get("Options") or {}).get("device"):
+                            path = Path(v["Options"]["device"]).resolve()
+                        elif cid in members or path.stat().st_dev == self.stage.stat().st_dev:
+                            path = self.pool_path(path)
+                    if cid in members:
+                        require(str(path) in managed or path == self.permit, "runtime has an unenumerated volume")
+                    else:
+                        require(not (str(path) in managed or path.is_relative_to(self.data) or self.data.is_relative_to(path)), "another container shares workload data")
+
+        return ordinary
+
+    def pool_path(self, original):
+        path = original.resolve(strict=True)
+        if path.is_relative_to(self.pool):
+            return path
+        # Docker can report a bind-mounted alias such as its default data root.
+        # Resolve the filesystem root and confirm the inode before cross-directory renames.
+        entries = []
+        for line in Path("/proc/self/mountinfo").read_text().splitlines():
+            fields = line.split()
+            unescape = lambda v: re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), v)
+            entries.append((Path(unescape(fields[4])), Path(unescape(fields[3])), fields[2]))
+        bind, root, dev = max((e for e in entries if path.is_relative_to(e[0])), key=lambda e: len(e[0].parts))
+        for mount, pool_root, device in entries:
+            actual = root / path.relative_to(bind)
+            if mount == self.pool and device == dev and actual.is_relative_to(pool_root):
+                candidate = self.pool / actual.relative_to(pool_root)
+                if candidate.is_dir() and candidate.samefile(original):
+                    return candidate
+        raise Refusal("Docker volume is outside the selected pool")
+
+    def volume(self, name):
+        v = json.loads(run(["docker", "volume", "inspect", name], capture=True))[0]
+        path = self.pool_path(Path(v["Mountpoint"]))
+        v["Mountpoint"] = str(path)
+        require(v["Driver"] == "local" and not v.get("Options") and path.resolve() == path
+                and path.is_relative_to(self.pool) and not path.is_relative_to(self.data) and not self.data.is_relative_to(path) and path.is_dir() and path.stat().st_dev == self.stage.stat().st_dev,
+                "Docker volume must use the selected local pool")
+        return v
+
+    def layout(self):
+        config = json.loads(self.compose("config", "--format", "json", definition=self.template, capture=True))
+        layout = {}
+        for name, service in config["services"].items():
+            image = run(["docker", "image", "inspect", "--format", "{{.Id}}", service["image"]], capture=True)
+            require(image.startswith("sha256:"), "cannot verify local image identity")
+            mounts = []
+            for mount in service.get("volumes", []):
+                source = mount["source"]
+                if mount["type"] == "bind":
+                    if Path(source) == self.permit:
+                        continue
+                    source = str(Path(source).relative_to(self.data))
+                elif mount["type"] == "volume":
+                    opts = config["volumes"][source].get("driver_opts", {})
+                    if opts:
+                        source += ":" + str(Path(opts["device"]).relative_to(self.data))
+                mounts.append((mount["type"], source, mount["target"], bool(mount.get("read_only"))))
+            layout[name] = [image, sorted(mounts)]
+        return hashlib.sha256(json.dumps(layout, sort_keys=True).encode()).hexdigest()
+
+    def project_containers(self):
+        return run(["docker", "ps", "-aq", "--no-trunc", "--filter",
+                    "label=com.docker.compose.project=" + self.project], capture=True).splitlines()
+
+    def source_check(self):
+        require(self.data.is_dir() and self.data.stat().st_dev == self.stage.stat().st_dev, "workload data missing or on another device")
+        require(run(["findmnt", "-n", "-o", "FSTYPE", "--mountpoint", str(self.pool)], capture=True) == "ext4",
+                "source requires a mounted ext4 pool")
+        mounts = Path("/proc/self/mountinfo").read_text().splitlines()
+        require(not any(Path(line.split()[4].replace("\\040", " ")).is_relative_to(self.data) for line in mounts),
+                "nested or independently mounted data refused")
+        data = private_file(self.definition)
+        if self.lxc:
+            self.lxc_config(data)
+        else:
+            require(data == self.template_bytes, "MOS working and approved Compose definitions differ")
+            self.compose_check(self.definition, True)
+        require(self.guest.get("archive_bytes", 0) > 0 and self.guest.get("expanded_bytes", 0) > 0
+                and shutil.disk_usage(self.pool).free >= self.guest["archive_bytes"], "insufficient source archive budget")
+
+    def adopt(self):
+        self.source_check()
+        if self.lxc:
+            data = private_file(self.definition)
+            guarded = self.install_gate(data)
+            if guarded != data:
+                write(self.definition, guarded, 0o600, replace=True)
+
+        else:
+            if not self.permit.exists():
+                write(self.permit, self.p["id"].encode(), 0o400)
+            require(private_file(self.permit) == self.p["id"].encode(), "invalid Compose permission file")
+
+    def quarantine(self):
+        held = self.file("definition")
+        if not held.exists():
+            self.source_check()
+            if self.lxc:
+                original = private_file(self.definition)
+                require(self.install_gate(original) == original, "LXC start gate is missing")
+                state = run(["lxc-info", "-n", self.name, "-sH"], capture=True)
+                if state != "STOPPED":
+                    run(["lxc-stop", "-n", self.name, "-t", "60"])
+                require(run(["lxc-info", "-n", self.name, "-sH"], capture=True) == "STOPPED", "source still running")
+            if not self.lxc:
+                mapping = self.compose_check(self.definition, True)
+                write(self.file("volumes"), json.dumps(mapping).encode(), replace=True)
+                if self.permit.exists():
+                    move_new(self.permit, self.file("spent-permit"))
+                require(not os.path.lexists(self.permit), "Compose permission still present")
+                write(held, self.template_bytes)
+            else:
+                move_new(self.definition, held)
+        if self.lxc:
+            require(not self.definition.exists(), "runtime definition reappeared during quarantine")
+        else:
+            require(not os.path.lexists(self.permit), "Compose permission reappeared")
+            self.compose("down", "--remove-orphans", definition=held)
+            require(not self.project_containers(), "Compose containers remain on source")
+        if not self.file("data").exists():
+            move_new(self.data, self.file("data"))
+        require(not self.data.exists(), "runtime data reappeared during quarantine")
+
+    def export(self):
+        target = self.file("archive")
+        if target.exists():
+            return
+        source = self.file("data")
+        if not self.lxc:
+            bundle = self.file("bundle")
+            bundle.mkdir(mode=0o700, exist_ok=True)
+            if not (bundle / "bind").exists():
+                move_new(source, bundle / "bind")
+            volumes = bundle / "volumes"
+            volumes.mkdir(mode=0o700, exist_ok=True)
+            for key, name in json.loads(self.file("volumes").read_text()).items():
+                if (volumes / key).exists():
+                    continue
+                path = Path(self.volume(name)["Mountpoint"])
+                require(not run(["docker", "ps", "-aq", "--filter", "volume=" + name], capture=True),
+                        "retained volume is still attached")
+                slot = self.file("volume-" + key)
+                receipt = self.file("original-" + key)
+                if not receipt.exists():
+                    write(receipt, str(path.stat().st_ino).encode())
+                original = int(receipt.read_text())
+                if not slot.exists():
+                    slot.mkdir(mode=0o700)
+                if path.stat().st_ino == original:
+                    require(not any(slot.iterdir()), "volume quarantine slot contains data")
+                    exchange(slot, path)
+                require(slot.stat().st_ino == original, "source volume identity changed")
+                move_new(slot, volumes / key)
+            source = bundle
+        with tempfile.NamedTemporaryFile(dir=self.stage, delete=False) as f:
+            tmp = Path(f.name)
+        try:
+            run(["tar", "--zstd", *METADATA, "--one-file-system", "--format=pax", "-cpf", str(tmp), "-C", str(source), "."], timeout=10800, file_limit=self.guest["archive_bytes"])
+            require(tmp.stat().st_size <= self.guest["archive_bytes"], "archive exceeds source profile budget")
+            with tmp.open("rb") as f:
+                os.fsync(f.fileno())
+            move_new(tmp, target)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def target_check(self):
+        require(self.guest.get("memory_bytes", 0) > 0, "destination profile requires a memory budget")
+        require(not os.path.lexists(self.data) and (not self.lxc or not os.path.lexists(self.definition)), "destination workload path exists")
+        if self.lxc:
+            self.lxc_config(self.template_bytes)
+        else:
+            require(not os.path.lexists(self.permit) and private_file(self.definition) == self.template_bytes,
+                    "destination requires a registered, gated MOS stack")
+            require(not run(["docker", "ps", "-q", "--filter", "label=com.docker.compose.project=" + self.project], capture=True),
+                    "destination project is running")
+            self.compose_check(self.template, False)
+        macs = []
+        if self.lxc:
+            for address in Path("/sys/class/net").glob("*/address"):
+                value = address.read_text().strip()
+                if re.fullmatch(r"[0-9a-f:]{17}", value) and value != "00:00:00:00:00:00" and not int(value[:2], 16) & 1:
+                    macs.append(value)
+            for config in self.lxc_base().glob("*/config"):
+                macs.extend(re.findall(r"^\s*lxc\.net\.\d+\.hwaddr\s*=\s*(\S+)", config.read_text(), re.M))
+        cpu = Path("/proc/cpuinfo").read_text()
+        features = re.search(r"^(?:flags|Features)\s*:\s*(.+)$", cpu, re.M)
+        mem = re.search(r"^MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text(), re.M)
+        require(features and mem, "hardware inventory unavailable")
+        fs = run(["findmnt", "-n", "-o", "FSTYPE", "--mountpoint", str(self.pool)], capture=True)
+        arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
+        return dict(pool=self.pool.name, filesystem=fs, mounted=fs == "ext4", architecture=arch, cpu=features[1].split(),
+                    available_memory_bytes=int(mem[1]) * 1024, available_pool_bytes=shutil.disk_usage(self.pool).free,
+                    workload_names=[], macs=macs, networks=os.listdir("/sys/class/net"))
+
+    def prepare(self):
+        ready = self.file("prepared")
+        if ready.exists():
+            require(ready.read_text() == self.g["sha256"], "prepared digest mismatch")
+            return
+        output = self.file("inert")
+        if output.exists():
+            # A previous extraction may have finished before its receipt.
+            # Preserve it for inspection and retry in a new directory.
+            move_new(output, self.stage / (output.name + ".partial-" + os.urandom(6).hex()))
+        output.mkdir(mode=0o700)
+        if not self.lxc:
+            require(not self.permit.exists(), "destination permission already exists")
+            ordinary = self.compose_check(self.template, False)
+            write(self.file("expected-volumes"), json.dumps(ordinary).encode(), replace=True)
+            self.compose("down", "--remove-orphans")
+        unpack(self.file("incoming"), output, self.guest["expanded_bytes"])
+        data = output
+        if not self.lxc:
+            require({p.name for p in output.iterdir()} == {"bind", "volumes"}, "invalid Compose bundle")
+            expected = json.loads(self.file("expected-volumes").read_text())
+            data = output / "bind"
+            volumes = output / "volumes"
+            require(all(p.is_dir() and not p.is_symlink() for p in (data, volumes)) and
+                    {p.name for p in volumes.iterdir()} == set(expected), "volume mapping differs at destination")
+            table = {}
+            for key, name in expected.items():
+                path = volumes / key
+                require(path.is_dir() and not path.is_symlink(), "invalid volume member")
+                table[key] = [name, path.stat().st_ino]
+            write(self.file("volume-inodes"), json.dumps(table).encode(), replace=True)
+        write(self.file("inode"), str(data.stat().st_ino).encode(), replace=True)
+        write(ready, self.g["sha256"].encode())
+
+    def activate(self):
+        require(self.file("prepared").read_text() == self.g["sha256"], "destination preparation receipt missing")
+        if self.file("activated").exists():
+            return
+        inert = self.file("inert")
+        staged = inert if self.lxc else inert / "bind"
+        if staged.exists():
+            move_new(staged, self.data)
+        if not self.lxc:
+            for key, (name, inode) in json.loads(self.file("volume-inodes").read_text()).items():
+                run(["docker", "volume", "create", "--label", "org.mos-nodecontrol.transaction=" + self.key,
+                     "--label", "org.mos-nodecontrol.workload=" + self.p["id"],
+                     "--label", "com.docker.compose.project=" + self.project, "--label", "com.docker.compose.volume=" + key, name])
+                v = self.volume(name)
+                require((v.get("Labels") or {}).get("com.docker.compose.project") == self.project, "volume name collision")
+                path = Path(v["Mountpoint"])
+                if path.stat().st_ino != inode:
+                    require(not any(path.iterdir()) and not run(["docker", "ps", "-aq", "--filter", "volume=" + name], capture=True),
+                            "volume is populated or in use")
+                    origin = inert / "volumes" / key
+                    require(origin.stat().st_ino == inode, "volume staging inode differs")
+                    exchange(origin, path)
+        require(self.data.stat().st_ino == int(self.file("inode").read_text()), "conflicting destination data")
+        definition = self.install_gate(self.template_bytes) if self.lxc else self.template_bytes
+        if self.definition.exists():
+            require(private_file(self.definition) == definition, "conflicting destination definition")
+        else:
+            write(self.definition, definition)
+        if self.lxc:
+            if run(["lxc-info", "-n", self.name, "-sH"], capture=True) != "RUNNING":
+                run(["lxc-start", "-n", self.name, "-d"])
+            run(["lxc-wait", "-n", self.name, "-s", "RUNNING", "-t", "60"])
+        else:
+            if not self.permit.exists():
+                write(self.permit, self.p["id"].encode(), 0o400)
+            require(private_file(self.permit) == self.p["id"].encode(), "invalid destination permission")
+            self.compose("up", "-d", "--pull", "never", "--no-build", "--wait", "--wait-timeout", "90")
+        write(self.file("activated"), self.g["sha256"].encode())
+
+
+def main():
+    if sys.argv[1] == "prepare":
+        resource.setrlimit(resource.RLIMIT_AS, (1024**3,1024**3))
+    actions = {"layout": "layout", "source-check": "source_check", "target-check": "target_check", "quarantine": "quarantine",
+               "prepare": "prepare", "export": "export", "activate": "activate", "adopt": "adopt"}
+    runtime = Runtime(json.load(sys.stdin))
+    lock = runtime.stage / (runtime.p["id"] + ".runtime-lock")
+    with lock.open("ab") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        result = getattr(runtime, actions[sys.argv[1]])()
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Refusal as e:
+        sys.exit(str(e))
+    except (OSError, ValueError, KeyError, tarfile.TarError, subprocess.SubprocessError) as e:
+        sys.exit(f"native runtime failed ({type(e).__name__}); inspect local profile, storage and native tools")

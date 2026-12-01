@@ -1,0 +1,180 @@
+"""Offline native adapter integration. Only machine facts and daemon commands are doubled."""
+import hashlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+import uuid
+
+spec = importlib.util.spec_from_file_location("nc_runtime", Path(__file__).resolve().parents[1] / "runtime/runtime.py")
+rt = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rt)
+execute = rt.run
+
+
+class Moves(unittest.TestCase):
+    def setUp(self):
+        original_umask = os.umask(0o077)
+        self.addCleanup(os.umask, original_umask)
+        self.tmp = tempfile.TemporaryDirectory(dir=os.environ["NC_TEST_TMP"])
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.workload = str(uuid.uuid4())
+        self.grant = {"transaction": str(uuid.uuid4()), "workload": self.workload, "sha256": ""}
+        self.running = {}
+        self.volume_names = {}
+        self.models = {}
+        self.current = None
+
+    def command(self, args, **kw):
+        tool = args[0]
+        current = self.current
+        if tool == "lxc-config":
+            return str(current / "lxc")
+        if tool == "findmnt":
+            return "ext4"
+        if tool == "lxc-info":
+            return "RUNNING" if self.running[str(current)] else "STOPPED"
+        if tool in ("lxc-stop", "lxc-start", "lxc-wait"):
+            if tool == "lxc-wait":
+                self.assertTrue(self.running[str(current)])
+            else:
+                self.running[str(current)] = tool == "lxc-start"
+            return
+        if tool in ("docker", "docker-compose"):
+            if "config" in args:
+                return json.dumps(self.models[str(current)])
+            if "down" in args or "up" in args:
+                self.running[str(current)] = "up" in args
+            if "ps" in args:
+                return ""
+            if args[1:3] == ["volume","create"]:
+                name = args[-1]
+                self.allocate(current, name)
+            if args[1:3] == ["volume","ls"]:
+                return "\n".join(self.volume_names[str(current)])
+            if args[1:3] == ["volume","inspect"]:
+                path = self.volume_names[str(current)][args[-1]]
+                return json.dumps([dict(Mountpoint=str(path), Driver="local", Options=None,
+                                        Labels={"com.docker.compose.project":"compose_guest"})])
+            return ""
+        return execute(args, **kw)
+
+    def allocate(self, pool, name):
+        path = pool / "volumes" / name / "_data"
+        path.mkdir(parents=True,exist_ok=True)
+        self.volume_names[str(pool)][name] = path
+        return path
+
+    def setup_node(self, label, kind, source):
+        pool = self.base / label
+        self.current = pool
+        state = pool / "private"
+        stage = pool / ".mos-nodecontrol" / "transfers"
+        (state / "authority").mkdir(parents=True)
+        stage.mkdir(parents=True)
+        self.running[str(pool)] = source
+        self.volume_names[str(pool)] = {}
+        if kind == "lxc":
+            definition = pool / "lxc" / "guest" / "config"
+            data = definition.parent / "rootfs"
+            template = f"lxc.rootfs.path = dir:{data}\nlxc.net.0.link = guestnet\nlxc.net.0.hwaddr = 02:00:00:00:00:01\n"
+        else:
+            definition = pool / "compose_guest" / "compose.yaml"
+            data = pool / "binddata"
+            template = "services: {}\n"  # Compose config is supplied by the daemon double.
+            permit = stage / (self.workload + ".permit")
+            self.models[str(pool)] = {"volumes":{"db":{"name":"compose_guest_db"}},
+                "services":{"web":{"image":"fixture", "volumes":[
+                    {"type":"volume","source":"db","target":"/db"},
+                    {"type":"bind","source":str(data),"target":"/data","bind":{"create_host_path":False}},
+                    {"type":"bind","source":str(permit),"read_only":True,"target":"/run/nodecontrol.permit","bind":{"create_host_path":False}}
+                ]}}}
+            if source:
+                volume = self.allocate(pool, "compose_guest_db")
+                (volume / "sql").write_bytes(b"volume fixture")
+        definition.parent.mkdir(parents=True)
+        (state / "template").write_text(template)
+        if source or kind == "compose":
+            definition.write_text(template)
+        if source:
+            data.mkdir()
+            (data / "value").write_bytes(b"workload fixture")
+            os.link(data / "value",data / "alias")
+            (data / "link").symlink_to("value")
+            with (data / "sparse").open("wb") as f:
+                f.seek(8*1024*1024); f.write(b"end")
+        req = dict(stagekey=self.grant["transaction"],state=str(state),stage=str(stage),pool=str(pool),grant=self.grant,
+                   profile=dict(id=self.workload,name="guest",kind=kind,definition=str(definition),data=str(data),
+                                template=str(state / "template"),guest=dict(memory_bytes=100,archive_bytes=32<<20,expanded_bytes=32<<20,
+                                network="guestnet",mac="02:00:00:00:00:01")))
+        return rt.Runtime(req)
+
+    def drive(self, kind):
+        # Project worktrees on the test host have shared writable ancestors.
+        # Test only beneath our private temp directory. Production checks all ancestors.
+        with patch.object(rt, "trusted_parent", lambda path: self.assertTrue(path.is_relative_to(self.base))), patch.object(rt,"run",self.command):
+            a = self.setup_node("source",kind,True)
+            b = self.setup_node("destination",kind,False)
+            self.current = a.pool
+            a.adopt()
+            a.source_check()
+            self.current = b.pool
+            self.assertEqual(b.target_check()["filesystem"],"ext4")
+            self.current = a.pool
+            a.quarantine()
+            self.assertFalse(self.running[str(a.pool)])
+            a.export()
+            backup = a.file("archive")
+            self.grant["sha256"] = hashlib.sha256(backup.read_bytes()).hexdigest()
+            self.current = b.pool
+            shutil.copyfile(backup,b.file("incoming"))
+            b.prepare(); b.prepare()
+            self.assertFalse(b.data.exists())
+            self.assertFalse(self.running[str(b.pool)])
+            b.activate(); b.activate()
+            self.assertTrue(self.running[str(b.pool)])
+            self.assertFalse(a.data.exists())
+            self.assertEqual((b.data / "value").read_bytes(),b"workload fixture")
+            self.assertTrue((b.data / "alias").samefile(b.data / "value"))
+            self.assertTrue((b.data / "link").is_symlink())
+            self.assertLess((b.data / "sparse").stat().st_blocks * 512,1<<20)
+            if kind == "compose":
+                self.assertFalse(a.permit.exists())
+                self.assertTrue(b.permit.exists())
+                self.assertEqual((self.volume_names[str(b.pool)]["compose_guest_db"] / "sql").read_bytes(),b"volume fixture")
+                self.assertFalse(any(self.volume_names[str(a.pool)]["compose_guest_db"].iterdir()))
+            else:
+                self.assertIn("lxc.hook.pre-start", b.definition.read_text())
+                self.assertFalse(a.definition.exists())
+
+    def test_lxc(self):
+        self.drive("lxc")
+
+    def test_compose(self):
+        self.drive("compose")
+
+    def test_hostile_namespace(self):
+        archive = self.base / "in.tar"
+        output = self.base / "out"
+        output.mkdir()
+        with tarfile.open(archive,"w") as t:
+            directory = tarfile.TarInfo(".");directory.type=tarfile.DIRTYPE;t.addfile(directory)
+            link = tarfile.TarInfo("link");link.type=tarfile.SYMTYPE;link.linkname=str(self.base);t.addfile(link)
+            f = tarfile.TarInfo("link/unexpected");f.size=1;t.addfile(f,io.BytesIO(b"x"))
+        subprocess.run(["zstd","-q",str(archive)],check=True)
+        with self.assertRaises(rt.Refusal):
+            rt.unpack(Path(str(archive)+".zst"),output,1<<20)
+        self.assertFalse((self.base/"unexpected").exists())
+        self.assertFalse(any(output.iterdir()))
+
+
+if __name__ == "__main__":
+    unittest.main()

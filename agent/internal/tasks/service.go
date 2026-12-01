@@ -16,12 +16,15 @@ import (
 // Service dispatches task API calls through the agent's restricted Unix socket.
 // A worker owns the store while the configured pool is available.
 type Service struct {
-	cfg     *config.Config
-	refresh func(context.Context) (string, error)
-	wake    chan struct{}
-	mu      sync.RWMutex
-	db      *Store
-	anchor  *mos.PoolDir
+	Notify     func(context.Context, string, string, string)
+	CanExecute func() bool
+	Execute    func(context.Context, Task, string, func(int, string) error) error
+	cfg        *config.Config
+	refresh    func(context.Context) (string, error)
+	wake       chan struct{}
+	mu         sync.RWMutex
+	db         *Store
+	anchor     *mos.PoolDir
 }
 
 func NewService(cfg *config.Config, refresh func(context.Context) (string, error)) *Service {
@@ -79,12 +82,14 @@ func (s *Service) openPool() (*Store, *mos.PoolDir, error) {
 }
 func (s *Service) work(ctx context.Context, store *Store, anchor *mos.PoolDir) {
 	for ctx.Err() == nil && anchor.Mounted() {
-		var id string
-		err := store.db.QueryRow("SELECT id FROM tasks WHERE state='queued' AND operation='inventory-refresh' ORDER BY created LIMIT 1").Scan(&id)
+		var id, operation string
+		ready := s.CanExecute == nil || s.CanExecute()
+		err := store.db.QueryRow("SELECT id,operation FROM tasks WHERE state='queued' AND (operation='inventory-refresh' OR ?) ORDER BY created LIMIT 1", ready).Scan(&id, &operation)
 		if errors.Is(err, sql.ErrNoRows) {
 			select {
 			case <-ctx.Done():
 				return
+			case <-time.After(5 * time.Second):
 			case <-s.wake:
 			}
 			continue
@@ -92,23 +97,46 @@ func (s *Service) work(ctx context.Context, store *Store, anchor *mos.PoolDir) {
 		if err != nil {
 			return
 		}
-		if err := store.change(id, "queued", "running", 10, "collecting node inventory"); err != nil {
+		if err := store.change(id, "queued", "running", 10, "worker started"); err != nil {
 			if errors.Is(err, ErrConflict) {
 				continue
 			}
 			return
 		}
-		detail, err := s.refresh(ctx)
+		detail := "operation completed"
+		if operation == "inventory-refresh" {
+			detail, err = s.refresh(ctx)
+		} else {
+			var payload string
+			var t Task
+			err = store.db.QueryRow("SELECT payload FROM inputs WHERE task=?", id).Scan(&payload)
+			if err == nil {
+				t, err = scan(store.db.QueryRow("SELECT "+columns+" FROM tasks WHERE id=?", id))
+			}
+			if err == nil && s.Execute != nil {
+				err = s.Execute(ctx, t, payload, func(percent int, detail string) error {
+					if !anchor.Mounted() {
+						return errors.New("task pool disconnected")
+					}
+					return store.change(id, "running", "running", percent, detail)
+				})
+			} else if err == nil {
+				err = errors.New("operation unavailable")
+			}
+		}
 		if ctx.Err() != nil {
 			return
 		}
 		state := "succeeded"
 		if err != nil {
 			state = "failed"
-			detail = "inventory refresh failed"
+			detail = err.Error()
 		}
 		if store.change(id, "running", state, 100, detail) != nil {
 			return
+		}
+		if s.Notify != nil && operation != "inventory-refresh" {
+			s.Notify(ctx, id, operation, state)
 		}
 	}
 }
@@ -158,4 +186,29 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(result)
+}
+
+func (s *Service) Enqueue(actor, request, operation, payload string) (Task, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.db == nil || !s.anchor.Mounted() {
+		return Task{}, errors.New("task pool unavailable")
+	}
+	t, err := s.db.submit(actor, request, operation, payload)
+	if err == nil {
+		s.signal()
+	}
+	return t, err
+}
+
+func (s *Service) CancelQueued(id, actor string) (Detail, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.db == nil || !s.anchor.Mounted() {
+		return Detail{}, errors.New("task pool unavailable")
+	}
+	if err := s.db.change(id, "queued", "cancelled", 0, "cancelled by "+actor); err != nil {
+		return Detail{}, err
+	}
+	return s.db.Get(id)
 }

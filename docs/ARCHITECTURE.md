@@ -34,3 +34,11 @@ Docker uses the same transaction protocol with a project-wide lock, quiesced ser
 ## Authority implementation checkpoint
 
 The internal migration ledger owns one small record per workload. A file lock serializes changes. Each change syncs the temporary record, renames it and syncs the containing private directory before returning a grant. A repeated grant also retries the directory sync. The read-only may-start check denies missing records, lock contention, wrong node IDs, malformed records and non-owner phases. A retained source needs a new transfer at a higher epoch to regain authority. The typed helper contract still requires real quarantine and stopped preparation on MOS. The test runtime and the abstract state model provide independent local checks of different parts of the protocol.
+
+## Rough-test implementation
+
+The console and signed browser commands enter the same typed dispatcher. A request for another node is sent once over a pinned peer connection. The receiving node journals the authenticated sender and idempotency key in SQLite and evaluates local write authority. A worker executes lifecycle requests through the loopback MOS API and reads back the workload state. Task reads and notifications carry no MOS credential.
+
+Each administrator registers a local migration template, storage mapping, workload UUID and permitted peers. The source and destination exchange the grant intent, validated placement, manifest and acknowledgement. Archive names derive from the full intent. The source stores the task’s original epoch before fencing. A restarted task can reconcile that epoch without initiating a new move on a workload that has since returned.
+
+LXC uses a private pre-start hook and same-filesystem quarantine. Compose uses a mandatory read-only permission-file bind on each service, then project teardown and data quarantine. MOS may reconstruct a working Compose definition from its master copy. An absent permission file blocks that start on the relinquished node. Named-volume data directories change places with empty directories atomically. Each destination installs its own approved definition and confirms the running runtime. A destination profile must exist before a source can initiate a move.

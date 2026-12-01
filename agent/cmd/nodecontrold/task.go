@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/control"
 	"io"
 	"net/http"
 	"os"
@@ -45,7 +49,7 @@ func task(args []string) error {
 	return err
 }
 
-func controlInventory(action string) error {
+func controlInventory(scope, action string) error {
 	var body io.Reader
 	switch action {
 	case "unlock":
@@ -67,6 +71,56 @@ func controlInventory(action string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err = health.RequestBody(ctx, cfg.SocketPath(), http.MethodPost, "/inventory/"+action, "", body)
+	_, err = health.RequestBody(ctx, cfg.SocketPath(), http.MethodPost, "/"+scope+"/"+action, "", body)
+	return err
+}
+
+func adopt(id string) error {
+	u, err := uuid.Parse(id)
+	if err != nil {
+		return err
+	}
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, err = health.Request(ctx, cfg.SocketPath(), "POST", "/adopt/"+u.String(), "")
+	return err
+}
+
+func console(args []string) error {
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	path := "/control"
+	var data []byte
+	if args[0] == "approve-browser" {
+		if len(args) != 2 {
+			return errors.New("expected public browser key")
+		}
+		raw, e := base64.RawURLEncoding.DecodeString(args[1])
+		if e != nil || len(raw) != 65 {
+			return errors.New("invalid browser key")
+		}
+		path = "/browser/approve/" + args[1]
+	} else {
+		q, e := control.Parse(args)
+		if e != nil {
+			return e
+		}
+		data, err = json.Marshal(q)
+		if err != nil {
+			return err
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	out, err := health.RequestBody(ctx, cfg.SocketPath(), "POST", path, "", bytes.NewReader(data))
+	if err == nil {
+		_, err = os.Stdout.Write(out)
+	}
 	return err
 }

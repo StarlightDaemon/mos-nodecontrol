@@ -48,8 +48,7 @@ type Ledger struct{ Dir, Node string }
 
 // Runtime operations must be idempotent. Quarantine must stop execution via
 // *every* normal start path and verify the source stopped before returning.
-// Prepare verifies an inert destination and the artifact digest. Neither may
-// start a workload. This contract still needs a real MOS implementation.
+// Prepare verifies an inert destination and the artifact digest. Both leave the workload stopped until the destination accepts ownership.
 type Runtime interface {
 	Quarantine(Grant) error
 	Prepare(Grant) error
@@ -266,4 +265,13 @@ func (l Ledger) MayStart(id string) bool {
 		return false
 	}
 	return (a.Epoch == 1 && a.Transfer == (Grant{})) || (a.Transfer.valid() && a.Transfer.Destination == l.Node && a.Transfer.Workload == id && a.Epoch == a.Transfer.Epoch)
+}
+
+// Status returns the durable phase and the last transaction for reconciliation.
+func (l Ledger) Status(id string) (string, uint64, Grant, error) {
+	var phase string
+	var epoch uint64
+	var grant Grant
+	err := l.edit(id, func(a *authority) error { phase, epoch, grant = a.Phase, a.Epoch, a.Transfer; return nil })
+	return phase, epoch, grant, err
 }

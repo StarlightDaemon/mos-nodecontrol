@@ -11,8 +11,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 )
 
-// mayStart is a read-only pre-start decision. The MOS integration must still
-// install the gate on every managed start path and quarantine retained copies.
+// mayStart is the read-only decision invoked by the managed LXC pre-start hook.
 func mayStart(args []string) error {
 	if len(args) != 1 {
 		return errors.New("usage: nodecontrold may-start WORKLOAD_UUID")

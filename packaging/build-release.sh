@@ -58,6 +58,7 @@ PKG=$STAGE/pkg
 WEB=$PKG/var/www/mos-plugins/$PLUGIN
 install -d -m 0755 "$PKG/usr/bin/plugins" "$WEB" "$PKG/DEBIAN"
 install -m 0755 "$AGENT_BIN" "$PKG/usr/bin/nodecontrold"
+install -D -m 0644 runtime/runtime.py "$PKG/usr/lib/mos-nodecontrol/runtime.py"
 install -m 0755 "$CTL_BIN" "$PKG/usr/bin/plugins/nodecontrol-ctl"
 cp -R "$PAGE_DIST/." "$WEB/"
 install -m 0755 functions "$WEB/functions"

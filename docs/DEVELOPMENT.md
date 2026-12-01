@@ -50,3 +50,7 @@ Added read-only preflight and sequential evacuation previews, a resumable byte r
 ### 2026-12-01 • Durable authority component
 
 Implemented persistent per-workload authority records, restart-safe source relinquishment and destination acceptance, and a read-only may-start decision independent of the daemon. The source revokes permission before invoking a typed quarantine helper and can grant only after quarantine succeeds. A destination record binds its prepared artifact digest, transaction, peer identities and increasing epoch. Competing moves, quarantine failure, lost and repeated grants, altered manifests and stale grants after a return transfer are covered by race-tested disk-backed fixtures. The runtime helper in these tests is a fake. No workload is enrolled or migrated on MOS by this build.
+
+### 2026-12-01 · 0.0.2 rough-test implementation
+
+The operator requested a single private build spanning the planned discovery, lifecycle, migration and evacuation milestones before live acceptance. This checkout now exposes the complete workflow through the console and the MOS plugin page. It includes bilateral peer control, memory-only write unlock, per-tab signatures, runtime ownership with monotonically increasing epochs, offlined LXC and Compose archives, staged activation, restart reconciliation, maintenance and audit. The [rough-test guide](ROUGH-TEST.md) describes the supported profiles and the fixtures required on real nodes. The next acceptance round uses the same build on all guests.

@@ -95,3 +95,7 @@ The release roadmap places remote lifecycle before artifacts, then fencing befor
 ## D-016 Discovery enrollment
 
 Bootstrap through the local administrator console. Each operator issues a ten-minute, signed invitation for the other node’s fingerprint and approves the reciprocal invitation against an independently authenticated pin. This avoids an unauthenticated network bootstrap listener. Each signed message includes a fresh random nonce and one explicit LAN endpoint. The receiver remembers its digest until expiration. Trust changes are serialized and fsynced. Standard TLS leaf certificates rotate automatically under the pinned Ed25519 key. Changing the long-lived identity requires a fresh enrollment. The page can read resource summaries. Authority to modify workloads remains deferred pending MOS read-only discovery and role verification.
+
+### Private 0.0.2 rough-test package
+
+The operator requested the planned capability set in one build before VM acceptance. Use the next plain development version, 0.0.2, for testing. Keep 1.0.0 gated on the published acceptance criteria. Use local destination templates and explicit admission on both sides. MOS Compose source fencing must survive recreation of its working YAML from boot. A mandatory permission bind and removal of the source containers accomplish this without deleting a MOS stack or relying on its delete-volume behavior. WebUI writes require a console-approved transient browser key because the MOS query binary receives arguments without a verifiable individual operator identity.

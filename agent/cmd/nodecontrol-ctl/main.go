@@ -11,10 +11,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/control"
 	"os"
 	"strings"
 	"time"
@@ -31,6 +33,37 @@ func run(args []string) int {
 		return usage()
 	}
 	switch args[0] {
+	case "control", "signed":
+		var payload any
+		path := "/control"
+		if args[0] == "signed" {
+			if len(args) != 3 {
+				return usage()
+			}
+			path = "/browser"
+			payload = map[string]string{"message": args[1], "signature": args[2]}
+		} else {
+			q, err := control.Parse(args)
+			if err != nil || (q.Operation != "status" && q.Operation != "history" && q.Operation != "detail") {
+				return usage()
+			}
+			payload = q
+		}
+		cfg, err := config.Load(os.Getenv)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		b, _ := json.Marshal(payload)
+		out, err := health.RequestBody(ctx, cfg.SocketPath(), "POST", path, "", bytes.NewReader(b))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Print(string(out))
+		return 0
 	case "version":
 		fmt.Println(version.String())
 		return 0

@@ -133,3 +133,9 @@ These come from the maintainer's observations of live MOS 0.6.3-stable nodes, re
 `s3ppo/mos-nethogs` at the pinned commit is the pattern for packaging. Its release workflow builds the page with Vite and Module Federation, lays out a `.deb` with the page in `/var/www/mos-plugins/<name>/`, the command in `/usr/bin/plugins/`, the `functions` and `settings.json` copied beside the page, and uploads the `.deb` and its `.md5` for a tag starting with a digit. It is GPL-3.0; nothing was copied, but the shape of `page/vite.config.js` follows it (OL-010).
 
 It has no long-running daemon, so this plugin's detached agent has no upstream precedent.
+
+## Workload contracts used by 0.0.2
+
+The MOS API reference documents LXC start/stop/restart, the Docker Engine proxy and MOS Compose stack lifecycle. The plugin requests all Docker containers, including stopped ones, via /docker/containers/json?all=1. The stack list has an independent running boolean and includes stacks without a running service. The exact deployed response remains a guest acceptance check. [MOS API reference](https://docs.mos-official.net/docs/API/API-Reference/)
+
+At the pinned mos-api commit above, src/services/dockercompose.service.js uses a boot master and an AppData working directory, and can reconstruct the latter during start. Stack removal can remove named volumes. The adapter keeps the MOS registration, compares its approved definition with the MOS details response and gates every service start with a locally owned permission file. MOS stack labels are distinct from Docker Compose project names. [Pinned Compose service](https://github.com/mos-nas/mos-api/blob/e04778ed9803f731d3b2d0f562d55543ad6d5424/src/services/dockercompose.service.js)

@@ -1,8 +1,8 @@
 # Using MOS NodeControl
 
-The foundation build displays the local node ID, public fingerprint, MOS release, uptime and pool state. Open MOS NodeControl in the MOS plugin list, or run `/usr/bin/plugins/nodecontrol-ctl status` on the node. A stopped agent returns a JSON status. Use `status --strict` to make an unreachable socket fail a script.
+The plugin displays the local node ID, public fingerprint, MOS release, uptime and pool state. Open MOS NodeControl in the MOS plugin list, or run `/usr/bin/plugins/nodecontrol-ctl status` on the node. A stopped agent returns a JSON status. Use `status --strict` to make an unreachable socket fail a script.
 
-## Read-only discovery development build
+## Pairing and discovery
 
 The following commands are implemented on the development branch. Use a disposable system for acceptance. Each participating administrator must have a local root console, a private identity directory and a supported MOS release. On boot media that cannot enforce key permissions, enrollment refuses to proceed. Check that the node clocks agree.
 
@@ -13,7 +13,7 @@ The following commands are implemented on the development branch. Use a disposab
 5. The agent reads its address at startup. Apply settings changes through the normal MOS lifecycle. Accepting or revoking a peer reloads the running listener. The last revocation closes it. Open the plugin page or run `nodecontrol-ctl peers` from the installed plugin binary directory. Repeat enrollment for each additional pair.
 6. To revoke a pin locally, run `nodecontrold peers revoke "$peer_pin"`. The server rechecks trust for every request and connection. Repeat on each node holding the retired pin. `nodecontrold peers list` displays the local registry.
 
-The dashboard shows the last successful observation during an outage. That cache is in memory. A restart clears it. Read-only discovery currently reports node resources and the configured pool. The MOS adapter supplies workload inventory after local unlock. No remote lifecycle or migration controls are available.
+The dashboard shows the last successful observation during an outage. That cache is in memory. A restart clears it. Read-only discovery currently reports node resources and the configured pool. The MOS adapter supplies workload inventory after local unlock. Use the node controls panel to inspect history, approve a browser session and submit operations.
 
 ## Workload inventory and tasks
 
@@ -26,7 +26,7 @@ printf '%s\n' "$nc_read_token" | nodecontrold inventory unlock
 unset nc_read_token
 ```
 
-Use `nodecontrold inventory forget` to lock future reads. The adapter accepts a JSON list or a containers envelope from GET /lxc/containers and GET /docker/containers. It projects the workload name, type, state and Compose project label. An unfamiliar response shape is reported as unavailable. These contracts are fixture-tested and await confirmation on MOS.
+Use `nodecontrold inventory forget` to lock future reads. The adapter accepts a JSON list or a containers envelope from GET /lxc/containers and GET /docker/containers/json?all=1 and GET /docker/mos/compose/stacks. It projects the workload name, type, state and Compose project label. An unfamiliar response shape is reported as unavailable. These contracts are fixture-tested and await confirmation on MOS.
 
 Set logPool to a real mounted pool to enable the task journal. To submit an asynchronous read-only inventory refresh, run `nodecontrold task refresh REQUEST_UUID` with a newly generated UUID. Save the returned task ID. Repeating the same request UUID returns the same task. Run `nodecontrold task show TASK_UUID` for progress and audit events or `nodecontrold task cancel TASK_UUID` while queued. An interrupted inventory read resumes after restart. The page lists the most recent 100 local tasks.
 
@@ -58,4 +58,4 @@ The local helper accepts proposed placement facts as JSON on standard input. Run
 
 For an evacuation preview, run `nodecontrold evacuation-plan`. Supply source_id, source_mos, a workloads array and a destinations array using the same records. The planner tries destinations in the order supplied, reserves space, memory, names and MACs in the proposed plan and marks subsequent moves skipped after the first blocked guest.
 
-Run `nodecontrold verify-archive LENGTH SHA256 FILE` to check an already prepared artifact against its manifest. Successful verification exits zero. Workload stop, import, execution fencing and authority transfer still require MOS integration and failure-injection acceptance.
+Run `nodecontrold verify-archive LENGTH SHA256 FILE` to check an already prepared artifact against its manifest. Successful verification exits zero. For an executable placement check and offline cutover, follow the [workload migration guide](ROUGH-TEST.md).

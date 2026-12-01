@@ -46,7 +46,7 @@ build-page:
 	cd page && npm ci --no-audit --no-fund
 	cd page && PLUGIN_VERSION=$(VERSION) npm run build
 
-test: lint check-version hygiene test-go test-shell
+test: lint check-version hygiene test-go test-shell test-runtime
 
 test-go:
 	mkdir -p $(NC_TEST_TMP)
@@ -64,6 +64,11 @@ test-shell: build-agent
 
 test-page:
 	cd page && node tests/dashboard.mjs
+
+.PHONY: test-runtime
+test-runtime:
+	mkdir -p $(NC_TEST_TMP)
+	python3 -I -B tests/runtime_test.py
 
 test-artifact:
 	bash tests/artifact_metadata_test.sh

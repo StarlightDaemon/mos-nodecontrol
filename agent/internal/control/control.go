@@ -1,0 +1,382 @@
+// Package control routes explicit administrator operations to their owning node.
+package control
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/tasks"
+	"github.com/google/uuid"
+)
+
+type Command struct {
+	Node        string `json:"node"`
+	Operation   string `json:"operation"`
+	Kind        string `json:"kind,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Destination string `json:"destination,omitempty"`
+	Workload    string `json:"workload,omitempty"`
+	Key         string `json:"request_id,omitempty"`
+}
+type Service struct {
+	Config     *config.Config
+	Federation *federation.Overview
+	Write      *inventory.Adapter
+	Jobs       *tasks.Service
+	NodeID     func() string
+	// Serialize changes to local workload discovery, maintenance and activation.
+	clientFor func(string) (*http.Client, string, error)
+	native    func(runtimeAdapter, string, migration.Grant, any) error
+	runtimeMu sync.Mutex
+	browser   browserSession
+}
+
+func id(s string) bool { u, e := uuid.Parse(s); return e == nil && u != uuid.Nil && u.String() == s }
+func (s *Service) ready() error {
+	state := filepath.Clean(s.Config.StateDir)
+	if state == "/boot/optional/plugins" || inside(state, "/boot/optional/plugins") {
+		return errors.New("control state must survive plugin removal")
+	}
+	v, e := mos.ReadRelease(s.Config.MOSReleasePath)
+	if e != nil || !mos.Compatible(v) || !id(s.NodeID()) {
+		return errors.New("supported MOS and node identity required")
+	}
+	if p := s.Config.StatePoolRoot(); p != "" {
+		ok, e := mos.IsMountPoint(s.Config.MountInfoPath, p)
+		if e != nil || !ok {
+			return errors.New("identity pool unavailable")
+		}
+	}
+	return nil
+}
+func (s *Service) maintenance() (bool, error) {
+	_, err := os.Lstat(filepath.Join(s.Config.StateDir, "maintenance"))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+func syncDir(dir string) error {
+	f, e := os.Open(dir)
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	return f.Sync()
+}
+func (s *Service) setMaintenance(on bool) error {
+	path := filepath.Join(s.Config.StateDir, "maintenance")
+	if on {
+		f, e := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if e == nil {
+			e = f.Close()
+		}
+		if e != nil && !errors.Is(e, os.ErrExist) {
+			return e
+		}
+	} else if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return syncDir(s.Config.StateDir)
+}
+func decode(r io.Reader, v any) error {
+	d := json.NewDecoder(r)
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return errors.New("invalid request fields")
+	}
+	if d.Decode(new(any)) != io.EOF {
+		return errors.New("unexpected data")
+	}
+	return nil
+}
+func (s *Service) client(node string) (*http.Client, string, error) {
+	if s.clientFor != nil {
+		return s.clientFor(node)
+	}
+	return s.Federation.Client(node)
+}
+func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error {
+	c, base, err := s.client(node)
+	if err != nil {
+		return err
+	}
+	b, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", base+path, bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return errors.New("peer connection interrupted; check task history")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("peer refused: %s", strings.TrimSpace(string(msg)))
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
+}
+func write(w http.ResponseWriter, v any, err error) {
+	if err != nil {
+		http.Error(w, err.Error(), 409)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+func (s *Service) Local(w http.ResponseWriter, r *http.Request) {
+	s.command("local-console", true, w, r)
+}
+func (s *Service) Peer(actor string, w http.ResponseWriter, r *http.Request) {
+	if err := s.ready(); err != nil {
+		write(w, nil, err)
+		return
+	}
+	switch r.URL.Path {
+	case "/v1/control/command":
+		s.command(actor, false, w, r)
+	default:
+		s.transfer(actor, w, r)
+	}
+}
+func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, "POST required", 405)
+		return
+	}
+	var q Command
+	if err := decode(http.MaxBytesReader(w, r.Body, 16384), &q); err != nil {
+		write(w, nil, err)
+		return
+	}
+	if err := s.ready(); err != nil {
+		write(w, nil, err)
+		return
+	}
+	if q.Node == "local" && local {
+		q.Node = s.NodeID()
+	}
+	if !id(q.Node) {
+		write(w, nil, errors.New("invalid node"))
+		return
+	}
+	read := slices.Contains([]string{"status", "history", "detail"}, q.Operation)
+	if !read && !s.Write.Available() {
+		write(w, nil, errors.New("administrator control is locked on this node"))
+		return
+	}
+	if q.Node != s.NodeID() {
+		if !local {
+			write(w, nil, errors.New("peer forwarding prohibited"))
+			return
+		}
+		var result json.RawMessage
+		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		defer cancel()
+		err := s.rpc(ctx, q.Node, "command", q, &result)
+		write(w, result, err)
+		return
+	}
+	switch q.Operation {
+	case "status":
+		on, err := s.maintenance()
+		profiles, e := s.profiles()
+		if err == nil {
+			err = e
+		}
+		type row struct {
+			ID    string `json:"id"`
+			Kind  string `json:"kind"`
+			Name  string `json:"name"`
+			Owner bool   `json:"owner"`
+		}
+		rows := []row{}
+		for _, p := range profiles {
+			rows = append(rows, row{p.ID, p.Kind, p.Name, s.ledger().MayStart(p.ID)})
+		}
+		write(w, map[string]any{"maintenance": on, "unlocked": s.Write.Available(), "profiles": rows}, err)
+		return
+	case "cancel":
+		if !id(q.Name) {
+			write(w, nil, errors.New("invalid task ID"))
+			return
+		}
+		t, e := s.Jobs.CancelQueued(q.Name, actor)
+		write(w, t, e)
+		return
+	case "history", "detail":
+		path := "/tasks"
+		if q.Operation == "detail" {
+			if !id(q.Name) {
+				write(w, nil, errors.New("invalid task ID"))
+				return
+			}
+			path += "/" + q.Name
+		}
+		mux := http.NewServeMux()
+		s.Jobs.Register(mux)
+		req, _ := http.NewRequestWithContext(r.Context(), "GET", path, nil)
+		mux.ServeHTTP(w, req)
+		return
+	case "start", "stop", "restart":
+		if !inventory.ValidAction(q.Kind, q.Name, q.Operation) {
+			write(w, nil, errors.New("invalid workload"))
+			return
+		}
+	case "maintenance-on", "maintenance-off":
+	case "move", "preview", "evacuate":
+		if !id(q.Destination) || q.Destination == q.Node || q.Operation != "evacuate" && !id(q.Workload) {
+			write(w, nil, errors.New("invalid migration destination or workload"))
+			return
+		}
+	default:
+		write(w, nil, errors.New("invalid operation"))
+		return
+	}
+	if !id(q.Key) {
+		write(w, nil, errors.New("request UUID required"))
+		return
+	}
+	payload, _ := json.Marshal(q)
+	t, e := s.Jobs.Enqueue(actor, q.Key, q.Operation, string(payload))
+	write(w, t, e)
+}
+func (s *Service) ledger() migration.Ledger {
+	return migration.Ledger{Dir: filepath.Join(s.Config.StateDir, "authority"), Node: s.NodeID()}
+}
+func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, progress func(int, string) error) error {
+	var q Command
+	if err := decode(strings.NewReader(payload), &q); err != nil {
+		return err
+	}
+	if err := s.ready(); err != nil {
+		return err
+	}
+	if !s.Write.Available() {
+		return errors.New("write access locked")
+	}
+	if id(t.Actor) {
+		if _, _, err := s.client(t.Actor); err != nil {
+			return errors.New("requesting peer revoked")
+		}
+	}
+	switch q.Operation {
+	case "preview":
+		return s.preview(ctx, q, t.ID, progress)
+	case "move":
+		return s.move(ctx, q.Workload, q.Destination, t.ID, progress)
+	case "evacuate":
+		s.runtimeMu.Lock()
+		err := s.setMaintenance(true)
+		s.runtimeMu.Unlock()
+		if err != nil {
+			return err
+		}
+		profiles, err := s.profiles()
+		if err != nil {
+			return err
+		}
+		known := make(map[string]bool)
+		for _, p := range profiles {
+			known[p.Kind+"/"+p.Name] = true
+		}
+		if s.Federation != nil {
+			snapshot := s.Federation.Inventory.Read(ctx)
+			if snapshot.Status != "ok" {
+				return errors.New("complete source inventory required for evacuation")
+			}
+			for _, w := range snapshot.Items {
+				if w.Compose != "" {
+					continue
+				}
+				if !known[w.Kind+"/"+w.Name] {
+					if err := progress(10, w.Kind+" "+w.Name+" skipped (no migration profile)"); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		for _, p := range profiles {
+			phase, _, grant, statusErr := s.ledger().Status(p.ID)
+			if statusErr != nil {
+				return statusErr
+			}
+			if phase != "owner" && !(grant.Source == s.NodeID() && grant.Destination == q.Destination) {
+				if err := progress(10, p.Name+" skipped (no local ownership)"); err != nil {
+					return err
+				}
+				continue
+			}
+			txn := uuid.NewSHA1(uuid.MustParse(t.ID), []byte(p.ID)).String()
+			if err := s.move(ctx, p.ID, q.Destination, txn, progress); err != nil {
+				return fmt.Errorf("%s: %w; remaining workloads deferred", p.Name, err)
+			}
+			if err := progress(90, p.Name+" committed"); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	s.runtimeMu.Lock()
+	defer s.runtimeMu.Unlock()
+	if q.Operation == "maintenance-on" || q.Operation == "maintenance-off" {
+		return s.setMaintenance(q.Operation == "maintenance-on")
+	}
+	if q.Operation != "stop" {
+		on, err := s.maintenance()
+		if err != nil || on {
+			return errors.New("node is in maintenance or unavailable")
+		}
+		profiles, err := s.profiles()
+		if err != nil {
+			return err
+		}
+		for _, p := range profiles {
+			if p.Kind == q.Kind && p.Name == q.Name && !s.ledger().MayStart(p.ID) {
+				return migration.ErrAuthority
+			}
+		}
+		if q.Kind == "docker" {
+			snapshot := s.Federation.Inventory.Read(ctx)
+			if snapshot.Status != "ok" {
+				return errors.New("workload discovery required before Docker start")
+			}
+			for _, w := range snapshot.Items {
+				if w.Kind == "docker" && w.Name == q.Name && w.Compose != "" {
+					for _, p := range profiles {
+						if p.Kind == "compose" && p.Name == w.Compose && !s.ledger().MayStart(p.ID) {
+							return migration.ErrAuthority
+						}
+					}
+				}
+			}
+		}
+	}
+	if err := progress(25, fmt.Sprintf("%s %s %s on node %s", q.Operation, q.Kind, q.Name, q.Node)); err != nil {
+		return err
+	}
+	if err := s.Write.Action(ctx, q.Kind, q.Name, q.Operation); err != nil {
+		return err
+	}
+	return s.Federation.Inventory.Confirm(ctx, q.Kind, q.Name, q.Operation)
+}

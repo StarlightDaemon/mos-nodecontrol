@@ -1,0 +1,522 @@
+package control
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/artifact"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+)
+
+// Profiles are installed on each participating node by its local administrator.
+// All execution paths and import specifications come from that node's profile.
+type Profile struct {
+	ID         string          `json:"id"`
+	Kind       string          `json:"kind"`
+	Name       string          `json:"name"`
+	Peers      []string        `json:"peers"`
+	Data       string          `json:"data"`
+	Definition string          `json:"definition"`
+	Template   string          `json:"template"`
+	Guest      migration.Guest `json:"guest"`
+}
+
+func (s *Service) profiles() ([]Profile, error) {
+	path := filepath.Join(s.Config.StateDir, "profiles.json")
+	f, e := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if errors.Is(e, os.ErrNotExist) {
+		return nil, nil
+	}
+	if e != nil {
+		return nil, e
+	}
+	defer f.Close()
+	st, e := f.Stat()
+	if e != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0022 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return nil, errors.New("unsafe profile permissions")
+	}
+	var ps []Profile
+	if e := decode(io.LimitReader(f, 1<<20), &ps); e != nil {
+		return nil, e
+	}
+	if err := s.validateProfiles(ps); err != nil {
+		return nil, err
+	}
+	sort.Slice(ps, func(i, j int) bool { return ps[i].ID < ps[j].ID })
+	return ps, nil
+}
+func (s *Service) profile(workload, peer string) (Profile, error) {
+	ps, e := s.profiles()
+	if e == nil {
+		for _, p := range ps {
+			if p.ID == workload && (peer == "" || slices.Contains(p.Peers, peer)) {
+				return p, nil
+			}
+		}
+		e = errors.New("matching local migration profile and approved peer required")
+	}
+	return Profile{}, e
+}
+
+type offer struct {
+	Layout   string            `json:"layout,omitempty"`
+	Grant    migration.Grant   `json:"grant"`
+	Manifest artifact.Manifest `json:"manifest"`
+	Guest    migration.Guest   `json:"guest"`
+}
+
+func stageKey(g migration.Grant) string {
+	g.Digest = ""
+	b, _ := json.Marshal(g)
+	return fmt.Sprintf("%x", sha256.Sum256(b))
+}
+
+type runtimeAdapter struct {
+	s     *Service
+	ctx   context.Context
+	p     Profile
+	dir   *mos.PoolDir
+	offer offer
+}
+
+func (r runtimeAdapter) run(op string, g migration.Grant, out any) error {
+	if r.s.native != nil {
+		return r.s.native(r, op, g, out)
+	}
+	if r.p.Kind == "compose" && (op == "source-check" || op == "target-check" || op == "adopt" || op == "quarantine" || op == "activate") {
+		real, e := filepath.EvalSymlinks(r.p.Template)
+		if e != nil || real != r.p.Template {
+			return errors.New("canonical local template required")
+		}
+		template, e := os.ReadFile(r.p.Template)
+		if e != nil {
+			return errors.New("local stack template unavailable")
+		}
+		if e := r.s.Federation.Inventory.CheckStack(r.ctx, r.p.Name, sha256.Sum256(template)); e != nil {
+			return e
+		}
+	}
+	if !r.dir.Mounted() {
+		return errors.New("transfer pool disconnected")
+	}
+	// Child processes see the pinned directory through the parent descriptor.
+	dir, err := os.Open(r.dir.Path())
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	input := map[string]any{"profile": r.p, "pool": r.s.Config.PoolMountPath(), "state": r.s.Config.StateDir, "stagefd": 3, "grant": g, "stagekey": stageKey(g)}
+	b, e := json.Marshal(input)
+	if e != nil {
+		return e
+	}
+	cmd := exec.CommandContext(r.ctx, "/usr/bin/python3", "-I", "/usr/lib/mos-nodecontrol/runtime.py", op)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.ExtraFiles = []*os.File{dir}
+	cmd.Stdin = bytes.NewReader(b)
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	data, e := cmd.Output()
+	if e != nil {
+		return fmt.Errorf("%s: %s", op, strings.TrimSpace(stderr.String()))
+	}
+	if out != nil {
+		return json.Unmarshal(data, out)
+	}
+	return nil
+}
+func (r runtimeAdapter) Quarantine(g migration.Grant) error { return r.run("quarantine", g, nil) }
+func (r runtimeAdapter) Prepare(g migration.Grant) error {
+	c, base, e := r.s.client(g.Source)
+	if e != nil {
+		return e
+	}
+	f, e := os.OpenFile(filepath.Join(r.dir.Path(), stageKey(g)+".incoming"), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0600)
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	if e := artifact.Receive(r.ctx, c, base+"artifact/"+g.Workload+"/"+g.Transaction, f, r.offer.Manifest); e != nil {
+		return e
+	}
+	return r.run("prepare", g, nil)
+}
+func (s *Service) adapter(ctx context.Context, workload, peer string) (runtimeAdapter, error) {
+	p, e := s.profile(workload, peer)
+	if e != nil {
+		return runtimeAdapter{}, e
+	}
+	if e := os.MkdirAll(s.ledger().Dir, 0700); e != nil {
+		return runtimeAdapter{}, e
+	}
+	dir, e := mos.OpenPoolDir(s.Config.MountInfoPath, s.Config.PoolMountPath(), "transfers")
+	return runtimeAdapter{s: s, ctx: ctx, p: p, dir: dir}, e
+}
+
+// Adoption is available only from the private console socket. It also installs
+// the persistent native start gate before assigning epoch one.
+func (s *Service) Adopt(w http.ResponseWriter, r *http.Request) {
+	if e := s.ready(); e != nil {
+		write(w, nil, e)
+		return
+	}
+	s.runtimeMu.Lock()
+	defer s.runtimeMu.Unlock()
+	a, e := s.adapter(r.Context(), r.PathValue("id"), "")
+	if e != nil {
+		write(w, nil, e)
+		return
+	}
+	defer a.dir.Close()
+	phase, _, _, e := s.ledger().Status(a.p.ID)
+	if e == nil && phase != "" {
+		e = migration.ErrAuthority
+	}
+	if e == nil {
+		e = a.run("adopt", migration.Grant{Workload: a.p.ID}, nil)
+	}
+	if e == nil {
+		e = s.ledger().Adopt(a.p.ID)
+	}
+	write(w, true, e)
+}
+func (s *Service) move(ctx context.Context, workload, dest, txn string, progress func(int, string) error) error {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Hour)
+	defer cancel()
+	a, e := s.adapter(ctx, workload, dest)
+	if e != nil {
+		return e
+	}
+	defer a.dir.Close()
+	ledger := s.ledger()
+	phase, epoch, prior, e := ledger.Status(workload)
+	if e != nil {
+		return e
+	}
+	g := migration.Grant{Transaction: txn, Workload: workload, Source: s.NodeID(), Destination: dest, Epoch: epoch + 1}
+	if phase != "owner" {
+		if prior.Destination != dest || prior.Source != s.NodeID() {
+			return migration.ErrAuthority
+		}
+		g = prior
+	}
+	// Bind a replayed queue item to its original epoch. Even if the workload
+	// has already returned to this node it cannot start a second move.
+	intent := filepath.Join(a.dir.Path(), txn+".intent")
+	proposed, _ := json.Marshal(g)
+	file, err := os.OpenFile(intent, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err == nil {
+		_, err = file.Write(proposed)
+		if err == nil {
+			err = file.Sync()
+		}
+		closeErr := file.Close()
+		if err == nil {
+			err = closeErr
+		}
+	} else if errors.Is(err, os.ErrExist) {
+		var saved migration.Grant
+		var raw []byte
+		raw, err = os.ReadFile(intent)
+		if err == nil {
+			err = json.Unmarshal(raw, &saved)
+		}
+		if err == nil && stageKey(saved) != stageKey(g) {
+			return errors.New("move superseded by a different ownership epoch")
+		}
+	}
+	if err != nil {
+		return errors.New("migration intent is unavailable or incomplete")
+	}
+	if err := syncDir(a.dir.Path()); err != nil {
+		return err
+	}
+	guest := a.p.Guest
+	guest.ID = workload
+	guest.Kind = a.p.Kind
+	guest.Name = a.p.Name
+	o := offer{Grant: g, Guest: guest}
+	if a.p.Kind == "compose" && phase != "relinquished" {
+		if e := a.run("layout", g, &o.Layout); e != nil {
+			return e
+		}
+	}
+	var ok bool
+	if phase == "owner" || phase == "fencing" {
+		if e := progress(15, fmt.Sprintf("checking %s %s for destination %s (transaction %s)", a.p.Kind, a.p.Name, dest, g.Transaction)); e != nil {
+			return e
+		}
+		if phase == "owner" {
+			if e := a.run("source-check", g, nil); e != nil {
+				return e
+			}
+		}
+		if e := s.rpc(ctx, dest, "preflight", o, &ok); e != nil {
+			return e
+		}
+	}
+	if phase != "relinquished" {
+		if e := progress(25, "denying source starts and quarantining workload"); e != nil {
+			return e
+		}
+		s.runtimeMu.Lock()
+		e = ledger.Fence(g, a)
+		s.runtimeMu.Unlock()
+		if e != nil {
+			return e
+		}
+		if e := a.run("export", g, nil); e != nil {
+			return e
+		}
+	}
+	f, e := os.Open(filepath.Join(a.dir.Path(), stageKey(g)+".archive"))
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	hash := sha256.New()
+	length, e := io.Copy(hash, f)
+	if e != nil {
+		return e
+	}
+	o.Manifest = artifact.Manifest{Length: length, SHA256: hex.EncodeToString(hash.Sum(nil))}
+	if g.Digest != "" && g.Digest != o.Manifest.SHA256 {
+		return errors.New("immutable source archive changed")
+	}
+	g.Digest = o.Manifest.SHA256
+	o.Grant = g
+	if phase != "relinquished" {
+		if e := progress(50, "transferring and verifying offline data"); e != nil {
+			return e
+		}
+		if e := s.rpc(ctx, dest, "prepare", o, &ok); e != nil {
+			return e
+		}
+		if !ok {
+			return errors.New("destination did not confirm preparation")
+		}
+		if _, e := ledger.Relinquish(dest, g); e != nil {
+			return e
+		}
+	}
+	if e := progress(85, "source relinquished; delivering durable grant"); e != nil {
+		return e
+	}
+	if e := s.rpc(ctx, dest, "commit", o, &ok); e != nil {
+		return e
+	}
+	if !ok {
+		return errors.New("destination activation unconfirmed")
+	}
+	return nil
+}
+func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request) {
+	if !s.Write.Available() {
+		write(w, nil, errors.New("local write authority locked"))
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/v1/control/")
+	if r.Method == "GET" && strings.HasPrefix(path, "artifact/") {
+		s.serveArchive(actor, w, r, strings.Split(path, "/"))
+		return
+	}
+	if r.Method != "POST" || !slices.Contains([]string{"preflight", "prepare", "commit"}, path) {
+		http.NotFound(w, r)
+		return
+	}
+	var o offer
+	if err := decode(http.MaxBytesReader(w, r.Body, 32768), &o); err != nil {
+		write(w, nil, err)
+		return
+	}
+	g := o.Grant
+	if g.Source != actor || g.Destination != s.NodeID() || !id(g.Transaction) || g.Epoch < 2 || o.Guest.ID != g.Workload {
+		write(w, nil, migration.ErrAuthority)
+		return
+	}
+	a, e := s.adapter(r.Context(), g.Workload, actor)
+	if e != nil {
+		write(w, nil, e)
+		return
+	}
+	defer a.dir.Close()
+	a.offer = o
+	s.runtimeMu.Lock()
+	defer s.runtimeMu.Unlock()
+	phase, _, prior, e := s.ledger().Status(g.Workload)
+	if e != nil {
+		write(w, nil, e)
+		return
+	}
+	if path != "commit" && !(path == "prepare" && phase == "prepared" && prior == g) {
+		var target migration.Target
+		e = a.run("target-check", g, &target)
+		if e == nil && a.p.Kind == "compose" {
+			var layout string
+			e = a.run("layout", g, &layout)
+			if e == nil && (layout == "" || layout != o.Layout) {
+				e = errors.New("source and destination image or data mappings differ")
+			}
+		}
+		if e == nil {
+			target.ID = s.NodeID()
+			target.MOS = mos.SupportedVersion
+			on, err := s.maintenance()
+			target.AcceptingWorkloads = !on && err == nil
+			if err := s.reserveOthers(a.p.ID, &target); err != nil {
+				write(w, nil, err)
+				return
+			}
+			result := migration.Evaluate(migration.Request{SourceID: actor, SourceMOS: mos.SupportedVersion, Guest: o.Guest, Target: target, Name: a.p.Name, MAC: a.p.Guest.MAC})
+			if o.Guest.Kind != a.p.Kind || o.Guest.Expanded > a.p.Guest.Expanded || o.Guest.Archive > a.p.Guest.Archive || !result.Eligible {
+				e = fmt.Errorf("placement refused: %s", strings.Join(result.Reasons, ", "))
+			}
+			if phase != "" && phase != "relinquished" {
+				e = migration.ErrAuthority
+			}
+		}
+	}
+	if e == nil {
+		switch path {
+		case "prepare":
+			if g.Digest != o.Manifest.SHA256 || o.Manifest.Length <= 0 || uint64(o.Manifest.Length) > a.p.Guest.Archive {
+				e = errors.New("artifact exceeds approved manifest bounds")
+			} else {
+				e = s.ledger().Prepare(g, a)
+			}
+		case "commit":
+			if e = s.ledger().Accept(actor, g); e == nil {
+				e = a.run("activate", g, nil)
+			}
+		}
+	}
+	write(w, e == nil, e)
+}
+func (s *Service) serveArchive(actor string, w http.ResponseWriter, r *http.Request, parts []string) {
+	if len(parts) != 3 || !id(parts[1]) || !id(parts[2]) {
+		http.NotFound(w, r)
+		return
+	}
+	phase, _, g, e := s.ledger().Status(parts[1])
+	if e != nil || (phase != "fenced" && phase != "relinquished") || g.Transaction != parts[2] || g.Destination != actor {
+		http.NotFound(w, r)
+		return
+	}
+	a, e := s.adapter(r.Context(), g.Workload, actor)
+	if e != nil {
+		write(w, nil, e)
+		return
+	}
+	defer a.dir.Close()
+	f, e := os.Open(filepath.Join(a.dir.Path(), stageKey(g)+".archive"))
+	if e != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, e := io.Copy(h, f); e != nil {
+		http.Error(w, "archive unavailable", 503)
+		return
+	}
+	w.Header().Set("ETag", strconv.Quote(hex.EncodeToString(h.Sum(nil))))
+	http.ServeContent(w, r, "workload.tar", time.Time{}, f)
+}
+
+// A prepared guest may not appear in native inventory yet. Reserve its name,
+// memory and pinned MAC until its ownership transaction has been resolved.
+func (s *Service) reserveOthers(current string, t *migration.Target) error {
+	ps, e := s.profiles()
+	if e != nil {
+		return e
+	}
+	for _, p := range ps {
+		if p.ID == current {
+			continue
+		}
+		phase, _, g, e := s.ledger().Status(p.ID)
+		if e != nil {
+			return e
+		}
+		if phase == "prepared" || phase == "owner" && g.Destination == s.NodeID() {
+			t.Names = append(t.Names, p.Name)
+			if p.Kind == "lxc" {
+				t.MACs = append(t.MACs, p.Guest.MAC)
+			}
+			if phase == "prepared" {
+				t.Memory -= min(t.Memory, p.Guest.Memory)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Service) validateProfiles(ps []Profile) error {
+	ids := map[string]bool{}
+	names := map[string]bool{}
+	for _, p := range ps {
+		if !id(p.ID) || !inventory.ValidAction(p.Kind, p.Name, "start") || p.Kind == "docker" || ids[p.ID] || names[p.Kind+"/"+p.Name] {
+			return errors.New("invalid or repeated migration profile")
+		}
+		ids[p.ID] = true
+		names[p.Kind+"/"+p.Name] = true
+	}
+	return s.checkPaths(ps)
+}
+
+func (s *Service) preview(ctx context.Context, q Command, txn string, progress func(int, string) error) error {
+	a, e := s.adapter(ctx, q.Workload, q.Destination)
+	if e != nil {
+		return e
+	}
+	defer a.dir.Close()
+	phase, epoch, _, e := s.ledger().Status(q.Workload)
+	if e != nil {
+		return e
+	}
+	if phase != "owner" {
+		return migration.ErrAuthority
+	}
+	g := migration.Grant{Workload: q.Workload, Transaction: txn, Source: s.NodeID(), Destination: q.Destination, Epoch: epoch + 1}
+	guest := a.p.Guest
+	guest.ID = q.Workload
+	guest.Kind = a.p.Kind
+	guest.Name = a.p.Name
+	o := offer{Grant: g, Guest: guest}
+	if e := a.run("source-check", g, nil); e != nil {
+		return e
+	}
+	if a.p.Kind == "compose" {
+		if e := a.run("layout", g, &o.Layout); e != nil {
+			return e
+		}
+	}
+	var ok bool
+	if e := s.rpc(ctx, q.Destination, "preflight", o, &ok); e != nil {
+		return e
+	}
+	if !ok {
+		return errors.New("destination did not approve placement")
+	}
+	return progress(90, fmt.Sprintf("%s can move to %s with %d MiB memory and up to %d MiB archive plus %d MiB expanded storage", a.p.Name, q.Destination, guest.Memory>>20, guest.Archive>>20, guest.Expanded>>20))
+}

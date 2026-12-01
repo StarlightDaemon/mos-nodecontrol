@@ -40,7 +40,7 @@
     "inventory_unknown": "Workload inventory unavailable.",
     "kind": "Type",
     "name": "Name",
-    "tasks": "Local task history",
+    "tasks": "Task history for selected node",
     "empty_tasks": "No recorded tasks.",
     "operation": "Operation",
     "progress": "Progress"

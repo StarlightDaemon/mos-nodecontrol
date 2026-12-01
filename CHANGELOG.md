@@ -2,10 +2,12 @@
 
 Versions are plain `X.Y.Z`. Nothing has been released yet.
 
-## In development toward 0.0.2
+## 0.0.2 (private rough-test build)
 
 - Node resource observations, pinned mutual TLS discovery, reciprocal enrollment, local revocation and a peer dashboard. Acceptance on MOS is pending.
-- GET-only local MOS workload inventory and pool-backed SQLite inventory-refresh tasks, including idempotent requests, queued cancellation, durable audit history and recovery after restart.
+- Local MOS inventory and typed start, stop and restart for LXC, Docker and Compose, with signed dashboard commands and pool-backed task histories.
+- Offline LXC and Compose migration, range-resumable transfer, source quarantine, owner epochs, preflight, maintenance and evacuation. The console registers local profiles and adopts source workloads.
+- Optional terminal task notifications through the MOS notification socket.
 
 ## 0.0.1 (unreleased)
 

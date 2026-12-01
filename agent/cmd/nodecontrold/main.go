@@ -81,6 +81,10 @@ func run() int {
 
 func adminCommand(args []string) error {
 	switch args[0] {
+	case "register":
+		return registerProfile(args[1:])
+	case "approve-browser", "control":
+		return console(args)
 	case "may-start":
 		return mayStart(args[1:])
 	case "verify-archive":
@@ -89,9 +93,13 @@ func adminCommand(args []string) error {
 		if len(args) == 1 {
 			return preflight(args[0])
 		}
-	case "inventory":
+	case "adopt":
 		if len(args) == 2 {
-			return controlInventory(args[1])
+			return adopt(args[1])
+		}
+	case "inventory", "write":
+		if len(args) == 2 {
+			return controlInventory(args[0], args[1])
 		}
 	case "task":
 		return task(args[1:])

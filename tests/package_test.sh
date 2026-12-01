@@ -31,11 +31,12 @@ contents=$(dpkg-deb --contents "$DEB")
 has() { grep -qE "$1" <<<"$contents"; }
 check "agent installed at /usr/bin/nodecontrold (0755)" has '^-rwxr-xr-x root/root .* \./usr/bin/nodecontrold$'
 check "ctl installed in /usr/bin/plugins (0755)" has '^-rwxr-xr-x root/root .* \./usr/bin/plugins/nodecontrol-ctl$'
+check "native adapter installed" has '\./usr/lib/mos-nodecontrol/runtime\.py$'
 check "page entry point present" has '\./var/www/mos-plugins/nodecontrol/remoteEntry\.js$'
 check "page manifest.json present" has '\./var/www/mos-plugins/nodecontrol/manifest\.json$'
 check "functions copy present" has '\./var/www/mos-plugins/nodecontrol/functions$'
-only_expected=$(awk '{print $NF}' <<<"$contents" | grep -vE '^\./(usr(/bin(/plugins(/nodecontrol-ctl)?|/nodecontrold)?)?|var(/www(/mos-plugins(/nodecontrol(/.*)?)?)?)?)?/?$' || true)
-check "nothing outside /usr/bin and /var/www/mos-plugins/nodecontrol" test -z "$only_expected"
+only_expected=$(awk '{print $NF}' <<<"$contents" | grep -vE '^\./(usr(/bin(/plugins(/nodecontrol-ctl)?|/nodecontrold)?|/lib(/mos-nodecontrol(/runtime\.py)?)?)?|var(/www(/mos-plugins(/nodecontrol(/.*)?)?)?)?)?/?$' || true)
+check "only expected binaries, runtime helper and web assets" test -z "$only_expected"
 check "nothing is installed into /boot or /etc" bash -c '! grep -qE " \./(boot|etc)/" <<<"$1"' _ "$contents"
 scripts=$(dpkg-deb --ctrl-tarfile "$DEB" | tar -t | sed 's|^\./||' | grep -vE '^(control|)$' | sort | tr '\n' ' ')
 case "$scripts" in

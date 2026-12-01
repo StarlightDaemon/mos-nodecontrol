@@ -12,4 +12,6 @@ Protected assets include node identity, local MOS credentials, workload data, au
 | Boot media exposes the node key or secrets leak into logs | Require enforceable key permissions before enrollment, redact logs and record public fingerprints only | Inspect file mode and public outputs. Deny enrollment on unsafe storage. |
 | Stale inventory or unavailable storage misdirects an evacuation | Show observation time, refresh before mutation, refuse when pool identity or capacity is uncertain | Remove the pool during preflight and change destination state between planning and execution. |
 
-The current foundation exposes local health. Federation controls above require implementation and MOS evidence before enabling remote operations.
+The private build uses per-tab ECDSA signatures for WebUI writes. A local console approves one public key for one hour. Its private key stays in browser memory. A locked node refuses peer mutations. Unlocking grants the enrolled peers typed lifecycle and maintenance access. Each migration additionally requires a locally installed profile that names the approved peer. The local MOS bearer credential is held in memory.
+
+The Go agent and its typed native subprocess currently share the root UID. This provides input validation and process isolation. A separate operating-system privilege boundary remains a release-hardening item. Native LXC and Compose start paths, archive handling with privileged metadata and recovery after host updates require validation on MOS.

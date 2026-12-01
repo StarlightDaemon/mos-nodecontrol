@@ -1,26 +1,16 @@
 # MOS NodeControl
 
-An unofficial, open-source community plugin for [MOS](https://docs.mos-official.net/), a Devuan-based NAS operating system. NodeControl turns independent MOS servers into **nodes under one control**: one dashboard for every node, in the style of Proxmox, and later the ability to stop a workload (an LXC container first, then Docker, then VMs) on one node and start it on another.
+MOS NodeControl is a community MOS plugin for managing independent MOS servers on one LAN. Each node has a WebUI dashboard, a local agent and its own persistent identity. The Proxmox hosts running MOS guests require no integration.
 
-It is a federation of independent nodes, **not** a high-availability cluster. Every node stays a normal, separately administered MOS server. There is no automatic failover and no consensus in the early versions.
+**0.0.2 is a private rough-test build for MOS 0.6.3-stable on amd64.** It includes paired-node inventory, LXC, Docker and Compose lifecycle actions, task history, offline moves, maintenance mode and sequential evacuation. Live MOS acceptance, Hub installation and the public release are pending.
 
-> **Development status.** The frozen 0.0.1 foundation package is awaiting MOS installation and reboot evidence. This checkout also contains work toward read-only discovery and durable tasks. The package version will advance after milestone acceptance.
+Start with the [VM installation instructions](docs/INSTALL.md), [pairing and discovery](docs/USAGE.md) and [workload migration guide](docs/ROUGH-TEST.md).
 
-This project is not affiliated with or endorsed by the MOS developers.
+## Operating scope
 
-Development work toward federation is on the local development branch. See the [usage guide](docs/USAGE.md) for read-only discovery, workload inventory and durable inventory tasks. For milestone evidence and remaining gates, see the [development record](docs/DEVELOPMENT.md).
+Pair each participating node with its peers. An administrator explicitly unlocks discovery and then write access locally. Managed migrations require a profile on each participating node. The source stops before transferring a zstd archive over pinned mutual TLS. The destination starts after accepting a durable grant. Retained source files support inspection and recovery.
 
-## What 0.0.1 does
-
-- Installs as a MOS plugin and shows a status page: node ID, plugin version, agent uptime, MOS version and log-pool state.
-- Runs `nodecontrold`, a static Go agent started from the plugin's `mos_start` hook. It detaches fully, never needs the network to start, and waits for storage that is not mounted yet.
-- Creates a persistent node identity on first run (a random UUID and an ed25519 keypair) and keeps it across reboots, updates and uninstalls.
-- Answers `GET /health` on a Unix socket only. There is no network listener.
-- Refuses to start on any MOS version other than 0.6.3-stable.
-
-## Installing
-
-Not released yet. When it is, releases will be published as GitHub releases with plain `X.Y.Z` tags, and a listing for a MOS Hub repository is planned (`hub/` holds a template). Until then, build from source.
+Supported moves cover privileged directory-backed LXC on ext4 and self-contained MOS Compose stacks with mapped persistent storage. VM migration, live migration and automatic failover are outside this version.
 
 ## Building from source
 

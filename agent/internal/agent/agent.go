@@ -22,6 +22,7 @@ import (
 
 	"encoding/json"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/control"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/health"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
@@ -116,9 +117,48 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		}
 		return fmt.Sprintf("%d of %d enrolled peers reachable", reachable, len(observations)), nil
 	})
+	ops := &control.Service{Config: cfg, Federation: overview, Write: inventory.New(cfg.MOSAPIBase), Jobs: jobs, NodeID: func() string {
+		r := collector.Report()
+		if r.NodeID == nil {
+			return ""
+		}
+		return *r.NodeID
+	}}
+	overview.Control = ops.Peer
+	jobs.Execute = ops.Execute
+	if cfg.NotifyTasks {
+		jobs.Notify = func(ctx context.Context, id, op, state string) {
+			if err := mos.Notify(ctx, "/var/run/mos-notify.sock", id, op, state); err != nil {
+				log.Warn("MOS notification unavailable", "task", id)
+			}
+		}
+	}
+	jobs.CanExecute = func() bool { return ops.Write.Available() && collector.Report().NodeID != nil }
 	srv, err := health.Listen(cfg.SocketPath(), collector.Report, func(m *http.ServeMux) {
 		m.Handle("GET /federation", overview)
 		jobs.Register(m)
+		m.HandleFunc("POST /control", ops.Local)
+		m.HandleFunc("POST /browser", ops.Browser)
+		m.HandleFunc("POST /browser/approve/{key}", ops.Approve)
+		m.HandleFunc("POST /adopt/{id}", ops.Adopt)
+		m.HandleFunc("POST /profiles", ops.RegisterProfile)
+		m.HandleFunc("POST /write/unlock", func(w http.ResponseWriter, r *http.Request) {
+			if overview.Inventory.Read(r.Context()).Status != "ok" {
+				http.Error(w, "complete read-only discovery first", 409)
+				return
+			}
+			b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4097))
+			if err != nil {
+				http.Error(w, "credential input rejected", 400)
+				return
+			}
+			if err := ops.Write.Unlock(strings.TrimSuffix(string(b), "\n")); err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
+			w.WriteHeader(200)
+		})
+		m.HandleFunc("POST /write/forget", func(w http.ResponseWriter, r *http.Request) { ops.Write.Forget(); w.WriteHeader(200) })
 		m.HandleFunc("POST /peers/reload", func(w http.ResponseWriter, r *http.Request) { reloadPeers(); w.WriteHeader(http.StatusOK) })
 		m.HandleFunc("GET /workloads", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")

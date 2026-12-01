@@ -36,6 +36,7 @@ type Observation struct {
 	LastSeen  *time.Time `json:"last_seen,omitempty"`
 }
 type Overview struct {
+	Control   func(string, http.ResponseWriter, *http.Request)
 	Inventory *inventory.Adapter
 	dial      func(context.Context, string, string) (net.Conn, error) // nil uses the configured LAN endpoints
 	dir       string
@@ -74,6 +75,20 @@ func (o *Overview) PeerHandler() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(n)
 	})
+	if o.Control != nil {
+		mux.HandleFunc("/v1/control/", func(w http.ResponseWriter, r *http.Request) {
+			if r.TLS == nil {
+				http.Error(w, "peer authentication required", 403)
+				return
+			}
+			p, err := authenticate(o.dir, "", r.TLS.PeerCertificates, time.Now())
+			if err != nil {
+				http.Error(w, "peer revoked", 403)
+				return
+			}
+			o.Control(p.NodeID, w, r)
+		})
+	}
 	return mux
 }
 
@@ -172,7 +187,7 @@ func (o *Overview) ServePeers(ctx context.Context, address string) error {
 	return serve(ctx, ln, c, o.PeerHandler())
 }
 func serve(ctx context.Context, ln net.Listener, c *tls.Config, handler http.Handler) error {
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 4 * time.Hour, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
 	stop := context.AfterFunc(ctx, func() { _ = srv.Close() })
 	defer stop()
 	err := srv.Serve(tls.NewListener(ln, c))
@@ -180,4 +195,21 @@ func serve(ctx context.Context, ln net.Listener, c *tls.Config, handler http.Han
 		return nil
 	}
 	return err
+}
+
+func (o *Overview) Client(id string) (*http.Client, string, error) {
+	peers, err := Peers(o.dir)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, p := range peers {
+		if p.NodeID == id {
+			c, err := NewTLS(o.dir, p.Fingerprint)
+			if err != nil {
+				return nil, "", err
+			}
+			return &http.Client{Transport: &http.Transport{TLSClientConfig: c, DialContext: o.dial, DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, "https://" + p.Endpoint + "/v1/control/", nil
+		}
+	}
+	return nil, "", errors.New("node is not enrolled")
 }

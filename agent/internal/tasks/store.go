@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_by_task ON events(task,seq);
 CREATE INDEX IF NOT EXISTS tasks_by_state ON tasks(state,created);
-PRAGMA user_version=1;
+CREATE TABLE IF NOT EXISTS inputs(task TEXT PRIMARY KEY REFERENCES tasks(id), payload TEXT NOT NULL);
+PRAGMA user_version=2;
 `
 const columns = "id,request_id,actor,operation,state,progress,created,updated"
 
@@ -83,7 +84,7 @@ func (s *Store) init() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 1 {
+	if version > 2 {
 		return fmt.Errorf("unsupported task schema %d", version)
 	}
 	var journal string
@@ -117,12 +118,18 @@ func scan(row scanner) (Task, error) {
 }
 
 func (s *Store) Submit(actor, request, operation string) (Task, error) {
+	if operation != "inventory-refresh" {
+		return Task{}, errors.New("unsupported task")
+	}
+	return s.submit(actor, request, operation, "")
+}
+func (s *Store) submit(actor, request, operation, payload string) (Task, error) {
 	requestID, err := uuid.Parse(request)
 	if err != nil || requestID == uuid.Nil {
 		return Task{}, errors.New("expected a request UUID")
 	}
 	request = requestID.String()
-	if actor == "" || operation != "inventory-refresh" {
+	if actor == "" {
 		return Task{}, errors.New("unsupported task")
 	}
 	tx, err := s.db.Begin()
@@ -133,6 +140,13 @@ func (s *Store) Submit(actor, request, operation string) (Task, error) {
 	old, err := scan(tx.QueryRow("SELECT "+columns+" FROM tasks WHERE actor=? AND request_id=?", actor, request))
 	if err == nil {
 		if old.Operation != operation {
+			return Task{}, ErrConflict
+		}
+		var stored string
+		if err := tx.QueryRow("SELECT COALESCE((SELECT payload FROM inputs WHERE task=?),'')", old.ID).Scan(&stored); err != nil {
+			return Task{}, err
+		}
+		if stored != payload {
 			return Task{}, ErrConflict
 		}
 		return old, nil
@@ -146,6 +160,9 @@ func (s *Store) Submit(actor, request, operation string) (Task, error) {
 		return Task{}, err
 	}
 	if _, err := tx.Exec("INSERT INTO events(task,at,state,detail) VALUES(?,?,?,?)", t.ID, now, t.State, "request accepted"); err != nil {
+		return Task{}, err
+	}
+	if _, err := tx.Exec("INSERT INTO inputs VALUES(?,?)", t.ID, payload); err != nil {
 		return Task{}, err
 	}
 	return t, tx.Commit()
@@ -220,8 +237,8 @@ func (s *Store) List() ([]Task, error) {
 	return list, rows.Err()
 }
 
-// Only inventory reads are replayable. A future mutating operation must
-// reconcile its durable intent and actual workload state before resuming.
+// Inventory reads and epoch-bound migration jobs can resume. A lifecycle
+// action with an unknown result needs operator reconciliation.
 func (s *Store) recover() error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -233,6 +250,18 @@ func (s *Store) recover() error {
 		return err
 	}
 	if _, err := tx.Exec("UPDATE tasks SET state='queued',progress=0,updated=? WHERE state='running' AND operation='inventory-refresh'", now); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("INSERT INTO events(task,at,state,detail) SELECT id,?,'queued','resuming durable migration after local unlock' FROM tasks WHERE state='running' AND operation IN ('move','evacuate')", now); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("UPDATE tasks SET state='queued',updated=? WHERE state='running' AND operation IN ('move','evacuate')", now); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("INSERT INTO events(task,at,state,detail) SELECT id,?,'interrupted','inspect actual workload and transaction state before retry' FROM tasks WHERE state='running'", now); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("UPDATE tasks SET state='interrupted',updated=? WHERE state='running'", now); err != nil {
 		return err
 	}
 	return tx.Commit()
