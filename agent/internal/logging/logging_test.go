@@ -1,6 +1,7 @@
 package logging
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,5 +108,53 @@ func TestChoosePath(t *testing.T) {
 	want := filepath.Join("/mnt/tank", config.PoolLogSubdir, config.LogFileName)
 	if p, w := ChoosePath(cfg); p != want || w != "" {
 		t.Fatalf("mounted: %q %q", p, w)
+	}
+}
+
+func TestLatePoolReplacesFallback(t *testing.T) {
+	dir := testutil.TempDir(t)
+	cfg := config.Defaults()
+	cfg.FallbackLogDir = filepath.Join(dir, "ram")
+	cfg.LogPool = "tank"
+	cfg.PoolsRoot = dir
+	cfg.MountInfoPath = filepath.Join(dir, "mountinfo")
+	pool := cfg.PoolMountPath()
+	if err := os.Mkdir(pool, 0700); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, cfg.MountInfoPath, "")
+	dest := NewDestination(cfg, 0)
+	defer dest.Close()
+	if _, w := dest.Select(false); w == "" {
+		t.Fatal("missing warning for fallback")
+	}
+	if _, err := os.Stat(filepath.Join(pool, ".mos-nodecontrol")); !os.IsNotExist(err) {
+		t.Fatal("unmounted pool received data")
+	}
+	f, err := os.Open(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fdinfo, err := os.ReadFile(fmt.Sprintf("/proc/self/fdinfo/%d", f.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(fdinfo), "\n") {
+		if strings.HasPrefix(line, "mnt_id:") {
+			testutil.WriteFile(t, cfg.MountInfoPath, strings.Fields(line)[1]+" 1 1:1 / "+pool+" rw - ext4 pool rw\n")
+			break
+		}
+	}
+	path, w := dest.Select(false)
+	if w != "" || path != filepath.Join(pool, config.PoolLogSubdir, config.LogFileName) {
+		t.Fatalf("pool selection %q %q", path, w)
+	}
+	if _, err := dest.Write([]byte("pool log\n")); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != "pool log\n" {
+		t.Fatalf("actual pool log %q %v", b, err)
 	}
 }

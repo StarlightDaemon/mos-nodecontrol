@@ -10,7 +10,7 @@ The following commands are implemented on the development branch. Use a disposab
 2. In each node's local UI or status command, read its public fingerprint. Compare fingerprints with the other administrator using an authenticated channel. Copy the remote fingerprint to the shell variable `peer_pin`.
 3. On each node, run `nodecontrold peers invite "$peer_pin"` and give the resulting recipient-bound invitation to that peer's administrator. It expires in ten minutes.
 4. On each recipient, run `nodecontrold peers accept "$peer_pin"`, paste the incoming invitation on standard input and press Enter. The command verifies the signature, expiration, recipient and fingerprint. Each direction needs its own invitation and acceptance.
-5. Start the updated agent using its normal MOS lifecycle after initial enrollment. It loads its configured address on startup. Open the plugin page or run `nodecontrol-ctl peers` from the installed plugin binary directory. Repeat enrollment for each additional pair.
+5. The agent reads its address at startup. Apply settings changes through the normal MOS lifecycle. Accepting or revoking a peer reloads the running listener. The last revocation closes it. Open the plugin page or run `nodecontrol-ctl peers` from the installed plugin binary directory. Repeat enrollment for each additional pair.
 6. To revoke a pin locally, run `nodecontrold peers revoke "$peer_pin"`. The server rechecks trust for every request and connection. Repeat on each node holding the retired pin. `nodecontrold peers list` displays the local registry.
 
 The dashboard shows the last successful observation during an outage. That cache is in memory. A restart clears it. Read-only discovery currently reports node resources and the configured pool. The MOS adapter supplies workload inventory after local unlock. No remote lifecycle or migration controls are available.
@@ -31,3 +31,31 @@ Use `nodecontrold inventory forget` to lock future reads. The adapter accepts a 
 Set logPool to a real mounted pool to enable the task journal. To submit an asynchronous read-only inventory refresh, run `nodecontrold task refresh REQUEST_UUID` with a newly generated UUID. Save the returned task ID. Repeating the same request UUID returns the same task. Run `nodecontrold task show TASK_UUID` for progress and audit events or `nodecontrold task cancel TASK_UUID` while queued. An interrupted inventory read resumes after restart. The page lists the most recent 100 local tasks.
 
 The SQLite journal resides under .mos-nodecontrol/tasks on the selected pool. Task access becomes unavailable when that mount disappears. No MOS write token is needed for these operations.
+
+## Offline placement checks
+
+The local helper accepts proposed placement facts as JSON on standard input. Run `nodecontrold preflight` for one move. It returns an eligibility boolean and the reasons for rejection. The caller must refresh these facts, reserve resources and establish execution authority before any actual move. For example, a request with the following shape can be piped from a file.
+
+```json
+{
+  "source_id":"00000000-0000-4000-8000-000000000001",
+  "source_mos":"0.6.3-stable",
+  "destination_name":"example",
+  "workload":{
+    "id":"00000000-0000-4000-8000-000000000003","kind":"lxc","name":"example",
+    "architecture":"amd64","required_cpu":[],"memory_bytes":268435456,
+    "archive_bytes":1048576,"expanded_bytes":4194304,"network":"guest",
+    "mac":"02:00:00:00:00:01","privileged":true,"backing":"directory","features":[]
+  },
+  "destination":{
+    "id":"00000000-0000-4000-8000-000000000002","mos":"0.6.3-stable",
+    "architecture":"amd64","cpu":[],"pool":"tank","filesystem":"ext4","mounted":true,
+    "available_memory_bytes":536870912,"available_pool_bytes":10485760,
+    "accepting_workloads":true,"workload_names":[],"macs":[],"networks":["guest"]
+  }
+}
+```
+
+For an evacuation preview, run `nodecontrold evacuation-plan`. Supply source_id, source_mos, a workloads array and a destinations array using the same records. The planner tries destinations in the order supplied, reserves space, memory, names and MACs in the proposed plan and marks subsequent moves skipped after the first blocked guest.
+
+Run `nodecontrold verify-archive LENGTH SHA256 FILE` to check an already prepared artifact against its manifest. Successful verification exits zero. Workload stop, import, execution fencing and authority transfer still require MOS integration and failure-injection acceptance.

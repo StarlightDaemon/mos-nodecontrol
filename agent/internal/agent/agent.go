@@ -72,31 +72,37 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	}
 
 	// Logging. A failure here degrades the report but does not stop the agent.
-	var logw io.Writer = io.Discard
-	logPath, logWarn := logging.ChoosePath(cfg)
-	lf, lerr := logging.Open(logPath, opts.MaxLogBytes)
-	switch {
-	case lerr != nil:
-		collector.AddWarning("log file unavailable: " + lerr.Error())
-	default:
-		logw = lf
-		defer lf.Close()
-		collector.SetLog(lf.Path(), logWarn != "")
-		if logWarn != "" {
-			collector.AddWarning(logWarn)
-		}
+	destination := logging.NewDestination(cfg, opts.MaxLogBytes)
+	defer destination.Close()
+	selectLog := func(reopen bool) bool {
+		path, warning := destination.Select(reopen)
+		collector.SetLog(path, path == filepath.Join(cfg.FallbackLogDir, config.LogFileName), warning)
+		return warning == "" || cfg.LogPool == ""
 	}
-	log := logging.NewLogger(logw)
-	log.Info("starting", "version", version.Version, "commit", version.Commit, "state_dir", cfg.StateDir, "log", logPath)
-	if logWarn != "" {
-		log.Warn(logWarn)
+	ready := selectLog(false)
+	log := logging.NewLogger(destination)
+	log.Info("starting", "version", version.Version, "commit", version.Commit, "state_dir", cfg.StateDir)
+	var retryLog <-chan time.Time
+	if !ready {
+		retryLog = time.After(opts.InitialBackoff)
 	}
+	logBackoff := opts.InitialBackoff
 	for _, w := range cfg.Warnings {
 		log.Warn(w)
 	}
 
 	overview := federation.NewOverview(cfg.StateDir, collector.Report)
 	overview.Inventory = inventory.New(cfg.MOSAPIBase)
+	listener := federation.NewListener(overview)
+	defer listener.Stop()
+	reloadPeers := func() {
+		version, err := mos.ReadRelease(cfg.MOSReleasePath)
+		if err != nil || !mos.Compatible(version) || collector.Report().NodeID == nil {
+			listener.Stop()
+			return
+		}
+		listener.Reload(ctx, cfg.PeerListen, func(err error) { log.Warn("peer listener unavailable", "err", err) })
+	}
 	jobs := tasks.NewService(cfg, func(ctx context.Context) (string, error) {
 		observations, err := overview.Observe(ctx)
 		if err != nil {
@@ -113,6 +119,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	srv, err := health.Listen(cfg.SocketPath(), collector.Report, func(m *http.ServeMux) {
 		m.Handle("GET /federation", overview)
 		jobs.Register(m)
+		m.HandleFunc("POST /peers/reload", func(w http.ResponseWriter, r *http.Request) { reloadPeers(); w.WriteHeader(http.StatusOK) })
 		m.HandleFunc("GET /workloads", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(overview.Inventory.Read(r.Context()))
@@ -150,10 +157,8 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	go func() {
 		defer close(initDone)
 		establishIdentity(initCtx, cfg, collector, log, opts)
-		if cfg.PeerListen != "" && initCtx.Err() == nil && collector.Report().NodeID != nil {
-			if err := overview.ServePeers(initCtx, cfg.PeerListen); err != nil {
-				collector.AddWarning("peer listener unavailable: " + err.Error())
-			}
+		if initCtx.Err() == nil {
+			reloadPeers()
 		}
 	}()
 
@@ -170,14 +175,19 @@ loop:
 				result = err
 			}
 			break loop
-		case <-opts.ReopenLog:
-			if lf != nil {
-				if err := lf.Reopen(); err != nil {
-					collector.AddWarning("log reopen failed: " + err.Error())
-				} else {
-					log.Info("log file reopened")
-				}
+		case <-retryLog:
+			retryLog = nil
+			if !selectLog(false) {
+				logBackoff = min(opts.MaxBackoff, 2*logBackoff)
+				retryLog = time.After(logBackoff)
+			} else {
+				log.Info("pool logging available")
 			}
+		case <-opts.ReopenLog:
+			if !selectLog(true) && retryLog == nil {
+				retryLog = time.After(opts.InitialBackoff)
+			}
+			log.Info("log destination refreshed")
 		}
 	}
 

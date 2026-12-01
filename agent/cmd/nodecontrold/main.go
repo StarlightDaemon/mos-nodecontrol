@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/agent"
@@ -21,23 +22,9 @@ import (
 func main() { os.Exit(run()) }
 
 func run() int {
-	if len(os.Args) == 3 && os.Args[1] == "inventory" {
-		if err := controlInventory(os.Args[2]); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
-		}
-		return 0
-	}
-	if len(os.Args) > 1 && os.Args[1] == "task" {
-		if err := task(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
-		}
-		return 0
-	}
-	if len(os.Args) > 1 && os.Args[1] == "peers" {
-		if err := peers(os.Args[2:], os.Stdin, os.Stdout); err != nil {
-			fmt.Fprintln(os.Stderr, err)
+	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+		if err := adminCommand(os.Args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, "nodecontrold:", err)
 			return 1
 		}
 		return 0
@@ -90,6 +77,26 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "nodecontrold:", err)
 		return 1
 	}
+}
+
+func adminCommand(args []string) error {
+	switch args[0] {
+	case "verify-archive":
+		return verifyArtifact(args[1:])
+	case "preflight", "evacuation-plan":
+		if len(args) == 1 {
+			return preflight(args[0])
+		}
+	case "inventory":
+		if len(args) == 2 {
+			return controlInventory(args[1])
+		}
+	case "task":
+		return task(args[1:])
+	case "peers":
+		return peers(args[1:], os.Stdin, os.Stdout)
+	}
+	return errors.New("expected peers, inventory, task, verify-archive, preflight or evacuation-plan")
 }
 
 // detachStdio points descriptors 0, 1 and 2 at /dev/null.

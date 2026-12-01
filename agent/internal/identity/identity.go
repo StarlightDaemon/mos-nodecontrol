@@ -27,6 +27,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"syscall"
 	"time"
 )
 
@@ -181,21 +182,27 @@ func create(dir string) (*Identity, error) {
 // Signer loads an established identity for authenticated peer operations.
 // It never initializes state. Refuse keys on storage with broad permissions.
 func Signer(dir string) (*Identity, ed25519.PrivateKey, error) {
-	id, err := load(dir)
-	if err != nil {
-		return nil, nil, err
-	}
 	st, err := os.Lstat(dir)
 	if err != nil {
 		return nil, nil, err
 	}
-	if !st.IsDir() || st.Mode().Perm()&0077 != 0 || len(id.Warnings) != 0 {
-		return nil, nil, errors.New("peer operations require a private identity directory and key")
+	owned := func(st os.FileInfo) bool { return st.Sys().(*syscall.Stat_t).Uid == uint32(os.Geteuid()) }
+	if !st.IsDir() || !owned(st) || st.Mode().Perm()&0077 != 0 {
+		return nil, nil, errors.New("peer operations require a private owned identity directory")
 	}
 	keyPath := filepath.Join(dir, KeyFile)
-	st, err = os.Lstat(keyPath)
-	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
-		return nil, nil, errors.New("invalid identity key file or mode")
+	for _, path := range []string{keyPath, filepath.Join(dir, RecordFile)} {
+		entry, err := os.Lstat(path)
+		if err != nil || !entry.Mode().IsRegular() || !owned(entry) {
+			return nil, nil, errors.New("invalid identity file or ownership")
+		}
+		if path == keyPath && entry.Mode().Perm()&0077 != 0 {
+			return nil, nil, errors.New("identity key permissions are too broad for enrollment")
+		}
+	}
+	id, err := load(dir)
+	if err != nil {
+		return nil, nil, err
 	}
 	raw, err := os.ReadFile(keyPath)
 	if err != nil {

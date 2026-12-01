@@ -5,10 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -24,7 +21,7 @@ type Service struct {
 	wake    chan struct{}
 	mu      sync.RWMutex
 	db      *Store
-	anchor  *os.File
+	anchor  *mos.PoolDir
 }
 
 func NewService(cfg *config.Config, refresh func(context.Context) (string, error)) *Service {
@@ -68,49 +65,20 @@ func (s *Service) Run(ctx context.Context) {
 
 // Hold a directory descriptor across mount checks and all database access.
 // If the mount changes during setup, never create a database on the underlay.
-func (s *Service) openPool() (*Store, *os.File, error) {
-	pool := s.cfg.PoolMountPath()
-	anchor, err := os.Open(pool)
+func (s *Service) openPool() (*Store, *mos.PoolDir, error) {
+	anchor, err := mos.OpenPoolDir(s.cfg.MountInfoPath, s.cfg.PoolMountPath(), "tasks")
 	if err != nil {
 		return nil, nil, err
 	}
-	ok := false
-	defer func() {
-		if !ok {
-			anchor.Close()
-		}
-	}()
-	if !mos.MatchesMount(s.cfg.MountInfoPath, pool, anchor) {
-		return nil, nil, errors.New("task pool is unavailable")
-	}
-	held, err := anchor.Stat()
+	store, err := Open(anchor.Path())
 	if err != nil {
+		anchor.Close()
 		return nil, nil, err
 	}
-	actual, err := os.Stat(pool)
-	if err != nil || !os.SameFile(held, actual) {
-		return nil, nil, errors.New("task pool changed")
-	}
-	dir := filepath.Join(fmt.Sprintf("/proc/self/fd/%d", anchor.Fd()), ".mos-nodecontrol", "tasks")
-	parent := filepath.Dir(dir)
-	if err := os.Mkdir(parent, 0700); err != nil && !os.IsExist(err) {
-		return nil, nil, err
-	}
-	if st, err := os.Lstat(parent); err != nil || !st.IsDir() || st.Mode().Perm()&0022 != 0 {
-		return nil, nil, errors.New("invalid pool state directory")
-	}
-	if err := os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
-		return nil, nil, err
-	}
-	store, err := Open(dir)
-	if err != nil {
-		return nil, nil, err
-	}
-	ok = true
 	return store, anchor, nil
 }
-func (s *Service) work(ctx context.Context, store *Store, anchor *os.File) {
-	for ctx.Err() == nil && mos.MatchesMount(s.cfg.MountInfoPath, s.cfg.PoolMountPath(), anchor) {
+func (s *Service) work(ctx context.Context, store *Store, anchor *mos.PoolDir) {
+	for ctx.Err() == nil && anchor.Mounted() {
 		var id string
 		err := store.db.QueryRow("SELECT id FROM tasks WHERE state='queued' AND operation='inventory-refresh' ORDER BY created LIMIT 1").Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -153,7 +121,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	db := s.db
-	if db == nil || !mos.MatchesMount(s.cfg.MountInfoPath, s.cfg.PoolMountPath(), s.anchor) {
+	if db == nil || !s.anchor.Mounted() {
 		s.signal()
 		http.Error(w, "task pool unavailable", http.StatusServiceUnavailable)
 		return

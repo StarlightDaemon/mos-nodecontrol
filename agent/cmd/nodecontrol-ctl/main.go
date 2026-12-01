@@ -72,6 +72,11 @@ func query(endpoint string, strict bool) int {
 		return 0
 	}
 
+	if endpoint != "/health" {
+		fmt.Fprintln(os.Stderr, "nodecontrol-ctl:", err)
+		return 1
+	}
+
 	stopped, _ := json.Marshal(map[string]any{
 		"status":         "stopped",
 		"plugin_version": version.Version,

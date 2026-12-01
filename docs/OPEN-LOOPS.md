@@ -49,3 +49,14 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 | ID | Closed | Outcome |
 |---|---|---|
 | OL-005 | 2026-11-30 | Plugin id renamed to `nodecontrol` on the maintainer's decision, so MOS's two derived names agree. See DECISIONS D-001. Lab items 6 and 7 still check reinstall and update behaviour on a node. |
+
+## Release evidence still required
+
+| Area | Next evidence or implementation |
+|---|---|
+| Foundation | VM install, WebUI query as actual roles, boot ID/fingerprint across restart, uninstall/reinstall and update. |
+| Discovery | Reconcile MOS response schemas, verify all three LAN pairs, stale status, Compose attribution, revocation, MOS user permissions and enforceable identity storage. |
+| Remote lifecycle | Maintainer deferred local MOS write authority until discovery passes. Validate typed requests, task recovery and audit against every permitted adapter. |
+| Migration | Compare native and raw archives, implement helper confinement and persistent quarantine, durably journal authority on both nodes, and exercise every real start path. |
+| Evacuation | Turn an accepted preview into sequential, revalidated migration tasks with per-node maintenance state, resumable reports and MOS notifications. |
+| Hardening and release | Privilege separation, upgrade and OS-update survival, recovery of lost identities, three-node acceptance, dependency notices, hosted CI, Hub install and publication approval. |

@@ -27,7 +27,7 @@ export NC_TEST_TMP      ?= $(CURDIR)/.tmp
 
 SHELL_FILES := functions packaging/build-release.sh packaging/deb/prerm $(wildcard tests/*.sh)
 
-.PHONY: help build build-agent build-page test test-go test-race test-shell lint lint-go lint-shell \
+.PHONY: help build build-agent build-page test test-go test-race test-shell test-artifact test-page lint lint-go lint-shell \
         check-version hygiene package test-package clean
 
 help:
@@ -61,6 +61,12 @@ test-race:
 test-shell: build-agent
 	mkdir -p $(NC_TEST_TMP)
 	bash tests/functions_test.sh
+
+test-page:
+	cd page && node tests/dashboard.mjs
+
+test-artifact:
+	bash tests/artifact_metadata_test.sh
 
 lint: lint-go lint-shell
 

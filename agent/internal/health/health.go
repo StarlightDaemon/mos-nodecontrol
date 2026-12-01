@@ -63,12 +63,13 @@ type Collector struct {
 	started time.Time
 	now     func() time.Time
 
-	mu       sync.RWMutex
-	id       *identity.Identity
-	idErr    error
-	logPath  string
-	logFall  bool
-	warnings []string
+	mu         sync.RWMutex
+	id         *identity.Identity
+	idErr      error
+	logPath    string
+	logFall    bool
+	logWarning string
+	warnings   []string
 }
 
 // NewCollector returns a collector for an agent that started at started.
@@ -91,9 +92,13 @@ func (c *Collector) SetIdentityError(err error) {
 }
 
 // SetLog records the log destination.
-func (c *Collector) SetLog(path string, fallback bool) {
+func (c *Collector) SetLog(path string, fallback bool, warning ...string) {
 	c.mu.Lock()
 	c.logPath, c.logFall = path, fallback
+	c.logWarning = ""
+	if len(warning) > 0 {
+		c.logWarning = warning[0]
+	}
 	c.mu.Unlock()
 }
 
@@ -116,6 +121,9 @@ func (c *Collector) Report() Report {
 	id, idErr := c.id, c.idErr
 	logPath, logFall := c.logPath, c.logFall
 	warnings := append([]string{}, c.warnings...)
+	if c.logWarning != "" {
+		warnings = append(warnings, c.logWarning)
+	}
 	c.mu.RUnlock()
 
 	now := c.now()

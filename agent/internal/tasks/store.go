@@ -117,9 +117,11 @@ func scan(row scanner) (Task, error) {
 }
 
 func (s *Store) Submit(actor, request, operation string) (Task, error) {
-	if _, err := uuid.Parse(request); err != nil {
+	requestID, err := uuid.Parse(request)
+	if err != nil || requestID == uuid.Nil {
 		return Task{}, errors.New("expected a request UUID")
 	}
+	request = requestID.String()
 	if actor == "" || operation != "inventory-refresh" {
 		return Task{}, errors.New("unsupported task")
 	}

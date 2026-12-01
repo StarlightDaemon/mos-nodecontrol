@@ -42,3 +42,7 @@ Added the first five planning documents, local console enrollment, pinned TLS, r
 ### 2026-12-01 • Workload reads and inventory tasks
 
 Implemented a loopback-only, GET-only MOS adapter with a memory-only credential, projected workload fields and explicit locked, partial and empty results. The two candidate list routes and JSON shapes have synthetic contract tests. The task journal uses a pure-Go SQLite driver, WAL, full synchronous commits and a mount-ID check. Duplicate submissions, queued cancellation, restart recovery and history are covered locally. The only runnable job refreshes read-only peer inventory. The normal CLI and plugin page expose read-only task history. MOS roles, routes, returned field shapes and three-node behavior remain open.
+
+### 2026-12-01 • Placement, artifact checks and late pool recovery
+
+Added read-only preflight and sequential evacuation previews, a resumable byte receiver and a local archive integrity command. The protocol model and metadata checks are described in TESTING.md. The peer listener reloads when trust changes, closes on final revocation and retries an unavailable LAN address with backoff. Pool log and task creation now uses verified mount IDs and pinned directory descriptors. A configured late pool receives subsequent log records. Privileged import, source quarantine, durable grants, workload lifecycle and evacuation execution await MOS integration.

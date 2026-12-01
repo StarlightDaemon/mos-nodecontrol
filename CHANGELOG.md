@@ -25,3 +25,7 @@ The "foundation" slice: prove that the scaffold produces a package MOS can insta
 - `.deb` packaging with `dpkg-deb`, an `.md5` checksum, and a side-loadable copy of the plugin folder.
 - Hub repository template.
 - Tests: Go unit tests for identity, health, config, logging, the MOS release reader and the run loop; shell tests that run the real agent through a harness imitating MOS's boot script; package, metadata and hygiene checks.
+
+### Unreleased development verification tools
+
+Read-only placement and evacuation previews, archive length and SHA-256 verification, a rootless filesystem metadata fixture and a model of the single-owner protocol are available for evaluation. The development dashboard has a mounted Vue test with a mock MOS host.

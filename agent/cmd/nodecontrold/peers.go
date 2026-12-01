@@ -2,16 +2,19 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/health"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 )
 
@@ -46,9 +49,13 @@ func peers(args []string, input io.Reader, out io.Writer) error {
 		if !s.Scan() {
 			return errors.New("expected an invitation on stdin")
 		}
-		return federation.Accept(cfg.StateDir, args[1], strings.TrimSpace(s.Text()), time.Now())
+		if err := federation.Accept(cfg.StateDir, args[1], strings.TrimSpace(s.Text()), time.Now()); err != nil {
+			return err
+		}
 	case len(args) == 2 && args[0] == "revoke":
-		return federation.Revoke(cfg.StateDir, args[1])
+		if err := federation.Revoke(cfg.StateDir, args[1]); err != nil {
+			return err
+		}
 	case len(args) == 1 && args[0] == "list":
 		list, err := federation.Peers(cfg.StateDir)
 		if err != nil {
@@ -58,4 +65,11 @@ func peers(args []string, input io.Reader, out io.Writer) error {
 	default:
 		return errors.New("usage: nodecontrold peers invite|accept|revoke FINGERPRINT, or nodecontrold peers list")
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err = health.Request(ctx, cfg.SocketPath(), http.MethodPost, "/peers/reload", "")
+	if err != nil {
+		return fmt.Errorf("trust update saved; listener reload requires a running agent: %w", err)
+	}
+	return nil
 }
