@@ -1,6 +1,6 @@
 # Install MOS NodeControl
 
-The private 0.9.4 kit supports MOS 0.6.3-stable on amd64.
+The private 0.9.5 kit supports MOS 0.6.3-stable on amd64.
 
 1. In Windows Downloads, right-click the kit, choose **Extract All**, and open the extracted folder.
 2. Double-click **Install.cmd**. Enter the target MOS hostname or IPv4 address. Windows OpenSSH verifies the host and uses your root SSH login. Installation preserves an existing node’s settings and data.

@@ -157,6 +157,22 @@ class Moves(unittest.TestCase):
                 incoming.rename(b.file("verified"))
                 incoming.write_bytes(b"unverified replacement")
                 b.archive_fd = verified.fileno()
+                if interrupt:
+                    def fail_restore_flush(args, **kwargs):
+                        if args == ["sync", "-f", str(b.file("inert"))]:
+                            # The restore wrote the payload, but storage has
+                            # not acknowledged it. Preparation must stay pending.
+                            restored = b.file("inert") if kind == "lxc" else b.file("inert") / "bind"
+                            self.assertEqual((restored / "value").read_bytes(), b"workload fixture")
+                            raise rt.Refusal("simulated destination writeback failure")
+                        return self.command(args, **kwargs)
+
+                    with patch.object(rt, "run", fail_restore_flush):
+                        with self.assertRaisesRegex(rt.Refusal, "destination writeback failure"):
+                            b.prepare()
+                    self.assertFalse(b.file("prepared").exists())
+                    self.assertFalse(b.data.exists())
+                    self.assertFalse(self.running[str(b.pool)])
                 b.prepare(); b.prepare()
             self.assertFalse(b.data.exists())
             self.assertFalse(self.running[str(b.pool)])
