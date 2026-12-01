@@ -1,0 +1,32 @@
+# MOS NodeControl architecture
+
+The foundation runs one Go agent per node. The Vue page calls the MOS plugin query API, which runs the packaged nodecontrol-ctl command. The command reads health over a restricted Unix socket. MOS reinstalls the package at boot and invokes mos_start. The installer and path evidence are in [the platform notes](mos-platform-notes.md).
+
+## Federation protocol design
+
+The administrator exchanges the two node identifiers and authenticated public-key fingerprints out of band. Submit the invitation through the local UI on both sides. Bind a short-lived one-use challenge to both identities and prove possession before granting peer access. Only a locally approved pair may activate a listener on an explicitly selected LAN address. Never accept a wildcard bind. Each connection checks the pinned peer, validity window and negotiated protocol version. Each request checks current membership so revocation also cuts off existing sessions. Key rotation needs proof from the existing identity and possession of the replacement key, or a fresh enrollment if the old identity was lost.
+
+An inventory adapter queries local MOS and projects explicit fields into a versioned response. Return node UUID, observation time, workload kind and ID, state, resource limits and pool capacity. Peers request that projection. They cannot supply a MOS API URL or shell command. The local administrator provisions local API access. Credentials stay behind the adapter. Local root actions use a separate helper with enumerated verbs, validated IDs, fixed operation roots and authenticated local callers.
+
+## State and recovery design
+
+| Store | Contents and recovery |
+|---|---|
+| Boot-persistent private state, outside the plugin installation | Node identity, peer pins and revocations, compact execution fences. Enrollment requires permission enforcement. Restore or rollback of a disk requires explicit reconciliation with peers before execution. |
+| Configured, verified mounted pool | SQLite task, audit and transaction journal via a pure-Go driver, WAL and synchronous=FULL. Store archives, quarantined source copies, staged imports and bounded logs on the pool. |
+| Runtime directory | Socket, process lock and ephemeral job handles. On restart, rebuild pending work from durable state. |
+
+Use a request UUID as an idempotency key bound to the requester and request contents. Journal a task before acknowledging it. Record intent before an external side effect and inspect actual workload state after a crash. Serialize transitions for each workload UUID. Missing pool, conflicting epochs or an unreadable journal disable execution. Capacity checks include staging, extraction and retained copies.
+
+## Cold migration protocol design
+
+1. Persist the request, acquire workload locks and check both nodes, workload features, pool identity, free space, target name, network identity and destination compatibility. Reserve a unique destination outside discovery paths.
+2. Stop and verify the source. Disable every normal start path by quarantining its config and rootfs and installing a durable start gate. Persist the fence before creating the immutable artifact.
+3. Produce a zstd-compressed archive with numeric owners, ACLs, xattrs and sparse metadata. Bind its length and SHA-256 to the transaction manifest. The authenticated destination fetches byte ranges against a fixed artifact identity and verifies the full result.
+4. Import into empty staging with confinement, file type restrictions and size limits. Validate metadata and rewritten target config. The prepared destination stays fenced.
+5. The source durably relinquishes epoch E and records the unique grant for E+1 naming the destination, workload, transaction and digest. Only then may it transmit the grant. Retries send the same grant. The destination atomically accepts it and records its new authority before starting.
+6. Recheck authority through the pre-start gate, start once, verify from an independent node, and commit. A lost response triggers reconciliation. Source restart after relinquishment needs a new, higher-epoch transfer. Failed health verification keeps the source fenced.
+
+Cancellation before relinquishment requires proof that the destination cannot execute and that the source still owns the epoch. Later cancellation leaves a recovery task for the operator. Locks, on-disk quarantine and monotonic authority are independent controls. Boot ordering and removal of the helper must be exercised on MOS before making an exclusivity claim.
+
+Docker uses the same transaction protocol with a project-wide lock, quiesced services, verified volume data and explicit host-path mappings. Reconciliation must include Docker restart policies and MOS autostart. The migration wizard and maintenance planner submit tasks through the same engine.

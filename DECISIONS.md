@@ -87,3 +87,7 @@ Commits carry the maintainer's identity only, with no agent trailers. In this re
 ## D-014 Not in 0.0.1
 
 Pairing and mutual TLS, migration logic, SQLite, Docker and VM support, high-availability behaviour, a TCP listener and any change to MOS's own configuration are all out of scope for this version. `docs/DESIGN.md` says where each later milestone plugs in.
+
+## D-015 Milestone order and local transport tests
+
+The release roadmap places remote lifecycle before artifacts, then fencing before either migration adapter. This supersedes the preliminary research milestone numbers. Local transport tests use Unix sockets or in-memory connections to honor the development host's port restriction. Real LAN, MOS authorization and boot behavior require independent MOS evidence.

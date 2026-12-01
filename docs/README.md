@@ -10,3 +10,8 @@
 | [../DECISIONS.md](../DECISIONS.md) | Durable design decisions. |
 | [../CHANGELOG.md](../CHANGELOG.md) | Version record. |
 | [../AGENTS.md](../AGENTS.md) | Instructions for agents and contributors. |
+| [PRODUCT.md](PRODUCT.md) | Operator workflows and release scope. |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Federation protocol and authority transfer. |
+| [ROADMAP.md](ROADMAP.md) | Milestone acceptance criteria. |
+| [THREAT-MODEL.md](THREAT-MODEL.md) | Trust boundaries and verification. |
+| [COMPATIBILITY.md](COMPATIBILITY.md) | Supported configurations and evidence gaps. |
