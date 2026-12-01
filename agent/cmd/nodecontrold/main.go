@@ -81,6 +81,8 @@ func run() int {
 
 func adminCommand(args []string) error {
 	switch args[0] {
+	case "may-start":
+		return mayStart(args[1:])
 	case "verify-archive":
 		return verifyArtifact(args[1:])
 	case "preflight", "evacuation-plan":
@@ -96,7 +98,7 @@ func adminCommand(args []string) error {
 	case "peers":
 		return peers(args[1:], os.Stdin, os.Stdout)
 	}
-	return errors.New("expected peers, inventory, task, verify-archive, preflight or evacuation-plan")
+	return errors.New("expected peers, inventory, task, may-start, verify-archive, preflight or evacuation-plan")
 }
 
 // detachStdio points descriptors 0, 1 and 2 at /dev/null.

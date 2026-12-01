@@ -46,3 +46,7 @@ Implemented a loopback-only, GET-only MOS adapter with a memory-only credential,
 ### 2026-12-01 • Placement, artifact checks and late pool recovery
 
 Added read-only preflight and sequential evacuation previews, a resumable byte receiver and a local archive integrity command. The protocol model and metadata checks are described in TESTING.md. The peer listener reloads when trust changes, closes on final revocation and retries an unavailable LAN address with backoff. Pool log and task creation now uses verified mount IDs and pinned directory descriptors. A configured late pool receives subsequent log records. Privileged import, source quarantine, durable grants, workload lifecycle and evacuation execution await MOS integration.
+
+### 2026-12-01 • Durable authority component
+
+Implemented persistent per-workload authority records, restart-safe source relinquishment and destination acceptance, and a read-only may-start decision independent of the daemon. The source revokes permission before invoking a typed quarantine helper and can grant only after quarantine succeeds. A destination record binds its prepared artifact digest, transaction, peer identities and increasing epoch. Competing moves, quarantine failure, lost and repeated grants, altered manifests and stale grants after a return transfer are covered by race-tested disk-backed fixtures. The runtime helper in these tests is a fake. No workload is enrolled or migrated on MOS by this build.

@@ -30,3 +30,7 @@ Use a request UUID as an idempotency key bound to the requester and request cont
 Cancellation before relinquishment requires proof that the destination cannot execute and that the source still owns the epoch. Later cancellation leaves a recovery task for the operator. Locks, on-disk quarantine and monotonic authority are independent controls. Boot ordering and removal of the helper must be exercised on MOS before making an exclusivity claim.
 
 Docker uses the same transaction protocol with a project-wide lock, quiesced services, verified volume data and explicit host-path mappings. Reconciliation must include Docker restart policies and MOS autostart. The migration wizard and maintenance planner submit tasks through the same engine.
+
+## Authority implementation checkpoint
+
+The internal migration ledger owns one small record per workload. A file lock serializes changes. Each change syncs the temporary record, renames it and syncs the containing private directory before returning a grant. A repeated grant also retries the directory sync. The read-only may-start check denies missing records, lock contention, wrong node IDs, malformed records and non-owner phases. A retained source needs a new transfer at a higher epoch to regain authority. The typed helper contract still requires real quarantine and stopped preparation on MOS. The test runtime and the abstract state model provide independent local checks of different parts of the protocol.
