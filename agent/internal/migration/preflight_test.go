@@ -48,3 +48,34 @@ func TestEvacuationReservesAndStops(t *testing.T) {
 		t.Fatalf("%v %v", rows, err)
 	}
 }
+
+func TestReservationsMappedNamesMACsAndOverflow(t *testing.T) {
+	var r Reservations
+	maximum := ^uint64(0)
+	g := Guest{Kind: "lxc", Memory: maximum - 1, Archive: maximum - 2, Expanded: 1}
+	capacity := PlacementCapacity{Name: "one", MAC: "02:aa:00:00:00:01", Memory: maximum, Space: maximum}
+	if err := r.Reserve(g, capacity); err != nil {
+		t.Fatal(err)
+	}
+	g.Memory, g.Archive = 1, 1
+	capacity.Name, capacity.MAC = "two", "02:aa:00:00:00:02"
+	if r.Reserve(g, capacity) == nil {
+		t.Fatal("overflowed combined disk reservation")
+	}
+	r = Reservations{}
+	if err := r.Reserve(g, capacity); err != nil {
+		t.Fatal(err)
+	}
+	capacity.Name, capacity.MAC = "three", "02-AA-00-00-00-02"
+	if r.Reserve(g, capacity) == nil {
+		t.Fatal("accepted equivalent destination MAC")
+	}
+	capacity.Name, capacity.MAC = "two", "02:aa:00:00:00:01"
+	if r.Reserve(g, capacity) == nil {
+		t.Fatal("accepted duplicate destination name")
+	}
+	capacity.Name, capacity.Memory, capacity.Space = "three", 2, 4
+	if err := r.Reserve(g, capacity); err != nil {
+		t.Fatal("failed plan consumed capacity", err)
+	}
+}

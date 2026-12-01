@@ -2,6 +2,11 @@
 
 Versions are plain `X.Y.Z`. Nothing has been released yet.
 
+## 0.9.3 (private evacuation acceptance candidate)
+
+- Evacuation checks combined memory, disk, mapped workload names and pinned MAC addresses before entering maintenance for a fresh batch. A blocked plan identifies the workload in the task history.
+- Restarting an evacuation resumes existing transfers to the destination before starting additional moves.
+
 ## 0.9.2 (private migration acceptance candidate)
 
 - Source preflight compares apparent workload size to the approved expanded-data limit before cutover. A node administrator can increase the archive and expanded limits from the plugin.

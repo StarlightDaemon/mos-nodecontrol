@@ -490,7 +490,7 @@ const submit = async (fields, label = '', recovery = false) => {
     'prepare-compose':'MOS will redeploy the source project and stage a stopped copy on the destination.',
     'prepare-lxc':'The source will keep running with an ownership check installed.',
     move:'The source will stop while its data is copied. The destination starts after ownership transfers.',
-    evacuate:'The source will enter maintenance and move eligible workloads one at a time.',
+    evacuate:'Any interrupted moves to this destination resume first. The source checks available space and memory for the remaining workloads before starting new moves. Workloads move one at a time while the source is in maintenance.',
   }[fields.operation];
   const target = [label || fields.name, 'on ' + nodeLabel(currentID.value), fields.destination && 'to ' + nodeLabel(fields.destination), fields.destination_name && 'as ' + fields.destination_name].filter(Boolean).join(' ');
   if (busy.value) return;

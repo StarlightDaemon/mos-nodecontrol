@@ -1,0 +1,175 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/tasks"
+	"github.com/google/uuid"
+)
+
+// Exercise the GUI task executor with a real authenticated peer transport and
+// durable ledgers. The native engines and their capacity readings are simulated.
+func TestEvacuationPlansBeforeCutoverAndRecovers(t *testing.T) {
+	a, b := newPeer(t, 1), newPeer(t, 2)
+	pair(t, a, b)
+	pair(t, b, a)
+	first, second := uuid.NewString(), uuid.NewString()
+	// The service processes profiles in UUID order.
+	if second < first {
+		first, second = second, first
+	}
+	for _, nodes := range [][2]testPeer{{a, b}, {b, a}} {
+		n := nodes[0]
+		fixture(t, n, nodes[1], first)
+		ps, err := n.s.profiles()
+		must(t, err)
+		other := ps[0]
+		other.ID, other.Name = second, "second"
+		if n.id == b.id {
+			other.Name = "renamed"
+		}
+		other.Data = filepath.Join(n.s.Config.PoolMountPath(), other.Name, "rootfs")
+		other.Definition = filepath.Join(n.s.Config.PoolMountPath(), other.Name, "config")
+		other.Guest.MAC = "02:00:00:00:00:02"
+		must(t, n.s.saveProfiles(append(ps, other)))
+		must(t, os.Mkdir(n.s.ledger().Dir, 0700))
+	}
+	for _, id := range []string{first, second} {
+		must(t, a.s.ledger().Adopt(id))
+	}
+	a.s.Federation.Inventory = inventory.WithTransport("http://127.0.0.1/api/v1", browserMOS(func(r *http.Request) (*http.Response, error) {
+		body := "[]"
+		if r.URL.Path == "/api/v1/lxc/containers" {
+			body = `[{"name":"guest","state":"RUNNING"},{"name":"second","state":"RUNNING"}]`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	}))
+	must(t, a.s.Federation.Inventory.Unlock("fixture"))
+
+	fences := map[string]int{}
+	a.s.native = func(r runtimeAdapter, op string, g migration.Grant, _ any) error {
+		switch op {
+		case "source-check":
+		case "quarantine":
+			fences[g.Workload]++
+		case "export":
+			return os.WriteFile(filepath.Join(r.dir.Path(), stageKey(g)+".archive"), []byte("fixture"), 0600)
+		default:
+			return fmt.Errorf("unexpected source call %s", op)
+		}
+		return nil
+	}
+	// Each profile asks for 100 bytes of memory and 8192 bytes of disk.
+	var memory, space uint64 = 150, 16384
+	failActivation := true
+	b.s.native = func(_ runtimeAdapter, op string, g migration.Grant, out any) error {
+		switch op {
+		case "target-check":
+			*out.(*migration.Target) = migration.Target{Architecture: "amd64", CPU: []string{}, Memory: memory, Space: space, Filesystem: "ext4", Pool: "pool", Mounted: true, Names: []string{}, MACs: []string{}, Networks: []string{"guestnet"}}
+		case "prepare":
+		case "activate":
+			if g.Workload == first && failActivation {
+				return errors.New("injected activation failure")
+			}
+		default:
+			return fmt.Errorf("unexpected destination call %s", op)
+		}
+		return nil
+	}
+	task := tasks.Task{ID: uuid.NewString(), Actor: "local-console"}
+	run := func(op, workload string) (string, error) {
+		t.Helper()
+		payload, err := json.Marshal(Command{Node: a.id.NodeID, Operation: op, Workload: workload, Destination: b.id.NodeID})
+		must(t, err)
+		var journal []string
+		last := 0
+		err = a.s.Execute(context.Background(), task, string(payload), func(percent int, message string) error {
+			if percent < last {
+				return errors.New("task progress went backwards")
+			}
+			last = percent
+			journal = append(journal, message)
+			return nil
+		})
+		return strings.Join(journal, "\n"), err
+	}
+	for _, workload := range []string{first, second} {
+		_, err := run("preview", workload)
+		must(t, err)
+	}
+	blocked := func(reason string) {
+		t.Helper()
+		for _, op := range []string{"preview-evacuation", "evacuate"} {
+			log, err := run(op, "")
+			if err == nil || !strings.Contains(log, reason) {
+				t.Fatalf("%s accepted or hid placement failure: %s (%v)", op, log, err)
+			}
+			on, err := a.s.maintenance()
+			must(t, err)
+			if on || len(fences) != 0 || !a.s.ledger().MayStart(first) || !a.s.ledger().MayStart(second) {
+				t.Fatal("placement refusal changed source state")
+			}
+		}
+	}
+	originalClient := a.s.clientFor
+	a.s.clientFor = func(id string) (*http.Client, string, error) {
+		client, base, err := originalClient(id)
+		if err != nil {
+			return nil, "", err
+		}
+		transport := client.Transport
+		client.Transport = browserMOS(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Path == "/v1/control/plan-placement" {
+				return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+			}
+			return transport.RoundTrip(req)
+		})
+		return client, base, nil
+	}
+	blocked("update the destination")
+	a.s.clientFor = originalClient
+	blocked("combined evacuation memory")
+	memory, space = 200, 16383
+	blocked("combined archive and expanded data")
+	space = 16384
+	log, err := run("preview-evacuation", "")
+	must(t, err)
+	if !strings.Contains(log, "second planned as renamed") || !strings.Contains(log, "Planned moves: 2") {
+		t.Fatal(log)
+	}
+	_, err = run("evacuate", "")
+	if err == nil || !strings.Contains(err.Error(), "injected activation failure") || fences[first] != 1 || fences[second] != 0 {
+		t.Fatal("failed to defer remaining workload", err, fences)
+	}
+	log, err = run("preview-evacuation", "")
+	if err == nil || !strings.Contains(log, "interrupted transfer") {
+		t.Fatal(log, err)
+	}
+	task.ID = uuid.NewString()
+	_, err = run("evacuate", "")
+	if err == nil || fences[first] != 1 || fences[second] != 0 {
+		t.Fatal("failed recovery should defer new moves", err, fences)
+	}
+	failActivation = false
+	log, err = run("evacuate", "")
+	must(t, err)
+	if !strings.Contains(log, "1 recovered, 1 moved") || fences[first] != 1 || fences[second] != 1 {
+		t.Fatal(log, fences)
+	}
+	for _, id := range []string{first, second} {
+		if !b.s.ledger().MayStart(id) || a.s.ledger().MayStart(id) {
+			t.Fatal("incorrect final ownership")
+		}
+	}
+}

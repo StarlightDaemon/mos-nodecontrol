@@ -140,6 +140,9 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 		return errors.New("peer connection interrupted; check task history")
 	}
 	defer resp.Body.Close()
+	if path == "plan-placement" && resp.StatusCode == http.StatusNotFound {
+		return errors.New("update the destination to MOS NodeControl 0.9.3 or later for evacuation planning")
+	}
 	if resp.StatusCode != 200 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return fmt.Errorf("peer refused: %s", strings.TrimSpace(string(msg)))
@@ -373,84 +376,15 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 	case "prepare-lxc":
 		return s.prepareLXC(ctx, q, progress)
 	case "preview":
-		return s.preview(ctx, q, t.ID, progress)
-	case "move":
-		return s.move(ctx, q.Workload, q.Destination, t.ID, progress)
-	case "evacuate", "preview-evacuation":
-		execute := q.Operation == "evacuate"
-		if execute {
-			s.runtimeMu.Lock()
-			err := s.setMaintenance(true)
-			s.runtimeMu.Unlock()
-			if err != nil {
-				return err
-			}
-		}
-		profiles, err := s.profiles()
+		message, err := s.preview(ctx, q, t.ID, nil)
 		if err != nil {
 			return err
 		}
-		known := make(map[string]bool)
-		for _, p := range profiles {
-			known[p.Kind+"/"+p.Name] = true
-		}
-		if s.Federation != nil {
-			snapshot := s.Federation.Inventory.Read(ctx)
-			if snapshot.Status != "ok" {
-				return errors.New("complete source inventory required for evacuation")
-			}
-			for _, w := range snapshot.Items {
-				if w.Compose != "" {
-					continue
-				}
-				if !known[w.Kind+"/"+w.Name] {
-					if err := progress(10, w.Kind+" "+w.Name+" skipped (no migration profile)"); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		for _, p := range profiles {
-			if !slices.Contains(p.Peers, q.Destination) {
-				if err := progress(15, p.Name+" skipped (destination has no approved mapping)"); err != nil {
-					return err
-				}
-				continue
-			}
-			phase, _, grant, statusErr := s.ledger().Status(p.ID)
-			if statusErr != nil {
-				return statusErr
-			}
-			if migration.TransferComplete(phase) && grant.Destination == q.Destination {
-				if err := progress(15, p.Name+" previously transferred"); err != nil {
-					return err
-				}
-				continue
-			}
-			if phase != "owner" && !(grant.Source == s.NodeID() && grant.Destination == q.Destination) {
-				if err := progress(10, p.Name+" skipped (no local ownership)"); err != nil {
-					return err
-				}
-				continue
-			}
-			txn := uuid.NewSHA1(uuid.MustParse(t.ID), []byte(p.ID)).String()
-			if !execute {
-				candidate := Command{Node: q.Node, Operation: "preview", Workload: p.ID, Destination: q.Destination}
-				if err := s.preview(ctx, candidate, txn, func(_ int, msg string) error { return progress(50, msg) }); err != nil {
-					if auditErr := progress(50, p.Name+" blocked: "+err.Error()); auditErr != nil {
-						return auditErr
-					}
-				}
-				continue
-			}
-			if err := s.move(ctx, p.ID, q.Destination, txn, progress); err != nil {
-				return fmt.Errorf("%s: %w; remaining workloads deferred", p.Name, err)
-			}
-			if err := progress(90, p.Name+" committed"); err != nil {
-				return err
-			}
-		}
-		return nil
+		return progress(90, message)
+	case "move":
+		return s.move(ctx, q.Workload, q.Destination, t.ID, progress)
+	case "evacuate", "preview-evacuation":
+		return s.evacuate(ctx, q, t.ID, progress)
 	}
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()

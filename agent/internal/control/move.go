@@ -264,6 +264,9 @@ func (s *Service) move(ctx context.Context, workload, dest, txn string, progress
 		if e := s.rpc(ctx, dest, "preflight", o, &ok); e != nil {
 			return e
 		}
+		if !ok {
+			return errors.New("destination did not approve placement")
+		}
 	}
 	if e := progress(25, "denying source starts and quarantining workload"); e != nil {
 		return e
@@ -396,7 +399,7 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		s.serveArchive(actor, w, r, strings.Split(path, "/"))
 		return
 	}
-	if r.Method != "POST" || !slices.Contains([]string{"preflight", "prepare", "commit"}, path) {
+	if r.Method != "POST" || !slices.Contains([]string{"preflight", "plan-placement", "prepare", "commit"}, path) {
 		http.NotFound(w, r)
 		return
 	}
@@ -454,6 +457,14 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 			}
 			if phase != "" && ((phase != "relinquished" && !migration.TransferComplete(phase)) || g.Epoch <= epoch) {
 				e = migration.ErrAuthority
+			}
+			if e == nil && path == "plan-placement" {
+				address := a.p.Guest.MAC
+				if address == "" {
+					address = o.Guest.MAC
+				}
+				write(w, migration.PlacementCapacity{Name: a.p.Name, MAC: address, Memory: target.Memory, Space: target.Space}, nil)
+				return
 			}
 		}
 	}
@@ -545,18 +556,18 @@ func (s *Service) validateProfiles(ps []Profile) error {
 	return s.checkPaths(ps)
 }
 
-func (s *Service) preview(ctx context.Context, q Command, txn string, progress func(int, string) error) error {
+func (s *Service) preview(ctx context.Context, q Command, txn string, reserved *migration.Reservations) (string, error) {
 	a, e := s.adapter(ctx, q.Workload, q.Destination)
 	if e != nil {
-		return e
+		return "", e
 	}
 	defer a.dir.Close()
 	phase, epoch, _, e := s.ledger().Status(q.Workload)
 	if e != nil {
-		return e
+		return "", e
 	}
 	if phase != "owner" {
-		return migration.ErrAuthority
+		return "", migration.ErrAuthority
 	}
 	g := migration.Grant{Workload: q.Workload, Transaction: txn, Source: s.NodeID(), Destination: q.Destination, Epoch: epoch + 1}
 	guest := a.p.Guest
@@ -565,19 +576,29 @@ func (s *Service) preview(ctx context.Context, q Command, txn string, progress f
 	guest.Name = a.p.Name
 	o := offer{Grant: g, Guest: guest}
 	if e := a.run("source-check", g, nil); e != nil {
-		return e
+		return "", e
 	}
 	if a.p.Kind == "compose" {
 		if e := a.run("layout", g, &o.Layout); e != nil {
-			return e
+			return "", e
 		}
+	}
+	if reserved != nil {
+		var available migration.PlacementCapacity
+		if err := s.rpc(ctx, q.Destination, "plan-placement", o, &available); err != nil {
+			return "", err
+		}
+		if err := reserved.Reserve(guest, available); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s planned as %s on the destination", guest.Name, available.Name), nil
 	}
 	var ok bool
 	if e := s.rpc(ctx, q.Destination, "preflight", o, &ok); e != nil {
-		return e
+		return "", e
 	}
 	if !ok {
-		return errors.New("destination did not approve placement")
+		return "", errors.New("destination did not approve placement")
 	}
-	return progress(90, fmt.Sprintf("%s can move to %s with %d MiB memory and up to %d MiB archive plus %d MiB expanded storage", a.p.Name, q.Destination, guest.Memory>>20, guest.Archive>>20, guest.Expanded>>20))
+	return fmt.Sprintf("%s can move to %s with %d MiB memory and up to %d MiB archive plus %d MiB expanded storage", a.p.Name, q.Destination, guest.Memory>>20, guest.Archive>>20, guest.Expanded>>20), nil
 }

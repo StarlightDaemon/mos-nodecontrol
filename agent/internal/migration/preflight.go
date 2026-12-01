@@ -138,11 +138,59 @@ type Placement struct {
 	Refusals    map[string][]string `json:"refusals,omitempty"`
 }
 
+// PlacementCapacity reports the approved local mapping and available resources
+// after accounting for other prepared guests. Native host details stay local.
+type PlacementCapacity struct {
+	Name   string `json:"name"`
+	MAC    string `json:"mac,omitempty"`
+	Memory uint64 `json:"available_memory_bytes"`
+	Space  uint64 `json:"available_pool_bytes"`
+}
+
+// Reservations belong to one destination in one plan. Always recheck actual
+// destination state before moving a workload.
+type Reservations struct {
+	memory, space uint64
+	names, macs   map[string]bool
+}
+
+func (r *Reservations) Reserve(g Guest, target PlacementCapacity) error {
+	if !namePattern.MatchString(target.Name) || r.names[target.Name] {
+		return errors.New("destination name unavailable for this evacuation")
+	}
+	address := ""
+	if g.Kind == "lxc" {
+		address = mac(target.MAC)
+		if address == "" || r.macs[address] {
+			return errors.New("pinned MAC unavailable for this evacuation")
+		}
+	}
+	if g.Memory == 0 || r.memory > target.Memory || g.Memory > target.Memory-r.memory {
+		return errors.New("combined evacuation memory exceeds available destination memory")
+	}
+	free := target.Space - min(r.space, target.Space)
+	if g.Archive == 0 || g.Expanded == 0 || g.Archive > free || g.Expanded > free-g.Archive {
+		return errors.New("combined archive and expanded data exceed available destination pool space")
+	}
+	if r.names == nil {
+		r.names = make(map[string]bool)
+		r.macs = make(map[string]bool)
+	}
+	r.memory += g.Memory
+	r.space += g.Archive + g.Expanded
+	r.names[target.Name] = true
+	if address != "" {
+		r.macs[address] = true
+	}
+	return nil
+}
+
 func PlanEvacuation(q Evacuation) ([]Placement, error) {
 	if !validID(q.SourceID) || !mos.Compatible(q.SourceMOS) || len(q.Targets) == 0 || q.Workloads == nil {
 		return nil, errors.New("incomplete evacuation input")
 	}
-	targets := slices.Clone(q.Targets)
+	targets := q.Targets
+	reservations := make([]Reservations, len(targets))
 	ids := map[string]bool{}
 	for i := range targets {
 		d := &targets[i]
@@ -150,8 +198,6 @@ func PlanEvacuation(q Evacuation) ([]Placement, error) {
 			return nil, errors.New("invalid or repeated destination")
 		}
 		ids[d.ID] = true
-		d.Names = slices.Clone(d.Names)
-		d.MACs = slices.Clone(d.MACs)
 	}
 	ids = map[string]bool{}
 	for _, g := range q.Workloads {
@@ -174,11 +220,10 @@ func PlanEvacuation(q Evacuation) ([]Placement, error) {
 					row.Refusals[d.ID] = result.Reasons
 					continue
 				}
-				d.Space -= g.Archive + g.Expanded
-				d.Memory -= g.Memory
-				d.Names = append(d.Names, g.Name)
-				if g.Kind == "lxc" {
-					d.MACs = append(d.MACs, g.MAC)
+				available := PlacementCapacity{Name: g.Name, MAC: g.MAC, Memory: d.Memory, Space: d.Space}
+				if err := reservations[i].Reserve(g, available); err != nil {
+					row.Refusals[d.ID] = []string{err.Error()}
+					continue
 				}
 				row.Status = "planned"
 				row.Destination = d.ID
