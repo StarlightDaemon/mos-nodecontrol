@@ -2,6 +2,13 @@
 
 Versions are plain `X.Y.Z`.
 
+## 0.9.7 (public test release)
+
+- The plugin page is built with Vue 3.5.47 (security update from Dependabot, pull request #1).
+- New read-only pre-install check, `tools/preflight.sh`, runnable with one command from the MOS terminal.
+- README and release plan rewritten for the public beta.
+- Still a test build: not yet accepted on real MOS servers.
+
 ## 0.9.6 (first public test release)
 
 - Published on GitHub. Install it from the MOS Hub by adding this repository, which is also its own Hub repository, or with the one-command installer `install.sh` attached to each release.
