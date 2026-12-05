@@ -28,8 +28,8 @@ This file is the authoritative instruction set for every agent working here (Cla
 | `agent/` | Go module. `cmd/nodecontrold` (the agent), `cmd/nodecontrol-ctl` (the command the page runs), `internal/` packages. |
 | `page/` | The MOS plugin page (Vue, Module Federation). `plugin.config.js` is read by MOS with regular expressions. |
 | `functions`, `settings.json` | Plugin hooks and default settings. MOS reads both from the repository root. |
-| `packaging/` | `.deb` maintainer script and `build-release.sh`. |
-| `hub/` | Template for the separate MOS Hub repository. |
+| `packaging/` | `.deb` maintainer script, `build-release.sh`, `build-installer.py` (one-command installer) and the private Windows kit. |
+| `maintainer.json`, `plugins/` | This repository is also its own MOS Hub repository: MOS reads these two from `main`. |
 | `tests/` | Shell tests (Go tests sit beside the code). |
 | `.github/workflows/` | `ci.yml` and `release.yml`. |
 
@@ -38,6 +38,7 @@ This file is the authoritative instruction set for every agent working here (Cla
 ```text
 make test         vet, gofmt, shellcheck, metadata and hygiene checks, Go tests, shell tests
 make package      build and write dist/ (the .deb, its .md5, the side-load tarball, SHA256SUMS)
+make installer    write dist/install.sh (one-command installer; after make package)
 make test-package check what package produced
 make build ARCH=arm64   cross-compile check
 ```
@@ -110,9 +111,10 @@ files StarlightDaemon is editing, or anything this section doesn't cover.
 
 ### Publication surface
 
-- Merging to `main` publishes nothing. MOS installs only from a GitHub release: it downloads the release's `.deb` and the source archive of the release tag. Nothing reads `main`, and no file here carries an auto-update URL.
+- MOS installs only from a GitHub release: it downloads the release's `.deb` and the source archive of the release tag. Merging to `main` publishes no plugin code.
+- This repository is its own MOS Hub repository: MOS clones `main` and reads `maintainer.json` and `plugins/mos-nodecontrol.json`. Changing those two files on `main` changes what every MOS Hub that lists this repository shows, so treat it as publication.
 - A release goes out only by a plain `X.Y.Z` tag plus a GitHub release (`release.yml` builds the assets; it is never run without approval).
-- Adding the plugin to a MOS Hub repository is a separate publication step.
+- Adding the plugin to any other MOS Hub repository (for example the MOS known-repositories list) is a separate publication step.
 - Both need the maintainer's approval, per Standing delegation v1.
 
-Until the public repository exists, no remote is configured and nothing is pushed. Creating the GitHub repository is the maintainer's step.
+The maintainer approved public GitHub publication on 2026-12-05: `StarlightDaemon/mos-nodecontrol`, pushed with a repository-only deploy key, first public release 0.9.6. Creating the GitHub repository and its settings stay the maintainer's step.

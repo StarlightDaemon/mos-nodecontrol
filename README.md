@@ -2,9 +2,25 @@
 
 MOS NodeControl is a community MOS plugin for managing independent MOS servers on one LAN. Each node has a WebUI dashboard, a local agent and its own persistent identity. The Proxmox hosts running MOS guests require no integration.
 
-**The private acceptance kit targets MOS 0.6.3-stable on amd64.** It includes paired-node inventory, LXC, Docker and Compose lifecycle actions, task history, offline moves, maintenance mode and sequential evacuation. Live MOS acceptance, Hub installation and the public release are pending.
+> **Test build.** Not yet accepted on real MOS servers. Use it only on disposable test machines.
 
-Start with the [operator guide](docs/OPERATOR.md) for installation, login, pairing and moving workloads.
+Targets MOS 0.6.3-stable on amd64. It includes paired-node inventory, LXC, Docker and Compose lifecycle actions, task history, offline moves, maintenance mode and sequential evacuation.
+
+## Install
+
+In the MOS WebUI, on each server:
+
+1. **Settings → System Configuration → MOS Hub Settings:** turn on the MOS Hub, add `https://github.com/StarlightDaemon/mos-nodecontrol` as a repository, save, then **Refresh**.
+2. **MOS Hub → Plugins → MOS NodeControl → Install.**
+3. **Plugins → MOS NodeControl → Open → Choose storage** (an ext4 pool) **→ Use pool**, then **Connect MOS session**.
+
+Or paste one command into the MOS terminal (runs as root):
+
+```bash
+curl -fsSL https://github.com/StarlightDaemon/mos-nodecontrol/releases/latest/download/install.sh -o /tmp/nc-install.sh && bash /tmp/nc-install.sh
+```
+
+Then do step 3. Details and checks: [docs/INSTALL.md](docs/INSTALL.md). Pairing and moving workloads: [operator guide](docs/OPERATOR.md).
 
 ## Operating scope
 
@@ -19,6 +35,7 @@ Needs Git, make, Go 1.24 or newer, Node.js 20.19 or newer with npm, `dpkg-deb` a
 ```bash
 make test           # unit tests, shell tests, shellcheck, metadata and hygiene checks
 make package        # builds dist/mos-nodecontrol_<version>_amd64.deb and the other release files
+make installer      # writes dist/install.sh (the one-command installer)
 make test-package   # checks what package produced
 ```
 
@@ -41,7 +58,7 @@ page/         the MOS plugin page (Vue)
 functions     plugin hooks (bash), read by MOS from the repository root
 settings.json default plugin settings (non-secret only)
 packaging/    .deb build
-hub/          template for a separate MOS Hub repository
+maintainer.json, plugins/   this repository's own MOS Hub listing
 docs/         design, platform notes, testing, open loops
 tests/        shell tests
 ```

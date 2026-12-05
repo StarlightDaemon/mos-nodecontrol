@@ -1,12 +1,38 @@
 # Install MOS NodeControl
 
-The private 0.9.5 kit supports MOS 0.6.3-stable on amd64.
+For MOS 0.6.3-stable on amd64. Test build: use disposable test machines only.
 
-1. In Windows Downloads, right-click the kit, choose **Extract All**, and open the extracted folder.
-2. Double-click **Install.cmd**. Enter the target MOS hostname or IPv4 address. Windows OpenSSH verifies the host and uses your root SSH login. Installation preserves an existing node’s settings and data.
-3. When the installer opens MOS, sign in using HTTPS. Choose **Plugins → MOS NodeControl → Open**. A fresh node prompts you to select its ext4 pool. An existing node keeps its identity.
-4. Repeat on another MOS server. Follow the [operator guide](OPERATOR.md) to connect both MOS sessions, pair and inspect the workloads.
+Install on every server you want to manage, then pair them (see the [operator guide](OPERATOR.md)).
 
-For a published distribution, MOS Hub installs the architecture-specific Debian package and the matching tagged plugin files. Hub publication and acceptance are pending. The private installer works without a published Hub listing. The Windows machine needs OpenSSH Client and the guest must accept root SSH access.
+## Option 1: MOS Hub (recommended)
 
-The [0.0.2 lab installation reference](LAB-INSTALL-0.0.2.md) records the earlier side-load procedure.
+In the MOS WebUI of each server:
+
+1. **Settings → System Configuration → MOS Hub Settings.** Turn on the MOS Hub. Add the repository `https://github.com/StarlightDaemon/mos-nodecontrol`, save, then select **Refresh**.
+2. **MOS Hub → Plugins → MOS NodeControl → Install.** MOS downloads the newest release from GitHub and installs it.
+3. **Plugins → MOS NodeControl → Open.** Select **Choose storage**, pick a mounted ext4 pool, select **Use pool**, wait for **Healthy**, then select **Connect MOS session**.
+
+MOS shows updates for the plugin in its normal update check. Uninstall it from the MOS plugin list.
+
+## Option 2: one command in the MOS terminal
+
+Open the MOS WebUI terminal (it runs as root) and paste:
+
+```bash
+curl -fsSL https://github.com/StarlightDaemon/mos-nodecontrol/releases/latest/download/install.sh -o /tmp/nc-install.sh && bash /tmp/nc-install.sh
+```
+
+It ends with `MOS NodeControl <version> is running and staged for boot.` Then do step 3 above. The installer checks the MOS version, verifies its embedded package, keeps an existing node's identity, and restores the previous version if anything fails. It writes the same plugin record as a Hub install, so the MOS Hub should recognise it and offer later updates (not yet confirmed on a MOS server).
+
+## Verify
+
+- The plugin page shows **Healthy**, the version and a node ID.
+- In the MOS terminal, this prints `"status":"ok"`, the node ID and the version:
+
+  ```bash
+  /usr/bin/plugins/nodecontrol-ctl status
+  ```
+
+## Release assets
+
+Each [GitHub release](https://github.com/StarlightDaemon/mos-nodecontrol/releases) carries the `.deb` and `.md5` that MOS installs, `install.sh`, the side-load archive and `SHA256SUMS`.

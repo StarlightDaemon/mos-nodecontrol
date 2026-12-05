@@ -1,6 +1,11 @@
 # Changelog
 
-Versions are plain `X.Y.Z`. Nothing has been released yet.
+Versions are plain `X.Y.Z`.
+
+## 0.9.6 (first public test release)
+
+- Published on GitHub. Install it from the MOS Hub by adding this repository, which is also its own Hub repository, or with the one-command installer `install.sh` attached to each release.
+- No change to the plugin itself since 0.9.5. Still a test build: not yet accepted on real MOS servers.
 
 ## 0.9.5 (local development)
 

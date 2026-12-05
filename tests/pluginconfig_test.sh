@@ -28,10 +28,10 @@ check "installer reads displayName 'MOS NodeControl'" test "$cfg_display" = "MOS
 
 json_ok() { python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$1"; }
 check "settings.json is valid JSON" json_ok settings.json
-check "hub/maintainer.json is valid JSON" json_ok hub/maintainer.json
-check "hub/plugins/mos-nodecontrol.json is valid JSON" json_ok hub/plugins/mos-nodecontrol.json
+check "maintainer.json is valid JSON" json_ok maintainer.json
+check "plugins/mos-nodecontrol.json is valid JSON" json_ok plugins/mos-nodecontrol.json
 
-hub_field() { python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print(v if isinstance(v,str) else ",".join(v))' hub/plugins/mos-nodecontrol.json "$1"; }
+hub_field() { python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print(v if isinstance(v,str) else ",".join(v))' plugins/mos-nodecontrol.json "$1"; }
 cfg_repo=$(sed -n "s/^ *repository: '\([^']*\)'.*/\1/p" page/plugin.config.js | head -n 1)
 check "hub repository matches plugin.config.js repository" test "$(hub_field repository)" = "$cfg_repo"
 check "hub architecture lists amd64" grep -qw amd64 <<<"$(hub_field architecture)"

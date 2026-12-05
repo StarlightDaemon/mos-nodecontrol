@@ -28,7 +28,7 @@ export NC_TEST_TMP      ?= $(CURDIR)/.tmp
 SHELL_FILES := functions packaging/windows/install.sh.in packaging/build-release.sh packaging/deb/prerm $(wildcard tests/*.sh)
 
 .PHONY: help build build-agent build-page test test-go test-race test-shell test-artifact test-page lint lint-go lint-shell \
-        check-version hygiene package test-package clean
+        check-version hygiene package test-package installer clean
 
 help:
 	@sed -n 's/^#   //p' Makefile | head -4
@@ -99,6 +99,11 @@ hygiene:
 
 package: build
 	ARCH=$(ARCH) VERSION=$(VERSION) bash packaging/build-release.sh
+
+# One-command installer (dist/install.sh) with the release archive embedded. Run after package.
+installer:
+	python3 -I -B packaging/build-installer.py
+	bash -n dist/install.sh
 
 test-package:
 	ARCH=$(ARCH) VERSION=$(VERSION) bash tests/package_test.sh

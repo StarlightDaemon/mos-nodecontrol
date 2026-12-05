@@ -9,7 +9,7 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 | OL-007 | Does the agent run as root in 0.0.1? | Confirmed for the foundation on 2026-12-01. Privilege separation remains a release criterion. |
 | OL-008 | Which Git identity do the commits carry? | The maintainer approved the existing noreply identity for the foundation build on 2026-12-01. |
 | OL-009 | When to open a discussion with the MOS developers about NodeControl and the use of "MOS" in the name. | Described as unofficial throughout. |
-| OL-013 | How development builds reach the lab: side-loading (OL-001) or GitHub releases plus a Hub repository, which means creating and pushing the public repository first. | Side-loading tarball provided; untested. |
+| OL-013 | How development builds reach the lab. | Decided 2026-12-05: public GitHub releases, with this repository as its own MOS Hub repository, plus a one-command `install.sh` release asset. Confirm both routes on a MOS server. |
 | OL-014 | Whether NodeControl becomes a RAIDEN instance later or keeps the lighter records style. | Lighter style, as in the maintainer's other repositories. |
 | OL-015 | Adding NodeControl to the maintainer's workspace map. | Not touched (not this task's to do). |
 

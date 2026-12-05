@@ -2,7 +2,7 @@
 
 ## Install and sign in
 
-For the private Windows kit, extract the ZIP in Downloads and double-click **Install.cmd**. Enter the address of one MOS 0.6.3-stable amd64 server. Windows OpenSSH asks you to verify its host key on the first connection and prompts for your SSH login if needed. This private installer requires the node to accept administrator SSH access as root. It upgrades the local package, preserves existing settings and opens the HTTPS Plugins page. Repeat on the second server. Distribution through MOS Hub requires a published release and Hub listing.
+Install the plugin on each server from the MOS Hub or with the one-command installer ([INSTALL.md](INSTALL.md)). Then:
 
 1. Sign in to MOS in Firefox, open **Plugins → MOS NodeControl → Open**, and choose **Connect MOS session**. Use the node's trusted HTTPS address. On a fresh installation, choose **Choose storage**, select a mounted ext4 pool and select **Use pool**. This creates the node identity on that pool. After connecting the session choose the cluster address reachable from the other servers. Once a node has its cluster address, version 0.9.5 restores that address when the page reopens. Saving the first pool restarts the agent. Reconnect after the page reports Healthy.
 2. On the first node, enter the other server's HTTPS hostname or address and select **Add node**. Allow the new window. Sign in on the second server, open MOS NodeControl if MOS took you to its dashboard, and connect the MOS session there.

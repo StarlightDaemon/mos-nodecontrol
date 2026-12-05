@@ -54,6 +54,9 @@ jobs:
       - name: Check the package
         run: make test-package
 
+      - name: Build the one-command installer
+        run: make installer
+
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -63,5 +66,6 @@ jobs:
             "dist/mos-nodecontrol_${GITHUB_REF_NAME}_amd64.deb.md5" \
             "dist/mos-nodecontrol-${GITHUB_REF_NAME}-release.tar.gz" \
             dist/SHA256SUMS \
+            dist/install.sh \
             --title "mos-nodecontrol ${GITHUB_REF_NAME}" \
             --notes "MOS NodeControl ${GITHUB_REF_NAME}. See CHANGELOG.md."
