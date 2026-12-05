@@ -10,13 +10,13 @@ Manage several [MOS](https://github.com/mos-nas) servers from one dashboard, and
 
 On each server, in the MOS WebUI:
 
-1. **Settings → System Configuration → MOS Hub Settings**: turn on the Hub, add this repository, save, **Refresh**:
+1. Open **MOS Hub**, choose the **⋮** menu at the top right → **Repositories**, and add this repository:
 
    ```text
    https://github.com/StarlightDaemon/mos-nodecontrol
    ```
 
-2. **MOS Hub → Plugins → MOS NodeControl → Install.**
+2. Find **MOS NodeControl** in the MOS Hub and choose **Install**.
 3. **Plugins → MOS NodeControl → Open → Open over HTTPS** (accept the browser's certificate warning) **→ Choose storage → Use pool → Connect MOS session.**
 
 Done when the page shows **Healthy**, the version and a node ID.

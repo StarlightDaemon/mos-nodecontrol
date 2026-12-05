@@ -16,8 +16,8 @@ curl -fsSL https://raw.githubusercontent.com/StarlightDaemon/mos-nodecontrol/mai
 
 In the MOS WebUI of each server:
 
-1. **Settings → System Configuration → MOS Hub Settings.** Turn on the MOS Hub. Add the repository `https://github.com/StarlightDaemon/mos-nodecontrol`, save, then select **Refresh**.
-2. **MOS Hub → Plugins → MOS NodeControl → Install.** MOS downloads the newest release from GitHub and installs it.
+1. Open **MOS Hub**, choose the **⋮** menu at the top right → **Repositories**, and add `https://github.com/StarlightDaemon/mos-nodecontrol`.
+2. Find **MOS NodeControl** in the MOS Hub and choose **Install**. MOS downloads the newest release from GitHub and installs it.
 3. **Plugins → MOS NodeControl → Open.** If MOS is open over plain HTTP, the page shows only **Open over HTTPS**: select it and accept the browser's certificate warning (MOS uses its own certificate). Select **Choose storage**, pick a mounted ext4 pool, select **Use pool**, wait for **Healthy**, then select **Connect MOS session**.
 
 MOS shows updates for the plugin in its normal update check. Uninstall it from the MOS plugin list.
