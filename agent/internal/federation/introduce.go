@@ -1,0 +1,391 @@
+package federation
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/netip"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
+)
+
+// introduction is the body of POST /v1/peers/introduce. The caller is an
+// enrolled peer vouching for another member of its cluster. Declined tells
+// the receiver that the other server refused, so a link just made through
+// this caller is taken back.
+type introduction struct {
+	Peer      Peer   `json:"peer"`
+	PublicKey []byte `json:"public_key"`
+	Hostname  string `json:"hostname,omitempty"`
+	Declined  bool   `json:"declined,omitempty"`
+}
+
+func (o *Overview) peerClient(p Peer) (*http.Client, error) {
+	c, err := NewTLS(o.dir, p.Fingerprint)
+	if err != nil {
+		return nil, err
+	}
+	return &http.Client{Transport: &http.Transport{TLSClientConfig: c, DialContext: o.dial, DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
+}
+
+// hostname returns the best known display name for a peer.
+func (o *Overview) hostname(p Peer) string {
+	o.mu.Lock()
+	row, ok := o.cache[p.Fingerprint]
+	o.mu.Unlock()
+	if ok && row.Node != nil && cleanHostname(row.Node.Hostname) {
+		return row.Node.Hostname
+	}
+	if o.Discovery != nil {
+		if f, ok := o.Discovery.lookup(p.Fingerprint); ok {
+			return f.Hostname
+		}
+	}
+	if ap, err := netip.ParseAddrPort(p.Endpoint); err == nil {
+		return ap.Addr().String()
+	}
+	return p.NodeID
+}
+
+// reach makes one enrolled request to a peer and returns its key and host
+// name. It is also what tells that peer this server finished pairing.
+func (o *Overview) reach(ctx context.Context, p Peer) (ed25519.PublicKey, string, error) {
+	client, err := o.peerClient(p)
+	if err != nil {
+		return nil, "", err
+	}
+	one, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(one, http.MethodGet, "https://"+p.Endpoint+"/v1/node", nil)
+	if err != nil {
+		return nil, "", err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	var n Node
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&n) != nil || n.NodeID != p.NodeID {
+		return nil, "", errors.New("peer inventory unavailable")
+	}
+	_, key, _, err := peerKey(resp.TLS)
+	if err != nil {
+		return nil, "", err
+	}
+	now := time.Now().UTC()
+	o.mu.Lock()
+	o.cache[p.Fingerprint] = Observation{Peer: p, Node: &n, Reachable: true, LastSeen: &now}
+	o.mu.Unlock()
+	host := n.Hostname
+	if !cleanHostname(host) {
+		host = o.hostname(p)
+	}
+	return key, host, nil
+}
+
+// tell sends one introduction. It returns "accepted", "already", "noted" or
+// "refused", with the receiver's key; an error means it could not be reached.
+func (p *Pairing) tell(ctx context.Context, to Peer, body introduction) (string, ed25519.PublicKey, error) {
+	client, err := p.o.peerClient(to)
+	if err != nil {
+		return "", nil, err
+	}
+	raw, _ := json.Marshal(body)
+	one, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	status, reply, cs, err := exchange(one, client, http.MethodPost, "https://"+to.Endpoint+"/v1/peers/introduce", raw)
+	if err != nil {
+		return "", nil, err
+	}
+	_, key, _, err := peerKey(cs)
+	if err != nil {
+		return "", nil, err
+	}
+	var answer struct{ Result string }
+	switch {
+	case status == http.StatusConflict:
+		return "refused", key, nil
+	case status == http.StatusOK && json.Unmarshal(reply, &answer) == nil && answer.Result != "":
+		return answer.Result, key, nil
+	}
+	return "", nil, errors.New("introduction not delivered")
+}
+
+func (p *Pairing) pause(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(p.RetryInterval):
+		return true
+	}
+}
+
+// introduce links a newly paired server with this server's other peers, in
+// the background. Each link needs both ends to accept.
+func (p *Pairing) introduce(newcomer Peer) {
+	p.mu.Lock()
+	ctx := p.ctx
+	p.mu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
+	p.wg.Add(1)
+	go func() {
+		defer p.wg.Done()
+		var key ed25519.PublicKey
+		var host string
+		var err error
+		for attempt := 0; ; attempt++ {
+			if key, host, err = p.o.reach(ctx, newcomer); err == nil {
+				break
+			}
+			if attempt+1 >= p.Retries || !p.pause(ctx) {
+				return
+			}
+		}
+		peers, err := Peers(p.o.dir)
+		if err != nil {
+			return
+		}
+		var others []Peer
+		for _, other := range peers {
+			if other.Fingerprint != newcomer.Fingerprint {
+				others = append(others, other)
+			}
+		}
+		sort.Slice(others, func(i, j int) bool { return others[i].NodeID < others[j].NodeID })
+		about := introduction{Peer: Peer{NodeID: newcomer.NodeID, Fingerprint: newcomer.Fingerprint, Endpoint: newcomer.Endpoint}, PublicKey: key, Hostname: host}
+		for attempt := 0; len(others) > 0 && attempt < p.Retries; attempt++ {
+			if attempt > 0 && !p.pause(ctx) {
+				return
+			}
+			var again []Peer
+			for _, other := range others {
+				if !p.link(ctx, other, newcomer, about) {
+					again = append(again, other)
+				}
+			}
+			others = again
+		}
+		p.mu.Lock()
+		for _, other := range others {
+			p.event("introduction", "%s could not be reached to link it with %s. When both are running, pair them directly: choose Pair next to one on the other's page.", p.o.hostname(other), host)
+		}
+		p.mu.Unlock()
+	}()
+}
+
+// link introduces newcomer and member to each other. It reports false when a
+// server could not be reached and the link should be tried again.
+func (p *Pairing) link(ctx context.Context, member, newcomer Peer, aboutNew introduction) bool {
+	memberHost := p.o.hostname(member)
+	result, memberKey, err := p.tell(ctx, member, aboutNew)
+	if err != nil {
+		return false
+	}
+	aboutMember := introduction{Peer: Peer{NodeID: member.NodeID, Fingerprint: member.Fingerprint, Endpoint: member.Endpoint}, PublicKey: memberKey, Hostname: memberHost}
+	note := func(refuser string) {
+		p.mu.Lock()
+		p.event("introduction", "%s did not accept an automatic link, so %s and %s are not linked. To link them, pair them directly.", refuser, memberHost, aboutNew.Hostname)
+		p.mu.Unlock()
+	}
+	if result == "refused" {
+		aboutMember.Declined = true
+		_, _, _ = p.tell(ctx, newcomer, aboutMember)
+		note(memberHost)
+		return true
+	}
+	result, _, err = p.tell(ctx, newcomer, aboutMember)
+	if err != nil {
+		return false
+	}
+	if result == "refused" {
+		aboutNew.Declined = true
+		_, _, _ = p.tell(ctx, member, aboutNew)
+		note(aboutNew.Hostname)
+		return true
+	}
+	p.Log("introduced peers", "member", member.NodeID, "newcomer", newcomer.NodeID)
+	return true
+}
+
+func (p *Pairing) handleIntroduce(w http.ResponseWriter, r *http.Request) {
+	caller, _ := r.Context().Value(callerKey{}).(Peer)
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPairBody))
+	var in introduction
+	if err != nil || caller.Fingerprint == "" || json.Unmarshal(raw, &in) != nil {
+		pairFail(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	self, err := identity.Existing(p.o.dir)
+	if err != nil {
+		pairFail(w, http.StatusServiceUnavailable, "not-ready")
+		return
+	}
+	pin := sha256.Sum256(in.PublicKey)
+	endpoint, parseErr := netip.ParseAddrPort(in.Peer.Endpoint)
+	if len(in.PublicKey) != ed25519.PublicKeySize || hex.EncodeToString(pin[:]) != in.Peer.Fingerprint || !nodePattern.MatchString(in.Peer.NodeID) ||
+		in.Peer.Fingerprint == self.Fingerprint || in.Peer.NodeID == self.NodeID || in.Peer.Fingerprint == caller.Fingerprint ||
+		parseErr != nil || LANEndpoint(in.Peer.Endpoint) != nil {
+		pairFail(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	host := in.Hostname
+	if !cleanHostname(host) {
+		host = endpoint.Addr().String()
+	}
+	via := p.o.hostname(caller)
+	if in.Declined {
+		removed := false
+		err := edit(p.o.dir, func(reg registry) error {
+			if old, ok := reg.Peers[in.Peer.Fingerprint]; ok && old.IntroducedBy == caller.Fingerprint && old.NodeID == in.Peer.NodeID {
+				delete(reg.Peers, in.Peer.Fingerprint)
+				removed = true
+			}
+			return nil
+		})
+		if err != nil {
+			pairFail(w, http.StatusServiceUnavailable, "not-ready")
+			return
+		}
+		p.mu.Lock()
+		p.event("introduction", "%s is in this cluster but did not accept an automatic link, so it is not linked with this server. To link them, choose Pair next to %s.", host, host)
+		p.mu.Unlock()
+		if removed && p.Reload != nil {
+			p.Reload()
+		}
+		pairReply(w, map[string]string{"result": "noted"})
+		return
+	}
+	if !p.AcceptIntroductions {
+		p.mu.Lock()
+		p.event("introduction", "%s offered to link this server with %s. Automatic links are turned off here (acceptIntroductions), so they are not linked. To link them, choose Pair next to %s.", via, host, host)
+		p.mu.Unlock()
+		pairFail(w, http.StatusConflict, "introductions-off")
+		return
+	}
+	local, err := netip.ParseAddrPort(p.o.Address())
+	if err != nil {
+		pairFail(w, http.StatusServiceUnavailable, "not-ready")
+		return
+	}
+	if _, prefix, err := p.o.Net.Subnet(local.Addr()); err != nil || !prefix.Contains(endpoint.Addr()) {
+		pairFail(w, http.StatusConflict, "rejected")
+		return
+	}
+	result := "accepted"
+	err = edit(p.o.dir, func(reg registry) error {
+		if old, ok := reg.Peers[in.Peer.Fingerprint]; ok && old.NodeID == in.Peer.NodeID {
+			result = "already"
+			return nil
+		}
+		return reg.add(Peer{NodeID: in.Peer.NodeID, Fingerprint: in.Peer.Fingerprint, Endpoint: in.Peer.Endpoint,
+			IntroducedBy: caller.Fingerprint, Added: p.Now().Unix()})
+	})
+	if err != nil {
+		pairFail(w, http.StatusConflict, "rejected")
+		return
+	}
+	if result == "accepted" {
+		p.mu.Lock()
+		p.event("introduction", "Linked with %s automatically. It was added via %s.", host, via)
+		p.mu.Unlock()
+		p.Log("peer added by introduction", "node_id", in.Peer.NodeID, "fingerprint", in.Peer.Fingerprint, "introduced_by", caller.Fingerprint)
+		if p.Reload != nil {
+			p.Reload()
+		}
+	}
+	pairReply(w, map[string]string{"result": result})
+}
+
+// ServerView is one row of "Servers on this network".
+type ServerView struct {
+	Found
+	// State is paired, not_paired, waiting, requested, key_changed, clock or incompatible.
+	State     string `json:"state"`
+	Code      string `json:"code,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
+}
+
+// State is everything the page needs for discovery and pairing. It holds
+// public LAN data only.
+type State struct {
+	ClusterAddress      string          `json:"cluster_address"`
+	Choices             []string        `json:"choices"`
+	Discovery           DiscoveryStatus `json:"discovery"`
+	Scan                ScanStatus      `json:"scan"`
+	Servers             []ServerView    `json:"servers"`
+	Requests            []RequestView   `json:"requests"`
+	Outgoing            []OutgoingView  `json:"outgoing"`
+	Events              []Event         `json:"events"`
+	AcceptIntroductions bool            `json:"accept_introductions"`
+}
+
+func major(v string) string { m, _, _ := strings.Cut(v, "."); return m }
+
+// State assembles the discovery and pairing view.
+func (o *Overview) State(pluginVersion string) State {
+	s := State{ClusterAddress: o.Address(), Choices: []string{}, Servers: []ServerView{}, Requests: []RequestView{}, Outgoing: []OutgoingView{}, Events: []Event{}}
+	if s.ClusterAddress == "" {
+		if choices, err := o.Net.Endpoints(); err == nil {
+			s.Choices = choices
+		}
+	}
+	if o.Pair != nil {
+		s.Requests, s.Outgoing, s.Events = o.Pair.View()
+		s.AcceptIntroductions = o.Pair.AcceptIntroductions
+	}
+	if o.Discovery == nil {
+		s.Discovery.State = "off"
+		return s
+	}
+	s.Discovery, s.Scan = o.Discovery.Status(), o.Discovery.ScanStatus()
+	peers, _ := Peers(o.dir)
+	enrolledIDs := map[string]string{}
+	for pin, p := range peers {
+		enrolledIDs[p.NodeID] = pin
+	}
+	found := o.Discovery.List()
+	keys := map[string]int{}
+	for _, f := range found {
+		keys[f.NodeID]++
+	}
+	for _, f := range found {
+		row := ServerView{Found: f, State: "not_paired"}
+		_, enrolled := peers[f.Fingerprint]
+		switch pin, known := enrolledIDs[f.NodeID]; {
+		case enrolled:
+			row.State = "paired"
+		case keys[f.NodeID] > 1 || (known && pin != f.Fingerprint):
+			row.State = "key_changed"
+		case f.ClockDiffers:
+			row.State = "clock"
+		case major(f.PluginVersion) != major(pluginVersion):
+			row.State = "incompatible"
+		}
+		if row.State == "not_paired" {
+			for _, out := range s.Outgoing {
+				if out.Fingerprint == f.Fingerprint {
+					row.State, row.Code, row.RequestID = "waiting", out.Code, out.ID
+				}
+			}
+			for _, in := range s.Requests {
+				if in.Fingerprint == f.Fingerprint && in.State == "pending" {
+					row.State, row.Code, row.RequestID = "requested", in.Code, in.ID
+				}
+			}
+		}
+		s.Servers = append(s.Servers, row)
+	}
+	return s
+}

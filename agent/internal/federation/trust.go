@@ -40,6 +40,41 @@ type Peer struct {
 	NodeID      string `json:"node_id"`
 	Fingerprint string `json:"fingerprint"`
 	Endpoint    string `json:"endpoint"`
+	// IntroducedBy is the fingerprint of the cluster member that vouched for
+	// this peer, empty when an administrator paired it here. Added is when it
+	// was enrolled (Unix seconds). Both arrived with registry version 2.
+	IntroducedBy string `json:"introduced_by,omitempty"`
+	Added        int64  `json:"added,omitempty"`
+}
+
+// same compares the identity of two registry entries, ignoring how and when
+// they were added.
+func (p Peer) same(q Peer) bool {
+	return p.NodeID == q.NodeID && p.Fingerprint == q.Fingerprint && p.Endpoint == q.Endpoint
+}
+
+const maxPeers = 32
+const registryVersion = 2
+
+var errEnrolled = errors.New("peer already enrolled; revoke before replacing")
+var errPeerLimit = errors.New("peer limit reached")
+
+// enrollPeer adds one verified peer to the registry.
+func enrollPeer(dir string, peer Peer) error {
+	return edit(dir, func(r registry) error { return r.add(peer) })
+}
+
+func (r registry) add(peer Peer) error {
+	if len(r.Peers) >= maxPeers {
+		return errPeerLimit
+	}
+	for _, old := range r.Peers {
+		if old.Fingerprint == peer.Fingerprint || old.NodeID == peer.NodeID {
+			return errEnrolled
+		}
+	}
+	r.Peers[peer.Fingerprint] = peer
+	return nil
 }
 
 type invitation struct {
@@ -71,7 +106,7 @@ func Invite(dir, endpoint, recipient string, now time.Time) (string, error) {
 	if _, err := rand.Read(n); err != nil {
 		return "", err
 	}
-	inv := invitation{protocol, Peer{id.NodeID, id.Fingerprint, endpoint}, id.PublicKey, recipient, now.Unix(), n}
+	inv := invitation{protocol, Peer{NodeID: id.NodeID, Fingerprint: id.Fingerprint, Endpoint: endpoint}, id.PublicKey, recipient, now.Unix(), n}
 	body, err := json.Marshal(inv)
 	if err != nil {
 		return "", err
@@ -88,7 +123,7 @@ type registry struct {
 }
 
 func read(dir string) (registry, error) {
-	r := registry{1, map[string]Peer{}, map[string]int64{}}
+	r := registry{registryVersion, map[string]Peer{}, map[string]int64{}}
 	b, err := os.ReadFile(filepath.Join(dir, "peers.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return r, nil
@@ -100,7 +135,7 @@ func read(dir string) (registry, error) {
 	if err := json.Unmarshal(b, &saved); err != nil {
 		return registry{}, err
 	}
-	if saved.Version != 1 || saved.Peers == nil || saved.Consumed == nil {
+	if (saved.Version != 1 && saved.Version != registryVersion) || saved.Peers == nil || saved.Consumed == nil {
 		return registry{}, errors.New("invalid peer registry")
 	}
 	ids := map[string]bool{}
@@ -134,12 +169,14 @@ func edit(dir string, fn func(registry) error) error {
 	if err := fn(r); err != nil {
 		return err
 	}
+	saved := r
+	saved.Version = registryVersion // a version 1 file is upgraded on its first change
 	tmp, err := os.CreateTemp(dir, ".peers-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	err = json.NewEncoder(tmp).Encode(r)
+	err = json.NewEncoder(tmp).Encode(saved)
 	if err == nil {
 		err = tmp.Sync()
 	}
@@ -208,22 +245,17 @@ func accept(dir, expected, packet string, now time.Time, matching bool) error {
 				delete(r.Consumed, hash)
 			}
 		}
-		if matching && r.Peers[pin] == inv.Peer {
+		if matching && r.Peers[pin].same(inv.Peer) {
 			r.Consumed[token] = expiry.Unix()
 			return nil
 		}
 		if _, used := r.Consumed[token]; used {
 			return errors.New("invitation already used")
 		}
-		if len(r.Peers) >= 32 {
-			return errors.New("peer limit reached")
+		peer := Peer{NodeID: inv.Peer.NodeID, Fingerprint: pin, Endpoint: inv.Peer.Endpoint, Added: now.Unix()}
+		if err := r.add(peer); err != nil {
+			return err
 		}
-		for _, peer := range r.Peers {
-			if peer.Fingerprint == pin || peer.NodeID == inv.Peer.NodeID {
-				return errors.New("peer already enrolled; revoke before replacing")
-			}
-		}
-		r.Peers[pin] = inv.Peer
 		r.Consumed[token] = expiry.Unix()
 		return nil
 	})

@@ -5,6 +5,8 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"io"
+	"log"
 	"net"
 	"net/http"
 	"sort"
@@ -39,15 +41,24 @@ type Observation struct {
 type Overview struct {
 	Control   func(string, http.ResponseWriter, *http.Request)
 	Inventory *inventory.Adapter
-	dial      func(context.Context, string, string) (net.Conn, error) // nil uses the configured LAN endpoints
-	dir       string
-	report    func() health.Report
-	mu        sync.Mutex
-	cache     map[string]Observation
+	// Pair and Discovery are optional: without them the listener serves
+	// enrolled peers only.
+	Pair      *Pairing
+	Discovery *Discovery
+	// Net reads the host's interfaces; Address returns the cluster address.
+	Net     Network
+	Address func() string
+	dial    func(context.Context, string, string) (net.Conn, error) // nil uses the configured LAN endpoints
+	dir     string
+	report  func() health.Report
+	mu      sync.Mutex
+	cache   map[string]Observation
 }
 
 func NewOverview(dir string, report func() health.Report) *Overview {
-	return &Overview{Inventory: inventory.New(""), dir: dir, report: report, cache: map[string]Observation{}}
+	o := &Overview{Inventory: inventory.New(""), Net: System, dir: dir, report: report, cache: map[string]Observation{}}
+	o.Address = func() string { return ListenAddress(dir, "") }
+	return o
 }
 func (o *Overview) local(ctx context.Context) (Node, bool) {
 	r := o.report()
@@ -57,17 +68,14 @@ func (o *Overview) local(ctx context.Context) (Node, bool) {
 	return Node{r.Hostname, o.Inventory.Read(ctx), *r.NodeID, r.Status, r.PluginVersion, r.MOSVersion, r.ObservedAt, r.Resources, r.Pool.Name, r.Pool.Space}, true
 }
 
+type callerKey struct{}
+
+// PeerHandler serves the LAN listener. Only /v1/pair/ accepts a caller that
+// is not enrolled; every other path answers 403 unless the client certificate
+// belongs to an enrolled peer with the registered node ID.
 func (o *Overview) PeerHandler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/node", func(w http.ResponseWriter, r *http.Request) {
-		if r.TLS == nil {
-			http.Error(w, "mutual TLS required", http.StatusForbidden)
-			return
-		}
-		if _, err := authenticate(o.dir, "", r.TLS.PeerCertificates, time.Now()); err != nil {
-			http.Error(w, "peer authorization failed", http.StatusForbidden)
-			return
-		}
+	enrolled := http.NewServeMux()
+	enrolled.HandleFunc("GET /v1/node", func(w http.ResponseWriter, r *http.Request) {
 		n, ready := o.local(r.Context())
 		if !ready {
 			http.Error(w, "identity unavailable", http.StatusServiceUnavailable)
@@ -77,20 +85,33 @@ func (o *Overview) PeerHandler() http.Handler {
 		_ = json.NewEncoder(w).Encode(n)
 	})
 	if o.Control != nil {
-		mux.HandleFunc("/v1/control/", func(w http.ResponseWriter, r *http.Request) {
-			if r.TLS == nil {
-				http.Error(w, "peer authentication required", 403)
-				return
-			}
-			p, err := authenticate(o.dir, "", r.TLS.PeerCertificates, time.Now())
-			if err != nil {
-				http.Error(w, "peer revoked", 403)
-				return
-			}
-			o.Control(p.NodeID, w, r)
+		enrolled.HandleFunc("/v1/control/", func(w http.ResponseWriter, r *http.Request) {
+			o.Control(r.Context().Value(callerKey{}).(Peer).NodeID, w, r)
 		})
 	}
-	return mux
+	if o.Pair != nil {
+		enrolled.HandleFunc("POST /v1/peers/introduce", o.Pair.handleIntroduce)
+	}
+	root := http.NewServeMux()
+	root.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil {
+			http.Error(w, "mutual TLS required", http.StatusForbidden)
+			return
+		}
+		p, err := authenticate(o.dir, "", r.TLS.PeerCertificates, time.Now())
+		if err != nil {
+			http.Error(w, "peer authorization failed", http.StatusForbidden)
+			return
+		}
+		if o.Pair != nil {
+			o.Pair.seen(p)
+		}
+		enrolled.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, p)))
+	})
+	if o.Pair != nil {
+		o.Pair.routes(root)
+	}
+	return root
 }
 
 func (o *Overview) fetch(ctx context.Context, p Peer) (*Node, error) {
@@ -167,14 +188,10 @@ func (o *Overview) Observe(parent context.Context) ([]Observation, error) {
 	return rows, nil
 }
 
-// ServePeers is called only when a LAN address was explicitly configured.
-// The agent keeps local health available when no peers have been approved.
+// ServePeers runs the LAN listener on the chosen cluster address. It runs
+// with no peers too, because the pairing routes are how the first peer arrives.
 func (o *Overview) ServePeers(ctx context.Context, address string) error {
 	if err := LANEndpoint(address); err != nil {
-		return err
-	}
-	peers, err := Peers(o.dir)
-	if err != nil || len(peers) == 0 {
 		return err
 	}
 	c, err := NewTLS(o.dir, "")
@@ -188,7 +205,9 @@ func (o *Overview) ServePeers(ctx context.Context, address string) error {
 	return serve(ctx, ln, c, o.PeerHandler())
 }
 func serve(ctx context.Context, ln net.Listener, c *tls.Config, handler http.Handler) error {
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 4 * time.Hour, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 4 * time.Hour, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192,
+		// Any host on the LAN can start a handshake; failed ones are not worth a log line each.
+		ErrorLog: log.New(io.Discard, "", 0)}
 	stop := context.AfterFunc(ctx, func() { _ = srv.Close() })
 	defer stop()
 	err := srv.Serve(tls.NewListener(ln, c))

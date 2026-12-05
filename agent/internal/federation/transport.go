@@ -17,9 +17,22 @@ import (
 )
 
 // NewTLS creates a mutually authenticated transport. A nonempty expectedPin
-// selects a client connection to exactly one node. Session tickets are disabled
-// so every connection checks the current registry.
+// selects a client connection to exactly one enrolled node. With an empty pin
+// it is the server side: the handshake accepts any well-formed self-signed
+// Ed25519 client certificate, and each route decides whether the caller must
+// be enrolled (see Overview.PeerHandler). Session tickets are disabled so
+// every connection checks the current registry.
 func NewTLS(dir, expectedPin string) (*tls.Config, error) {
+	return newTLS(dir, expectedPin, expectedPin == "", true)
+}
+
+// NewPairTLS is the client side for the pairing routes, where the server is
+// not enrolled yet. A nonempty expectedPin still pins the server's key.
+func NewPairTLS(dir, expectedPin string) (*tls.Config, error) {
+	return newTLS(dir, expectedPin, false, false)
+}
+
+func newTLS(dir, expectedPin string, server, enrolled bool) (*tls.Config, error) {
 	id, key, err := identity.Signer(dir)
 	if err != nil {
 		return nil, err
@@ -49,32 +62,50 @@ func NewTLS(dir, expectedPin string) (*tls.Config, error) {
 		GetCertificate:       func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return getCert() },
 		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return getCert() },
 		VerifyConnection: func(cs tls.ConnectionState) error {
+			if server || !enrolled {
+				pin, _, _, err := certificatePin(cs.PeerCertificates, time.Now())
+				if err == nil && expectedPin != "" && pin != expectedPin {
+					err = errors.New("unexpected peer key")
+				}
+				return err
+			}
 			_, err := authenticate(dir, expectedPin, cs.PeerCertificates, time.Now())
 			return err
 		},
 	}
-	if expectedPin == "" {
+	if expectedPin != "" && !pinPattern.MatchString(expectedPin) {
+		return nil, errors.New("invalid expected peer pin")
+	}
+	if server {
 		c.ClientAuth = tls.RequireAnyClientCert
 	} else {
-		if !pinPattern.MatchString(expectedPin) {
-			return nil, errors.New("invalid expected peer pin")
-		}
-		// VerifyConnection authenticates the exact enrolled key and node ID.
+		// VerifyConnection authenticates the exact key (and, for enrolled
+		// traffic, the registered node ID).
 		c.InsecureSkipVerify = true
 	}
 	return c, nil
 }
 
-func authenticate(dir, expected string, chain []*x509.Certificate, now time.Time) (Peer, error) {
+// certificatePin checks the shape of a peer certificate and returns the
+// fingerprint of its key, the key and its common name. It says nothing about
+// enrollment.
+func certificatePin(chain []*x509.Certificate, now time.Time) (string, ed25519.PublicKey, string, error) {
 	if len(chain) != 1 {
-		return Peer{}, errors.New("expected one peer certificate")
+		return "", nil, "", errors.New("expected one peer certificate")
 	}
 	c := chain[0]
 	key, ok := c.PublicKey.(ed25519.PublicKey)
 	if !ok || now.Before(c.NotBefore) || !now.Before(c.NotAfter) || c.CheckSignature(c.SignatureAlgorithm, c.RawTBSCertificate, c.Signature) != nil {
-		return Peer{}, errors.New("invalid peer certificate")
+		return "", nil, "", errors.New("invalid peer certificate")
 	}
-	pin := fmt.Sprintf("%x", sha256.Sum256(key))
+	return fmt.Sprintf("%x", sha256.Sum256(key)), key, c.Subject.CommonName, nil
+}
+
+func authenticate(dir, expected string, chain []*x509.Certificate, now time.Time) (Peer, error) {
+	pin, _, name, err := certificatePin(chain, now)
+	if err != nil {
+		return Peer{}, err
+	}
 	if expected != "" && expected != pin {
 		return Peer{}, errors.New("unexpected peer key")
 	}
@@ -83,7 +114,7 @@ func authenticate(dir, expected string, chain []*x509.Certificate, now time.Time
 		return Peer{}, err
 	}
 	p, ok := peers[pin]
-	if !ok || c.Subject.CommonName != p.NodeID {
+	if !ok || name != p.NodeID {
 		return Peer{}, errors.New("unknown or revoked peer")
 	}
 	return p, nil

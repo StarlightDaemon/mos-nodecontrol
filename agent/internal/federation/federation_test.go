@@ -194,7 +194,7 @@ func TestThreeNodeDiscoveryAndRevocation(t *testing.T) {
 	// Direct A's request for C to B's socket. The pinned client must reject
 	// the unexpected server even though both keys were enrolled at A.
 	paths[nodes[2].endpoint] = b.sock
-	if _, err := a.view.fetch(context.Background(), Peer{nodes[2].id.NodeID, nodes[2].id.Fingerprint, nodes[2].endpoint}); err == nil {
+	if _, err := a.view.fetch(context.Background(), Peer{NodeID: nodes[2].id.NodeID, Fingerprint: nodes[2].id.Fingerprint, Endpoint: nodes[2].endpoint}); err == nil {
 		t.Fatal("wrong server accepted")
 	}
 }

@@ -1,0 +1,994 @@
+package federation
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"crypto/tls"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
+	"github.com/google/uuid"
+)
+
+// See docs/PAIRING.md for the protocol and the reason for each check.
+const (
+	pairProtocol  = "mos-nodecontrol/pair/1"
+	pairLifetime  = 10 * time.Minute
+	revealWindow  = 30 * time.Second
+	maxPairBody   = 8 << 10
+	maxInbound    = 8
+	maxOutbound   = 8
+	maxEvents     = 16
+	requestsPerIP = 5
+)
+
+type pairMessage struct {
+	Proto      string `json:"proto"`
+	Type       string `json:"type"`
+	ID         string `json:"id,omitempty"`
+	From       *Peer  `json:"from,omitempty"`
+	Peer       *Peer  `json:"peer,omitempty"`
+	Hostname   string `json:"hostname,omitempty"`
+	PublicKey  []byte `json:"public_key,omitempty"`
+	To         string `json:"to"`
+	Commitment []byte `json:"commitment,omitempty"`
+	NonceA     []byte `json:"nonce_a,omitempty"`
+	NonceB     []byte `json:"nonce_b,omitempty"`
+	Issued     int64  `json:"issued"`
+}
+
+// openSigned verifies an envelope with a key the caller already trusts.
+func openSigned(raw []byte, key ed25519.PublicKey, v any) error {
+	var env signed
+	if json.Unmarshal(raw, &env) != nil || len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, env.Body, env.Signature) ||
+		json.Unmarshal(env.Body, v) != nil {
+		return errors.New("invalid signed message")
+	}
+	return nil
+}
+
+func commitment(nonce []byte) []byte {
+	h := sha256.New()
+	h.Write([]byte("mos-nodecontrol/pair-commit/1"))
+	h.Write(nonce)
+	return h.Sum(nil)
+}
+
+// PairCode is the short code both administrators compare. pinA belongs to
+// the server that asked, pinB to the one that approves.
+func PairCode(pinA, pinB string, nonceA, nonceB []byte) string {
+	h := sha256.New()
+	h.Write([]byte("mos-nodecontrol/pair-code/1"))
+	h.Write([]byte(pinA))
+	h.Write([]byte(pinB))
+	h.Write(nonceA)
+	h.Write(nonceB)
+	n := binary.BigEndian.Uint64(h.Sum(nil)[:8]) % 1000000
+	return fmt.Sprintf("%03d %03d", n/1000, n%1000)
+}
+
+// inbound is a request another server made to this one.
+type inbound struct {
+	ID         string `json:"id"`
+	From       Peer   `json:"from"`
+	Hostname   string `json:"hostname"`
+	Commitment []byte `json:"commitment"`
+	NonceA     []byte `json:"nonce_a,omitempty"`
+	NonceB     []byte `json:"nonce_b"`
+	Created    int64  `json:"created"`
+	Expires    int64  `json:"expires"`
+	State      string `json:"state"` // new (code not fixed yet) | pending | approved
+}
+
+// outbound is a request this server made to another one.
+type outbound struct {
+	ID          string `json:"id"`
+	Fingerprint string `json:"fingerprint"`
+	Endpoint    string `json:"endpoint"`
+	Hostname    string `json:"hostname"`
+	NonceA      []byte `json:"nonce_a"`
+	NonceB      []byte `json:"nonce_b"`
+	Expires     int64  `json:"expires"`
+	unreachable bool
+}
+
+type pairFile struct {
+	Version  int         `json:"version"`
+	Inbound  []*inbound  `json:"inbound"`
+	Outbound []*outbound `json:"outbound"`
+}
+
+// RequestView is a request waiting for this server's administrator.
+type RequestView struct {
+	ID          string `json:"id"`
+	Hostname    string `json:"hostname"`
+	Endpoint    string `json:"endpoint"`
+	Fingerprint string `json:"fingerprint"`
+	Code        string `json:"code"`
+	State       string `json:"state"` // pending | approved | one-sided
+	SecondsLeft int64  `json:"seconds_left"`
+}
+
+// OutgoingView is a request this server is waiting on.
+type OutgoingView struct {
+	ID          string `json:"id"`
+	Hostname    string `json:"hostname"`
+	Endpoint    string `json:"endpoint"`
+	Fingerprint string `json:"fingerprint"`
+	Code        string `json:"code"`
+	State       string `json:"state"` // waiting | unreachable
+	SecondsLeft int64  `json:"seconds_left"`
+}
+
+// Event is a recent outcome the page shows. Message says what to do next.
+type Event struct {
+	Time    string `json:"time"`
+	Kind    string `json:"kind"`
+	Message string `json:"message"`
+}
+
+// Pairing runs both sides of the pairing protocol and cluster introductions.
+type Pairing struct {
+	// AcceptIntroductions lets enrolled peers add other cluster members here.
+	AcceptIntroductions bool
+	// Notify sends a best-effort MOS notification. Reload tells the agent the
+	// registry changed. Both may be nil.
+	Notify func(title, message string)
+	Reload func()
+	Log    func(msg string, args ...any)
+	Now    func() time.Time
+	// PollInterval paces status polls; RetryInterval and Retries pace
+	// introductions to servers that are unreachable.
+	PollInterval  time.Duration
+	RetryInterval time.Duration
+	Retries       int
+
+	o *Overview
+
+	mu      sync.Mutex
+	loaded  bool
+	in      []*inbound
+	out     []*outbound
+	closed  map[string]string // request ID to its outcome, for the requester's next poll
+	order   []string
+	events  []Event
+	rate    map[netip.Addr][]time.Time
+	used    map[string]int64 // commitments already seen, until they expire
+	ctx     context.Context
+	wg      sync.WaitGroup
+	polling bool
+}
+
+func NewPairing(o *Overview) *Pairing {
+	return &Pairing{AcceptIntroductions: true, Log: func(string, ...any) {}, Now: time.Now, PollInterval: 2 * time.Second,
+		RetryInterval: 30 * time.Second, Retries: 20, o: o, closed: map[string]string{}, rate: map[netip.Addr][]time.Time{},
+		used: map[string]int64{}, ctx: context.Background()}
+}
+
+// Start resumes requests saved before a restart. Background work stops when
+// ctx ends; Wait returns once it has.
+func (p *Pairing) Start(ctx context.Context) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.ctx = ctx
+	p.load()
+	p.kick()
+}
+
+func (p *Pairing) Wait() { p.wg.Wait() }
+
+func (p *Pairing) path() string { return filepath.Join(p.o.dir, "pairing.json") }
+
+// load reads saved requests once. The caller holds p.mu.
+func (p *Pairing) load() {
+	if p.loaded {
+		return
+	}
+	p.loaded = true
+	raw, err := os.ReadFile(p.path())
+	if err != nil {
+		return
+	}
+	var f pairFile
+	if json.Unmarshal(raw, &f) != nil || f.Version != 1 || len(f.Inbound) > maxInbound+maxPeers || len(f.Outbound) > maxOutbound {
+		p.Log("ignoring unreadable saved pairing requests")
+		return
+	}
+	for _, r := range f.Inbound {
+		if r != nil && id4(r.ID) && pinPattern.MatchString(r.From.Fingerprint) && (r.State == "pending" || r.State == "approved") {
+			p.in = append(p.in, r)
+		}
+	}
+	for _, r := range f.Outbound {
+		if r != nil && id4(r.ID) && pinPattern.MatchString(r.Fingerprint) && LANEndpoint(r.Endpoint) == nil {
+			p.out = append(p.out, r)
+		}
+	}
+}
+
+func id4(s string) bool {
+	u, err := uuid.Parse(s)
+	return err == nil && u.Version() == 4 && u.String() == s
+}
+
+// save writes the waiting requests. The caller holds p.mu.
+func (p *Pairing) save() {
+	f := pairFile{Version: 1, Inbound: []*inbound{}, Outbound: p.out}
+	for _, r := range p.in {
+		if r.State != "new" {
+			f.Inbound = append(f.Inbound, r)
+		}
+	}
+	if f.Outbound == nil {
+		f.Outbound = []*outbound{}
+	}
+	tmp, err := os.CreateTemp(p.o.dir, ".pairing-*")
+	if err == nil {
+		defer os.Remove(tmp.Name())
+		if err = json.NewEncoder(tmp).Encode(f); err == nil {
+			err = tmp.Sync()
+		}
+		if e := tmp.Close(); err == nil {
+			err = e
+		}
+		if err == nil {
+			err = os.Rename(tmp.Name(), p.path())
+		}
+	}
+	if err != nil {
+		p.Log("cannot save pairing requests", "err", err)
+	}
+}
+
+// event records an outcome for the page. The caller holds p.mu.
+func (p *Pairing) event(kind, format string, args ...any) {
+	p.events = append(p.events, Event{p.Now().UTC().Format(time.RFC3339), kind, fmt.Sprintf(format, args...)})
+	if len(p.events) > maxEvents {
+		p.events = p.events[len(p.events)-maxEvents:]
+	}
+}
+
+// close remembers how a request ended so its requester learns it. The caller holds p.mu.
+func (p *Pairing) close(id, outcome string) {
+	p.closed[id] = outcome
+	p.order = append(p.order, id)
+	if len(p.order) > 4*maxInbound {
+		delete(p.closed, p.order[0])
+		p.order = p.order[1:]
+	}
+}
+
+// expire drops requests that ran out of time. The caller holds p.mu.
+func (p *Pairing) expire() {
+	now := p.Now()
+	changed := false
+	keep := p.in[:0]
+	for _, r := range p.in {
+		switch {
+		case r.State == "new" && now.Sub(time.Unix(r.Created, 0)) >= revealWindow:
+			changed = true
+		case r.State == "pending" && now.Unix() >= r.Expires:
+			p.close(r.ID, "expired")
+			p.event("expired", "The pairing request from %s expired. To pair, choose Pair on either server again.", r.Hostname)
+			changed = true
+		default:
+			keep = append(keep, r)
+		}
+	}
+	p.in = keep
+	for hash, until := range p.used {
+		if now.Unix() >= until {
+			delete(p.used, hash)
+		}
+	}
+	if changed {
+		p.save()
+	}
+}
+
+func pairFail(w http.ResponseWriter, status int, code string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
+}
+
+func pairReply(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (p *Pairing) routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/pair/hello", func(w http.ResponseWriter, r *http.Request) {
+		packet, err := p.o.Announcement(p.Now())
+		if _, _, _, e := peerKey(r.TLS); e != nil || err != nil {
+			pairFail(w, http.StatusServiceUnavailable, "not-ready")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(packet)
+	})
+	mux.HandleFunc("POST /v1/pair/request", p.handleRequest)
+	mux.HandleFunc("POST /v1/pair/reveal/{id}", p.handleReveal)
+	mux.HandleFunc("GET /v1/pair/status/{id}", p.handleStatus)
+	mux.HandleFunc("POST /v1/pair/cancel/{id}", p.handleCancel)
+}
+
+// allow applies the per-address request limit. The caller holds p.mu.
+func (p *Pairing) allow(src netip.Addr) bool {
+	now := p.Now()
+	for addr, times := range p.rate {
+		for len(times) > 0 && now.Sub(times[0]) >= time.Minute {
+			times = times[1:]
+		}
+		if len(times) == 0 {
+			delete(p.rate, addr)
+		} else {
+			p.rate[addr] = times
+		}
+	}
+	if len(p.rate[src]) >= requestsPerIP || (len(p.rate) >= 256 && p.rate[src] == nil) {
+		return false
+	}
+	p.rate[src] = append(p.rate[src], now)
+	return true
+}
+
+func (p *Pairing) handleRequest(w http.ResponseWriter, r *http.Request) {
+	pin, key, name, err := peerKey(r.TLS)
+	src, srcErr := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil || srcErr != nil {
+		pairFail(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	p.mu.Lock()
+	allowed := p.allow(src.Addr().Unmap())
+	p.mu.Unlock()
+	if !allowed {
+		pairFail(w, http.StatusTooManyRequests, "busy")
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPairBody))
+	var m pairMessage
+	if err != nil || openSigned(raw, key, &m) != nil {
+		pairFail(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	self, signer, err := identity.Signer(p.o.dir)
+	if err != nil || LANEndpoint(p.o.Address()) != nil {
+		pairFail(w, http.StatusServiceUnavailable, "not-ready")
+		return
+	}
+	var from netip.AddrPort
+	if m.From != nil {
+		from, _ = netip.ParseAddrPort(m.From.Endpoint)
+	}
+	if m.Proto != pairProtocol || m.Type != "request" || m.From == nil || m.To != self.Fingerprint ||
+		!bytes.Equal(m.PublicKey, key) || m.From.Fingerprint != pin || m.From.NodeID != name || !nodePattern.MatchString(name) ||
+		pin == self.Fingerprint || name == self.NodeID || LANEndpoint(m.From.Endpoint) != nil || from.Addr() != src.Addr().Unmap() ||
+		len(m.Commitment) != sha256.Size || !cleanHostname(m.Hostname) {
+		pairFail(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	now := p.Now()
+	if skew := now.Sub(time.Unix(m.Issued, 0)); skew > clockWindow || skew < -clockWindow {
+		pairFail(w, http.StatusBadRequest, "clock")
+		return
+	}
+	peers, err := Peers(p.o.dir)
+	if err != nil {
+		pairFail(w, http.StatusServiceUnavailable, "not-ready")
+		return
+	}
+	for _, peer := range peers {
+		if peer.Fingerprint == pin || peer.NodeID == name {
+			pairFail(w, http.StatusConflict, "already-paired")
+			return
+		}
+	}
+	nonce := make([]byte, 32)
+	if _, err := rand.Read(nonce); err != nil {
+		pairFail(w, http.StatusServiceUnavailable, "not-ready")
+		return
+	}
+	rec := &inbound{ID: uuid.NewString(), From: Peer{NodeID: name, Fingerprint: pin, Endpoint: m.From.Endpoint}, Hostname: m.Hostname,
+		Commitment: m.Commitment, NonceB: nonce, Created: now.Unix(), Expires: now.Add(pairLifetime).Unix(), State: "new"}
+	reply, err := seal(signer, pairMessage{Proto: pairProtocol, Type: "challenge", ID: rec.ID, NonceB: nonce, To: pin,
+		Hostname: displayHostname(p.o.report().Hostname), Issued: now.Unix()})
+	if err != nil {
+		pairFail(w, http.StatusServiceUnavailable, "not-ready")
+		return
+	}
+	hash := hex.EncodeToString(m.Commitment)
+	p.mu.Lock()
+	p.load()
+	p.expire()
+	if _, replay := p.used[hash]; replay {
+		p.mu.Unlock()
+		pairFail(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	// A new request from the same key replaces its earlier one.
+	keep, waiting := p.in[:0], 0
+	for _, old := range p.in {
+		if old.From.Fingerprint == pin && old.State != "approved" {
+			p.close(old.ID, "replaced")
+			continue
+		}
+		if old.State != "approved" {
+			waiting++
+		}
+		keep = append(keep, old)
+	}
+	p.in = keep
+	if waiting >= maxInbound || len(p.used) >= 8*maxInbound {
+		p.save()
+		p.mu.Unlock()
+		pairFail(w, http.StatusTooManyRequests, "busy")
+		return
+	}
+	// Remember the commitment for as long as its signed request could be replayed.
+	p.used[hash] = now.Add(pairLifetime + 2*clockWindow).Unix()
+	p.in = append(p.in, rec)
+	p.save()
+	p.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(reply)
+}
+
+// mine finds the caller's own request. The caller holds p.mu.
+func (p *Pairing) mine(r *http.Request) *inbound {
+	pin, _, _, err := peerKey(r.TLS)
+	if err != nil {
+		return nil
+	}
+	for _, rec := range p.in {
+		if rec.ID == r.PathValue("id") && rec.From.Fingerprint == pin {
+			return rec
+		}
+	}
+	return nil
+}
+
+func (p *Pairing) drop(rec *inbound) {
+	for i, r := range p.in {
+		if r == rec {
+			p.in = append(p.in[:i], p.in[i+1:]...)
+			return
+		}
+	}
+}
+
+func (p *Pairing) handleReveal(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		NonceA []byte `json:"nonce_a"`
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPairBody))
+	if err != nil || json.Unmarshal(raw, &body) != nil {
+		pairFail(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	self, err := identity.Existing(p.o.dir)
+	if err != nil {
+		pairFail(w, http.StatusServiceUnavailable, "not-ready")
+		return
+	}
+	p.mu.Lock()
+	p.load()
+	p.expire()
+	rec := p.mine(r)
+	if rec == nil || rec.State != "new" {
+		p.mu.Unlock()
+		pairFail(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	if len(body.NonceA) != 32 || subtle.ConstantTimeCompare(commitment(body.NonceA), rec.Commitment) != 1 {
+		p.drop(rec)
+		p.mu.Unlock()
+		pairFail(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	rec.NonceA, rec.State = body.NonceA, "pending"
+	p.save()
+	code, host := PairCode(rec.From.Fingerprint, self.Fingerprint, rec.NonceA, rec.NonceB), rec.Hostname
+	p.mu.Unlock()
+	p.Log("pairing request received", "node_id", rec.From.NodeID, "fingerprint", rec.From.Fingerprint)
+	if p.Notify != nil {
+		p.Notify("MOS NodeControl", host+" wants to pair. Open MOS NodeControl to approve (code "+code+").")
+	}
+	pairReply(w, map[string]string{"state": "pending"})
+}
+
+func (p *Pairing) handleStatus(w http.ResponseWriter, r *http.Request) {
+	pin, _, _, err := peerKey(r.TLS)
+	if err != nil {
+		pairFail(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	p.mu.Lock()
+	p.load()
+	p.expire()
+	rec := p.mine(r)
+	var approved *inbound
+	state := "gone"
+	switch {
+	case rec == nil:
+		if outcome, ok := p.closed[r.PathValue("id")]; ok {
+			state = outcome
+		}
+	case rec.State == "approved":
+		copied := *rec
+		approved, state = &copied, "approved"
+	default:
+		state = "pending"
+	}
+	p.mu.Unlock()
+	if approved == nil {
+		pairReply(w, map[string]string{"state": state})
+		return
+	}
+	self, signer, err := identity.Signer(p.o.dir)
+	if err != nil {
+		pairFail(w, http.StatusServiceUnavailable, "not-ready")
+		return
+	}
+	packet, err := seal(signer, pairMessage{Proto: pairProtocol, Type: "approved", ID: approved.ID,
+		Peer: &Peer{NodeID: self.NodeID, Fingerprint: self.Fingerprint, Endpoint: p.o.Address()}, PublicKey: self.PublicKey,
+		Hostname: displayHostname(p.o.report().Hostname), To: pin, NonceA: approved.NonceA, NonceB: approved.NonceB, Issued: p.Now().Unix()})
+	if err != nil {
+		pairFail(w, http.StatusServiceUnavailable, "not-ready")
+		return
+	}
+	pairReply(w, map[string]any{"state": "approved", "approved": json.RawMessage(packet)})
+}
+
+func (p *Pairing) handleCancel(w http.ResponseWriter, r *http.Request) {
+	p.mu.Lock()
+	p.load()
+	rec := p.mine(r)
+	if rec != nil && rec.State != "approved" {
+		p.drop(rec)
+		p.close(rec.ID, "cancelled")
+		if rec.State == "pending" {
+			p.event("cancelled", "%s cancelled its pairing request. Nothing was changed.", rec.Hostname)
+		}
+		p.save()
+	}
+	p.mu.Unlock()
+	pairReply(w, map[string]string{"state": "cancelled"})
+}
+
+// Approve is the receiving administrator's decision to pair. It enrolls the
+// requester; the requester enrolls this server on its next poll.
+func (p *Pairing) Approve(id string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.load()
+	p.expire()
+	for _, rec := range p.in {
+		if rec.ID != id || rec.State != "pending" {
+			continue
+		}
+		peer := rec.From
+		peer.Added = p.Now().Unix()
+		if err := enrollPeer(p.o.dir, peer); err != nil {
+			if errors.Is(err, errPeerLimit) {
+				return errors.New("This server already has 32 paired servers. Remove one, then approve again.")
+			}
+			return fmt.Errorf("%s could not be added: %w", rec.Hostname, err)
+		}
+		rec.State = "approved"
+		p.save()
+		p.Log("pairing approved", "node_id", peer.NodeID, "fingerprint", peer.Fingerprint)
+		if p.Reload != nil {
+			p.Reload()
+		}
+		return nil
+	}
+	return errors.New("That pairing request is no longer waiting. Choose Pair on the other server again.")
+}
+
+// Decline removes a waiting request without pairing.
+func (p *Pairing) Decline(id string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.load()
+	p.expire()
+	for _, rec := range p.in {
+		if rec.ID == id && rec.State == "pending" {
+			p.drop(rec)
+			p.close(id, "declined")
+			p.event("declined", "You declined the pairing request from %s. Nothing was changed.", rec.Hostname)
+			p.save()
+			return nil
+		}
+	}
+	return errors.New("That pairing request is no longer waiting.")
+}
+
+// seen is called for every request from an enrolled peer. The first one
+// after an approval proves the requester finished its side.
+func (p *Pairing) seen(peer Peer) {
+	p.mu.Lock()
+	p.load()
+	var done *inbound
+	for _, rec := range p.in {
+		if rec.State == "approved" && rec.From.Fingerprint == peer.Fingerprint {
+			done = rec
+			break
+		}
+	}
+	if done != nil {
+		p.drop(done)
+		p.event("paired", "Paired with %s.", done.Hostname)
+		p.save()
+	}
+	p.mu.Unlock()
+	if done != nil {
+		p.Log("pairing completed", "node_id", peer.NodeID, "fingerprint", peer.Fingerprint)
+		p.introduce(peer)
+	}
+}
+
+func (p *Pairing) pairClient(pin string) (*http.Client, error) {
+	c, err := NewPairTLS(p.o.dir, pin)
+	if err != nil {
+		return nil, err
+	}
+	return &http.Client{Transport: &http.Transport{TLSClientConfig: c, DialContext: p.o.dialer(), DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
+}
+
+// exchange sends one pairing call and returns the status, the body and the
+// server's TLS state.
+func exchange(ctx context.Context, client *http.Client, method, url string, body []byte) (int, []byte, *tls.ConnectionState, error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxPairBody))
+	return resp.StatusCode, raw, resp.TLS, err
+}
+
+func unreachable(host string) error {
+	return fmt.Errorf("Couldn't reach %s on port %d. Check that it runs MOS NodeControl 0.9.9 or later and that nothing blocks TCP port %d between the servers, then choose Pair again.", host, PeerPort, PeerPort)
+}
+
+// Request starts pairing with another server: by fingerprint and endpoint
+// from the discovery list, or by address alone (the agent then asks that
+// server who it is). It returns the request with the code to compare.
+func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (OutgoingView, error) {
+	none := OutgoingView{}
+	self, signer, err := identity.Signer(p.o.dir)
+	if err != nil {
+		return none, errors.New("This server's identity is not ready. Wait until it shows Healthy, then choose Pair again.")
+	}
+	local := p.o.Address()
+	if LANEndpoint(local) != nil {
+		return none, errors.New("Choose this server's cluster address first, then choose Pair again.")
+	}
+	host := ""
+	if pin == "" {
+		ap, err := netip.ParseAddrPort(address)
+		if err != nil {
+			a, e := netip.ParseAddr(address)
+			if e != nil {
+				return none, errors.New("Enter the other server's LAN address, for example 10.0.0.6, then choose Pair.")
+			}
+			ap = netip.AddrPortFrom(a, PeerPort)
+		}
+		endpoint = ap.String()
+		if LANEndpoint(endpoint) != nil {
+			return none, errors.New("Enter a private LAN address, for example 10.0.0.6, then choose Pair.")
+		}
+		found, err := p.o.hello(ctx, endpoint, "", 3*time.Second)
+		if err != nil {
+			return none, unreachable(ap.Addr().String())
+		}
+		pin, host = found.Fingerprint, found.Hostname
+	} else if p.o.Discovery != nil {
+		if found, ok := p.o.Discovery.lookup(pin); ok {
+			host = found.Hostname
+		}
+	}
+	target, err := netip.ParseAddrPort(endpoint)
+	if err != nil || LANEndpoint(endpoint) != nil || !pinPattern.MatchString(pin) || pin == self.Fingerprint {
+		return none, errors.New("That is not another MOS NodeControl server on this LAN. Choose Refresh, then Pair again.")
+	}
+	if host == "" {
+		host = target.Addr().String()
+	}
+	peers, err := Peers(p.o.dir)
+	if err != nil {
+		return none, err
+	}
+	if _, ok := peers[pin]; ok {
+		return none, fmt.Errorf("%s is already paired with this server.", host)
+	}
+	nonce := make([]byte, 32)
+	if _, err := rand.Read(nonce); err != nil {
+		return none, err
+	}
+	now := p.Now()
+	body, err := seal(signer, pairMessage{Proto: pairProtocol, Type: "request",
+		From: &Peer{NodeID: self.NodeID, Fingerprint: self.Fingerprint, Endpoint: local}, Hostname: displayHostname(p.o.report().Hostname),
+		PublicKey: self.PublicKey, To: pin, Commitment: commitment(nonce), Issued: now.Unix()})
+	if err != nil {
+		return none, err
+	}
+	client, err := p.pairClient(pin)
+	if err != nil {
+		return none, err
+	}
+	base := "https://" + endpoint + "/v1/pair/"
+	status, raw, cs, err := exchange(ctx, client, http.MethodPost, base+"request", body)
+	if err != nil {
+		return none, unreachable(host)
+	}
+	if status != http.StatusOK {
+		var refusal struct{ Error string }
+		_ = json.Unmarshal(raw, &refusal)
+		switch refusal.Error {
+		case "already-paired":
+			return none, fmt.Errorf("%s still lists this server as paired. On %s, remove this server under Paired nodes, then choose Pair again.", host, host)
+		case "busy":
+			return none, fmt.Errorf("%s has too many pairing requests waiting. Approve or decline them there, wait a minute, then choose Pair again.", host)
+		case "clock":
+			return none, fmt.Errorf("Clock differs from %s. Set the date and time on both servers, then choose Pair again.", host)
+		case "not-ready":
+			return none, fmt.Errorf("%s is not ready to pair. Open MOS NodeControl on it and finish its setup, then choose Pair again.", host)
+		}
+		return none, fmt.Errorf("%s refused the pairing request. Update MOS NodeControl on both servers to the same version, then choose Pair again.", host)
+	}
+	_, key, _, err := peerKey(cs)
+	var challenge pairMessage
+	if err != nil || openSigned(raw, key, &challenge) != nil || challenge.Proto != pairProtocol || challenge.Type != "challenge" ||
+		challenge.To != self.Fingerprint || len(challenge.NonceB) != 32 || !id4(challenge.ID) {
+		return none, fmt.Errorf("%s sent an invalid reply. Update MOS NodeControl on both servers, then choose Pair again.", host)
+	}
+	if cleanHostname(challenge.Hostname) {
+		host = challenge.Hostname
+	}
+	reveal, _ := json.Marshal(map[string][]byte{"nonce_a": nonce})
+	status, _, _, err = exchange(ctx, client, http.MethodPost, base+"reveal/"+challenge.ID, reveal)
+	if err != nil || status != http.StatusOK {
+		return none, unreachable(host)
+	}
+	rec := &outbound{ID: challenge.ID, Fingerprint: pin, Endpoint: endpoint, Hostname: host, NonceA: nonce, NonceB: challenge.NonceB,
+		Expires: now.Add(pairLifetime).Unix()}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.load()
+	keep := p.out[:0]
+	for _, old := range p.out {
+		if old.Fingerprint != pin {
+			keep = append(keep, old)
+		}
+	}
+	p.out = keep
+	if len(p.out) >= maxOutbound {
+		p.save()
+		return none, errors.New("Too many pairing requests are waiting. Cancel one, then choose Pair again.")
+	}
+	p.out = append(p.out, rec)
+	p.save()
+	p.kick()
+	p.Log("pairing requested", "fingerprint", pin)
+	return p.outgoing(rec, self.Fingerprint), nil
+}
+
+func (p *Pairing) outgoing(rec *outbound, self string) OutgoingView {
+	state := "waiting"
+	if rec.unreachable {
+		state = "unreachable"
+	}
+	return OutgoingView{rec.ID, rec.Hostname, rec.Endpoint, rec.Fingerprint, PairCode(self, rec.Fingerprint, rec.NonceA, rec.NonceB),
+		state, max(0, rec.Expires-p.Now().Unix())}
+}
+
+// Cancel withdraws a request this server made.
+func (p *Pairing) Cancel(ctx context.Context, id string) error {
+	p.mu.Lock()
+	p.load()
+	var rec *outbound
+	for i, r := range p.out {
+		if r.ID == id {
+			rec = r
+			p.out = append(p.out[:i], p.out[i+1:]...)
+			p.event("cancelled", "You cancelled the pairing request to %s. Nothing was changed.", r.Hostname)
+			p.save()
+			break
+		}
+	}
+	p.mu.Unlock()
+	if rec == nil {
+		return errors.New("That pairing request is no longer waiting.")
+	}
+	if client, err := p.pairClient(rec.Fingerprint); err == nil {
+		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		_, _, _, _ = exchange(ctx, client, http.MethodPost, "https://"+rec.Endpoint+"/v1/pair/cancel/"+id, nil)
+	}
+	return nil
+}
+
+// kick starts the poller if requests are waiting. The caller holds p.mu.
+func (p *Pairing) kick() {
+	if p.polling || len(p.out) == 0 || p.ctx.Err() != nil {
+		return
+	}
+	p.polling = true
+	p.wg.Add(1)
+	ctx := p.ctx
+	go func() {
+		defer p.wg.Done()
+		for {
+			p.mu.Lock()
+			waiting := append([]*outbound(nil), p.out...)
+			if len(waiting) == 0 || ctx.Err() != nil {
+				p.polling = false
+				p.mu.Unlock()
+				return
+			}
+			p.mu.Unlock()
+			for _, rec := range waiting {
+				p.poll(ctx, rec)
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(p.PollInterval):
+			}
+		}
+	}()
+}
+
+// finish removes an outgoing request with its outcome. It reports whether
+// the request was still waiting.
+func (p *Pairing) finish(rec *outbound, kind, format string, args ...any) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i, r := range p.out {
+		if r == rec {
+			p.out = append(p.out[:i], p.out[i+1:]...)
+			p.event(kind, format, args...)
+			p.save()
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Pairing) poll(ctx context.Context, rec *outbound) {
+	host := rec.Hostname
+	if p.Now().Unix() >= rec.Expires {
+		p.finish(rec, "expired", "The pairing request to %s expired before it was approved. Choose Pair again, then approve it on %s within 10 minutes.", host, host)
+		return
+	}
+	client, err := p.pairClient(rec.Fingerprint)
+	if err != nil {
+		return
+	}
+	one, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	status, raw, cs, err := exchange(one, client, http.MethodGet, "https://"+rec.Endpoint+"/v1/pair/status/"+rec.ID, nil)
+	var reply struct {
+		State    string
+		Approved json.RawMessage
+	}
+	p.mu.Lock()
+	rec.unreachable = err != nil || status != http.StatusOK || json.Unmarshal(raw, &reply) != nil
+	failed := rec.unreachable
+	p.mu.Unlock()
+	if failed {
+		return
+	}
+	switch reply.State {
+	case "pending":
+	case "approved":
+		p.complete(ctx, rec, reply.Approved, cs)
+	case "declined":
+		p.finish(rec, "declined", "%s declined the pairing request. Nothing was changed. If that was a mistake, choose Pair again.", host)
+	default:
+		p.finish(rec, "expired", "%s no longer has the pairing request. Choose Pair again, then approve it on %s within 10 minutes.", host, host)
+	}
+}
+
+// complete checks the approval and enrolls the server that sent it.
+func (p *Pairing) complete(ctx context.Context, rec *outbound, raw []byte, cs *tls.ConnectionState) {
+	host := rec.Hostname
+	invalid := func() {
+		p.finish(rec, "failed", "%s sent an approval that did not match this request, so nothing was changed. Choose Pair again and compare the codes.", host)
+	}
+	self, err := identity.Existing(p.o.dir)
+	pin, key, name, keyErr := peerKey(cs)
+	var m pairMessage
+	if err != nil || keyErr != nil || pin != rec.Fingerprint || openSigned(raw, key, &m) != nil {
+		invalid()
+		return
+	}
+	dialled, _ := netip.ParseAddrPort(rec.Endpoint)
+	if m.Proto != pairProtocol || m.Type != "approved" || m.ID != rec.ID || m.To != self.Fingerprint || m.Peer == nil ||
+		!bytes.Equal(m.PublicKey, key) || !bytes.Equal(m.NonceA, rec.NonceA) || !bytes.Equal(m.NonceB, rec.NonceB) ||
+		m.Peer.Fingerprint != pin || m.Peer.NodeID != name || !nodePattern.MatchString(name) || name == self.NodeID ||
+		LANEndpoint(m.Peer.Endpoint) != nil {
+		invalid()
+		return
+	}
+	if announced, _ := netip.ParseAddrPort(m.Peer.Endpoint); announced.Addr() != dialled.Addr() {
+		invalid()
+		return
+	}
+	peer := Peer{NodeID: name, Fingerprint: pin, Endpoint: m.Peer.Endpoint, Added: p.Now().Unix()}
+	if err := enrollPeer(p.o.dir, peer); err != nil && !errors.Is(err, errEnrolled) {
+		p.finish(rec, "failed", "%s approved, but this server could not add it: %v. Fix that, remove this server on %s, then choose Pair again.", host, err, host)
+		return
+	}
+	if !p.finish(rec, "paired", "Paired with %s.", host) {
+		return
+	}
+	p.Log("pairing completed", "node_id", peer.NodeID, "fingerprint", peer.Fingerprint)
+	if p.Reload != nil {
+		p.Reload()
+	}
+	p.introduce(peer)
+}
+
+// View lists what the page shows: requests to approve, requests this server
+// is waiting on, and recent outcomes.
+func (p *Pairing) View() ([]RequestView, []OutgoingView, []Event) {
+	in, out := []RequestView{}, []OutgoingView{}
+	self, err := identity.Existing(p.o.dir)
+	if err != nil {
+		return in, out, []Event{}
+	}
+	peers, _ := Peers(p.o.dir)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.load()
+	p.expire()
+	now := p.Now().Unix()
+	keep, changed := p.in[:0], false
+	for _, rec := range p.in {
+		if _, enrolled := peers[rec.From.Fingerprint]; rec.State == "approved" && peers != nil && !enrolled {
+			changed = true // the link was removed; nothing is left to wait for
+			continue
+		}
+		keep = append(keep, rec)
+		if rec.State == "new" {
+			continue
+		}
+		state := rec.State
+		if state == "approved" && now >= rec.Expires {
+			state = "one-sided"
+		}
+		in = append(in, RequestView{rec.ID, rec.Hostname, rec.From.Endpoint, rec.From.Fingerprint,
+			PairCode(rec.From.Fingerprint, self.Fingerprint, rec.NonceA, rec.NonceB), state, max(0, rec.Expires-now)})
+	}
+	p.in = keep
+	if changed {
+		p.save()
+	}
+	for _, rec := range p.out {
+		out = append(out, p.outgoing(rec, self.Fingerprint))
+	}
+	return in, out, append([]Event{}, p.events...)
+}
