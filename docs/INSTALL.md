@@ -4,6 +4,14 @@ For MOS 0.6.3-stable on amd64. Test build: use disposable test machines only.
 
 Install on every server you want to manage, then pair them (see the [operator guide](OPERATOR.md)).
 
+## Before you start (optional)
+
+This read-only check prints PASS, WARN or FAIL for each requirement (MOS version, architecture, an ext4 pool, required tools, GitHub reachable) and saves a detailed report under `/tmp`. Paste it into the MOS WebUI terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/StarlightDaemon/mos-nodecontrol/main/tools/preflight.sh | bash
+```
+
 ## Option 1: MOS Hub (recommended)
 
 In the MOS WebUI of each server:

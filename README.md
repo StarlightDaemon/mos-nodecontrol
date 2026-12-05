@@ -35,6 +35,12 @@ Think of it as a Proxmox-style datacenter view for MOS. It links independent ser
 
 Install on every server you want to manage.
 
+**Check the server first (optional, changes nothing):** paste into the MOS WebUI terminal. It prints PASS, WARN or FAIL for each requirement.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/StarlightDaemon/mos-nodecontrol/main/tools/preflight.sh | bash
+```
+
 **From the MOS Hub (recommended):**
 
 1. **Settings → System Configuration → MOS Hub Settings:** turn on the MOS Hub, add `https://github.com/StarlightDaemon/mos-nodecontrol` as a repository, save, then **Refresh**.
@@ -77,6 +83,7 @@ Run these in the MOS terminal on any server. All print JSON and change nothing.
 | `/usr/bin/plugins/nodecontrol-ctl workloads` | This server's workloads as the plugin sees them |
 | `/usr/bin/plugins/nodecontrol-ctl tasks` | Recent tasks: who asked, which server ran it, the outcome |
 | `/usr/bin/plugins/nodecontrol-ctl version` | Installed plugin version |
+| `curl -fsSL https://raw.githubusercontent.com/StarlightDaemon/mos-nodecontrol/main/tools/preflight.sh | bash` | Requirements check (works before or after installing) |
 
 **Cluster report:** on any dashboard choose **Download cluster report** to save a JSON snapshot of health, reachability, inventory and tasks as that server sees them. It contains no keys or passwords, which makes it the best thing to attach to a bug report.
 
@@ -140,6 +147,7 @@ settings.json               default plugin settings (non-secret only)
 maintainer.json, plugins/   this repository's own MOS Hub listing
 runtime/                    native helpers for LXC and Compose moves (Python)
 packaging/                  .deb build and the one-command installer
+tools/                      preflight.sh, the read-only pre-install check
 docs/                       guides, design, platform notes, testing, open loops
 tests/                      shell and Python tests
 ```
