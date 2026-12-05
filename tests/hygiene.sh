@@ -25,8 +25,9 @@ scan() { # <description> <extended regex> [grep flags]
   fi
 }
 
-# Private and link-local IPv4 addresses (RFC 1918, 169.254/16).
-scan "private IPv4 addresses" '(^|[^0-9.])(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3}|169\.254\.[0-9]{1,3}\.[0-9]{1,3})([^0-9]|$)'
+# Private and link-local IPv4 addresses (RFC 1918, 169.254/16). The one
+# exception is 10.0.0.x, the neutral example network used in docs and tests.
+scan "private IPv4 addresses" '(^|[^0-9.])(10\.([1-9][0-9]{0,2}\.[0-9]{1,3}|0\.[1-9][0-9]{0,2})\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3}|169\.254\.[0-9]{1,3}\.[0-9]{1,3})([^0-9]|$)'
 # Lab host and project names (case-sensitive, whole words where it matters).
 scan "lab host names" '\b(d[a]emon[0-9]|[s]tarlight|[o]pnsense|mos-dev[0-9]+|[d]evpool|[f]edlab|[l]xctest[0-9]+|[h]omelab)\b' -w
 scan "internal DNS suffixes" '\.(home|lan|internal)(:[0-9]+)?(/|[[:space:]]|$)'

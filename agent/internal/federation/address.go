@@ -1,40 +1,186 @@
 package federation
 
 import (
+	"bufio"
 	"errors"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
-// LocalEndpoints offers only assigned private addresses, never a wildcard bind.
-func LocalEndpoints() ([]string, error) {
-	ifaces, e := net.Interfaces()
-	if e != nil {
-		return nil, e
+// PeerPort is the TCP peer port and the UDP discovery port.
+const PeerPort = 9443
+
+// NetInterface is the part of a network interface the agent reasons about.
+type NetInterface struct {
+	Name     string
+	Index    int
+	Prefixes []netip.Prefix
+}
+
+// Network reads the host's interfaces and IPv4 routes. Tests replace it so
+// they never depend on the machine's real addresses.
+type Network struct {
+	Interfaces func() ([]NetInterface, error)
+	RoutePath  string
+}
+
+// System is the real host network.
+var System = Network{Interfaces: systemInterfaces, RoutePath: "/proc/net/route"}
+
+func systemInterfaces() ([]NetInterface, error) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil, err
 	}
-	var out []string
+	var out []NetInterface
 	for _, iface := range ifaces {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 			continue
 		}
-		addrs, e := iface.Addrs()
-		if e != nil {
-			return nil, e
+		addrs, err := iface.Addrs()
+		if err != nil {
+			return nil, err
 		}
+		n := NetInterface{Name: iface.Name, Index: iface.Index}
 		for _, a := range addrs {
-			prefix, e := netip.ParsePrefix(a.String())
-			if e == nil && prefix.Addr().IsPrivate() {
-				out = append(out, netip.AddrPortFrom(prefix.Addr(), 9443).String())
+			if p, err := netip.ParsePrefix(a.String()); err == nil {
+				n.Prefixes = append(n.Prefixes, netip.PrefixFrom(p.Addr().Unmap(), p.Bits()))
+			}
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+// Container, virtual-machine and overlay interfaces never carry the address
+// other MOS servers should use.
+var internalInterfaces = []string{"docker", "br-", "veth", "lxcbr", "virbr", "cni", "flannel", "tailscale", "wg", "zt"}
+
+func internalInterface(name string) bool {
+	for _, prefix := range internalInterfaces {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func (n Network) candidates() ([]NetInterface, error) {
+	all, err := n.Interfaces()
+	if err != nil {
+		return nil, err
+	}
+	var out []NetInterface
+	for _, iface := range all {
+		if !internalInterface(iface.Name) {
+			out = append(out, iface)
+		}
+	}
+	return out, nil
+}
+
+// Endpoints offers only assigned private addresses on real LAN interfaces,
+// never a wildcard bind.
+func (n Network) Endpoints() ([]string, error) {
+	ifaces, err := n.candidates()
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, iface := range ifaces {
+		for _, p := range iface.Prefixes {
+			if p.Addr().IsPrivate() {
+				out = append(out, netip.AddrPortFrom(p.Addr(), PeerPort).String())
 			}
 		}
 	}
 	sort.Strings(out)
 	return out, nil
 }
+
+// Subnet returns the interface and on-link prefix that hold addr.
+func (n Network) Subnet(addr netip.Addr) (NetInterface, netip.Prefix, error) {
+	ifaces, err := n.candidates()
+	if err != nil {
+		return NetInterface{}, netip.Prefix{}, err
+	}
+	for _, iface := range ifaces {
+		for _, p := range iface.Prefixes {
+			if p.Addr() == addr {
+				return iface, p.Masked(), nil
+			}
+		}
+	}
+	return NetInterface{}, netip.Prefix{}, errors.New("cluster address is not assigned to a LAN interface")
+}
+
+// DefaultEndpoint returns the one sensible cluster address: the single private
+// IPv4 address on the interface holding the lowest-metric IPv4 default route.
+// It returns "" when there is no such route or the answer is ambiguous.
+func (n Network) DefaultEndpoint() (string, error) {
+	f, err := os.Open(n.RoutePath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	best, name, tie := uint64(0), "", false
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		// Iface Destination Gateway Flags RefCnt Use Metric Mask ...
+		fields := strings.Fields(sc.Text())
+		if len(fields) < 8 || fields[1] != "00000000" || fields[7] != "00000000" {
+			continue
+		}
+		flags, err := strconv.ParseUint(fields[3], 16, 32)
+		if err != nil || flags&1 == 0 { // RTF_UP
+			continue
+		}
+		metric, err := strconv.ParseUint(fields[6], 10, 32)
+		if err != nil {
+			continue
+		}
+		switch {
+		case name == "" || metric < best:
+			best, name, tie = metric, fields[0], false
+		case metric == best && fields[0] != name:
+			tie = true
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return "", err
+	}
+	if name == "" || tie || internalInterface(name) {
+		return "", nil
+	}
+	ifaces, err := n.candidates()
+	if err != nil {
+		return "", err
+	}
+	var found []netip.Addr
+	for _, iface := range ifaces {
+		if iface.Name != name {
+			continue
+		}
+		for _, p := range iface.Prefixes {
+			if p.Addr().Is4() && p.Addr().IsPrivate() {
+				found = append(found, p.Addr())
+			}
+		}
+	}
+	if len(found) != 1 {
+		return "", nil
+	}
+	return netip.AddrPortFrom(found[0], PeerPort).String(), nil
+}
+
+// LocalEndpoints lists the addresses an administrator may choose from.
+func LocalEndpoints() ([]string, error) { return System.Endpoints() }
+
 func ListenAddress(dir, configured string) string {
 	data, e := os.ReadFile(filepath.Join(dir, "peer-address"))
 	if e == nil {
@@ -45,7 +191,47 @@ func ListenAddress(dir, configured string) string {
 	}
 	return configured
 }
+
+func writeAddress(dir, addr string) error {
+	f, e := os.CreateTemp(dir, ".address-")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(f.Name())
+	if _, e = f.WriteString(addr); e == nil {
+		e = f.Sync()
+	}
+	ce := f.Close()
+	if e != nil {
+		return e
+	}
+	if ce != nil {
+		return ce
+	}
+	return os.Rename(f.Name(), filepath.Join(dir, "peer-address"))
+}
+
+// AutoSelect saves the default cluster address when none was chosen yet and
+// exactly one sensible answer exists. It reports the address it saved, or "".
+func (n Network) AutoSelect(dir, configured string) (string, error) {
+	if _, err := os.Lstat(filepath.Join(dir, "peer-address")); err == nil || !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if configured != "" {
+		return "", nil
+	}
+	addr, err := n.DefaultEndpoint()
+	if err != nil || addr == "" {
+		return "", err
+	}
+	return addr, writeAddress(dir, addr)
+}
+
 func SelectAddress(dir, addr, configured string) error {
+	return System.SelectAddress(dir, addr, configured)
+}
+
+func (n Network) SelectAddress(dir, addr, configured string) error {
 	current := ListenAddress(dir, configured)
 	if current == addr && LANEndpoint(addr) == nil {
 		return nil
@@ -57,28 +243,13 @@ func SelectAddress(dir, addr, configured string) error {
 	if len(peers) != 0 {
 		return errors.New("remove existing peer links before changing the node address")
 	}
-	options, e := LocalEndpoints()
+	options, e := n.Endpoints()
 	if e != nil {
 		return e
 	}
 	for _, option := range options {
 		if addr == option {
-			f, e := os.CreateTemp(dir, ".address-")
-			if e != nil {
-				return e
-			}
-			defer os.Remove(f.Name())
-			if _, e = f.WriteString(addr); e == nil {
-				e = f.Sync()
-			}
-			ce := f.Close()
-			if e != nil {
-				return e
-			}
-			if ce != nil {
-				return ce
-			}
-			return os.Rename(f.Name(), filepath.Join(dir, "peer-address"))
+			return writeAddress(dir, addr)
 		}
 	}
 	return errors.New("select an assigned private LAN address")

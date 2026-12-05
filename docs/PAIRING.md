@@ -1,0 +1,106 @@
+# Discovery and pairing protocol
+
+How MOS NodeControl servers find each other on a LAN and become paired, as built in 0.9.9. The operator's view is in [OPERATOR.md](OPERATOR.md); the threats are in [THREAT-MODEL.md](THREAT-MODEL.md). Example addresses here are neutral (`10.0.0.0/24`, hosts `nas-a`, `nas-b`, `nas-c`).
+
+## Summary
+
+1. Each server picks its **cluster address** by itself: the private IPv4 address of the interface that holds the default route.
+2. Each server **announces** itself on the LAN with a signed UDP multicast packet. The page lists what it hears under **Servers on this network**. **Scan network** finds servers on networks that drop multicast.
+3. The operator clicks **Pair** next to a server. The two agents talk directly over TLS and each shows the same six-digit **code**.
+4. On the other server, at any time within 10 minutes, the operator compares the code and clicks **Approve**.
+5. If either server already belongs to a cluster, the member that took part **introduces** the newcomer and the other members to each other, so they link without more clicks.
+
+Trust is unchanged: Ed25519 node keys, pinned by fingerprint, mutual TLS 1.3 for all enrolled traffic, private-LAN literal addresses only, and an administrator's approval on the receiving server.
+
+## Cluster address
+
+- Chosen automatically when the node has an identity and no saved address: the single private IPv4 address on the interface with the lowest-metric IPv4 default route (`/proc/net/route`).
+- Interfaces whose names start with `docker`, `br-`, `veth`, `lxcbr`, `virbr`, `cni`, `flannel`, `tailscale`, `wg` or `zt` are never used and never offered.
+- With no default route, two default routes of equal metric, or several private addresses on that interface, nothing is chosen and the page asks. The agent retries for the first ten minutes after it starts, and whenever the page loads.
+- The address can be changed until the first pairing.
+
+## Peer listener
+
+The TCP listener on the cluster address (port 9443) now runs as soon as the node has an identity and a cluster address, even with no peers. The TLS handshake requires a client certificate and accepts any well-formed self-signed Ed25519 certificate. Enrollment is checked per request:
+
+| Routes | Who may call |
+|---|---|
+| `/v1/pair/*` | Any certificate (rate-limited, size-limited) |
+| Everything else (`/v1/node`, `/v1/control/…`, `/v1/peers/introduce`) | Enrolled pins only; anything else gets `403` |
+
+## Discovery
+
+- **Transport:** UDP multicast group `239.255.90.43`, port 9443, TTL 1, on the cluster-address interface only. Packets are sent from the cluster address.
+- **Announcement:** sent at start, every 30 s (±5 s), and in reply to a query (at most one reply per 2 s). JSON, at most 1200 bytes:
+
+  ```text
+  {"body": base64(JSON), "signature": base64(Ed25519 signature over body)}
+  body = {"proto":"mos-nodecontrol/discover/1","type":"announce","node_id","hostname",
+          "endpoint","fingerprint","public_key","plugin_version","issued","nonce"}
+  ```
+
+- **Query:** `{"proto":"mos-nodecontrol/discover/1","type":"query","nonce"}`, unsigned. **Refresh** on the page sends one.
+- **A receiver drops a packet unless** it is within the size limit, valid JSON, the right `proto`, correctly signed, `sha256(public_key) == fingerprint`, `node_id` is a version-4 UUID, it is not our own node, `endpoint` is a literal private address with a port, the endpoint's IP equals the UDP source IP and lies in our cluster address's subnet, and `hostname` is at most 64 printable characters.
+- **Clock:** an otherwise valid announcement whose `issued` is more than 10 minutes from the local clock is kept and shown as "Clock differs", and cannot be paired until the clocks agree.
+- **Cache:** in memory, at most 64 servers, each forgotten 100 s after it was last heard. When full, new servers are ignored until an entry expires. One node ID seen with two keys shows both as "Key changed" and neither can be paired until one expires.
+- **Setting:** `discovery` (boolean, default `true`). `false` stops sending and receiving.
+- **Scan network:** on request, at most once a minute, the agent tries TCP port 9443 on every address in the cluster address's subnet (at most the /22 around it, 1022 addresses; 32 at a time; 400 ms connect timeout) and asks each one that answers for `GET /v1/pair/hello`, which returns the same signed announcement. The announcement must match the TLS certificate's key and the address that was dialled.
+
+Discovery only suggests where to connect. A forged announcement cannot pair anything: pairing is protected by the code below.
+
+## Pairing
+
+A is the server where the operator clicks **Pair**; B is the server that approves. Fingerprints ("pins") are the SHA-256 of each node's Ed25519 public key, in hex.
+
+| Step | Message | Checks |
+|---|---|---|
+| 1 | A → B `POST /v1/pair/request`, signed: `{proto:"mos-nodecontrol/pair/1", type:"request", from, hostname, public_key, to, commitment, issued}` | B: signature; key matches the TLS certificate and `from`; `to` is B's pin; `from.endpoint` is a private literal whose IP is the connection's source IP; `issued` within 10 minutes; A is not already enrolled; limits |
+| 2 | B → A, signed: `{type:"challenge", id, nonce_b, to, hostname}` | A: signature by the pinned key; `to` is A's pin |
+| 3 | A → B `POST /v1/pair/reveal/{id}`: `{nonce_a}` | B: `SHA-256("mos-nodecontrol/pair-commit/1" ‖ nonce_a) == commitment`; within 30 s of step 1 |
+| 4 | Both compute the code. B lists the request on its page and sends a best-effort MOS notification | |
+| 5 | B's administrator clicks **Approve** (or **Decline**) | B enrolls A |
+| 6 | A polls `GET /v1/pair/status/{id}` every 2 s. When approved, B returns signed `{type:"approved", id, peer, public_key, nonce_a, nonce_b, to}` | A: signature; key equals the pin it dialled; nonces match; endpoint IP equals the dialled IP. A enrolls B |
+| 7 | A makes its first enrolled request to B (`GET /v1/node`) | B shows "Paired"; both run introductions |
+
+`commitment`, `nonce_a` and `nonce_b` are 32 random bytes each (the commitment is a hash of `nonce_a`).
+
+**Code:** `SHA-256("mos-nodecontrol/pair-code/1" ‖ pin_A ‖ pin_B ‖ nonce_a ‖ nonce_b)`, with the pins as 64 hex characters; the first 8 bytes as a big-endian integer, modulo 1 000 000, shown as `123 456`.
+
+**Why the commitment.** Without it, an attacker in the middle who answers A last could try nonces until both sides showed the same code. A commits to `nonce_a` before it sees `nonce_b`, and B chooses `nonce_b` before it sees `nonce_a`, so neither side (and nobody between them) can steer the code. An attacker who substitutes a key gets a matching code once in a million attempts, and each attempt needs an administrator's click.
+
+**Limits on B:** request body at most 8 KiB; at most 8 waiting requests in total; one per requesting key (a new request from the same key replaces the old one); at most 5 requests per source address per minute; a commitment is never accepted twice.
+
+**Lifetime:** 10 minutes from the request. **Decline** (on B), **Cancel** (on A, `POST /v1/pair/cancel/{id}`) or expiry removes the request on both sides and each page says which happened. Requests waiting in either direction are saved in `pairing.json` in the state directory (mode 0600), so a restart of either agent does not lose them.
+
+**One-sided result.** If B approves but A never finishes (for example A was switched off), B keeps A enrolled and shows "One-sided pairing". Remove the link on B and pair again.
+
+**Errors** returned on pair routes are fixed strings; input is never echoed. Logs carry node IDs and fingerprints, never nonces.
+
+## Introductions
+
+After a pairing completes, each of the two servers does the following for every *other* peer X it already has, with N the server it just paired with:
+
+1. `POST /v1/peers/introduce` to X with `{peer: N, public_key: N, hostname}`.
+2. If X accepted, the same call to N with X's details.
+3. If one of them refuses, it tells the other with `{…, "declined": true}`. A server that had just accepted that peer from the same introducer removes it again, so a link is never left half-made.
+
+A server accepts an introduction only if all of these hold: its `acceptIntroductions` setting is `true` (the default); the caller is enrolled (mutual TLS); the introduced endpoint is a private literal in its own subnet; the introduced key and node ID are neither its own nor already enrolled; `sha256(public_key)` equals the fingerprint; fewer than 32 peers. Accepted peers are stored with `introduced_by` and shown as "added via <server>".
+
+Calls that fail because a server is unreachable are retried every 30 s for 10 minutes.
+
+**Result for three servers:** pair `nas-b` with `nas-a`, then pair `nas-c` with `nas-a`. `nas-a` introduces `nas-b` and `nas-c` to each other. With `acceptIntroductions` set to `false` on `nas-b`, `nas-b` and `nas-c` stay unlinked and both pages say so; pair them directly if wanted.
+
+**Limits of introductions.** They link the newcomer with the direct peers of the two servers that paired. Joining two existing clusters links each cluster with the one server from the other side, not every server with every server. **Remove** is local plus a disconnect request to that one peer; it does not spread through the cluster.
+
+## Registry
+
+`peers.json` is version 2. Each peer may carry `introduced_by` (the introducer's fingerprint) and `added` (Unix time). Version 1 files are read and rewritten as version 2 on the next change. 0.9.8 and earlier cannot read a version 2 file.
+
+## Settings
+
+Both keys are optional in the plugin's `settings.json` and are read when the agent starts.
+
+| Key | Default | Effect when `false` |
+|---|---|---|
+| `discovery` | `true` | No announcements are sent or listened for. **Scan network** and **Pair by address** still work. |
+| `acceptIntroductions` | `true` | Introductions from cluster members are refused; every link needs its own pairing. |
