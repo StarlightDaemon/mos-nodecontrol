@@ -1,5 +1,7 @@
 # Documentation index
 
+New here? Start with [INSTALL.md](INSTALL.md), then [OPERATOR.md](OPERATOR.md). The release plan is in [ROADMAP.md](ROADMAP.md).
+
 | Document | What it holds |
 |---|---|
 | [OPERATOR.md](OPERATOR.md) | Install, sign in, pair servers and manage workloads, transfers and recovery in MOS. |
@@ -13,10 +15,10 @@
 | [../AGENTS.md](../AGENTS.md) | Instructions for agents and contributors. |
 | [PRODUCT.md](PRODUCT.md) | Operator workflows and release scope. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Federation protocol and authority transfer. |
-| [ROADMAP.md](ROADMAP.md) | Milestone acceptance criteria. |
+| [ROADMAP.md](ROADMAP.md) | Release plan: beta stages, what each must show, and what comes after 1.0. |
 | [THREAT-MODEL.md](THREAT-MODEL.md) | Trust boundaries and verification. |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | Supported configurations and evidence gaps. |
-| [INSTALL.md](INSTALL.md) | Install and verify a development package. |
+| [INSTALL.md](INSTALL.md) | Install from the MOS Hub or with one command, and verify. |
 | [USAGE.md](USAGE.md) | Local health and read-only peer enrollment. |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Diagnose status and enrollment problems. |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | Build and verification requirements. |

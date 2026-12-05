@@ -1,20 +1,58 @@
-# Release roadmap
+# Release plan
 
-Versions advance after local checks and the milestone's MOS evidence are recorded. The foundation is under acceptance. Later rows describe planned work.
+MOS NodeControl is in **early beta** (0.9.x). Every planned 1.0 feature is built and passes automated tests on the development machine and in GitHub Actions. What's missing is proof on real MOS servers. This plan says how the project gets from here to 1.0 and what each step must show.
 
-| Version | Deliverable | Acceptance evidence |
+## Principles
+
+- A feature counts as done only when it works on real MOS servers, not just in tests or simulations. Local tests, GitHub CI and real-server results are recorded separately.
+- **One rule blocks every release: a workload must never run on two servers at once.** A single observed double start stops all move-related releases until it is understood and fixed.
+- A missing observation leaves its item open; nothing is assumed.
+- Releases are plain `X.Y.Z` tags built by GitHub Actions. GitHub pre-releases are never used, because MOS offers the newest listed release as an update even when it's marked pre-release.
+
+## Stages
+
+### Early beta: 0.9.x (now)
+
+Goal: install from GitHub and test every feature on real MOS 0.6.3-stable servers, in this order. Each step must pass before the next starts. Fixes ship as new 0.9.x releases.
+
+| Step | What is tested | Must show |
 |---|---|---|
-| 0.0.1 | Installation, identity, health and detached boot | Local package checks and the foundation checklist in TESTING.md. Capture real query output, boot ordering, state permissions, uninstall and reinstall. Resolve the six installer questions. |
-| 0.0.2 | Enrollment, pinned mutual TLS, read-only inventory and node dashboard | Three pairwise enrollments. Each dashboard shows all workloads and freshness. Expired, mismatched and revoked peers cannot connect. |
-| 0.0.3 | Typed remote lifecycle, durable task polling and audit | Perform every supported operation from each node. Retry an interrupted request and restart the agent. One task and one outcome per request. |
-| 0.0.4 | Export, resumable transfer and stopped import | L09–L14 compare native and raw archive metadata, alternate names and pools. Document the selected format. |
-| 0.0.5 | Journal, authority handoff, quarantine and reconciliation | L17–L26. Inject restart, space, digest and transport failures. Attempt WebUI, API, CLI and boot starts before and after grant. |
-| 0.1.0 | LXC migration wizard | L15–L16 plus all exclusivity checks. Verify identity preservation and rename, application reachability from a third node and operator acceptance. |
-| 0.2.0 | Compose project migration | On two nodes verify named volumes, mapped binds, content, service health and exclusive execution across restarts. |
-| 0.3.0 | Maintenance and evacuation | Evacuate one node sequentially, verify exclusions, stop on a failed move and inspect the report and notification. |
-| 0.4.0 | Hardening and lifecycle compatibility | L27–L31 cover offline boot, late pool, interrupted update, OS upgrade, rotation and revocation. Exercise helper authorization and crash recovery. |
-| 1.0.0 | Release candidate and operator documentation | Confirm all product flows, hosted CI, two identical builds, three-node acceptance, Hub lifecycle and release asset inventory. Publication requires the maintainer. |
+| 1. Install and basics | Install from the MOS Hub and with the one-command installer; health; the plugin page; reboots; uninstall and reinstall | The agent starts at boot on its own, MOS's boot finishes cleanly, and the node ID never changes |
+| 2. Pairing | Three servers paired with each other; the dashboard; removing a server; a non-admin MOS user | All dashboards agree; a removed server is cut off; non-admins see nothing |
+| 3. Remote control | Start, stop and restart LXC, Docker and Compose workloads from another server | One action and one task per request; locked servers refuse |
+| 4. LXC move | Move a container, check it from a third machine, try every way to start the old copy | Data and network identity intact; the old copy never starts |
+| 5. Compose move | Move a stack with a named volume and a bind folder | Data intact in both; the old stack never starts |
+| 6. Failure and recovery | Cut the network mid-move, interrupt the handover, fill the disk, reboot in each order, restart the agent | Every interrupted move can be resumed or reconciled; never two running copies |
+| 7. Evacuation and lifecycle | Evacuation that doesn't fit and one that does; removing retained data; updating mid-move; a late-mounting pool | Reports match what happened; fences and identity survive every step |
 
-A single observed double start blocks every migration release. A missing observation leaves the corresponding criterion open. CI, simulations and MOS evidence each need their own recorded result.
+### Release candidate: 0.99.x
 
-Future candidates include VM adapters, cross-subnet transports and incremental replication on btrfs or ZFS. Automatic failover, consensus, live migration and hardware passthrough are outside the 1.0 series.
+- All seven beta steps accepted on real servers.
+- **Privilege separation:** the network-facing part of the agent no longer runs as root; only a narrow local helper does.
+- Install, update and uninstall through the MOS Hub accepted, including updating while a move is unresolved.
+- Survives a MOS OS update with its identity and fences intact.
+- Documentation matches tested behaviour.
+
+### 1.0.0
+
+Stable for everyday use on MOS 0.6.3-stable, amd64: all of the above, two identical builds from the same commit, and final release notes.
+
+## After 1.0 (ideas, not commitments)
+
+- arm64 packages
+- Newer MOS releases, each validated before it is accepted
+- VM moves
+- Faster incremental moves on btrfs or ZFS
+- Listing in the MOS Hub's known-repositories list, so no repository URL is needed
+
+**Out of scope for the 1.x series:** automatic failover, consensus clustering, live migration and hardware passthrough.
+
+## Where the details are
+
+- Feature behaviour and the operator's view: [PRODUCT.md](PRODUCT.md), [OPERATOR.md](OPERATOR.md)
+- How moves and ownership handover work: [ARCHITECTURE.md](ARCHITECTURE.md)
+- Security model and its acceptance tests: [THREAT-MODEL.md](THREAT-MODEL.md)
+- Supported configurations: [COMPATIBILITY.md](COMPATIBILITY.md)
+- What local tests cover and what needs a real server: [TESTING.md](TESTING.md)
+- Open questions and evidence still needed: [OPEN-LOOPS.md](OPEN-LOOPS.md)
+- Version history: [../CHANGELOG.md](../CHANGELOG.md)
