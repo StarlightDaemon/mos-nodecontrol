@@ -22,6 +22,8 @@ export default {
   architecture: ['amd64'],
   repository: 'https://github.com/StarlightDaemon/mos-nodecontrol',
   support: 'https://github.com/StarlightDaemon/mos-nodecontrol/issues',
+  // A card on the MOS Dashboard (src/Widget.vue, exposed as ./Widget).
+  widget: true,
   translations,
   commands: [
     {

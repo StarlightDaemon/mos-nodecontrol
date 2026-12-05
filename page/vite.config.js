@@ -25,6 +25,9 @@ const generateManifest = () => ({
     for (const key of ['category', 'architecture', 'repository', 'support', 'commands']) {
       if (pluginConfig[key]) manifest[key] = pluginConfig[key];
     }
+    // MOS shows a card on its own Dashboard for a plugin whose manifest says
+    // `widget: true`; it loads the exposed module ./Widget for it.
+    if (pluginConfig.widget === true) manifest.widget = true;
     mkdirSync(outDir, { recursive: true });
     writeFileSync(resolve(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
   },
@@ -47,6 +50,7 @@ export default defineConfig({
       filename: 'remoteEntry.js',
       exposes: {
         './Plugin': './src/Plugin.vue',
+        './Widget': './src/Widget.vue',
         './Locales': './src/locales/index.js',
       },
       shared: ['vue'],

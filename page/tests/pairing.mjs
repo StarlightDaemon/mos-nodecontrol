@@ -5,15 +5,13 @@ import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { createRenderer, h, nextTick } from 'vue';
-import { compileScript, parse } from 'vue/compiler-sfc';
+import { load } from './host.mjs';
 
-const source = await readFile(new URL('../src/Plugin.vue', import.meta.url), 'utf8');
 const messages = JSON.parse(await readFile(new URL('../src/locales/en.json', import.meta.url)));
-const { descriptor, errors } = parse(source);
-assert.deepEqual(errors, []);
-const compiled = compileScript(descriptor, { id: 'test', inlineTemplate: true });
-const code = compiled.content.replace("'./operator.js'", JSON.stringify(new URL('../src/operator.js',import.meta.url).href)).replace(/from ['"]vue['"]/g, 'from ' + JSON.stringify(import.meta.resolve('vue')));
-const { default: Page } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+// The page opens on its Cluster view; these tests cover the Manage view, so
+// the saved choice says Manage (tests/views.mjs covers the switch itself).
+const { component: Page } = await load('Plugin.vue');
+const saved = key => key === 'nodecontrol.view' ? 'manage' : key.startsWith('nodecontrol.') ? null : token;
 
 function element(type, text = '') { return { type, text, children: [], parent: null, addEventListener() {}, options: [], getRootNode: () => ({ activeElement: null }) }; }
 function remove(child) {
@@ -73,7 +71,7 @@ if (!globalThis.crypto) globalThis.crypto = webcrypto;
 globalThis.Document = class {}; globalThis.ShadowRoot = class {};
 globalThis.confirm = () => true;
 const token = 'fixture.' + Buffer.from(JSON.stringify({id:7,username:'fixture-admin'})).toString('base64url') + '.fixture';
-globalThis.localStorage = { getItem: () => token };
+globalThis.localStorage = { getItem: saved };
 let refresh;
 const polls = [];
 const realTimeout = globalThis.setTimeout;

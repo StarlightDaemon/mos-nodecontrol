@@ -1,0 +1,257 @@
+// Shared logic for the cluster dashboard and the MOS Dashboard card: asking
+// the agent, merging history deltas, polling politely, and formatting.
+// No dependencies; everything here also runs under plain Node for the tests.
+
+// The page never talks to the agent directly. It asks MOS to run
+// `nodecontrol-ctl`, which reads the agent's root-only Unix socket.
+export async function query(...args) {
+  const res = await fetch('/api/v1/mos/plugins/query', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + localStorage.getItem('authToken'),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ command: 'nodecontrol-ctl', args, timeout: 10, parse_json: false }),
+  });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const data = await res.json();
+  if (!data.success) throw new Error(String(data.output || 'command failed'));
+  return JSON.parse(String(data.output).trim());
+}
+
+// One colour per server, the same everywhere on the page. The set is the
+// Okabe-Ito colour-blind-safe palette without its yellow and black, which
+// do not read on both light and dark themes. Names always accompany colours.
+export const PALETTE = ['#0072B2', '#E69F00', '#009E73', '#CC79A7', '#56B4E9', '#D55E00', '#7F7F7F', '#8C6BB1'];
+
+export const LIMITS = { fine: 360, coarse: 1440 };
+export const RANGES = { '1h': { res: 'fine', seconds: 3600, label: '1 hour' }, '24h': { res: 'coarse', seconds: 86400, label: '24 hours' } };
+
+const emptySeries = () => ({ first: 0, t: [], cols: {} });
+
+// merge adds a history answer to what is already held. It returns false when
+// the answer does not continue the held points, so the caller asks again
+// without a cursor.
+export function merge(held, incoming, limit) {
+  const cols = incoming.cols || {};
+  if (incoming.full || !held.t.length) {
+    held.first = incoming.first_seq || 0;
+    held.t = [...(incoming.t || [])];
+    held.cols = Object.fromEntries(Object.entries(cols).map(([name, values]) => [name, [...values]]));
+  } else {
+    if (incoming.first_seq !== held.first + held.t.length) return false;
+    held.t.push(...incoming.t);
+    for (const name of Object.keys(held.cols)) {
+      held.cols[name].push(...(cols[name] || incoming.t.map(() => null)));
+    }
+  }
+  const drop = held.t.length - limit;
+  if (drop > 0) {
+    held.first += drop;
+    held.t.splice(0, drop);
+    for (const values of Object.values(held.cols)) values.splice(0, drop);
+  }
+  return true;
+}
+
+// createStore holds every server's facts, latest sample and history, and the
+// cursors that make the next answer a delta.
+export function createStore() {
+  const store = {
+    nodes: new Map(), // node ID -> node
+    cursors: { fine: '', coarse: '' },
+    colors: new Map(),
+    ready: true,
+    observedAt: 0,
+    apply(answer, res = 'fine') {
+      const present = new Set();
+      for (const id of (answer.nodes || []).map(row => row.node_id || 'local').sort()) {
+        if (!store.colors.has(id)) store.colors.set(id, store.colors.size);
+      }
+      let continuous = true;
+      for (const row of answer.nodes || []) {
+        const id = row.node_id || 'local';
+        present.add(id);
+        let node = store.nodes.get(id);
+        // A server that had no identity yet is the same server once it has one.
+        if (!node && row.local && store.nodes.has('local')) { node = store.nodes.get('local'); store.nodes.delete('local'); }
+        if (!node) node = { fine: emptySeries(), coarse: emptySeries() };
+        Object.assign(node, {
+          id, local: !!row.local, reachable: !!row.reachable, lastSeen: row.last_seen || 0, legacy: !!row.legacy,
+          hostname: row.hostname || node.hostname || '', status: row.status || '', pluginVersion: row.plugin_version || '',
+          mosVersion: row.mos_version || '', historySince: row.history_since || 0, epoch: row.epoch || '',
+          resources: row.resources || null, pool: row.pool || null, color: PALETTE[store.colors.get(id) % PALETTE.length],
+          dashed: store.colors.get(id) >= PALETTE.length,
+        });
+        if (row.static) node.static = row.static;
+        if (row.current) node.current = row.current;
+        if (row.legacy) { node.static = null; node.current = null; node.fine = emptySeries(); node.coarse = emptySeries(); }
+        if (row.series && !merge(node[res], row.series, LIMITS[res])) continuous = false;
+        store.nodes.set(id, node);
+      }
+      for (const id of [...store.nodes.keys()]) if (!present.has(id)) store.nodes.delete(id);
+      store.cursors[res] = continuous ? (answer.cursor || '') : '';
+      store.ready = answer.ready !== false;
+      store.observedAt = answer.observed_at || 0;
+      return store.list();
+    },
+    // This server first, then the others by name.
+    list() {
+      return [...store.nodes.values()].sort((a, b) => (b.local - a.local) || name(a).localeCompare(name(b)) || a.id.localeCompare(b.id));
+    },
+    reset() { store.nodes.clear(); store.cursors.fine = ''; store.cursors.coarse = ''; },
+  };
+  return store;
+}
+
+export const name = node => node.hostname || (node.id === 'local' ? 'This server' : node.id.slice(0, 8));
+
+// state: online, offline (shown with its last data) or update (an older
+// MOS NodeControl that cannot send full metrics).
+export const state = node => !node.reachable ? 'offline' : node.legacy ? 'update' : 'online';
+
+// The plain numbers the cards and the summary show, whichever kind of
+// answer the server gave.
+export function facts(node) {
+  const c = node.current, r = node.resources;
+  const pools = c?.pools?.length ? c.pools : node.pool ? [node.pool] : [];
+  const out = {
+    threads: node.static?.threads || r?.logical_cpus || 0,
+    cpu: c ? c.cpu : null,
+    load: c ? c.load : r?.load_1m != null ? [r.load_1m, null, null] : null,
+    memTotal: c?.memory_total_bytes ?? r?.memory_total_bytes ?? null,
+    memUsed: c ? c.memory_used_bytes : (r?.memory_total_bytes != null && r?.memory_available_bytes != null ? r.memory_total_bytes - r.memory_available_bytes : null),
+    memCached: c?.memory_cached_bytes ?? null,
+    swapTotal: c?.swap_total_bytes ?? null, swapUsed: c?.swap_used_bytes ?? null,
+    rx: c?.rx_primary ?? null, tx: c?.tx_primary ?? null, rxAll: c?.rx_all ?? null, txAll: c?.tx_all ?? null,
+    temp: c?.temp_c ?? null, uptime: c?.uptime_seconds ?? null,
+    pools,
+    poolTotal: pools.reduce((sum, p) => sum + p.total_bytes, 0),
+    poolUsed: pools.reduce((sum, p) => sum + (p.total_bytes - p.available_bytes), 0),
+  };
+  out.memPct = out.memTotal ? 100 * out.memUsed / out.memTotal : null;
+  out.poolPct = out.poolTotal ? 100 * out.poolUsed / out.poolTotal : null;
+  return out;
+}
+
+// summary adds up the servers that are online. Cluster CPU is weighted by
+// each server's thread count.
+export function summary(nodes) {
+  const out = { total: nodes.length, online: 0, threads: 0, cpu: null, memUsed: 0, memTotal: 0, poolUsed: 0, poolTotal: 0, rx: 0, tx: 0, net: false };
+  let busy = 0, weighed = 0;
+  for (const node of nodes) {
+    if (!node.reachable) continue;
+    out.online++;
+    const f = facts(node);
+    out.threads += f.threads;
+    if (f.cpu != null && f.threads) { busy += f.cpu * f.threads; weighed += f.threads; }
+    if (f.memTotal != null && f.memUsed != null) { out.memTotal += f.memTotal; out.memUsed += f.memUsed; }
+    out.poolTotal += f.poolTotal; out.poolUsed += f.poolUsed;
+    if (f.rx != null) { out.rx += f.rx; out.tx += f.tx; out.net = true; }
+  }
+  if (weighed) out.cpu = busy / weighed;
+  return out;
+}
+
+// column returns one history column as chart points [{t, v}]; derive lets a
+// caller compute a value from several columns (memory percent, for one).
+export function column(node, res, pick) {
+  const held = node[res];
+  if (!held?.t.length) return [];
+  const get = typeof pick === 'function' ? i => pick(held.cols, i, node) : i => held.cols[pick]?.[i];
+  const out = [];
+  for (let i = 0; i < held.t.length; i++) {
+    const v = get(i);
+    if (v != null && Number.isFinite(v)) out.push({ t: held.t[i], v });
+  }
+  return out;
+}
+
+export const METRICS = {
+  cpu: { label: 'CPU', unit: '%', max: 100, pick: 'cpu', format: v => pct(v) },
+  memory: {
+    label: 'Memory', unit: '%', max: 100, format: v => pct(v),
+    pick: (cols, i, node) => {
+      const total = (node.static?.memory_total_bytes || node.current?.memory_total_bytes || 0) / 2 ** 20;
+      return total ? Math.min(100, 100 * cols.mem_used?.[i] / total) : null;
+    },
+  },
+  network: { label: 'Network', unit: 'B/s', pick: (cols, i) => (cols.rx?.[i] ?? 0) + (cols.tx?.[i] ?? 0), format: v => rate(v) },
+};
+
+// createPoller runs `run` every `interval` ms while the document is visible:
+// never two at once, paused while hidden, resumed at once when shown again,
+// and slowed to `slow` ms after `failures` errors in a row.
+export function createPoller(run, opts = {}) {
+  const { interval = 5000, slow = 30000, failures = 3 } = opts;
+  const doc = 'doc' in opts ? opts.doc : globalThis.document;
+  const setTimer = opts.setTimer || ((fn, ms) => globalThis.setTimeout(fn, ms));
+  const clearTimer = opts.clearTimer || (id => globalThis.clearTimeout(id));
+  let timer = null, flying = false, failed = 0, stopped = true, again = false;
+  const visible = () => !doc || doc.visibilityState !== 'hidden';
+  const tick = async () => {
+    timer = null;
+    if (stopped || !visible()) return;
+    if (flying) { again = true; return; }
+    flying = true;
+    try { await run(); failed = 0; } catch { failed++; }
+    flying = false;
+    if (stopped || !visible()) return;
+    if (again) { again = false; tick(); return; }
+    timer = setTimer(tick, failed >= failures ? slow : interval);
+  };
+  const cancel = () => { if (timer !== null) { clearTimer(timer); timer = null; } };
+  const onVisibility = () => { if (!visible()) cancel(); else if (!stopped && timer === null && !flying) tick(); };
+  return {
+    start() {
+      if (!stopped) return;
+      stopped = false; failed = 0;
+      doc?.addEventListener?.('visibilitychange', onVisibility);
+      tick();
+    },
+    stop() {
+      stopped = true; again = false;
+      cancel();
+      doc?.removeEventListener?.('visibilitychange', onVisibility);
+    },
+    // Ask now (a range or view change), without waiting for the next turn.
+    now() { if (stopped) return; cancel(); tick(); },
+    get failures() { return failed; },
+    get running() { return !stopped; },
+  };
+}
+
+// Formatting: %, GiB, MB/s, °C and plain durations.
+const fixed = (v, digits) => v.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+export const dash = '—';
+export const pct = v => v == null || !Number.isFinite(v) ? dash : fixed(v, v < 10 ? 1 : 0) + ' %';
+export function bytes(v) {
+  if (v == null || !Number.isFinite(v)) return dash;
+  const gib = v / 2 ** 30;
+  if (gib >= 1024) return fixed(gib / 1024, 2) + ' TiB';
+  if (gib >= 1) return fixed(gib, gib < 10 ? 2 : 1) + ' GiB';
+  return fixed(v / 2 ** 20, 0) + ' MiB';
+}
+export const usage = (used, total) => used == null || !total ? dash : `${bytes(used)} of ${bytes(total)}`;
+export function rate(v) {
+  if (v == null || !Number.isFinite(v)) return dash;
+  if (v >= 1e6) return fixed(v / 1e6, v < 1e7 ? 2 : 1) + ' MB/s';
+  if (v >= 1e3) return fixed(v / 1e3, 0) + ' kB/s';
+  return fixed(v, 0) + ' B/s';
+}
+export const temp = v => v == null ? dash : fixed(v, 0) + ' °C';
+export const load = values => !values ? dash : values.filter(v => v != null).map(v => v.toFixed(2)).join(' · ');
+export function duration(seconds) {
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return dash;
+  const d = Math.floor(seconds / 86400), h = Math.floor(seconds % 86400 / 3600), m = Math.floor(seconds % 3600 / 60);
+  if (d) return `${d} d ${h} h`;
+  if (h) return `${h} h ${m} min`;
+  return m ? `${m} min` : `${Math.floor(seconds)} s`;
+}
+export const clock = seconds => seconds ? new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : dash;
+export const dateTime = seconds => seconds ? new Date(seconds * 1000).toLocaleString() : dash;
+export function ago(seconds, now = Date.now() / 1000) {
+  if (!seconds) return 'never';
+  const gone = Math.max(0, now - seconds);
+  return gone < 90 ? 'just now' : duration(gone) + ' ago';
+}

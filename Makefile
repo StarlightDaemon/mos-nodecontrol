@@ -72,6 +72,9 @@ test-operator: build-agent
 test-page:
 	cd page && node tests/dashboard.mjs
 	cd page && node tests/pairing.mjs
+	cd page && node tests/metrics.mjs
+	cd page && node tests/views.mjs
+	cd page && node tests/widget.mjs
 
 .PHONY: test-runtime
 test-runtime:

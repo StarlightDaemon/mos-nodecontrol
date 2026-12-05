@@ -5,20 +5,18 @@
       <p class="text-body-2 text-medium-emphasis">{{ $t('plugin_nodecontrol.description') }}</p>
     </div>
 
-    <div class="cluster-layout">
-    <nav v-if="report.node_id" class="cluster-tree" aria-label="Cluster resources">
-      <h3>Cluster resources</h3>
-      <div v-for="node in treeNodes" :key="node.id" class="tree-node">
-        <button class="tree-row" :aria-pressed="currentID===node.id" @click="focusNode(node.id)">
-          <v-icon size="small">mdi-server</v-icon> {{ node.label }} <small v-if="!node.live">Offline</small>
-        </button>
-        <button v-for="item in node.items" :key="item.kind+'/'+item.name" class="tree-workload"
-                @click="focusWorkload(node.id,item)" :aria-label="item.kind+' '+item.name+' on '+node.label">
-          <v-icon size="small">{{ item.kind==='lxc'?'mdi-cube-outline':'mdi-docker' }}</v-icon> {{ item.name }}
-        </button>
-      </div>
-    </nav>
-    <main class="cluster-detail">
+    <!-- Three views: every server at a glance, one server in detail, and
+         setup, pairing and workload control. -->
+    <div class="nc-tabs" role="tablist" aria-label="MOS NodeControl views">
+      <button v-for="tab in TABS" :key="tab.id" type="button" role="tab" :aria-selected="view === tab.id" @click="chooseView(tab.id)">{{ tab.label }}</button>
+    </div>
+
+    <ClusterView v-if="view === 'cluster'" :nodes="nodes" :range="range" :workloads="workloadCounts" :end="observedAt" :ready="metricsReady" :error="metricsError"
+                 @open="openNode" @range="chooseRange" @manage="chooseView('manage')" />
+    <NodeView v-else-if="view === 'node'" :nodes="nodes" :selected="nodeChoice" :range="range" :inventories="inventoryByNode" :end="observedAt" :error="metricsError"
+              @select="openNode" @range="chooseRange" @manage="chooseView('manage')" />
+
+    <div v-else-if="view === 'manage'" class="nc-manage">
     <v-card v-if="report.node_id || report.needs_pool_setup" class="mb-4">
       <v-card-title>Cluster</v-card-title>
       <v-card-text>
@@ -313,14 +311,16 @@
         </div>
       </v-card-text>
     </v-card>
-    </main>
     </div>
   </div>
 </template>
 
 <script setup>
 import { administer, taskSubmitter } from './operator.js';
-import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import ClusterView from './ClusterView.vue';
+import NodeView from './NodeView.vue';
+import { RANGES, createPoller, createStore, query } from './metrics.js';
 
 const POLL_INTERVAL = 10000;
 const dash = '—';
@@ -364,27 +364,61 @@ const loading = ref(false);
 const lastUpdated = ref(dash);
 let timer = null;
 
-// The page never talks to the agent directly. It asks MOS to run
-// `nodecontrol-ctl status`, which reads the agent's local Unix socket.
-const query = async (...args) => {
-  const res = await fetch('/api/v1/mos/plugins/query', {
-    method: 'POST',
-    headers: {
-      Authorization: 'Bearer ' + localStorage.getItem('authToken'),
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      command: 'nodecontrol-ctl',
-      args,
-      timeout: 10,
-      parse_json: false,
-    }),
-  });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  const data = await res.json();
-  if (!data.success) throw new Error(String(data.output || 'command failed'));
-  return JSON.parse(String(data.output).trim());
+// The page never talks to the agent directly: `query` (metrics.js) asks MOS
+// to run `nodecontrol-ctl`, which reads the agent's local Unix socket.
+
+// Views. The choice lives in this component and in localStorage; the host's
+// router and address bar are never touched.
+const TABS = [{ id: 'cluster', label: 'Cluster' }, { id: 'node', label: 'Node' }, { id: 'manage', label: 'Manage' }];
+const remember = (key, value) => { try { globalThis.localStorage?.setItem?.('nodecontrol.' + key, value); } catch { /* storage unavailable */ } };
+const recall = (key, allowed) => {
+  let value = '';
+  try { value = globalThis.localStorage?.getItem?.('nodecontrol.' + key) || ''; } catch { /* storage unavailable */ }
+  return allowed(value) ? value : '';
 };
+const viewChoice = ref(recall('view', v => TABS.some(tab => tab.id === v)));
+const viewClicked = ref(false);
+// Cluster once this server has its identity; Manage while setup is
+// unfinished, because that is where setup happens.
+const view = computed(() => {
+  if (!report.value.status) return viewChoice.value === 'manage' ? 'manage' : '';
+  if (!report.value.node_id) return viewClicked.value ? viewChoice.value : 'manage';
+  return viewChoice.value || 'cluster';
+});
+const range = ref(recall('range', v => v in RANGES) || '1h');
+const nodeChoice = ref(recall('node', v => /^[A-Za-z0-9-]{1,64}$/.test(v)));
+const store = createStore();
+const nodes = shallowRef([]);
+const observedAt = ref(0);
+const metricsReady = ref(true);
+const metricsError = ref('');
+let coarseAt = 0;
+const askMetrics = async res => {
+  const cursor = store.cursors[res];
+  nodes.value = store.apply(await query('metrics', 'cluster', '--res', res, ...(cursor ? ['--since', cursor] : [])), res);
+  observedAt.value = store.observedAt;
+  metricsReady.value = store.ready;
+};
+// Every 5 seconds while the page is visible and a dashboard view is open.
+// The 24-hour ring gains one point a minute, so it is asked once a minute.
+const poller = createPoller(async () => {
+  try {
+    if (range.value === '24h' && Date.now() - coarseAt >= 60000) { await askMetrics('coarse'); coarseAt = Date.now(); }
+    await askMetrics('fine');
+    metricsError.value = '';
+  } catch (e) { metricsError.value = e.message; throw e; }
+});
+const syncPoller = () => { if (view.value === 'cluster' || view.value === 'node') poller.start(); else poller.stop(); };
+const chooseView = id => {
+  viewChoice.value = id; viewClicked.value = true; remember('view', id);
+  syncPoller();
+  if (id === 'manage') refresh();
+};
+const chooseRange = key => { range.value = key; remember('range', key); coarseAt = 0; poller.now(); };
+const openNode = id => { nodeChoice.value = id; remember('node', id); chooseView('node'); };
+const inventoryByNode = computed(() => Object.fromEntries(inventories.value.map(source => [source.id, source.data])));
+const workloadCounts = computed(() => Object.fromEntries(inventories.value.filter(source => source.data.status === 'ok' || source.data.items.length).map(source => [source.id, source.data.items.length])));
+const hidden = () => globalThis.document?.visibilityState === 'hidden';
 
 const selected = ref('local');
 const controls = ref(null);
@@ -404,20 +438,6 @@ const nodeLabel = id => {
   if (id===report.value.node_id) return report.value.hostname || globalThis.location?.hostname || id;
   const peer=peers.value.find(p=>p.peer.node_id===id);
   return peer?.node?.hostname || peer?.peer.endpoint || id;
-};
-const treeNodes=computed(()=>[report.value.node_id,...peers.value.map(p=>p.peer.node_id)].filter(Boolean).map(id=>({
-  id,label:nodeLabel(id),live:id===report.value.node_id || peers.value.some(p=>p.peer.node_id===id && p.reachable),
-  items:inventories.value.find(s=>s.id===id)?.data.items || []
-})));
-const focusNode=id=>{
-  selectNode(id===report.value.node_id?'local':id);
-  globalThis.document?.getElementById('nc-controls')?.scrollIntoView({block:'start'});
-};
-const focusWorkload=(id,item)=>{
-  selectNode(id===report.value.node_id?'local':id); filter.value=item.name;
-  if(item.kind==='lxc') prepareName.value=item.name;
-  if(item.kind==='compose') composeName.value=item.name;
-  globalThis.document?.getElementById('nc-workloads')?.scrollIntoView({block:'start'});
 };
 const filtered = row => row.data.items.filter(item => [row.id,nodeLabel(row.id),item.name,item.kind,item.state,item.compose].join(' ').toLowerCase().includes(filter.value.trim().toLowerCase()));
 const admin = (action, fields) => administer(query, action, fields);
@@ -682,6 +702,7 @@ const capacity = (available, total) => {
 const refresh = async () => {
   if (loading.value) return;
   loading.value = true;
+  const managing = view.value === 'manage' || !view.value;
   try {
     report.value = await query('status');
     activeAddress.value = report.value.cluster_address || '';
@@ -692,8 +713,11 @@ const refresh = async () => {
       peers.value = peerRead.status === 'fulfilled' ? peerRead.value : [];
       peersError.value = peerRead.status === 'rejected' ? peerRead.reason.message : '';
       localWorkloads.value = localRead.status === 'fulfilled' ? localRead.value : { status: 'unknown', items: [] };
-      if (report.value.node_id) await loadNetwork();
-      await readControls();
+      // Pairing state and workload controls are only shown in Manage.
+      if (managing) {
+        if (report.value.node_id) await loadNetwork();
+        await readControls();
+      }
     } else {
       peers.value = [];
       localWorkloads.value = null;
@@ -710,6 +734,9 @@ const refresh = async () => {
   } finally {
     loading.value = false;
     lastUpdated.value = new Date().toLocaleTimeString();
+    syncPoller();
+    // The first answer may have chosen Manage: load what only Manage shows.
+    if (!managing && view.value === 'manage') refresh();
   }
 };
 
@@ -729,9 +756,15 @@ const downloadReport=async()=>{
 };
 onMounted(() => {
   refresh();
-  timer = setInterval(refresh, POLL_INTERVAL);
+  // A hidden tab asks nothing; it catches up when it is shown again.
+  timer = setInterval(() => hidden() ? undefined : refresh(), POLL_INTERVAL);
+  globalThis.document?.addEventListener?.('visibilitychange', onShown);
 });
-onBeforeUnmount(() => { clearInterval(timer); clearTimeout(networkTimer); });
+const onShown = () => { if (!hidden()) refresh(); };
+onBeforeUnmount(() => {
+  clearInterval(timer); clearTimeout(networkTimer); poller.stop();
+  globalThis.document?.removeEventListener?.('visibilitychange', onShown);
+});
 
 const statusKey = computed(() => report.value.status || 'unreachable');
 const statusText = computed(() => t('plugin_nodecontrol.status_' + statusKey.value));
@@ -771,14 +804,8 @@ input, select { border: 1px solid currentColor; border-radius: 4px; padding: .35
 label { display: inline-block; }
 h4 { font-size: 1rem; margin-bottom: .35rem; }
 summary { cursor: pointer; }
-.cluster-layout { display: grid; grid-template-columns: minmax(10rem, 15rem) minmax(0, 1fr); gap: 1rem; }
-.cluster-detail { min-width: 0; }
-.cluster-tree { border-inline-end: 1px solid rgba(var(--v-theme-on-surface), .18); padding-inline-end: .75rem; }
-.cluster-tree h3 { font-size: 1rem; margin: .5rem 0 1rem; }
-.tree-node { margin-bottom: .6rem; }
-.tree-row, .tree-workload { display: block; width: 100%; text-align: start; border-radius: 4px; padding: .35rem; overflow-wrap: anywhere; }
-.tree-row[aria-pressed=true] { background: rgba(var(--v-theme-primary), .16); font-weight: 600; }
-.tree-workload { padding-inline-start: 1.4rem; }
-.tree-row:focus-visible, .tree-workload:focus-visible { outline: 2px solid currentColor; }
-@media (max-width: 820px) { .cluster-layout { display: block; } .cluster-tree { border: 0; margin-bottom: 1rem; } }
+.nc-tabs { display: inline-flex; margin-bottom: 1.25rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 8px; overflow: hidden; }
+.nc-tabs button { padding: .45rem 1.3rem; font-weight: 500; }
+.nc-tabs button[aria-selected=true] { background: rgba(var(--v-theme-primary), .2); font-weight: 700; }
+.nc-tabs button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 </style>
