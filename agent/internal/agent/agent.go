@@ -464,6 +464,10 @@ func localPairing(w http.ResponseWriter, r *http.Request, ops *control.Service, 
 			ctx, cancel := context.WithTimeout(r.Context(), 7*time.Second)
 			defer cancel()
 			out, err = overview.Pair.Request(ctx, "", "", req.Address)
+		case "all":
+			ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+			defer cancel()
+			out, err = overview.PairAll(ctx)
 		case "approve":
 			err = overview.Pair.Approve(req.ID)
 		case "decline":

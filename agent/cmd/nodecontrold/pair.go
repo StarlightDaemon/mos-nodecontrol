@@ -19,10 +19,11 @@ import (
 //
 //	nodecontrold pair list              servers found, requests and codes
 //	nodecontrold pair scan              look for servers that do not announce
+//	nodecontrold pair all               ask every unpaired server found
 //	nodecontrold pair request ADDRESS   ask the server at ADDRESS to pair
 //	nodecontrold pair approve|decline|cancel REQUEST_ID
 func pair(args []string, out io.Writer) error {
-	usage := errors.New("usage: nodecontrold pair list | scan | request ADDRESS | approve ID | decline ID | cancel ID")
+	usage := errors.New("usage: nodecontrold pair list | scan | all | request ADDRESS | approve ID | decline ID | cancel ID")
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
 		return err
@@ -35,6 +36,8 @@ func pair(args []string, out io.Writer) error {
 		reply, err = health.QueryPath(ctx, cfg.SocketPath(), "/discovery")
 	case len(args) == 1 && args[0] == "scan":
 		reply, err = send(ctx, cfg, map[string]string{"action": "scan"})
+	case len(args) == 1 && args[0] == "all":
+		reply, err = send(ctx, cfg, map[string]string{"action": "all"})
 	case len(args) == 2 && args[0] == "request":
 		reply, err = send(ctx, cfg, map[string]string{"action": "request", "address": args[1]})
 	case len(args) == 2 && (args[0] == "approve" || args[0] == "decline" || args[0] == "cancel"):

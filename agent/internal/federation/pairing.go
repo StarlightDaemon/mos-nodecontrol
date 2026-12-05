@@ -32,7 +32,7 @@ const (
 	revealWindow  = 30 * time.Second
 	maxPairBody   = 8 << 10
 	maxInbound    = 8
-	maxOutbound   = 8
+	maxOutbound   = maxPeers // Pair all may ask every server on the LAN
 	maxEvents     = 16
 	requestsPerIP = 5
 )
@@ -277,9 +277,17 @@ func (p *Pairing) close(id, outcome string) {
 func (p *Pairing) expire() {
 	now := p.Now()
 	changed := false
+	peers, _ := Peers(p.o.dir)
 	keep := p.in[:0]
 	for _, r := range p.in {
+		_, linked := peers[r.From.Fingerprint]
 		switch {
+		case r.State == "pending" && linked:
+			// Linked another way meanwhile (an introduction, or a request in
+			// the other direction): nothing is left to approve.
+			p.close(r.ID, "linked")
+			p.event("linked", "%s is already linked with this server, so its pairing request was closed.", r.Hostname)
+			changed = true
 		case r.State == "new" && now.Sub(time.Unix(r.Created, 0)) >= revealWindow:
 			changed = true
 		case r.State == "pending" && now.Unix() >= r.Expires:
@@ -883,6 +891,12 @@ func (p *Pairing) poll(ctx context.Context, rec *outbound) {
 		p.finish(rec, "expired", "The pairing request to %s expired before it was approved. Choose Pair again, then approve it on %s within 10 minutes.", host, host)
 		return
 	}
+	if peers, err := Peers(p.o.dir); err == nil {
+		if _, linked := peers[rec.Fingerprint]; linked {
+			p.finish(rec, "linked", "%s is now linked with this server through the cluster, so the pairing request to it was closed.", host)
+			return
+		}
+	}
 	client, err := p.pairClient(rec.Fingerprint)
 	if err != nil {
 		return
@@ -905,6 +919,10 @@ func (p *Pairing) poll(ctx context.Context, rec *outbound) {
 	case "pending":
 	case "approved":
 		p.complete(ctx, rec, reply.Approved, cs)
+	case "linked":
+		// The other server linked with us another way; our registry follows
+		// by the same introduction, so there is nothing to report as failed.
+		p.finish(rec, "linked", "%s closed the pairing request because the two servers are being linked through the cluster.", host)
 	case "declined":
 		p.finish(rec, "declined", "%s declined the pairing request. Nothing was changed. If that was a mistake, choose Pair again.", host)
 	default:

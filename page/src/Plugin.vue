@@ -58,13 +58,16 @@
               </td>
             </tr></tbody>
           </v-table>
+          <p v-if="peers.length && unpaired.length">{{ unpaired.length }} new server{{ unpaired.length===1?'':'s' }} on this network. Choose Pair all to add {{ unpaired.length===1?'it':'them' }} to this cluster.</p>
+          <v-btn v-if="!httpsLink && unpaired.length" size="small" :disabled="busy" @click="pairAll">Pair all ({{ unpaired.length }})</v-btn>
           <v-btn size="small" variant="text" :disabled="busy" @click="refreshServers">Refresh servers</v-btn>
           <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy || net.scan.running" @click="scanNetwork">Scan network</v-btn>
           <div v-if="net.outgoing.length" class="mt-3">
             <h4>Waiting for approval</h4>
+            <p>Open MOS NodeControl on each server below, check that it shows the same code as here, then choose Approve there. Each server has its own code.</p>
             <p v-for="item in net.outgoing" :key="item.id">
-              Waiting for approval on {{ item.hostname }}. Open MOS NodeControl on {{ item.hostname }}, check that it shows code <strong>{{ item.code }}</strong>, then choose Approve there.
-              <span v-if="item.state==='unreachable'"> {{ item.hostname }} is not answering right now; still trying.</span>
+              <strong>{{ item.hostname }}</strong> · code <strong>{{ item.code }}</strong> ·
+              <span v-if="item.state==='unreachable'"> not answering right now, still trying · </span>
               {{ timeLeft(item.seconds_left) }}
               <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="answer('pair-cancel',item)">Cancel</v-btn>
             </p>
@@ -479,6 +482,15 @@ const scanNetwork = () => setup(async () => {
 const pairWith = row => setup(async () => {
   await admin('pair',{pin:row.fingerprint,endpoint:row.endpoint});
   setupMessage.value = '';
+  await loadNetwork();
+});
+const unpaired = computed(() => (net.value?.servers || []).filter(row => row.state==='not_paired'));
+const pairAll = () => setup(async () => {
+  const result = await admin('pair-all',{});
+  const failed = result.failed || [];
+  setupMessage.value = failed.length
+    ? `Asked ${result.requested.length} server${result.requested.length===1?'':'s'}. Not asked: ${failed.map(f => `${f.hostname} (${f.error})`).join('; ')}`
+    : '';
   await loadNetwork();
 });
 const pairByAddress = () => setup(async () => {

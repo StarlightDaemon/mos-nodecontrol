@@ -99,6 +99,12 @@ globalThis.fetch = async (path, opts) => {
     sent.push(request);
     if (refuse) return { ok: true, json: async () => ({ success: false, output: refuse }) };
     result = true;
+    if (request.action === 'pair-all') {
+      const targets = network.servers.filter(s => s.state === 'not_paired');
+      network.outgoing = targets.map((s, i) => ({ id: 'all-' + i, hostname: s.hostname, endpoint: s.endpoint, fingerprint: s.fingerprint, code: `11${i} 22${i}`, state: 'waiting', seconds_left: 600 }));
+      targets.forEach((s, i) => Object.assign(s, { state: 'waiting', code: `11${i} 22${i}`, request_id: 'all-' + i }));
+      result = { requested: network.outgoing, failed: [] };
+    }
     if (request.action === 'pair') {
       const target = request.pin ? network.servers.find(s => s.fingerprint === request.pin) : server('nas-h', 12, 'not_paired');
       result = { id: 'request-1', hostname: target.hostname, endpoint: target.endpoint, fingerprint: target.fingerprint, code: '123 456', state: 'waiting', seconds_left: 600 };
@@ -131,10 +137,22 @@ try {
   assert.ok(!page().includes('Add node') && !page().includes('Approve connection') && !page().includes('Other MOS server'));
   assert.equal(polls.filter(Boolean).length, 0, 'nothing is polled while nothing is waiting');
 
+  // Pair all asks every unpaired server at once and lists one code per server.
+  assert.equal(clicks(root, 'Pair all (2)').length, 1, 'Pair all counts the unpaired servers');
+  await click(root, 'Pair all (2)'); await settle();
+  assert.equal(sent[0].action, 'pair-all');
+  for (const shown of ['Waiting for approval', 'Each server has its own code', '110 220', '111 221']) assert.ok(page().includes(shown), 'missing: ' + shown);
+  assert.equal(clicks(root, 'Cancel').length, 2, 'each request can be cancelled');
+  assert.equal(clicks(root, 'Pair all (2)').length + clicks(root, 'Pair all (0)').length, 0, 'Pair all hides when nothing is left to ask');
+  network.outgoing = [];
+  for (const s of network.servers.slice(0, 2)) Object.assign(s, { state: 'not_paired', code: undefined, request_id: undefined });
+  sent.length = 0; polls.length = 0;
+  await refresh(); await settle();
+
   // One click on Pair sends the server's key and address, then shows the code and polls.
   await click(root, 'Pair'); await settle();
   assert.deepEqual({ action: sent[0].action, pin: sent[0].pin, endpoint: sent[0].endpoint }, { action: 'pair', pin: pin('b'), endpoint: '10.0.0.6:9443' });
-  assert.ok(page().includes('Waiting for approval on nas-b'));
+  assert.ok(page().includes('Waiting for approval') && page().includes('Each server has its own code'));
   assert.ok(page().includes('check that it shows code 123 456 , then choose Approve there') || page().includes('code 123 456'));
   assert.ok(page().includes('Waiting (code 123 456)'));
   assert.ok(page().includes('10 min left'));
@@ -151,7 +169,7 @@ try {
   polls.length = 0;
   await refresh(); await settle();
   assert.ok(page().includes('nas-b declined the pairing request'));
-  assert.ok(!page().includes('Waiting for approval on nas-b'));
+  assert.ok(!page().includes('Each server has its own code'));
   assert.equal(polls.filter(Boolean).length, 0);
   // Expiry is reported the same way.
   network.events.push({ time: '2026-01-01T00:10:00Z', kind: 'expired', message: 'The pairing request to nas-b expired before it was approved. Choose Pair again, then approve it on nas-b within 10 minutes.' });
@@ -194,7 +212,7 @@ try {
   type(find(root, node => node.placeholder === 'LAN address'), '10.0.0.12'); await settle();
   await click(root, 'Pair', clicks(root, 'Pair').length - 1); await settle();
   assert.deepEqual({ action: sent.at(-1).action, address: sent.at(-1).address, pin: sent.at(-1).pin }, { action: 'pair', address: '10.0.0.12', pin: undefined });
-  assert.ok(page().includes('Waiting for approval on nas-h'));
+  assert.ok(page().includes('Each server has its own code') && page().includes('nas-h'));
   await click(root, 'Cancel'); await settle();
   assert.deepEqual({ action: sent.at(-1).action, id: sent.at(-1).id }, { action: 'pair-cancel', id: 'request-1' });
   network.outgoing = [];
