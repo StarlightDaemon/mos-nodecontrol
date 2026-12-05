@@ -14,6 +14,7 @@ Two kinds of evidence exist here, and they are kept apart: what runs on the deve
 | Hygiene | `tests/hygiene.sh` | No private IP addresses, lab host names, internal DNS suffixes, key material or tokens in any file that would be committed. |
 | Go unit tests | `agent/internal/...` | Config precedence and refusals; MOS release parsing and mount detection; identity creation, reload, corruption and permissions; health report and Unix-socket server; log rotation and reopen; the run loop (lock, restart keeps identity, waiting for a pool, no regeneration of a corrupt identity). |
 | Hook harness | `tests/functions_test.sh` | Sourcing `functions` has no side effects; version detection with and without `jq`; every hook refuses on an unsupported MOS; `mos_start` run the way the boot script runs it, with a pipe to a reader that only ends when all holders close it: returns in milliseconds, the agent keeps running, its descriptors 0 to 2 are `/dev/null`, it holds no end of the pipe; a second `mos_start` is a no-op; `plugin_update` restarts and keeps the identity; `uninstall` stops the agent and keeps the identity; the identity survives a simulated reboot. |
+| Discovery and pairing | `agent/internal/federation`, `agent/internal/control`, `agent/internal/agent` | Three agents on an in-memory LAN (no sockets): automatic address choice from fixtures; announcements, queries, cache limits, forged and conflicting announcements; the scan; pairing with a code, approval, decline, cancel, expiry, restart in the middle, an attacker in the middle, replays and limits; introductions on, off and retried; unenrolled certificates refused on every non-pairing route. `make test` sets `NODECONTROL_LAN=off`, so agents started by tests never open the LAN listener or the multicast socket. |
 | Package | `make test-package` | The `.deb`'s name, control fields and contents; nothing outside the expected paths; the packaged binaries run and report the version; the `.md5` verifies; the side-load tarball has the plugin-folder layout the boot script expects (version folder named plain `X.Y.Z`, one `.deb`, `functions`, `template.json`). |
 | Race detector | `make test-race` | Go tests under `-race` (needs cgo). |
 
@@ -23,6 +24,8 @@ CI (`.github/workflows/ci.yml`) runs `make test`, builds the package and runs `m
 
 - Anything that happens inside MOS: that MOS accepts the `.deb`, runs the hooks as expected, runs `nodecontrol-ctl` through its query API, or loads the page.
 - The page in a browser. It compiles and is packaged; it has not been rendered.
+- Real multicast. The UDP socket code (`multicast.go`) is not run locally; whether announcements cross a given switch or virtual bridge is only shown on real servers. The scan is the fallback.
+- MOS's notification socket for pairing requests, and whether anything on MOS filters port 9443.
 - The boot disk's behaviour: its filesystem type, whether mode 0600 holds there, and what happens to `/boot/optional/mos-nodecontrol` on uninstall and reinstall.
 - Real boot ordering: pools mounted, network up or down.
 - An `arm64` package. `make build ARCH=arm64` compiles; nothing more is claimed.

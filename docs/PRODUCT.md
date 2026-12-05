@@ -5,7 +5,7 @@ An administrator can open the plugin on any enrolled MOS server to manage worklo
 | Operator flow | Proxmox counterpart | Result visible to the operator |
 |---|---|---|
 | Inspect the federation | Datacenter summary and node list | Each node shows freshness, MOS version, CPU, memory and usable pool space. An offline node retains its last observation and timestamp. |
-| Join or remove a peer | Cluster join | An administrator signs in on both HTTPS MOS pages and approves the requesting node in the destination window. The pages exchange recipient-bound invitations and pin the public identities. Revocation removes access on the revoking node. Trust is pairwise, so a third node needs its own approvals. |
+| Join or remove a peer | Cluster join | Servers on the same LAN list each other by themselves. The administrator chooses Pair next to a server, then approves the request on that server after comparing a six-digit code. A server already in a cluster introduces the newcomer to its other peers, unless a server has introductions turned off. Revocation removes access on the revoking node. |
 | Find a guest | Cross-node guest list | Filter by node, kind, name and state. Identical names on different nodes remain distinct. |
 | Control a guest | Start, stop, restart | Confirm the target and action, receive a task ID immediately, and inspect progress or the reason for refusal. |
 | Inspect work | Task log | History shows who requested an operation, which node executed it, the workload UUID and the terminal outcome. |

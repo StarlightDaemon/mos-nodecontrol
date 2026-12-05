@@ -2,6 +2,19 @@
 
 Versions are plain `X.Y.Z`.
 
+## 0.9.9 (public test release)
+
+Pairing servers no longer needs addresses, pop-up windows or two pages open at once.
+
+- **Automatic cluster address.** Each server picks the LAN address of the connection it uses to reach the router and shows it without a click. Docker and LXC bridge addresses are never used. The page asks only when a server has several possible addresses.
+- **Servers on this network.** Servers announce themselves on the LAN with signed multicast packets and list each other on the page. **Refresh servers** asks again at once; **Scan network** finds servers on networks that drop multicast; **Pair by address** remains as a fallback.
+- **Pair with a code.** Choose **Pair** next to a server; both pages show the same six-digit code. On the other server choose **Approve** within 10 minutes. MOS shows a notification about the request when it can. The agents talk to each other directly, so the request survives closed pages and agent restarts.
+- **Introductions.** A server that is already in a group introduces a newly paired server to its other paired servers, so three servers need two pairings. Set `acceptIntroductions` to `false` on a server to require its own approval for every link. Set `discovery` to `false` to stop announcements.
+- New read-only commands `nodecontrol-ctl discovered` and `nodecontrol-ctl pairing`, and `nodecontrold pair` for the root console.
+- The peer listener (port 9443 on the cluster address) now runs before the first pairing and serves only the pairing routes to servers that are not paired. Protocol and limits: `docs/PAIRING.md`; threats: `docs/THREAT-MODEL.md`.
+- The pairing registry file is now version 2. Existing pairings are kept on update. A downgrade to 0.9.8 on a paired server needs its pairings removed first.
+- Still a test build: not yet accepted on real MOS servers. Multicast discovery in particular has only been tested on a simulated network.
+
 ## 0.9.8 (public test release)
 
 - The plugin now installs the tools moves need, `zstd` and `acl` (`getfacl`, `setfacl`), using MOS's own extra-package list (`packages`). MOS installs them with the plugin from the Hub and again at every boot; the one-command installer does the same. A failed download never blocks the install.

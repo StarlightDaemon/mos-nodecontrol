@@ -17,7 +17,8 @@ Trust is unchanged: Ed25519 node keys, pinned by fingerprint, mutual TLS 1.3 for
 - Chosen automatically when the node has an identity and no saved address: the single private IPv4 address on the interface with the lowest-metric IPv4 default route (`/proc/net/route`).
 - Interfaces whose names start with `docker`, `br-`, `veth`, `lxcbr`, `virbr`, `cni`, `flannel`, `tailscale`, `wg` or `zt` are never used and never offered.
 - With no default route, two default routes of equal metric, or several private addresses on that interface, nothing is chosen and the page asks. The agent retries for the first ten minutes after it starts, and whenever the page loads.
-- The address can be changed until the first pairing.
+- The address can be changed until the first pairing. While the server has no peers, a saved address that is no longer assigned to it is replaced by a fresh automatic choice.
+- Setting the environment variable `NODECONTROL_LAN=off` for the agent disables the automatic choice, the listener and discovery together. The test suite uses it; an installed plugin never sets it.
 
 ## Peer listener
 
@@ -27,6 +28,8 @@ The TCP listener on the cluster address (port 9443) now runs as soon as the node
 |---|---|
 | `/v1/pair/*` | Any certificate (rate-limited, size-limited) |
 | Everything else (`/v1/node`, `/v1/control/…`, `/v1/peers/introduce`) | Enrolled pins only; anything else gets `403` |
+
+The listener holds at most 128 connections at a time; further connections wait.
 
 ## Discovery
 
@@ -40,7 +43,7 @@ The TCP listener on the cluster address (port 9443) now runs as soon as the node
   ```
 
 - **Query:** `{"proto":"mos-nodecontrol/discover/1","type":"query","nonce"}`, unsigned. **Refresh** on the page sends one.
-- **A receiver drops a packet unless** it is within the size limit, valid JSON, the right `proto`, correctly signed, `sha256(public_key) == fingerprint`, `node_id` is a version-4 UUID, it is not our own node, `endpoint` is a literal private address with a port, the endpoint's IP equals the UDP source IP and lies in our cluster address's subnet, and `hostname` is at most 64 printable characters.
+- **A receiver drops a packet unless** it is within the size limit, valid JSON, the right `proto`, correctly signed, `sha256(public_key) == fingerprint`, `node_id` is a version-4 UUID, it is not our own node, `endpoint` is a literal private address with a port, the endpoint's IP equals the UDP source IP and lies in our cluster address's subnet, and `hostname` is a host name: 1 to 64 letters, digits, dots, hyphens or underscores, starting with a letter or digit. A server replaces other characters in its own name with hyphens before announcing (an empty result becomes `mos`).
 - **Clock:** an otherwise valid announcement whose `issued` is more than 10 minutes from the local clock is kept and shown as "Clock differs", and cannot be paired until the clocks agree.
 - **Cache:** in memory, at most 64 servers, each forgotten 100 s after it was last heard. When full, new servers are ignored until an entry expires. One node ID seen with two keys shows both as "Key changed" and neither can be paired until one expires.
 - **Setting:** `discovery` (boolean, default `true`). `false` stops sending and receiving.
@@ -68,7 +71,7 @@ A is the server where the operator clicks **Pair**; B is the server that approve
 
 **Why the commitment.** Without it, an attacker in the middle who answers A last could try nonces until both sides showed the same code. A commits to `nonce_a` before it sees `nonce_b`, and B chooses `nonce_b` before it sees `nonce_a`, so neither side (and nobody between them) can steer the code. An attacker who substitutes a key gets a matching code once in a million attempts, and each attempt needs an administrator's click.
 
-**Limits on B:** request body at most 8 KiB; at most 8 waiting requests in total; one per requesting key (a new request from the same key replaces the old one); at most 5 requests per source address per minute; a commitment is never accepted twice.
+**Limits on B:** request body at most 8 KiB; at most 8 waiting requests in total; one per requesting key (a new request from the same key replaces the old one); at most 5 requests per source address per minute; a commitment is never accepted twice while the request it came with could still be valid.
 
 **Lifetime:** 10 minutes from the request. **Decline** (on B), **Cancel** (on A, `POST /v1/pair/cancel/{id}`) or expiry removes the request on both sides and each page says which happened. Requests waiting in either direction are saved in `pairing.json` in the state directory (mode 0600), so a restart of either agent does not lose them.
 
@@ -91,6 +94,10 @@ Calls that fail because a server is unreachable are retried every 30 s for 10 mi
 **Result for three servers:** pair `nas-b` with `nas-a`, then pair `nas-c` with `nas-a`. `nas-a` introduces `nas-b` and `nas-c` to each other. With `acceptIntroductions` set to `false` on `nas-b`, `nas-b` and `nas-c` stay unlinked and both pages say so; pair them directly if wanted.
 
 **Limits of introductions.** They link the newcomer with the direct peers of the two servers that paired. Joining two existing clusters links each cluster with the one server from the other side, not every server with every server. **Remove** is local plus a disconnect request to that one peer; it does not spread through the cluster.
+
+## Console
+
+`nodecontrol-ctl discovered [refresh]` and `nodecontrol-ctl pairing` are read-only and show what the page shows. `nodecontrold pair list | scan | request ADDRESS | approve ID | decline ID | cancel ID` performs the page's actions from the root console.
 
 ## Registry
 

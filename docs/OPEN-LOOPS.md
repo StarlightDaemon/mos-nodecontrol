@@ -43,6 +43,13 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 | OL-020 | arm64: only a cross-compile check exists. A release needs exactly one `.deb` per architecture; the 0.0.1 release is amd64 only. |
 | OL-021 | Reproducible builds: two builds from the same commit should give identical `.deb` and tarball hashes. Checked once locally (see `docs/DEVELOPMENT.md`); not enforced in CI. |
 | OL-022 | The `sed` fallback for reading the MOS version (used only without `jq`) is best effort and assumes one `version` key per line. MOS ships `jq` (the boot script uses it). |
+| OL-023 | Multicast discovery on real networks: virtual bridges and switches with IGMP snooping may drop the announcements. Not testable locally. Record on real servers whether the list fills by itself or only after **Scan network**. |
+| OL-024 | The UDP multicast socket code (`agent/internal/federation/multicast.go`) has no local test, because tests may not open sockets. First real run is on the test servers. |
+| OL-025 | Whether MOS 0.6.3 filters or already uses TCP or UDP port 9443, and whether its notification socket accepts the pairing notice, is unconfirmed. The notice is best effort; pairing does not depend on it. |
+| OL-026 | A server whose LAN address changes after pairing (DHCP) keeps its old endpoint in the other servers' registries. It must be removed and paired again. A later version could let enrolled peers update each other's endpoints. |
+| OL-027 | Introductions link the newcomer only with the direct peers of the two servers that paired, and Remove does not spread. Joining two existing groups needs extra direct pairings. |
+| OL-028 | `peers.json` is now version 2; 0.9.8 and earlier cannot read it. A downgrade below 0.9.9 on a paired server needs the pairings removed first. |
+| OL-029 | The peer listener and the discovery socket run in the root agent on every configured node, paired or not. Privilege separation (release hardening) now also covers them. |
 
 ## Closed
 

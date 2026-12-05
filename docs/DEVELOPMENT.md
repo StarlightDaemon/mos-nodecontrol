@@ -6,6 +6,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 The private acceptance kit is 0.9.5. It adds local administrative peer credentials, service-owned runtime path checks and restoration of the saved cluster address when the page opens. All graphical pairing and migration evidence for these versions comes from local fixtures. Two MOS 0.0.2 guests previously demonstrated local read-only discovery.
 
+**0.9.9 (2026-12-05):** LAN discovery and pairing with a code are built and tested on an in-memory network of three agents. Nothing in it has run on a real MOS server. The next step is the three-server run in ROADMAP step 2: update all three to 0.9.9, check that each lists the other two (note whether **Scan network** was needed), pair with two Pair and two Approve clicks, and check `nodecontrol-ctl peers` on each. Open items OL-023 to OL-029.
+
 The next guest run covers three HTTPS dashboards and read-only inventories before lifecycle and migration. The peer-facing agent's process privileges, native start fencing across reboot and update, and the MOS Hub lifecycle remain release gates. The repository has no remote.
 
 ## Log
@@ -73,3 +75,9 @@ The 0.9.4 GUI stores an unconfirmed request ID in tab session storage. It looks 
 The 0.9.5 local administrative socket checks the kernel UID of each endpoint before passing HTTP requests. Regression fixtures use real local sockets with both the expected and an intentionally mismatched UID, plus the production CLI and hook-started daemon as the same development user. Runtime tests cover linked, shared and special lock files and refuse unsafe paths during installation, update and removal. The MOS query process UID on a guest remains unmeasured. The page reads the previously selected cluster address from local health when it opens. Read-only discovery and workload write delegation retain their separate operator actions.
 
 The packaged 0.9.5 importer was exercised with a destination writeback failure after extraction. LXC and Compose refused to record preparation and recovered on retry. A separate upstream boot fixture restored the same package from a persistent boot store into a fresh runtime tree, delayed the pool, and checked that the source start fence survived. The pinned MOS boot script completed under Bash. On the development system's dash it started the plugin, then exited at its Bash PIPESTATUS expression. Real guest init shell, completed boot, application data and exclusivity remain acceptance items.
+
+### 2026-12-05 · 0.9.9 LAN discovery and simple pairing
+
+Built in order: protocol document and automatic cluster address; discovery, scan, pairing and introductions in `agent/internal/federation`; wiring into the agent, the sealed page actions and the CLI; the page rework (pop-up flow and `pairing()` removed); documentation. Design deviations are in DECISIONS D-017.
+
+Verified locally (Debian 13, Go 1.24.4, Node 20.19.2, offline): `make test`, `make test-race`, `make test-page`, `make package`, `make test-package`, `make installer`. All discovery and pairing tests run on an in-memory LAN; no test opens a socket other than Unix sockets in the test directory. Not verified: real multicast, MOS's notification, anything on a MOS server.

@@ -45,9 +45,10 @@ curl -fsSL https://raw.githubusercontent.com/StarlightDaemon/mos-nodecontrol/mai
 
 ## Pair your servers
 
-1. On the first server, enter the second server's HTTPS address and choose **Add node**.
-2. Approve the request in the second server's window.
-3. Repeat for each other server. To control or move workloads, choose **Enable workload controls** on each server involved.
+1. Open **MOS NodeControl** on every server and choose **Connect MOS session**. Each server picks its cluster address by itself.
+2. On one server, find another under **Servers on this network** and choose **Pair**. Both pages show the same six-digit code.
+3. On the other server, within 10 minutes, check the code and choose **Approve**.
+4. Pair each further server with any server already in the group; the rest link up by themselves. To control or move workloads, choose **Enable workload controls** on each server involved.
 
 Full walkthrough: [operator guide](docs/OPERATOR.md).
 
@@ -59,7 +60,7 @@ Full walkthrough: [operator guide](docs/OPERATOR.md).
 | Feature | What you get |
 |---|---|
 | One dashboard | Health, CPU, memory, pool space and workloads for every paired server |
-| Pairing | Approved from both MOS pages; mutual TLS with pinned identities |
+| Pairing | Servers on your LAN are listed by themselves; one click to ask, one to approve, with a matching code; mutual TLS with pinned identities |
 | Remote control | Start, stop and restart LXC, Docker and Compose workloads, with task history |
 | Move LXC | Offline move of a container to another server; the original stays fenced until you remove it |
 | Move Compose | Offline move of a stack with its named volumes and a bind folder |
@@ -79,6 +80,8 @@ Read-only, run in the MOS terminal:
 |---|---|
 | `/usr/bin/plugins/nodecontrol-ctl status` | Health, node ID, versions, pool |
 | `/usr/bin/plugins/nodecontrol-ctl peers` | Paired servers and when each was last seen |
+| `/usr/bin/plugins/nodecontrol-ctl discovered` | MOS NodeControl servers heard on this network |
+| `/usr/bin/plugins/nodecontrol-ctl pairing` | Pairing requests waiting in either direction, with their codes |
 | `/usr/bin/plugins/nodecontrol-ctl workloads` | This server's workloads |
 | `/usr/bin/plugins/nodecontrol-ctl tasks` | Recent tasks and outcomes |
 

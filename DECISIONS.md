@@ -99,3 +99,22 @@ Bootstrap through the local administrator console. Each operator issues a ten-mi
 ### Private 0.0.2 rough-test package
 
 The operator requested the planned capability set in one build before VM acceptance. Use the next plain development version, 0.0.2, for testing. Keep 1.0.0 gated on the published acceptance criteria. Use local destination templates and explicit admission on both sides. MOS Compose source fencing must survive recreation of its working YAML from boot. A mandatory permission bind and removal of the source containers accomplish this without deleting a MOS stack or relying on its delete-volume behavior. WebUI writes require a console-approved transient browser key because the MOS query binary receives arguments without a verifiable individual operator identity.
+
+## D-017 LAN discovery and pairing with a code (0.9.9)
+
+Servers find each other with signed multicast announcements and pair agent to agent; an administrator approves on the receiving server after comparing a six-digit code. Introductions let one pairing join a whole group. The protocol as built is in `docs/PAIRING.md`. The handoff's design was followed except where listed here, each for a concrete defect.
+
+1. **Commit and reveal added to the code exchange.** As specified, the code was a hash of both keys and one random value from each side, sent in plain. An attacker relaying between the two servers and answering last could try random values until both sides showed the same six digits (a million tries, well under a second). The requester now sends a hash of its value first and reveals the value only after the receiver has fixed its own (`commitment`, `POST /v1/pair/reveal/{id}`). Neither side can then steer the code.
+2. **Host names are restricted to host-name characters**, not "64 printable characters". The name is shown on another administrator's page and in notifications; letters, digits, dot, hyphen and underscore leave nothing to disguise.
+3. **A refused introduction is taken back.** If one of the two introduced servers refuses, the introducer tells the other (`declined`), which removes the peer it had just accepted from that introducer. Without this, one side would list a peer that does not list it. Unreachable servers are retried every 30 seconds for 10 minutes.
+4. **"Incompatible" means a different major version.** The handoff left the rule open.
+5. **Hygiene scanner allows `10.0.0.x`.** The scanner refused every private address, but the handoff requires `10.0.0.0/24` in examples and tests. Only that /24 is exempt; other private addresses needed by tests are built from bytes.
+6. **`NODECONTROL_LAN=off` and injected network hooks.** The listener now starts on every configured node, so an agent started by a test would open a port on the development machine. The variable turns the listener, discovery and automatic address off together, and `agent.Options` lets tests supply an in-memory network. `make test` exports it.
+7. **An unpaired server re-selects its address** when the saved one is no longer assigned to it. Otherwise a moved or re-addressed fresh server would announce nothing and need a manual choice.
+8. **Listener connection cap (128)** and discarded TLS error log, because unenrolled hosts can now complete a handshake.
+9. **One waiting request per requesting key;** a new one replaces the old. Commitments are remembered until they could no longer be valid, so a captured request cannot be replayed.
+10. **Refresh is not administrator-gated.** It sends one multicast query, rate-limited, and returns what the read-only list already shows, through `nodecontrol-ctl discovered refresh`. The page loads the list and the address choices without a MOS session; Pair, Approve, Decline, Cancel and Scan network need one.
+11. **Console command `nodecontrold pair`** added so a server whose page is unavailable can still be paired by root.
+12. **Discovery cache full:** new servers are ignored until an entry expires, rather than evicting a listed one, so a flood cannot push real servers off the list.
+13. **Introductions reach only the direct peers of the two servers that paired.** Joining two existing groups therefore links each group with one server of the other; documented as a limit rather than adding multi-hop introductions.
+14. **Registry version 2** adds `introduced_by` and `added`. Version 1 is read and upgraded; 0.9.8 cannot read version 2.

@@ -7,6 +7,19 @@ The plugin displays the local node ID, public fingerprint, MOS release, uptime a
 
 ## Pairing and discovery
 
+Since 0.9.9 the page pairs servers by itself (see the [operator guide](OPERATOR.md)). The same actions exist on the root console for a server whose page is unavailable:
+
+| Command | Does |
+|---|---|
+| `nodecontrol-ctl discovered` | Lists servers heard on the LAN (read-only). `discovered refresh` asks them to answer now. |
+| `nodecontrol-ctl pairing` | Lists waiting pairing requests and their codes (read-only). |
+| `nodecontrold pair list` | Servers found, requests and codes. |
+| `nodecontrold pair scan` | Tries every address of the LAN once for servers that do not announce. |
+| `nodecontrold pair request ADDRESS` | Asks the server at ADDRESS to pair. `pair list` then shows the request and its code. |
+| `nodecontrold pair approve ID`, `decline ID`, `cancel ID` | Answers or withdraws a request. Compare the code first. |
+
+The signed-invitation procedure below still works and needs no network discovery.
+
 The following commands are implemented on the development branch. Use a disposable system for acceptance. Each participating administrator must have a local root console, a private identity directory and a supported MOS release. On boot media that cannot enforce key permissions, enrollment refuses to proceed. Check that the node clocks agree.
 
 1. Set the optional `peerListen` string in each node's plugin settings to its explicitly chosen private LAN address and port. Enclose IPv6 addresses in brackets. Every node needs a stable, directly reachable address. An omitted address keeps the listener disabled.

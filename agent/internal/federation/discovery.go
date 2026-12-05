@@ -130,7 +130,7 @@ func verifyAnnouncement(raw []byte, self *identity.Identity, now time.Time) (Fou
 }
 
 // PacketConn is the multicast socket pair behind discovery. Tests supply an
-// in-memory one; the agent uses UDP (see multicast_linux.go).
+// in-memory one; the agent uses UDP (see multicast.go).
 type PacketConn interface {
 	// Receive blocks for the next packet and returns its source address.
 	Receive(buf []byte) (int, netip.Addr, error)

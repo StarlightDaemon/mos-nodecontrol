@@ -17,6 +17,7 @@ This file is the authoritative instruction set for every agent working here (Cla
 - `docs/DESIGN.md`: architecture and where later milestones plug in.
 - `docs/mos-platform-notes.md`: verified MOS facts with upstream file, line and commit. Read before touching packaging, hooks or state handling.
 - `docs/TESTING.md`: local tests and the lab acceptance checklist.
+- `docs/PAIRING.md`: discovery and pairing protocol as built. Read before touching `agent/internal/federation`.
 - `docs/OPEN-LOOPS.md`: follow-up register.
 - `docs/DEVELOPMENT.md`: ordered development record and resume checkpoint. Update it after each bounded piece of work.
 - `VERSION`: the single source of truth for the version.
@@ -56,7 +57,7 @@ Everything the build writes stays inside the working tree (`.cache`, `.tmp`, `ag
 7. **Start-up must not need the network or a mounted pool.** Retry with backoff. Never write bulk data into RAM-backed paths.
 8. **Uninstall keeps the node identity and state.**
 9. **Public repository.** No private IP addresses, host names, lab details, topology or credentials anywhere: code, docs, tests, commit messages. `make hygiene` scans for the common cases. Never commit handoffs or research notes; they live outside this repository.
-10. **Host boundary.** Never connect to any host other than the development machine. Tests must not bind a network port; Unix sockets inside a test directory are fine.
+10. **Host boundary.** Never connect to any host other than the development machine. Tests must not bind a network port; Unix sockets inside a test directory are fine. Any test that starts an agent sets `NODECONTROL_LAN=off` or injects the network through `agent.Options`; `make test` exports the variable.
 11. **Tests use short temporary directories** inside the working tree (`NC_TEST_TMP`, default `.tmp`), clean up every process they start, and never touch the system temp directory.
 12. **No sudo, no system changes.** Do not stop, start or reconfigure services, start Docker, or create users. If a build tool is missing, stop and report it.
 13. **Commits carry the maintainer's identity only.** No `Co-Authored-By` or other agent trailers.

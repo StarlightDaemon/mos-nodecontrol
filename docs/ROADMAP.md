@@ -18,7 +18,7 @@ Goal: install from GitHub and test every feature on real MOS 0.6.3-stable server
 | Step | What is tested | Must show |
 |---|---|---|
 | 1. Install and basics | Install from the MOS Hub and with the one-command installer; health; the plugin page; reboots; uninstall and reinstall | The agent starts at boot on its own, MOS's boot finishes cleanly, and the node ID never changes |
-| 2. Pairing | Three servers paired with each other; the dashboard; removing a server; a non-admin MOS user | All dashboards agree; a removed server is cut off; non-admins see nothing |
+| 2. Pairing | Three servers find each other and are paired with two Pair and two Approve clicks; the dashboard; removing a server; a non-admin MOS user | Every server lists the other two; codes match; all dashboards agree; a removed server is cut off; non-admins see nothing |
 | 3. Remote control | Start, stop and restart LXC, Docker and Compose workloads from another server | One action and one task per request; locked servers refuse |
 | 4. LXC move | Move a container, check it from a third machine, try every way to start the old copy | Data and network identity intact; the old copy never starts |
 | 5. Compose move | Move a stack with a named volume and a bind folder | Data intact in both; the old stack never starts |
