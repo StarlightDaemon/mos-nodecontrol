@@ -32,6 +32,8 @@ export NODECONTROL_STATE_DIR=$T/state
 export NODECONTROL_LOG_DIR=$T/log
 export NODECONTROL_SETTINGS=$T/none.json
 export NODECONTROL_MOS_RELEASE=$T/release.json
+# The real agent runs here: keep it off the network (no listener, no discovery).
+export NODECONTROL_LAN=off
 PIDFILE=$T/r/nodecontrold.pid
 
 write_release() { printf '%s\n' "$1" >"$NODECONTROL_MOS_RELEASE"; }
@@ -183,6 +185,7 @@ check "a pidfile exists" test -s "$PIDFILE"
 PID=$(cat "$PIDFILE")
 check "the agent is running" kill -0 "$PID"
 check "the pid is the agent binary" test "$(readlink "/proc/$PID/exe")" = "$BIN"
+check "the test agent was told to stay off the network" grep -qz 'NODECONTROL_LAN=off' "/proc/$PID/environ"
 for fd in 0 1 2; do
   check "agent fd $fd points at /dev/null" test "$(readlink "/proc/$PID/fd/$fd")" = /dev/null
 done

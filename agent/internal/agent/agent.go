@@ -13,7 +13,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,6 +49,12 @@ type Options struct {
 	MaxBackoff     time.Duration
 	// MaxLogBytes caps the log file size (default 1 MiB).
 	MaxLogBytes int64
+	// Network, Listen and OpenDiscovery replace the host's interfaces, the
+	// TCP peer listener and the multicast socket. Tests set all three; nil
+	// means the real network.
+	Network       *federation.Network
+	Listen        func(address string) (net.Listener, error)
+	OpenDiscovery func(federation.NetInterface, netip.Addr) (federation.PacketConn, error)
 }
 
 // Run runs the agent until ctx is cancelled. It returns ErrAlreadyRunning
@@ -91,18 +99,49 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		log.Warn(w)
 	}
 
+	// Background work (identity, pairing, discovery, scans) ends with runCtx.
+	runCtx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
 	overview := federation.NewOverview(cfg.StateDir, collector.Report)
 	overview.Inventory = inventory.New(cfg.MOSAPIBase)
+	overview.Address = func() string { return federation.ListenAddress(cfg.StateDir, cfg.PeerListen) }
+	if opts.Network != nil {
+		overview.Net = *opts.Network
+	}
+	overview.Listen = opts.Listen
 	listener := federation.NewListener(overview)
 	defer listener.Stop()
+	say := func(msg string, args ...any) { log.Info(msg, args...) }
+	discovery := federation.NewDiscovery(overview)
+	discovery.Log, discovery.Base = say, runCtx
+	if opts.OpenDiscovery != nil {
+		discovery.Open = opts.OpenDiscovery
+	}
+	pairing := federation.NewPairing(overview)
+	pairing.Log, pairing.AcceptIntroductions = say, cfg.AcceptIntroductions
+	pairing.Notify = func(title, message string) {
+		go func() { // best effort: MOS may have no notification socket
+			_ = mos.NotifyMessage(runCtx, "/var/run/mos-notify.sock", title, message, "normal")
+		}()
+	}
+	overview.Pair, overview.Discovery = pairing, discovery
+	// reloadPeers brings the LAN listener and discovery in line with the
+	// node's state. It is cheap when nothing changed.
 	reloadPeers := func() {
 		version, err := mos.ReadRelease(cfg.MOSReleasePath)
-		if err != nil || !mos.Compatible(version) || collector.Report().NodeID == nil {
+		if !cfg.LAN || err != nil || !mos.Compatible(version) || collector.Report().NodeID == nil {
 			listener.Stop()
+			discovery.Stop()
 			return
 		}
-		listener.Reload(ctx, federation.ListenAddress(cfg.StateDir, cfg.PeerListen), func(err error) { log.Warn("peer listener unavailable", "err", err) })
+		if chosen, err := overview.Net.AutoSelect(cfg.StateDir, cfg.PeerListen); err == nil && chosen != "" {
+			log.Info("cluster address chosen automatically", "address", chosen)
+		}
+		address := overview.Address()
+		listener.Reload(ctx, address, func(err error) { log.Warn("peer listener unavailable", "err", err) })
+		discovery.Reload(runCtx, address, cfg.Discovery)
 	}
+	pairing.Reload = reloadPeers
 	jobs := tasks.NewService(cfg, func(ctx context.Context) (string, error) {
 		observations, err := overview.Observe(ctx)
 		if err != nil {
@@ -144,7 +183,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	localReport := func() health.Report {
 		report := collector.Report()
 		if report.NodeID != nil {
-			report.ClusterAddress = federation.ListenAddress(cfg.StateDir, cfg.PeerListen)
+			report.ClusterAddress = overview.Address()
+			found := discovery.Status()
+			report.Discovery = &health.Discovery{State: found.State, PeersSeen: found.PeersSeen}
 		}
 		return report
 	}
@@ -175,6 +216,25 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 			w.WriteHeader(200)
 		})
 		m.HandleFunc("POST /write/forget", func(w http.ResponseWriter, r *http.Request) { ops.Write.Forget(); w.WriteHeader(200) })
+		// Read-only discovery and pairing state for the page: public LAN data.
+		state := func(w http.ResponseWriter, _ *http.Request) {
+			if collector.Report().NodeID != nil && overview.Address() == "" {
+				reloadPeers() // the network may have come up since the agent started
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(overview.State(version.Version))
+		}
+		m.HandleFunc("GET /discovery", state)
+		m.HandleFunc("POST /discovery/query", func(w http.ResponseWriter, r *http.Request) {
+			_ = discovery.Query() // rate-limited; nothing to report when discovery is off
+			state(w, r)
+		})
+		m.HandleFunc("GET /pairing", func(w http.ResponseWriter, _ *http.Request) {
+			requests, outgoing, events := pairing.View()
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"requests": requests, "outgoing": outgoing, "events": events})
+		})
+		m.HandleFunc("POST /pair", func(w http.ResponseWriter, r *http.Request) { localPairing(w, r, ops, overview) })
 		m.HandleFunc("POST /peers/reload", func(w http.ResponseWriter, r *http.Request) { reloadPeers(); w.WriteHeader(http.StatusOK) })
 		m.HandleFunc("GET /workloads", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
@@ -205,8 +265,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	go func() { serveErr <- srv.Serve() }()
 	log.Info("health socket ready", "path", cfg.SocketPath())
 
-	initCtx, cancelInit := context.WithCancel(ctx)
-	defer cancelInit()
+	initCtx, cancelInit := runCtx, cancelRun
 	jobsDone := make(chan struct{})
 	go func() { defer close(jobsDone); jobs.Run(initCtx) }()
 	initDone := make(chan struct{})
@@ -216,7 +275,20 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 			return
 		}
 		establishIdentity(initCtx, cfg, collector, log, opts)
-		if initCtx.Err() == nil {
+		if initCtx.Err() != nil || collector.Report().NodeID == nil {
+			return
+		}
+		pairing.Start(initCtx)
+		reloadPeers()
+		// Without a cluster address the network may simply not be up yet.
+		// Look again for the first ten minutes, then leave it to the page.
+		for wait, waited := 5*time.Second, time.Duration(0); overview.Address() == "" && waited < 10*time.Minute; wait = min(time.Minute, 2*wait) {
+			select {
+			case <-initCtx.Done():
+				return
+			case <-time.After(wait):
+			}
+			waited += wait
 			reloadPeers()
 		}
 	}()
@@ -256,6 +328,8 @@ loop:
 	cancelInit()
 	<-initDone
 	<-jobsDone
+	discovery.Stop()
+	pairing.Wait()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil && result == nil {
@@ -367,3 +441,41 @@ func acquireLock(path string) (*lockFile, error) {
 }
 
 func (l *lockFile) Close() { l.f.Close() } // closing releases the flock
+
+// localPairing is the console path for pairing (nodecontrold pair ...). The
+// local socket admits only the service account, as for POST /control.
+func localPairing(w http.ResponseWriter, r *http.Request, ops *control.Service, overview *federation.Overview) {
+	var req struct{ Action, ID, Address string }
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	if err == nil {
+		err = json.Unmarshal(body, &req)
+	}
+	if err == nil {
+		err = ops.Ready()
+	}
+	var out any = true
+	if err == nil {
+		switch req.Action {
+		case "request":
+			ctx, cancel := context.WithTimeout(r.Context(), 7*time.Second)
+			defer cancel()
+			out, err = overview.Pair.Request(ctx, "", "", req.Address)
+		case "approve":
+			err = overview.Pair.Approve(req.ID)
+		case "decline":
+			err = overview.Pair.Decline(req.ID)
+		case "cancel":
+			err = overview.Pair.Cancel(r.Context(), req.ID)
+		case "scan":
+			err = overview.Discovery.StartScan()
+		default:
+			err = errors.New("unknown pairing action")
+		}
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}

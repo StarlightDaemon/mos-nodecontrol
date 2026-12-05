@@ -103,7 +103,7 @@ func TestScanFindsServersWithoutMulticast(t *testing.T) {
 	if len(a.view.Discovery.List()) != 0 {
 		t.Fatal("multicast was not dropped")
 	}
-	if err := a.view.Discovery.StartScan(context.Background()); err != nil {
+	if err := a.view.Discovery.StartScan(); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the scan to finish", func() bool { return !a.view.Discovery.ScanStatus().Running })
@@ -111,11 +111,11 @@ func TestScanFindsServersWithoutMulticast(t *testing.T) {
 	if len(seen) != 2 || !seen["nas-b"].Scan || !seen["nas-c"].Scan || seen["nas-c"].Fingerprint != c.id.Fingerprint || a.view.Discovery.ScanStatus().Found != 2 {
 		t.Fatalf("scan found %v", seen)
 	}
-	if a.view.Discovery.StartScan(context.Background()) == nil {
+	if a.view.Discovery.StartScan() == nil {
 		t.Fatal("second scan allowed inside a minute")
 	}
 	a.offset.Store(int64(61 * time.Second))
-	if err := a.view.Discovery.StartScan(context.Background()); err != nil {
+	if err := a.view.Discovery.StartScan(); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the second scan to finish", func() bool { return !a.view.Discovery.ScanStatus().Running })

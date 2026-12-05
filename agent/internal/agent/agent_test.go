@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/health"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 )
@@ -22,6 +25,7 @@ func testConfig(t *testing.T) *config.Config {
 	t.Helper()
 	dir := testutil.TempDir(t)
 	cfg := config.Defaults()
+	cfg.LAN = false // tests never open the LAN port; see TestLANWiringWithInjectedNetwork
 	cfg.StateDir = filepath.Join(dir, "state")
 	cfg.RunDir = filepath.Join(dir, "r")
 	cfg.FallbackLogDir = filepath.Join(dir, "log")
@@ -312,5 +316,144 @@ func TestLockRefusesUnsafeRuntimePaths(t *testing.T) {
 				t.Fatal("accepted unsafe path")
 			}
 		})
+	}
+}
+
+// quietConn is a multicast socket nobody else is on.
+type quietConn struct{ closed chan struct{} }
+
+func (c quietConn) Receive([]byte) (int, netip.Addr, error) {
+	<-c.closed
+	return 0, netip.Addr{}, net.ErrClosed
+}
+func (c quietConn) Send([]byte) error { return nil }
+func (c quietConn) Close() error {
+	select {
+	case <-c.closed:
+	default:
+		close(c.closed)
+	}
+	return nil
+}
+
+func discoveryState(t *testing.T, cfg *config.Config) federation.State {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	raw, err := health.QueryPath(ctx, cfg.SocketPath(), "/discovery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s federation.State
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// A fresh node picks its cluster address, starts the peer listener with no
+// peers and announces itself, all without an administrator. The network is
+// injected: a route table file, a Unix socket and an in-memory packet socket.
+func TestLANWiringWithInjectedNetwork(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.LAN = true
+	address := netip.AddrPortFrom(netip.AddrFrom4([4]byte{10, 0, 0, 5}), federation.PeerPort)
+	bridge := netip.PrefixFrom(netip.AddrFrom4([4]byte{172, 17, 0, 1}), 16)
+	routes := filepath.Join(filepath.Dir(cfg.StateDir), "route")
+	testutil.WriteFile(t, routes, "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"+
+		"eth0\t00000000\t0100000A\t0003\t0\t0\t0\t00000000\n")
+	network := &federation.Network{RoutePath: routes, Interfaces: func() ([]federation.NetInterface, error) {
+		return []federation.NetInterface{
+			{Name: "eth0", Index: 2, Prefixes: []netip.Prefix{netip.PrefixFrom(address.Addr(), 24)}},
+			{Name: "docker0", Index: 3, Prefixes: []netip.Prefix{bridge}},
+			{Name: "lxcbr0", Index: 4, Prefixes: []netip.Prefix{bridge}},
+		}, nil
+	}}
+	listened := make(chan string, 4)
+	opened := make(chan netip.Addr, 4)
+	opts := Options{Network: network,
+		Listen: func(addr string) (net.Listener, error) {
+			listened <- addr
+			return net.Listen("unix", filepath.Join(cfg.RunDir, "peer.sock"))
+		},
+		OpenDiscovery: func(_ federation.NetInterface, local netip.Addr) (federation.PacketConn, error) {
+			opened <- local
+			return quietConn{make(chan struct{})}, nil
+		}}
+	r := start(t, cfg, opts)
+	report := waitHealthy(t, cfg)
+	for deadline := time.Now().Add(3 * time.Second); report.ClusterAddress == "" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		report = waitHealthy(t, cfg)
+	}
+	if report.ClusterAddress != address.String() {
+		t.Fatalf("cluster address %q, want %q chosen automatically", report.ClusterAddress, address)
+	}
+	select {
+	case got := <-listened:
+		if got != address.String() {
+			t.Fatal("listener on", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the peer listener did not start with zero peers")
+	}
+	select {
+	case got := <-opened:
+		if got != address.Addr() {
+			t.Fatal("discovery on", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("discovery did not start")
+	}
+	state := discoveryState(t, cfg)
+	for deadline := time.Now().Add(3 * time.Second); state.Discovery.State != "on" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		state = discoveryState(t, cfg)
+	}
+	if state.ClusterAddress != address.String() || state.Discovery.State != "on" || len(state.Choices) != 0 || !state.AcceptIntroductions {
+		t.Fatalf("state = %+v", state)
+	}
+	if got := waitHealthy(t, cfg).Discovery; got == nil || got.State != "on" {
+		t.Fatalf("status discovery = %+v", got)
+	}
+	if err := r.stop(t); err != nil {
+		t.Fatal(err)
+	}
+
+	// With two addresses on the LAN interface nothing is chosen, and the
+	// page is offered only the real LAN addresses.
+	second := testConfig(t)
+	second.LAN = true
+	other := netip.AddrPortFrom(netip.AddrFrom4([4]byte{10, 0, 0, 6}), federation.PeerPort)
+	network.Interfaces = func() ([]federation.NetInterface, error) {
+		return []federation.NetInterface{
+			{Name: "eth0", Index: 2, Prefixes: []netip.Prefix{netip.PrefixFrom(address.Addr(), 24), netip.PrefixFrom(other.Addr(), 24)}},
+			{Name: "docker0", Index: 3, Prefixes: []netip.Prefix{bridge}},
+		}, nil
+	}
+	opts.Listen = func(string) (net.Listener, error) {
+		t.Error("listened without a cluster address")
+		return nil, net.ErrClosed
+	}
+	start(t, second, opts)
+	waitHealthy(t, second)
+	state = discoveryState(t, second)
+	if state.ClusterAddress != "" || len(state.Choices) != 2 || state.Choices[0] != address.String() || state.Choices[1] != other.String() || state.Discovery.State != "off" {
+		t.Fatalf("ambiguous network: %+v", state)
+	}
+}
+
+// The default test configuration keeps the agent off the network entirely.
+func TestLANOffNeverChoosesAnAddress(t *testing.T) {
+	cfg := testConfig(t)
+	start(t, cfg, Options{
+		Listen: func(string) (net.Listener, error) { t.Error("listened with the LAN off"); return nil, net.ErrClosed },
+		OpenDiscovery: func(federation.NetInterface, netip.Addr) (federation.PacketConn, error) {
+			t.Error("discovery opened with the LAN off")
+			return nil, net.ErrClosed
+		}})
+	if got := waitHealthy(t, cfg); got.ClusterAddress != "" || (got.Discovery != nil && got.Discovery.State != "off") {
+		t.Fatalf("report = %+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.StateDir, "peer-address")); !os.IsNotExist(err) {
+		t.Fatal("an address was chosen with the LAN off")
 	}
 }

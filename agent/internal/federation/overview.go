@@ -48,11 +48,13 @@ type Overview struct {
 	// Net reads the host's interfaces; Address returns the cluster address.
 	Net     Network
 	Address func() string
-	dial    func(context.Context, string, string) (net.Conn, error) // nil uses the configured LAN endpoints
-	dir     string
-	report  func() health.Report
-	mu      sync.Mutex
-	cache   map[string]Observation
+	// Listen opens the peer listener; nil means TCP. Tests use a Unix socket.
+	Listen func(address string) (net.Listener, error)
+	dial   func(context.Context, string, string) (net.Conn, error) // nil uses the configured LAN endpoints
+	dir    string
+	report func() health.Report
+	mu     sync.Mutex
+	cache  map[string]Observation
 }
 
 func NewOverview(dir string, report func() health.Report) *Overview {
@@ -60,6 +62,13 @@ func NewOverview(dir string, report func() health.Report) *Overview {
 	o.Address = func() string { return ListenAddress(dir, "") }
 	return o
 }
+
+// UseDialer replaces how this node connects to peers. Tests in other
+// packages use it to route peer traffic over Unix sockets.
+func (o *Overview) UseDialer(dial func(context.Context, string, string) (net.Conn, error)) {
+	o.dial = dial
+}
+
 func (o *Overview) local(ctx context.Context) (Node, bool) {
 	r := o.report()
 	if r.NodeID == nil {
@@ -198,7 +207,11 @@ func (o *Overview) ServePeers(ctx context.Context, address string) error {
 	if err != nil {
 		return err
 	}
-	ln, err := net.Listen("tcp", address)
+	listen := o.Listen
+	if listen == nil {
+		listen = func(address string) (net.Listener, error) { return net.Listen("tcp", address) }
+	}
+	ln, err := listen(address)
 	if err != nil {
 		return err
 	}

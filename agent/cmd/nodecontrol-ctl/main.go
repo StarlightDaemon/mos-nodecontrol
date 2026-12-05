@@ -3,6 +3,8 @@
 //
 //	nodecontrol-ctl status [--strict]   print the agent's health JSON
 //	nodecontrol-ctl version             print the version
+//	nodecontrol-ctl discovered          servers found on the LAN and pairing state (read-only)
+//	nodecontrol-ctl pairing             pairing requests in both directions (read-only)
 //
 // The query API discards stdout when a command exits non-zero, so "status"
 // exits 0 even when the agent is not running and prints a JSON document with
@@ -84,6 +86,20 @@ func run(args []string) int {
 		return query("/tasks", true)
 	case "peers":
 		return query("/federation", true)
+	case "pairing":
+		if len(args) != 1 {
+			return usage()
+		}
+		return query("/pairing", true)
+	case "discovered":
+		// "discovered refresh" also asks the other servers to announce now.
+		if len(args) == 2 && args[1] == "refresh" {
+			return post("/discovery/query")
+		}
+		if len(args) != 1 {
+			return usage()
+		}
+		return query("/discovery", true)
 	case "status":
 		fs := flag.NewFlagSet("status", flag.ContinueOnError)
 		strict := fs.Bool("strict", false, "exit non-zero when the agent is not reachable")
@@ -97,8 +113,25 @@ func run(args []string) int {
 }
 
 func usage() int {
-	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | workloads | tasks | version")
+	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | version")
 	return 2
+}
+
+func post(endpoint string) int {
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "nodecontrol-ctl:", err)
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := health.Request(ctx, cfg.SocketPath(), "POST", endpoint, "")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "nodecontrol-ctl:", err)
+		return 1
+	}
+	fmt.Println(strings.TrimSpace(string(out)))
+	return 0
 }
 
 func query(endpoint string, strict bool) int {

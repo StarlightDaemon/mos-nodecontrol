@@ -61,12 +61,14 @@ func (s *Service) Challenge(w http.ResponseWriter, _ *http.Request) {
 
 type sealed struct{ Server, Client, IV, Data string }
 type desktopRequest struct {
-	Address string
-	Token   string
-	Action  string
-	Pin     string
-	Invite  string
-	Command Command
+	Address  string
+	Token    string
+	Action   string
+	Pin      string
+	ID       string
+	Endpoint string
+	Invite   string
+	Command  Command
 }
 
 func (c *challenges) open(packet sealed) (desktopRequest, error) {
@@ -153,11 +155,17 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	case "addresses":
-		choices, err := federation.LocalEndpoints()
+		choices, err := s.Federation.Net.Endpoints()
 		write(w, map[string]any{"selected": federation.ListenAddress(s.Config.StateDir, s.Config.PeerListen), "choices": choices}, err)
 		return
 	case "address":
-		err = federation.SelectAddress(s.Config.StateDir, req.Address, s.Config.PeerListen)
+		err = s.Federation.Net.SelectAddress(s.Config.StateDir, req.Address, s.Config.PeerListen)
+		if err == nil && s.ReloadPeers != nil {
+			s.ReloadPeers() // the listener and discovery follow the address
+		}
+	case "pair", "pair-approve", "pair-decline", "pair-cancel", "scan":
+		s.pairing(w, r, req)
+		return
 	case "discover":
 		err = s.Federation.Inventory.UseSession(req.Token)
 	case "enable":
@@ -204,4 +212,33 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		s.ReloadPeers()
 	}
 	write(w, err == nil, err)
+}
+
+// pairing handles the administrator's discovery and pairing actions. The
+// protocol itself is in the federation package (docs/PAIRING.md).
+func (s *Service) pairing(w http.ResponseWriter, r *http.Request, req desktopRequest) {
+	pair, found := s.Federation.Pair, s.Federation.Discovery
+	if pair == nil || found == nil {
+		write(w, nil, errors.New("pairing is not available on this server"))
+		return
+	}
+	switch req.Action {
+	case "pair":
+		ctx, cancel := context.WithTimeout(r.Context(), 7*time.Second)
+		defer cancel()
+		view, err := pair.Request(ctx, req.Pin, req.Endpoint, req.Address)
+		write(w, view, err)
+	case "pair-approve":
+		err := pair.Approve(req.ID)
+		write(w, err == nil, err)
+	case "pair-decline":
+		err := pair.Decline(req.ID)
+		write(w, err == nil, err)
+	case "pair-cancel":
+		err := pair.Cancel(r.Context(), req.ID)
+		write(w, err == nil, err)
+	case "scan":
+		err := found.StartScan()
+		write(w, err == nil, err)
+	}
 }

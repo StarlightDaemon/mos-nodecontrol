@@ -24,6 +24,8 @@ export GOMODCACHE       ?= $(CURDIR)/.cache/gomod
 export GOPATH           ?= $(CURDIR)/.cache/gopath
 export npm_config_cache ?= $(CURDIR)/.cache/npm
 export NC_TEST_TMP      ?= $(CURDIR)/.tmp
+# Nothing a make target starts may open the LAN port or send discovery packets.
+export NODECONTROL_LAN  := off
 
 SHELL_FILES := functions tools/preflight.sh packaging/windows/install.sh.in packaging/build-release.sh packaging/deb/prerm $(wildcard tests/*.sh)
 

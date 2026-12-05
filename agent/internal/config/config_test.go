@@ -146,3 +146,19 @@ func TestRestoreLocationAfterPluginRemoval(t *testing.T) {
 		t.Fatal("silently switched identity")
 	}
 }
+
+func TestLANSettingsDefaultOnAndAreOptional(t *testing.T) {
+	dir := testutil.TempDir(t)
+	settings := filepath.Join(dir, "settings.json")
+	// A settings file from an earlier version has neither key.
+	testutil.WriteFile(t, settings, `{"stateDir": "", "logPool": ""}`)
+	c, err := Load(env(map[string]string{EnvSettings: settings}))
+	if err != nil || !c.LAN || !c.Discovery || !c.AcceptIntroductions {
+		t.Fatalf("defaults: %+v, %v", c, err)
+	}
+	testutil.WriteFile(t, settings, `{"discovery": false, "acceptIntroductions": false}`)
+	c, err = Load(env(map[string]string{EnvSettings: settings, EnvLAN: "off"}))
+	if err != nil || c.LAN || c.Discovery || c.AcceptIntroductions {
+		t.Fatalf("turned off: %+v, %v", c, err)
+	}
+}

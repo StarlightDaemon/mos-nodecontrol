@@ -114,8 +114,10 @@ func adminCommand(args []string) error {
 		return task(args[1:])
 	case "peers":
 		return peers(args[1:], os.Stdin, os.Stdout)
+	case "pair":
+		return pair(args[1:], os.Stdout)
 	}
-	return errors.New("expected peers, inventory, task, may-start, verify-archive, preflight or evacuation-plan")
+	return errors.New("expected peers, pair, inventory, task, may-start, verify-archive, preflight or evacuation-plan")
 }
 
 // detachStdio points descriptors 0, 1 and 2 at /dev/null.

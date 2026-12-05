@@ -46,6 +46,10 @@ const (
 	EnvRelease   = "NODECONTROL_MOS_RELEASE"
 	EnvMountInfo = "NODECONTROL_MOUNTINFO"
 	EnvPoolsRoot = "NODECONTROL_POOLS_ROOT"
+	// EnvLAN set to "off" keeps the agent off the network: no peer listener,
+	// no discovery, no automatic cluster address. Tests and local development
+	// use it; a development machine must never open the LAN port.
+	EnvLAN = "NODECONTROL_LAN"
 )
 
 // Directories the agent must never use for its own state.
@@ -65,6 +69,11 @@ type Settings struct {
 	NotifyTasks bool   `json:"notifyTasks,omitempty"`
 	MOSAPIBase  string `json:"mosAPIBase,omitempty"`
 	PeerListen  string `json:"peerListen,omitempty"`
+	// Discovery turns LAN announcements on or off; AcceptIntroductions lets
+	// paired servers add other members of their cluster. Both default to
+	// true, and both are optional: MOS does not copy new keys on update.
+	Discovery           *bool `json:"discovery,omitempty"`
+	AcceptIntroductions *bool `json:"acceptIntroductions,omitempty"`
 	// StateDir overrides where the node identity is kept.
 	StateDir string `json:"stateDir"`
 	// LogPool is the name of the pool whose mount should receive log files.
@@ -79,14 +88,19 @@ type Config struct {
 	NotifyTasks    bool
 	MOSAPIBase     string
 	PeerListen     string
-	SettingsPath   string
-	StateDir       string
-	RunDir         string
-	LogPool        string
-	FallbackLogDir string
-	MOSReleasePath string
-	MountInfoPath  string
-	PoolsRoot      string
+	// LAN is false only when NODECONTROL_LAN=off (tests, local development).
+	LAN bool
+	// Discovery and AcceptIntroductions default to true.
+	Discovery           bool
+	AcceptIntroductions bool
+	SettingsPath        string
+	StateDir            string
+	RunDir              string
+	LogPool             string
+	FallbackLogDir      string
+	MOSReleasePath      string
+	MountInfoPath       string
+	PoolsRoot           string
 
 	// Warnings are non-fatal findings made while loading.
 	Warnings []string
@@ -95,14 +109,17 @@ type Config struct {
 // Defaults returns the built-in configuration.
 func Defaults() *Config {
 	return &Config{
-		SettingsPath:   DefaultSettingsPath,
-		MOSAPIBase:     "http://127.0.0.1/api/v1",
-		StateDir:       DefaultStateDir,
-		RunDir:         DefaultRunDir,
-		FallbackLogDir: DefaultLogDir,
-		MOSReleasePath: DefaultMOSReleasePath,
-		MountInfoPath:  DefaultMountInfoPath,
-		PoolsRoot:      DefaultPoolsRoot,
+		SettingsPath:        DefaultSettingsPath,
+		MOSAPIBase:          "http://127.0.0.1/api/v1",
+		LAN:                 true,
+		Discovery:           true,
+		AcceptIntroductions: true,
+		StateDir:            DefaultStateDir,
+		RunDir:              DefaultRunDir,
+		FallbackLogDir:      DefaultLogDir,
+		MOSReleasePath:      DefaultMOSReleasePath,
+		MountInfoPath:       DefaultMountInfoPath,
+		PoolsRoot:           DefaultPoolsRoot,
 	}
 }
 
@@ -131,6 +148,12 @@ func Load(getenv func(string) string) (*Config, error) {
 		c.NotifyTasks = s.NotifyTasks
 		c.LogPool = s.LogPool
 		c.PeerListen = s.PeerListen
+		if s.Discovery != nil {
+			c.Discovery = *s.Discovery
+		}
+		if s.AcceptIntroductions != nil {
+			c.AcceptIntroductions = *s.AcceptIntroductions
+		}
 		if s.MOSAPIBase != "" {
 			c.MOSAPIBase = s.MOSAPIBase
 		}
@@ -157,6 +180,9 @@ func Load(getenv func(string) string) (*Config, error) {
 	override(&c.MOSReleasePath, EnvRelease)
 	override(&c.MountInfoPath, EnvMountInfo)
 	override(&c.PoolsRoot, EnvPoolsRoot)
+	if getenv(EnvLAN) == "off" {
+		c.LAN = false
+	}
 
 	if err := c.validate(); err != nil {
 		return nil, err

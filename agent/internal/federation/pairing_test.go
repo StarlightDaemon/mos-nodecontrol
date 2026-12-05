@@ -489,11 +489,13 @@ func TestIntroductionChecks(t *testing.T) {
 	for name, body := range map[string][]byte{
 		"key does not match fingerprint": intro(d, func(in *introduction) { in.PublicKey = c.id.PublicKey }),
 		"public endpoint":                intro(d, func(in *introduction) { in.Peer.Endpoint = "203.0.113.9:9443" }),
-		"another subnet":                 intro(d, func(in *introduction) { in.Peer.Endpoint = netip.AddrPortFrom(netip.AddrFrom4([4]byte{10, 0, 1, 8}), PeerPort).String() }),
-		"the receiver itself":            intro(b, nil),
-		"the caller itself":              intro(a, nil),
-		"bad node ID":                    intro(d, func(in *introduction) { in.Peer.NodeID = "x" }),
-		"not JSON":                       []byte("{"),
+		"another subnet": intro(d, func(in *introduction) {
+			in.Peer.Endpoint = netip.AddrPortFrom(netip.AddrFrom4([4]byte{10, 0, 1, 8}), PeerPort).String()
+		}),
+		"the receiver itself": intro(b, nil),
+		"the caller itself":   intro(a, nil),
+		"bad node ID":         intro(d, func(in *introduction) { in.Peer.NodeID = "x" }),
+		"not JSON":            []byte("{"),
 	} {
 		if status, _ := rawCall(t, a, b, http.MethodPost, "/v1/peers/introduce", body); status == http.StatusOK {
 			t.Errorf("%s: accepted", name)

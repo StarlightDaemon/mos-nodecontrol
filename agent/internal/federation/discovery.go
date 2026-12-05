@@ -151,6 +151,8 @@ type Discovery struct {
 	Jitter   time.Duration
 	Now      func() time.Time
 	Log      func(msg string, args ...any)
+	// Base bounds a network scan; the agent sets it to its own lifetime.
+	Base context.Context
 
 	o *Overview
 
@@ -175,7 +177,7 @@ type Discovery struct {
 
 func NewDiscovery(o *Overview) *Discovery {
 	return &Discovery{Open: openMulticast, Interval: 30 * time.Second, Jitter: 5 * time.Second, Now: time.Now,
-		Log: func(string, ...any) {}, o: o, state: "off", found: map[string]Found{}}
+		Log: func(string, ...any) {}, Base: context.Background(), o: o, state: "off", found: map[string]Found{}}
 }
 
 // Stop ends announcements and waits for the workers, including a running scan.
@@ -563,7 +565,8 @@ func peerKey(cs *tls.ConnectionState) (string, ed25519.PublicKey, string, error)
 
 // StartScan begins one sweep of the cluster address's subnet in the
 // background. It refuses to run more than once a minute.
-func (d *Discovery) StartScan(ctx context.Context) error {
+func (d *Discovery) StartScan() error {
+	ctx := d.Base
 	ap, err := netip.ParseAddrPort(d.o.Address())
 	if err != nil || !ap.Addr().Is4() {
 		return errors.New("Scan network needs an IPv4 cluster address. Use Pair by address instead.")

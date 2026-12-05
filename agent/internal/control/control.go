@@ -58,6 +58,10 @@ type Service struct {
 }
 
 func id(s string) bool { u, e := uuid.Parse(s); return e == nil && u != uuid.Nil && u.String() == s }
+
+// Ready reports whether this node may change its cluster state.
+func (s *Service) Ready() error { return s.ready() }
+
 func (s *Service) ready() error {
 	state := filepath.Clean(s.Config.StateDir)
 	if state == "/boot/optional/plugins" || inside(state, "/boot/optional/plugins") {

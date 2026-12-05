@@ -40,9 +40,17 @@ type LogStatus struct {
 	Fallback bool   `json:"fallback"` // true when logging to the RAM-backed fallback
 }
 
+// Discovery summarizes LAN discovery: on, off, disabled, error or unavailable,
+// and how many other servers were heard recently.
+type Discovery struct {
+	State     string `json:"state"`
+	PeersSeen int    `json:"peers_seen"`
+}
+
 // Report is the JSON document served at GET /health.
 type Report struct {
 	ClusterAddress       string         `json:"cluster_address"`
+	Discovery            *Discovery     `json:"discovery,omitempty"`
 	NeedsPoolSetup       bool           `json:"needs_pool_setup,omitempty"`
 	Hostname             string         `json:"hostname,omitempty"`
 	Resources            mos.Resources  `json:"resources"`
