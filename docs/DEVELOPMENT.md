@@ -85,3 +85,7 @@ Verified locally (Debian 13, Go 1.24.4, Node 20.19.2, offline): `make test`, `ma
 ### 2026-12-05 · 0.9.10 Pair all and security overview
 
 After the maintainer's first look at 0.9.9: one **Pair all** action that asks every unpaired server (one ordinary request and one code each), reused for adding a server later; waiting requests close once two servers are linked another way; `docs/SECURITY.md` explains the protection in plain terms. Decisions in D-018. Tested with four agents on the in-memory LAN. Nothing has run on a real MOS server.
+
+### 2026-12-05 · 0.9.11 pairing lock
+
+A per-server switch that refuses pairing requests and introductions and starts none (D-019). Tested on the in-memory LAN: refusal with a clear message, survival of a restart, closing of waiting requests in both directions, refused introductions with the half-link taken back, existing links unaffected. Nothing has run on a real MOS server.

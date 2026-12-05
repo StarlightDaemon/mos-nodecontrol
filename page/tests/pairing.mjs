@@ -99,6 +99,7 @@ globalThis.fetch = async (path, opts) => {
     sent.push(request);
     if (refuse) return { ok: true, json: async () => ({ success: false, output: refuse }) };
     result = true;
+    if (request.action === 'pair-lock' || request.action === 'pair-unlock') network.pairing_locked = request.action === 'pair-lock';
     if (request.action === 'pair-all') {
       const targets = network.servers.filter(s => s.state === 'not_paired');
       network.outgoing = targets.map((s, i) => ({ id: 'all-' + i, hostname: s.hostname, endpoint: s.endpoint, fingerprint: s.fingerprint, code: `11${i} 22${i}`, state: 'waiting', seconds_left: 600 }));
@@ -136,6 +137,18 @@ try {
   assert.equal(clicks(root, 'Pair').length, 3, 'Pair is offered only for the two unpaired servers and Pair by address');
   assert.ok(!page().includes('Add node') && !page().includes('Approve connection') && !page().includes('Other MOS server'));
   assert.equal(polls.filter(Boolean).length, 0, 'nothing is polled while nothing is waiting');
+
+  // Lock pairing hides every way to start a pairing; Unlock brings them back.
+  assert.ok(page().includes('Pairing is unlocked'));
+  await click(root, 'Lock pairing'); await settle();
+  assert.equal(sent[0].action, 'pair-lock');
+  assert.ok(page().includes('Pairing is locked: this server refuses pairing requests'));
+  assert.equal(clicks(root, 'Pair').length + clicks(root, 'Pair all (2)').length, 0, 'nothing can be paired while locked');
+  assert.ok(!page().includes('Pair by address'));
+  await click(root, 'Unlock pairing'); await settle();
+  assert.equal(sent[1].action, 'pair-unlock');
+  assert.equal(clicks(root, 'Pair').length, 3);
+  sent.length = 0;
 
   // Pair all asks every unpaired server at once and lists one code per server.
   assert.equal(clicks(root, 'Pair all (2)').length, 1, 'Pair all counts the unpaired servers');

@@ -15,6 +15,8 @@ Install the plugin on each server from the MOS Hub or with the one-command insta
 9. A server shown as **Key changed** announced a different identity than before under the same node ID, and **Clock differs** means its clock is more than 10 minutes from this server's. Neither can be paired until the cause is fixed (see [troubleshooting](TROUBLESHOOTING.md)), and **Pair all** skips them. **Incompatible** means its plugin version is too different: update the older one.
 10. Discovery leaves workload controls locked on a new node. To allow enrolled administrators to change workloads, choose **Enable workload controls** on each participating node. **Lock workload controls** withdraws that node's access. After an agent restart or MOS login expiry, reconnect and enable controls again when needed.
 
+**Lock pairing when the cluster is complete.** Choose **Lock pairing** on each server. A locked server refuses every pairing request and every automatic link, and offers no Pair buttons itself; requests that were waiting are closed on both sides. Links that already exist keep working, and the lock survives restarts and updates. To add or replace a server later, choose **Unlock pairing** on the servers that should link with it, pair, and lock again.
+
 To turn announcements off on a server, set `discovery` to `false` in its plugin settings and restart the plugin. **Scan network** and **Pair by address** still work. What the code protects is explained in the [security overview](SECURITY.md); the protocol is described in [PAIRING.md](PAIRING.md).
 
 ## Manage workloads

@@ -267,6 +267,13 @@ func (p *Pairing) handleIntroduce(w http.ResponseWriter, r *http.Request) {
 		pairReply(w, map[string]string{"result": "noted"})
 		return
 	}
+	if p.Locked() {
+		p.mu.Lock()
+		p.event("introduction", "%s offered to link this server with %s. Pairing is locked here, so they are not linked. To link them, choose Unlock pairing, then Pair next to %s.", via, host, host)
+		p.mu.Unlock()
+		pairFail(w, http.StatusConflict, "locked")
+		return
+	}
 	if !p.AcceptIntroductions {
 		p.mu.Lock()
 		p.event("introduction", "%s offered to link this server with %s. Automatic links are turned off here (acceptIntroductions), so they are not linked. To link them, choose Pair next to %s.", via, host, host)
@@ -329,6 +336,8 @@ type State struct {
 	Outgoing            []OutgoingView  `json:"outgoing"`
 	Events              []Event         `json:"events"`
 	AcceptIntroductions bool            `json:"accept_introductions"`
+	// PairingLocked: this server refuses pairing requests and introductions.
+	PairingLocked bool `json:"pairing_locked"`
 }
 
 func major(v string) string { m, _, _ := strings.Cut(v, "."); return m }
@@ -347,6 +356,7 @@ func (o *Overview) State(pluginVersion string) State {
 	if o.Pair != nil {
 		s.Requests, s.Outgoing, s.Events = o.Pair.View()
 		s.AcceptIntroductions = o.Pair.AcceptIntroductions
+		s.PairingLocked = o.Pair.Locked()
 	}
 	if o.Discovery == nil {
 		s.Discovery.State = "off"

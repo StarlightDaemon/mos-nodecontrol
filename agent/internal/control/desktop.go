@@ -163,7 +163,7 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		if err == nil && s.ReloadPeers != nil {
 			s.ReloadPeers() // the listener and discovery follow the address
 		}
-	case "pair", "pair-all", "pair-approve", "pair-decline", "pair-cancel", "scan":
+	case "pair", "pair-all", "pair-approve", "pair-decline", "pair-cancel", "pair-lock", "pair-unlock", "scan":
 		s.pairing(w, r, req)
 		return
 	case "discover":
@@ -233,6 +233,11 @@ func (s *Service) pairing(w http.ResponseWriter, r *http.Request, req desktopReq
 		defer cancel()
 		result, err := s.Federation.PairAll(ctx)
 		write(w, result, err)
+	case "pair-lock", "pair-unlock":
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		defer cancel()
+		err := pair.SetLocked(ctx, req.Action == "pair-lock")
+		write(w, err == nil, err)
 	case "pair-approve":
 		err := pair.Approve(req.ID)
 		write(w, err == nil, err)

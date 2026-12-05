@@ -31,6 +31,9 @@ func (o *Overview) PairAll(ctx context.Context) (AllResult, error) {
 	if o.Pair == nil || o.Discovery == nil {
 		return res, errors.New("pairing is not available on this server")
 	}
+	if o.Pair.Locked() {
+		return res, errLocked
+	}
 	var targets []ServerView
 	for _, row := range o.State(o.report().PluginVersion).Servers {
 		if row.State == "not_paired" {

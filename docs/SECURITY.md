@@ -34,7 +34,7 @@ The lasting protection is the keys. The code only protects the moment two server
 
 **Can (nuisance, not a break-in):**
 - appear in **Servers on this network** under any name. Names are not trusted; the code is;
-- send pairing requests that show up for approval (at most 8 waiting, 5 per sender per minute, each gone after 10 minutes);
+- send pairing requests that show up for approval (at most 8 waiting, 5 per sender per minute, each gone after 10 minutes), unless pairing is locked on that server;
 - slow discovery or pairing down by flooding.
 
 ## The layers
@@ -48,6 +48,12 @@ The lasting protection is the keys. The code only protects the moment two server
 | Workload control | Locked on every server until its own administrator enables it. Moves also need a profile approved on the receiving server. |
 | Network | One TCP port and one UDP port (9443) on the cluster address. Discovery packets have a hop limit of 1. |
 
+## Lock pairing when you are done
+
+Once every server is in the cluster, choose **Lock pairing** on each one. A locked server refuses all pairing requests and all automatic links, so the two things an unpaired or compromised machine could still try (asking for your approval, or being introduced by a paired server) stop at the door. Existing links keep working. Unlock only for as long as it takes to add or replace a server.
+
+A lock protects the server it is set on. A cluster is fully closed when every member is locked.
+
 ## Choices made on purpose
 
 - **Approval is always on the receiving server.** No setting pairs servers automatically.
@@ -58,11 +64,10 @@ The lasting protection is the keys. The code only protects the moment two server
 
 In the order we plan to do it:
 
-1. **Pairing lock.** A switch to refuse new pairing requests and introductions once your cluster is complete.
-2. **Privilege separation.** The network listener runs in the same root process as the workload operations.
-3. **Address changes.** A paired server whose LAN address changes must be removed and paired again.
-4. **Audit entries for pairing.** Who approved which server, and when.
-5. **A longer code** as an option for less trusted networks.
+1. **Privilege separation.** The network listener runs in the same root process as the workload operations.
+2. **Address changes.** A paired server whose LAN address changes must be removed and paired again.
+3. **Audit entries for pairing.** Who approved which server, and when.
+4. **A longer code** as an option for less trusted networks.
 
 ## Reporting a problem
 

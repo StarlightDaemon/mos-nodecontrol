@@ -130,3 +130,11 @@ The maintainer asked for one action that reaches every server on the LAN, approv
 - **Outgoing requests may number 32** (the peer limit) instead of 8. The receiving side's limits are unchanged.
 - **Removal still does not spread.** Replacing a server means removing its old link on each remaining server. A spreading removal would let one compromised member isolate the others.
 - **Not built, on purpose:** the pairing lock and the other hardening items listed in `docs/SECURITY.md`. They change what the operator sees and none can be checked on real servers yet.
+
+## D-019 Pairing lock (0.9.11)
+
+- **Per server, set by its administrator, off by default.** A new server must be able to pair, and the lock is only meaningful as that server's own decision. There is no cluster-wide lock command: it would be one more thing a compromised member could trigger or undo on others.
+- **A marker file, failing closed.** `pairing.lock` in the state directory; if it cannot be examined the server is locked. It is separate from `pairing.json` so that a damaged requests file cannot unlock a server.
+- **Locked means no pairing in either direction:** requests and introductions are refused, and the server starts none. Requests it had already approved may finish; everything else waiting is closed on both sides with a message.
+- **The server stays visible.** It keeps announcing and answering hello, so another server's operator gets "pairing is locked there" instead of a silent failure. Hiding it would add little: the listener is still reachable by a scan.
+- **Not automatic.** Locking itself some time after the last pairing was considered and left for the maintainer (OL-030): it would surprise an operator who adds a server later.

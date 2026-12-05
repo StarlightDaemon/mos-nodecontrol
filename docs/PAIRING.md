@@ -62,7 +62,7 @@ A is the server where the operator clicks **Pair**; B is the server that approve
 | 3 | A → B `POST /v1/pair/reveal/{id}`: `{nonce_a}` | B: `SHA-256("mos-nodecontrol/pair-commit/1" ‖ nonce_a) == commitment`; within 30 s of step 1 |
 | 4 | Both compute the code. B lists the request on its page and sends a best-effort MOS notification | |
 | 5 | B's administrator clicks **Approve** (or **Decline**) | B enrolls A |
-| 6 | A polls `GET /v1/pair/status/{id}` every 2 s (answers: `pending`, `approved`, `declined`, `expired`, `cancelled`, `linked`, `gone`). When approved, B returns signed `{type:"approved", id, peer, public_key, nonce_a, nonce_b, to}` | A: signature; key equals the pin it dialled; nonces match; endpoint IP equals the dialled IP. A enrolls B |
+| 6 | A polls `GET /v1/pair/status/{id}` every 2 s (answers: `pending`, `approved`, `declined`, `expired`, `cancelled`, `linked`, `locked`, `gone`). When approved, B returns signed `{type:"approved", id, peer, public_key, nonce_a, nonce_b, to}` | A: signature; key equals the pin it dialled; nonces match; endpoint IP equals the dialled IP. A enrolls B |
 | 7 | A makes its first enrolled request to B (`GET /v1/node`) | B shows "Paired"; both run introductions |
 
 `commitment`, `nonce_a` and `nonce_b` are 32 random bytes each (the commitment is a hash of `nonce_a`).
@@ -89,6 +89,19 @@ On a server that is already in a cluster, the same action reaches only the serve
 
 **Requests that are no longer needed close by themselves.** When two servers become linked another way while a request between them is waiting (usually by an introduction after the first approval of a Pair all), the receiving server closes the request and answers `linked` on the status route, and the requesting server stops asking. Both pages say so.
 
+## Pairing lock
+
+A server can be locked from its page (**Lock pairing**) or with `nodecontrold pair lock`. The lock is a marker file, `pairing.lock`, in the state directory; if the marker cannot be examined the server counts as locked.
+
+While locked, a server:
+
+- answers `POST /v1/pair/request` with `403 locked`, before reading the body;
+- answers an introduction with `409 locked`, which the introducer treats like any refusal (the other side takes its half back);
+- starts no request itself (**Pair**, **Pair all** and **Pair by address** are refused) and does not complete one that was approved elsewhere;
+- still answers `GET /v1/pair/hello` and still announces, so other servers can list it and are told plainly that it is locked when they ask.
+
+Locking closes every waiting request: requests from other servers get the status `locked`, and the server's own requests are cancelled where they wait. Requests this server had already approved are left to finish. Enrolled routes are not affected.
+
 ## Introductions
 
 After a pairing completes, each of the two servers does the following for every *other* peer X it already has, with N the server it just paired with:
@@ -107,7 +120,7 @@ Calls that fail because a server is unreachable are retried every 30 s for 10 mi
 
 ## Console
 
-`nodecontrol-ctl discovered [refresh]` and `nodecontrol-ctl pairing` are read-only and show what the page shows. `nodecontrold pair list | scan | all | request ADDRESS | approve ID | decline ID | cancel ID` performs the page's actions from the root console.
+`nodecontrol-ctl discovered [refresh]` and `nodecontrol-ctl pairing` are read-only and show what the page shows. `nodecontrold pair list | scan | all | lock | unlock | request ADDRESS | approve ID | decline ID | cancel ID` performs the page's actions from the root console.
 
 ## Registry
 

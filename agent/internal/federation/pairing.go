@@ -370,6 +370,10 @@ func (p *Pairing) handleRequest(w http.ResponseWriter, r *http.Request) {
 		pairFail(w, http.StatusTooManyRequests, "busy")
 		return
 	}
+	if p.Locked() {
+		pairFail(w, http.StatusForbidden, "locked")
+		return
+	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPairBody))
 	var m pairMessage
 	if err != nil || openSigned(raw, key, &m) != nil {
@@ -583,6 +587,9 @@ func (p *Pairing) handleCancel(w http.ResponseWriter, r *http.Request) {
 // Approve is the receiving administrator's decision to pair. It enrolls the
 // requester; the requester enrolls this server on its next poll.
 func (p *Pairing) Approve(id string) error {
+	if p.Locked() {
+		return errLocked
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.load()
@@ -694,6 +701,9 @@ func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (O
 	if LANEndpoint(local) != nil {
 		return none, errors.New("Choose this server's cluster address first, then choose Pair again.")
 	}
+	if p.Locked() {
+		return none, errLocked
+	}
 	host := ""
 	if pin == "" {
 		ap, err := netip.ParseAddrPort(address)
@@ -758,6 +768,8 @@ func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (O
 		switch refusal.Error {
 		case "already-paired":
 			return none, fmt.Errorf("%s still lists this server as paired. On %s, remove this server under Paired nodes, then choose Pair again.", host, host)
+		case "locked":
+			return none, fmt.Errorf("%s is not accepting new servers: pairing is locked there. Open MOS NodeControl on %s, choose Unlock pairing, then choose Pair again.", host, host)
 		case "busy":
 			return none, fmt.Errorf("%s has too many pairing requests waiting. Approve or decline them there, wait a minute, then choose Pair again.", host)
 		case "clock":
@@ -923,6 +935,8 @@ func (p *Pairing) poll(ctx context.Context, rec *outbound) {
 		// The other server linked with us another way; our registry follows
 		// by the same introduction, so there is nothing to report as failed.
 		p.finish(rec, "linked", "%s closed the pairing request because the two servers are being linked through the cluster.", host)
+	case "locked":
+		p.finish(rec, "declined", "%s locked pairing before the request was approved. Nothing was changed. Choose Unlock pairing on %s, then choose Pair again.", host, host)
 	case "declined":
 		p.finish(rec, "declined", "%s declined the pairing request. Nothing was changed. If that was a mistake, choose Pair again.", host)
 	default:
@@ -953,6 +967,10 @@ func (p *Pairing) complete(ctx context.Context, rec *outbound, raw []byte, cs *t
 	}
 	if announced, _ := netip.ParseAddrPort(m.Peer.Endpoint); announced.Addr() != dialled.Addr() {
 		invalid()
+		return
+	}
+	if p.Locked() {
+		p.finish(rec, "failed", "%s approved, but pairing was locked on this server meanwhile, so nothing was added here. Remove this server on %s, choose Unlock pairing here, then choose Pair again.", host, host)
 		return
 	}
 	peer := Peer{NodeID: name, Fingerprint: pin, Endpoint: m.Peer.Endpoint, Added: p.Now().Unix()}

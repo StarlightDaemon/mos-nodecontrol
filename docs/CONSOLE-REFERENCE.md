@@ -16,6 +16,7 @@ Since 0.9.9 the page pairs servers by itself (see the [operator guide](OPERATOR.
 | `nodecontrold pair list` | Servers found, requests and codes. |
 | `nodecontrold pair scan` | Tries every address of the LAN once for servers that do not announce. |
 | `nodecontrold pair all` | Asks every unpaired server found. `pair list` then shows each request and its code. |
+| `nodecontrold pair lock`, `pair unlock` | Refuses, or accepts again, pairing requests and automatic links on this server. |
 | `nodecontrold pair request ADDRESS` | Asks the server at ADDRESS to pair. `pair list` then shows the request and its code. |
 | `nodecontrold pair approve ID`, `decline ID`, `cancel ID` | Answers or withdraws a request. Compare the code first. |
 

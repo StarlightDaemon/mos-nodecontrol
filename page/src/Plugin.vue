@@ -44,6 +44,11 @@
           </details>
         </template>
         <template v-if="report.node_id && net && activeAddress">
+          <p class="mt-2">
+            <template v-if="net.pairing_locked">Pairing is locked: this server refuses pairing requests and automatic links. Existing links keep working.</template>
+            <template v-else>Pairing is unlocked: other servers can ask to pair. Lock it when your cluster is complete.</template>
+            <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="setLock(!net.pairing_locked)">{{ net.pairing_locked ? 'Unlock pairing' : 'Lock pairing' }}</v-btn>
+          </p>
           <h4 class="mt-4">Servers on this network</h4>
           <p v-if="discoveryNote">{{ discoveryNote }}</p>
           <v-table v-if="net.servers.length" density="compact">
@@ -53,13 +58,13 @@
               <td>{{ row.endpoint }}</td>
               <td>{{ row.plugin_version }}</td>
               <td>
-                <template v-if="row.state==='not_paired'">Not paired <v-btn v-if="!httpsLink" size="small" :disabled="busy" @click="pairWith(row)">Pair</v-btn></template>
+                <template v-if="row.state==='not_paired'">Not paired <v-btn v-if="!httpsLink && !net.pairing_locked" size="small" :disabled="busy" @click="pairWith(row)">Pair</v-btn></template>
                 <template v-else>{{ serverState(row) }}</template>
               </td>
             </tr></tbody>
           </v-table>
-          <p v-if="peers.length && unpaired.length">{{ unpaired.length }} new server{{ unpaired.length===1?'':'s' }} on this network. Choose Pair all to add {{ unpaired.length===1?'it':'them' }} to this cluster.</p>
-          <v-btn v-if="!httpsLink && unpaired.length" size="small" :disabled="busy" @click="pairAll">Pair all ({{ unpaired.length }})</v-btn>
+          <p v-if="peers.length && unpaired.length && !net.pairing_locked">{{ unpaired.length }} new server{{ unpaired.length===1?'':'s' }} on this network. Choose Pair all to add {{ unpaired.length===1?'it':'them' }} to this cluster.</p>
+          <v-btn v-if="!httpsLink && unpaired.length && !net.pairing_locked" size="small" :disabled="busy" @click="pairAll">Pair all ({{ unpaired.length }})</v-btn>
           <v-btn size="small" variant="text" :disabled="busy" @click="refreshServers">Refresh servers</v-btn>
           <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy || net.scan.running" @click="scanNetwork">Scan network</v-btn>
           <div v-if="net.outgoing.length" class="mt-3">
@@ -90,7 +95,7 @@
           <ul v-if="net.events.length" class="mt-3" aria-live="polite">
             <li v-for="(event,i) in recentEvents" :key="i">{{ event.message }}</li>
           </ul>
-          <details v-if="!httpsLink" class="mt-3">
+          <details v-if="!httpsLink && !net.pairing_locked" class="mt-3">
             <summary>Pair by address</summary>
             <p>Use this when a server is not listed. Enter its LAN address as shown under Cluster address on that server.</p>
             <label>Other server’s address <input v-model.trim="peerHost" type="text" placeholder="LAN address" /></label>
@@ -491,6 +496,11 @@ const pairAll = () => setup(async () => {
   setupMessage.value = failed.length
     ? `Asked ${result.requested.length} server${result.requested.length===1?'':'s'}. Not asked: ${failed.map(f => `${f.hostname} (${f.error})`).join('; ')}`
     : '';
+  await loadNetwork();
+});
+const setLock = on => setup(async () => {
+  await admin(on ? 'pair-lock' : 'pair-unlock',{});
+  setupMessage.value = '';
   await loadNetwork();
 });
 const pairByAddress = () => setup(async () => {

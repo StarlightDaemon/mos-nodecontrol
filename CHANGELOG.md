@@ -2,6 +2,12 @@
 
 Versions are plain `X.Y.Z`.
 
+## 0.9.11 (public test release)
+
+- **Lock pairing.** A new switch on the page (and `nodecontrold pair lock` / `unlock`). A locked server refuses every pairing request and every automatic link, offers no Pair buttons, and closes requests that were waiting. Existing links keep working, and the lock survives restarts and updates. Lock each server when your cluster is complete; unlock to add or replace a server.
+- A server that asks a locked server is told so, with what to do.
+- Still a test build: not yet accepted on real MOS servers.
+
 ## 0.9.10 (public test release)
 
 - **Pair all.** One button asks every server listed under **Servers on this network** that is not paired yet. The page lists a code for each server; on each of them, check the code and choose **Approve**. As servers approve, they are introduced to each other, so every server ends up linked with every other.
