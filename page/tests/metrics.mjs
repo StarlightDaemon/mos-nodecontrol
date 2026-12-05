@@ -19,6 +19,27 @@ assert.equal(merge(held, series('fine', 1, 3), 360), true);
 assert.deepEqual([held.first, held.t.length], [1, 3], 'a full answer (the server restarted) replaces everything');
 assert.equal(LIMITS.coarse, 1440);
 
+// A delta with nothing new is harmless, whether the server sends an empty
+// list or (0.9.12 agents, for a paired server with no new point) null.
+for (const t of [[], null, undefined]) {
+  const kept = { first: 0, t: [], cols: {} };
+  merge(kept, series('fine', 1, 4), 360);
+  assert.equal(merge(kept, { res: 'fine', step: 10, first_seq: 5, full: false, t, cols: { cpu: t } }, 360), true, `empty delta with t = ${t}`);
+  assert.deepEqual([kept.first, kept.t.length, kept.cols.cpu.length, kept.cols.temp.length], [1, 4, 4, 4]);
+  assert.equal(merge(kept, series('fine', 5, 1, { full: false }), 360), true, 'and the next real delta still continues it');
+  assert.deepEqual([kept.t.length, kept.cols.cpu.length], [5, 5]);
+}
+// A full answer with null lists (a server that has no history yet) empties the held series.
+const emptied = { first: 0, t: [], cols: {} };
+merge(emptied, series('fine', 1, 4), 360);
+assert.equal(merge(emptied, { res: 'fine', step: 10, first_seq: 0, full: true, t: null, cols: { cpu: null } }, 360), true);
+assert.deepEqual([emptied.t.length, emptied.cols.cpu.length], [0, 0]);
+// The store survives the same answer for a paired server.
+const quiet = createStore();
+quiet.apply(answer([local(), node('n2', 'nas-b', { series: series('fine', 1, 3) })]));
+quiet.apply(answer([local(), node('n2', 'nas-b', { series: { res: 'fine', step: 10, first_seq: 4, full: false, t: null, cols: {} } })]));
+assert.equal(quiet.nodes.get('n2').fine.t.length, 3);
+
 // The store keeps cursors per ring, and drops one when a delta does not fit.
 const store = createStore();
 let nodes = store.apply(answer([{ ...offline(), series: series('fine', 1, 3) }, { ...local(), series: series('fine', 1, 3) }, legacy()]));

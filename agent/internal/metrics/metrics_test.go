@@ -564,3 +564,16 @@ func TestSoak(t *testing.T) {
 	t.Logf("soak %s: %d fine points, %d coarse; CPU time %s = %.4f %% of one core; RSS %d kB -> %d kB (+%d kB)",
 		elapsed.Round(time.Second), s.Series(Fine).Len(), s.Series(Coarse).Len(), used, 100*used.Seconds()/elapsed.Seconds(), rss0, rss(), rss()-rss0)
 }
+
+func TestEmptySeriesEncodesAnEmptyList(t *testing.T) {
+	held := &Series{}
+	held.Append(&Series{Res: Fine, Step: 10, First: 1, Full: true, T: []int64{100, 110}, Cols: map[string]Column{"cpu": {1, 2}}}, FineLen)
+	copied := &Series{}
+	copied.Append(held.Since(held.Last()), FineLen)
+	for name, s := range map[string]*Series{"zero value": {}, "never filled": (&Series{}).Since(0), "nothing new": held.Since(held.Last()), "copy of nothing new": copied} {
+		raw, err := json.Marshal(s)
+		if err != nil || !strings.Contains(string(raw), `"t":[]`) {
+			t.Errorf("%s encodes as %s (%v), want an empty list of times", name, raw, err)
+		}
+	}
+}

@@ -10,6 +10,7 @@ package metrics
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"strconv"
 	"sync"
@@ -133,6 +134,21 @@ type Series struct {
 	Full  bool              `json:"full"`
 	T     []int64           `json:"t"`
 	Cols  map[string]Column `json:"cols"`
+}
+
+// MarshalJSON writes a series without points as empty lists, never null. A
+// page appends whatever it is given, and an answer with nothing new is the
+// usual case for a paired server between two of its samples.
+func (s Series) MarshalJSON() ([]byte, error) {
+	type plain Series
+	out := plain(s)
+	if out.T == nil {
+		out.T = []int64{}
+	}
+	if out.Cols == nil {
+		out.Cols = map[string]Column{}
+	}
+	return json.Marshal(out)
 }
 
 // Len is the number of points; Last the sequence number of the newest one.

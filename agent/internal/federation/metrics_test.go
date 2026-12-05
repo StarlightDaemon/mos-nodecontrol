@@ -202,6 +202,14 @@ func TestClusterMetricsDeltas(t *testing.T) {
 	if s := rowFor(t, clusterOf(a, metrics.Fine, second.Cursor), b).Series; s.Len() != 0 || s.Full {
 		t.Fatalf("up to date: %+v", s)
 	}
+	// An answer with nothing new still carries an empty list of times, never
+	// null: the page appends whatever it is given.
+	for _, n := range []*lanNode{a, b, c} {
+		raw, err := json.Marshal(rowFor(t, clusterOf(a, metrics.Fine, second.Cursor), n).Series)
+		if err != nil || !strings.Contains(string(raw), `"t":[]`) || strings.Contains(string(raw), "null") {
+			t.Fatalf("%s up to date encodes as %s (%v)", n.name, raw, err)
+		}
+	}
 	// A page that lost its cursor, or sends rubbish, gets everything.
 	for _, cursor := range []string{"", "not-a-cursor", "e30"} {
 		if s := rowFor(t, clusterOf(a, metrics.Fine, cursor), b).Series; !s.Full || s.Len() != 5 {

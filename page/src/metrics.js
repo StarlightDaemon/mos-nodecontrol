@@ -33,16 +33,18 @@ const emptySeries = () => ({ first: 0, t: [], cols: {} });
 // the answer does not continue the held points, so the caller asks again
 // without a cursor.
 export function merge(held, incoming, limit) {
+  // An answer with nothing new may carry empty lists, null or no lists at all.
+  const t = incoming.t || [];
   const cols = incoming.cols || {};
   if (incoming.full || !held.t.length) {
     held.first = incoming.first_seq || 0;
-    held.t = [...(incoming.t || [])];
-    held.cols = Object.fromEntries(Object.entries(cols).map(([name, values]) => [name, [...values]]));
+    held.t = [...t];
+    held.cols = Object.fromEntries(Object.entries(cols).map(([name, values]) => [name, [...(values || [])]]));
   } else {
     if (incoming.first_seq !== held.first + held.t.length) return false;
-    held.t.push(...incoming.t);
+    held.t.push(...t);
     for (const name of Object.keys(held.cols)) {
-      held.cols[name].push(...(cols[name] || incoming.t.map(() => null)));
+      held.cols[name].push(...(cols[name] || t.map(() => null)));
     }
   }
   const drop = held.t.length - limit;
