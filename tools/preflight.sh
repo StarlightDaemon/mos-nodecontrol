@@ -95,6 +95,8 @@ main() {
     sec 'LXC';      run lxc-ls -f
     sec 'Docker';   run docker ps -a --format '{{.Names}}\t{{.Image}}\t{{.Status}}'; run docker compose ls -a
     sec 'Tools';    run tar --version; run zstd --version; run python3 --version; run jq --version
+    sec 'Boot log (this boot only; /var/log is in RAM on MOS)'
+    grep -h -i -E 'installplugins|nodecontrol|Start script finished|timed out' /var/log/syslog /var/log/messages /var/log/daemon.log /var/log/user.log 2>/dev/null | tail -n 80
   } >"$report" 2>&1
 
   echo
