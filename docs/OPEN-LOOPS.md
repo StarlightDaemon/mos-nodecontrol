@@ -37,7 +37,7 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 | ID | Item |
 |---|---|
 | OL-016 | The operator supplied the 0.0.2 page on MOS. The 0.9.0 page rendered in local Firefox with a simulated MOS host. Pairing and migration on the current MOS build still require guest evidence. |
-| OL-017 | `release.yml` and `ci.yml` were checked for valid syntax only. `ci.yml` has not run on GitHub. Action versions are pinned by tag, not commit hash. |
+| OL-017 | `ci.yml` and `release.yml` ran successfully on GitHub on 2026-12-05 (CI on the publish commit, then the 0.9.6 release build). Still open: action versions are pinned by tag, not commit hash. |
 | OL-018 | MOS's source-tarball limit is 10 MB. Keep the repository small; check `git archive` size before each release. |
 | OL-019 | `settings.json` is not copied on update, so settings added later never reach existing nodes. Every key must stay optional. |
 | OL-020 | arm64: only a cross-compile check exists. A release needs exactly one `.deb` per architecture; the 0.0.1 release is amd64 only. |
