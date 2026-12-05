@@ -105,6 +105,31 @@ done""",
         self.assertEqual((self.base / "installed").read_text(), "0.2.0")
 
 
+    def test_older_version_folders_are_removed(self):
+        # 0.9.9 then 0.9.10 and 0.9.12: versions compare as numbers, not text.
+        for version in ("0.9.8", "0.9.9"):
+            self.assertEqual(self.install(version).returncode, 0)
+        # An update that ran before this clean-up existed left both behind.
+        (self.store / "0.9.8").mkdir(exist_ok=True)
+        (self.store / "0.9.8" / "mos-nodecontrol_0.9.8_amd64.deb").write_text("0.9.8")
+        (self.store / "notes").mkdir()
+        result = self.install("0.9.10")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Removed the older staged version 0.9.8.", result.stdout)
+        self.assertIn("Removed the older staged version 0.9.9.", result.stdout)
+        result = self.install("0.9.12")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Removed the older staged version 0.9.10.", result.stdout)
+        self.assertEqual(sorted(p.name for p in self.store.iterdir()),
+                         ["0.9.12", "notes", "packages", "settings.json", "template.json"])
+        self.assertEqual((self.base / "installed").read_text(), "0.9.12")
+        # A failed update keeps the version it falls back to.
+        result = self.install("0.9.13", FAIL_VERSION="0.9.13")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Restored the previous installed package (0.9.12)", result.stdout)
+        self.assertTrue((self.store / "0.9.12").is_dir())
+        self.assertFalse((self.store / "0.9.13").exists())
+
     def test_extra_packages(self):
         result = self.install("0.1.0")
         self.assertEqual(result.returncode, 0, result.stdout)

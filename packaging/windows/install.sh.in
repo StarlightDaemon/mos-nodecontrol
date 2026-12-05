@@ -100,6 +100,22 @@ if ! mv -T "$pending/template.json" "$target/template.json"; then
 fi
 sync -f "$target"
 
+# The new version is running with the expected identity and is staged for
+# boot, so older version folders are no longer needed for a rollback. Remove
+# them, as MOS's own plugin update does: each one holds a full package on the
+# boot disk. Never fatal: MOS's boot script starts the newest version anyway.
+for dir in "$target"/*; do
+  tag=${dir##*/}
+  [[ -d $dir && ! -L $dir && $tag =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+  dpkg --compare-versions "$tag" lt "$version" || continue
+  if rm -rf -- "$dir"; then
+    echo "Removed the older staged version $tag."
+  else
+    echo "Note: could not remove the older staged version $tag; it is not used."
+  fi
+done
+sync -f "$target"
+
 # Extra Debian packages (zstd, acl), the same way MOS installs them from the
 # Hub: keep the list where MOS's boot script reinstalls it at every boot, then
 # install now. Never fatal: the plugin itself is already running, and the boot
