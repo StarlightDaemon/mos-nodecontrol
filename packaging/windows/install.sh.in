@@ -99,4 +99,31 @@ if ! mv -T "$pending/template.json" "$target/template.json"; then
   exit 1
 fi
 sync -f "$target"
+
+# Extra Debian packages (zstd, acl), the same way MOS installs them from the
+# Hub: keep the list where MOS's boot script reinstalls it at every boot, then
+# install now. Never fatal: the plugin itself is already running, and the boot
+# script retries.
+if [[ -f $src/packages/packages ]]; then
+  extras=$target/packages
+  mkdir -p "$extras/partial"
+  install -m 0644 "$src/packages/packages" "$extras/packages"
+  mapfile -t wanted < <(grep -vE '^[[:space:]]*(#|$)' "$extras/packages" | tr -d '[:blank:]' | grep -E '^[a-zA-Z0-9][a-zA-Z0-9+._:=~-]*$')
+  apt_opts=(-o Acquire::Retries=1 -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 -o Acquire::ftp::Timeout=10)
+  if (( ${#wanted[@]} == 0 )); then
+    :
+  elif ! command -v apt-get.orig >/dev/null 2>&1; then
+    echo "Note: could not install ${wanted[*]} now (apt-get.orig not found); MOS installs them at the next boot."
+  elif echo "Installing extra packages: ${wanted[*]}" &&
+       DEBIAN_FRONTEND=noninteractive timeout 60 apt-get.orig "${apt_opts[@]}" update >/dev/null 2>&1 &&
+       DEBIAN_FRONTEND=noninteractive timeout 180 apt-get.orig "${apt_opts[@]}" install -y --download-only --no-install-recommends \
+         -o Dir::Cache::archives="$extras" "${wanted[@]}" >/dev/null 2>&1 &&
+       DEBIAN_FRONTEND=noninteractive timeout 60 dpkg -i "$extras"/*.deb >/dev/null 2>&1 &&
+       DEBIAN_FRONTEND=noninteractive timeout 30 dpkg --configure -a >/dev/null 2>&1; then
+    sync -f "$extras"
+    echo "Extra packages installed: ${wanted[*]}"
+  else
+    echo "Warning: installing ${wanted[*]} failed (no network or package source?). The plugin runs without them, but moves need them; MOS retries at the next boot."
+  fi
+fi
 echo "MOS NodeControl $version is running and staged for boot. Open the plugin to complete setup."

@@ -49,16 +49,22 @@ main() {
   if [ -n "$pools" ]; then pass "ext4 pool(s) mounted: $(echo "$pools" | tr '\n' ' ')"; else fail 'no ext4 pool mounted under /mnt: the plugin keeps its identity and data on one'; fi
 
   local missing='' t
-  for t in bash jq tar zstd gzip sha256sum md5sum base64 flock dpkg python3 findmnt logger timeout; do
+  for t in bash jq tar gzip sha256sum md5sum base64 flock dpkg python3 findmnt logger timeout; do
     command -v "$t" >/dev/null 2>&1 || missing="$missing $t"
   done
   if [ -z "$missing" ]; then pass 'tools the plugin and installer need are present'; else fail "missing tools:$missing"; fi
 
+  local auto=''
+  for t in zstd getfacl setfacl; do
+    command -v "$t" >/dev/null 2>&1 || auto="$auto $t"
+  done
+  if [ -z "$auto" ]; then pass 'zstd and ACL tools present (used for moves)'; else info "not installed yet:$auto (the plugin installs these itself)"; fi
+
   local opt=''
-  for t in getfacl setfacl lxc-start lxc-info lxc-ls docker; do
+  for t in lxc-start lxc-info lxc-ls docker; do
     command -v "$t" >/dev/null 2>&1 || opt="$opt $t"
   done
-  if [ -z "$opt" ]; then pass 'LXC, Docker and ACL tools present (needed for moves)'; else warn "not found:$opt (needed for moving workloads, not for installing)"; fi
+  if [ -z "$opt" ]; then pass 'LXC and Docker tools present (needed for moves)'; else warn "not found:$opt (needed for moving workloads, not for installing)"; fi
 
   local bootfs
   bootfs=$(findmnt -rn -o FSTYPE /boot 2>/dev/null || echo unknown)

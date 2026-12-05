@@ -30,7 +30,7 @@ Open the MOS WebUI terminal (it runs as root) and paste:
 curl -fsSL https://github.com/StarlightDaemon/mos-nodecontrol/releases/latest/download/install.sh -o /tmp/nc-install.sh && bash /tmp/nc-install.sh
 ```
 
-It ends with `MOS NodeControl <version> is running and staged for boot.` Then do step 3 above. The installer checks the MOS version, verifies its embedded package, keeps an existing node's identity, and restores the previous version if anything fails. It writes the same plugin record as a Hub install, so the MOS Hub should recognise it and offer later updates (not yet confirmed on a MOS server).
+It ends with `MOS NodeControl <version> is running and staged for boot.` Then do step 3 above. The installer checks the MOS version, verifies its embedded package, keeps an existing node's identity, and restores the previous version if anything fails. It also installs `zstd` and `acl` (needed for moves), as a Hub install does; if that download fails it warns and carries on, and MOS retries at the next boot. It writes the same plugin record as a Hub install, so the MOS Hub should recognise it and offer later updates (not yet confirmed on a MOS server).
 
 ## Verify
 

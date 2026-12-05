@@ -10,7 +10,7 @@
 
 A migration eligibility decision must record MOS and agent versions at both ends, protocol version, workload kind, architecture, required CPU features, storage and network mapping. Unknown capability results block new migrations. Existing fences must continue through an upgrade, even when new operations are suspended. Revalidate L20–L26 and L30 after changes to MOS boot, LXC discovery or plugin removal. Runtime support requires a dated evidence entry in TESTING.md.
 
-The 0.0.2 rough-test package contains both native adapters. Runtime prerequisites include Python 3.9 or later and the system nobody account for archive import, GNU tar with ACL/xattr support, zstd, findmnt, Linux renameat2 and the relevant LXC or Docker Compose commands. Compose requires config JSON output and up --wait support. The agent and CLI remain static Go executables. The full build uses a root-run agent and helper. Validate the actual guest binaries, filesystems and MOS routes during rough testing.
+The 0.0.2 rough-test package contains both native adapters. Runtime prerequisites include Python 3.9 or later and the system nobody account for archive import, GNU tar with ACL/xattr support, zstd, findmnt, Linux renameat2 and the relevant LXC or Docker Compose commands. Compose requires config JSON output and up --wait support. The agent and CLI remain static Go executables. The full build uses a root-run agent and helper. Validate the actual guest binaries, filesystems and MOS routes during rough testing. Since 0.9.8 the plugin asks MOS to install `zstd` and `acl` itself through its root `packages` list (installed with the plugin and again at every boot), because MOS 0.6.3-stable ships without them.
 
 ## Graphical candidate
 

@@ -86,7 +86,9 @@ P=$T/plugins/nodecontrol
 check "top level is only nodecontrol/" test "$(ls "$T/plugins")" = nodecontrol
 check "template.json present and valid" python3 -I -c 'import json,sys; t=json.load(open(sys.argv[1])); assert t["name"]=="nodecontrol" and t["tag"]==sys.argv[2] and t["version"]==sys.argv[2]' "$P/template.json" "$VERSION"
 check "settings.json present" test -f "$P/settings.json"
-check "one version folder, named plain X.Y.Z" test "$(ls -d "$P"/*/ | wc -l)" -eq 1 -a -d "$P/$VERSION"
+check "one version folder, named plain X.Y.Z" test "$(ls -d "$P"/*/ | grep -cE "/[0-9]+\.[0-9]+\.[0-9]+/\$")" -eq 1 -a -d "$P/$VERSION"
+check "only the version folder and packages/ are folders" test "$(ls -d "$P"/*/ | wc -l)" -eq 2 -a -d "$P/packages"
+check "packages/packages equals the repository's packages list" cmp -s "$P/packages/packages" packages
 check "version folder matches the boot script's pattern" bash -c 'ls -d "$1"/*/ | grep -qE "/[0-9]+\.[0-9]+\.[0-9]+/?\$"' _ "$P"
 check "boot script's selection finds $VERSION" test "$(ls -d "$P"/*/ 2>/dev/null | grep -E '/[0-9]+\.[0-9]+\.[0-9]+/?$' | sort -V | tail -1)" = "$P/$VERSION/"
 check "the version folder holds exactly one .deb" test "$(ls "$P/$VERSION"/*.deb | wc -l)" -eq 1

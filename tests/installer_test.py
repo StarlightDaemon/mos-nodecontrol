@@ -30,7 +30,11 @@ class Installer(unittest.TestCase):
 case "$1" in
   --print-architecture) echo amd64 ;;
   --compare-versions) exec /usr/bin/dpkg --compare-versions "$2" "$3" "$4" ;;
-  -i) cat "$2" > "$LAB/installed" ;;
+  -i) case "$2" in
+        */packages/*) printf '%s\n' "$2" >> "$LAB/extra-installed" ;;
+        *) cat "$2" > "$LAB/installed" ;;
+      esac ;;
+  --configure) echo configure >> "$LAB/extra-installed" ;;
   *) exit 2 ;;
 esac""",
             "nodecontrol-ctl": """
@@ -40,6 +44,12 @@ identity=node-one
 if [[ $version == "$CHANGE_ID" ]]; then identity=node-other; fi
 jq -n --arg v "$version" --arg id "$identity" '{plugin_version:$v,node_id:$id,public_key_fingerprint:$id}'""",
             "sleep": ":",
+            "apt-get.orig": """
+printf '%s\n' "$*" >> "$LAB/apt-calls"
+if [[ ${APT_FAIL:-} == 1 ]]; then exit 100; fi
+for arg; do
+  case "$arg" in Dir::Cache::archives=*) touch "${arg#*=}/zstd_1.0_amd64.deb" ;; esac
+done""",
         }.items():
             tool = self.bin / name
             tool.write_text("#!/bin/bash\nset -eu\n" + body + "\n")
@@ -50,7 +60,8 @@ jq -n --arg v "$version" --arg id "$identity" '{plugin_version:$v,node_id:$id,pu
         files = {"template.json": json.dumps({"version":version}), "settings.json": '{"logPool":""}',
                  f"{version}/{deb}": version,
                  f"{version}/{deb}.md5": hashlib.md5(version.encode()).hexdigest() + "  " + deb,
-                 f"{version}/functions": "plugin_update() { return 0; }"}
+                 f"{version}/functions": "plugin_update() { return 0; }",
+                 "packages/packages": "# extra tools\nzstd\nacl\n"}
         raw = io.BytesIO()
         with tarfile.open(fileobj=raw, mode="w:gz") as archive:
             for name, value in files.items():
@@ -66,7 +77,7 @@ jq -n --arg v "$version" --arg id "$identity" '{plugin_version:$v,node_id:$id,pu
         for key, value in replacements.items():
             script = script.replace(key, str(value))
         env = {"PATH": str(self.bin) + ":" + os.defpath, "LAB": str(self.base),
-               "FAIL_VERSION": "", "CHANGE_ID": "", **options}
+               "FAIL_VERSION": "", "CHANGE_ID": "", "APT_FAIL": "", **options}
         return subprocess.run(["bash", "-s"], input=script, cwd=self.base, env=env, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15)
 
@@ -92,6 +103,31 @@ jq -n --arg v "$version" --arg id "$identity" '{plugin_version:$v,node_id:$id,pu
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("newer version", result.stdout)
         self.assertEqual((self.base / "installed").read_text(), "0.2.0")
+
+
+    def test_extra_packages(self):
+        result = self.install("0.1.0")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        extras = self.store / "packages"
+        self.assertEqual((extras / "packages").read_text(), "# extra tools\nzstd\nacl\n")
+        calls = (self.base / "apt-calls").read_text().splitlines()
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(calls[0].endswith(" update"))
+        self.assertIn("install -y --download-only --no-install-recommends", calls[1])
+        self.assertIn(f"Dir::Cache::archives={extras}", calls[1])
+        self.assertTrue(calls[1].endswith(" zstd acl"))
+        self.assertEqual((self.base / "extra-installed").read_text().splitlines(),
+                         [str(extras / "zstd_1.0_amd64.deb"), "configure"])
+        self.assertEqual((self.base / "installed").read_text(), "0.1.0")
+        self.assertIn("Extra packages installed: zstd acl", result.stdout)
+
+    def test_extra_packages_failure_is_not_fatal(self):
+        result = self.install("0.1.0", APT_FAIL="1")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Warning: installing zstd acl failed", result.stdout)
+        self.assertIn("is running and staged for boot", result.stdout)
+        self.assertTrue((self.store / "packages" / "packages").is_file())
+        self.assertEqual((self.base / "installed").read_text(), "0.1.0")
 
 
 if __name__ == "__main__":

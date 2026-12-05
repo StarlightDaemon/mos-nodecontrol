@@ -1,0 +1,6 @@
+# Extra Debian packages MOS installs for this plugin (MOS's own "packages"
+# mechanism: installed at Hub install and update, and again at every boot).
+# zstd: compresses and unpacks workload archives during moves.
+# acl: getfacl and setfacl, which keep file permissions intact during moves.
+zstd
+acl

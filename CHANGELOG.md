@@ -2,6 +2,12 @@
 
 Versions are plain `X.Y.Z`.
 
+## 0.9.8 (public test release)
+
+- The plugin now installs the tools moves need, `zstd` and `acl` (`getfacl`, `setfacl`), using MOS's own extra-package list (`packages`). MOS installs them with the plugin from the Hub and again at every boot; the one-command installer does the same. A failed download never blocks the install.
+- The pre-install check no longer fails when `zstd` is missing: it notes that the plugin installs it.
+- Still a test build: not yet accepted on real MOS servers.
+
 ## 0.9.7 (public test release)
 
 - The plugin page is built with Vue 3.5.47 (security update from Dependabot, pull request #1).

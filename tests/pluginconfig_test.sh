@@ -26,6 +26,12 @@ check "plugin name has no spaces" bash -c '[[ $1 != *" "* ]]' _ "$cfg_name"
 check "plugin.config.js version ($cfg_version) matches VERSION ($VERSION)" test "$cfg_version" = "$VERSION"
 check "installer reads displayName 'MOS NodeControl'" test "$cfg_display" = "MOS NodeControl"
 
+# MOS installs the extra packages named in the root "packages" file; it drops
+# any line that doesn't match this token pattern (plugins.service.js).
+pkg_tokens=$(grep -vE '^[[:space:]]*(#|$)' packages | tr -d '[:blank:]')
+check "packages lists zstd and acl" test "$(sort <<<"$pkg_tokens" | tr '\n' ' ')" = "acl zstd "
+check "every packages line is a token MOS accepts" bash -c '! grep -vE "^[a-zA-Z0-9][a-zA-Z0-9+._:=~-]*\$" <<<"$1"' _ "$pkg_tokens"
+
 json_ok() { python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$1"; }
 check "settings.json is valid JSON" json_ok settings.json
 check "maintainer.json is valid JSON" json_ok maintainer.json

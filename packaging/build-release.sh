@@ -10,7 +10,8 @@
 #   mos-nodecontrol_<V>_<ARCH>.deb         the package MOS installs
 #   mos-nodecontrol_<V>_<ARCH>.deb.md5     its checksum (MOS verifies it)
 #   mos-nodecontrol-<V>-release.tar.gz     the same files laid out as MOS keeps
-#                                          them under /boot/optional/plugins
+#                                          them under /boot/optional/plugins,
+#                                          including packages/packages
 #                                          (for side-loading and inspection)
 #   SHA256SUMS
 #
@@ -98,6 +99,8 @@ install -m 0644 settings.json "$STORE/settings.json"
 install -m 0755 functions "$STORE/$VERSION/functions"
 install -m 0644 page/plugin.config.js "$STORE/$VERSION/plugin.config.js"
 install -m 0644 "$DIST/$DEB" "$DIST/$DEB.md5" "$STORE/$VERSION/"
+# Same place MOS keeps the extra-package list after a Hub install.
+install -D -m 0644 packages "$STORE/packages/packages"
 cat >"$STORE/template.json" <<EOF
 {
   "name": "$PLUGIN",
