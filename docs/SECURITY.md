@@ -1,0 +1,69 @@
+# Security overview
+
+How MOS NodeControl is protected, in plain terms. For the full list of threats and tests see [THREAT-MODEL.md](THREAT-MODEL.md); for the exact messages see [PAIRING.md](PAIRING.md).
+
+MOS NodeControl is built for a private home or lab LAN. It is a test build: nothing here has been reviewed by an outside party.
+
+## The short version
+
+- Every server has its own key pair, created on first start. The private key never leaves the server.
+- Servers only trust each other after an administrator approves the pairing **on the receiving server**.
+- After pairing, the two servers recognise each other by key, not by name or address, and everything between them is encrypted (mutual TLS 1.3).
+- The plugin sends nothing outside your LAN and accepts nothing from outside it.
+
+## What the six-digit code is
+
+When you choose **Pair** or **Pair all**, each pair of servers shows a six-digit code on both pages.
+
+- **It is not a password.** Nobody types it, and it unlocks nothing. Someone who sees or guesses it gains nothing.
+- **It is a check that the two servers are really talking to each other.** Both servers compute it from both servers' keys and from two random numbers, one from each side. If something on your network sits between them and swaps in its own key, the two pages show different codes.
+- **Nobody can steer it.** Each server fixes its random number before it sees the other's. So an attacker in the middle cannot try values until the codes match; a swapped key gives matching codes by luck once in a million attempts, and every attempt needs you to look at a code and choose **Approve**. Guessing cannot be automated.
+- **Each server has its own code.** With **Pair all**, the page lists one code per server. A single shared code would be weaker: an attacker could learn it from one server and replay it to another.
+- **It only works if you compare it.** Approving without looking still pairs the servers, but gives up the protection against an attacker who is active on your LAN during those ten minutes.
+
+The lasting protection is the keys. The code only protects the moment two servers first meet.
+
+## What someone on your LAN can and cannot do
+
+**Cannot:**
+- pair a server without an administrator choosing **Approve** on it;
+- read anything or control anything without being paired;
+- get trusted by sending a fake announcement (announcements only fill a list);
+- reuse an old pairing request or approval;
+- reach the service from another network: it listens on one private LAN address only, and discovery packets do not cross a router.
+
+**Can (nuisance, not a break-in):**
+- appear in **Servers on this network** under any name. Names are not trusted; the code is;
+- send pairing requests that show up for approval (at most 8 waiting, 5 per sender per minute, each gone after 10 minutes);
+- slow discovery or pairing down by flooding.
+
+## The layers
+
+| Layer | Protection |
+|---|---|
+| You → the page | MOS's own login. The page is part of the MOS WebUI. |
+| Page → agent | Administrator actions (Pair, Approve, workload controls) travel in a single-use encrypted request that carries your MOS session; the agent checks with MOS that you are an administrator. |
+| Agent's local socket | Usable by root only; both ends check who is on the other side. |
+| Server ↔ server | Mutual TLS 1.3 with the keys pinned at pairing. Every request re-checks that the peer is still paired, so removing a link cuts it off at once. A server that is not paired can reach only the pairing routes. |
+| Workload control | Locked on every server until its own administrator enables it. Moves also need a profile approved on the receiving server. |
+| Network | One TCP port and one UDP port (9443) on the cluster address. Discovery packets have a hop limit of 1. |
+
+## Choices made on purpose
+
+- **Approval is always on the receiving server.** No setting pairs servers automatically.
+- **Introductions spread, removal does not.** A cluster member can introduce a newly paired server to the others, so one approval joins a new server to the whole cluster. Removing a link affects only the two servers involved; otherwise one compromised server could cut every other server off. Set `acceptIntroductions` to `false` on a server where every link should need its own approval.
+- **A paired server is trusted.** A paired server that is taken over can introduce another server to the members that accept introductions, and can use whatever controls you enabled for the cluster. Pair only servers you administer.
+
+## What is not done yet
+
+In the order we plan to do it:
+
+1. **Pairing lock.** A switch to refuse new pairing requests and introductions once your cluster is complete.
+2. **Privilege separation.** The network listener runs in the same root process as the workload operations.
+3. **Address changes.** A paired server whose LAN address changes must be removed and paired again.
+4. **Audit entries for pairing.** Who approved which server, and when.
+5. **A longer code** as an option for less trusted networks.
+
+## Reporting a problem
+
+Open an issue on the repository. Leave out addresses, host names and keys, or ask for a private channel first.

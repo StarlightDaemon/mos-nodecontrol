@@ -118,3 +118,15 @@ Servers find each other with signed multicast announcements and pair agent to ag
 12. **Discovery cache full:** new servers are ignored until an entry expires, rather than evicting a listed one, so a flood cannot push real servers off the list.
 13. **Introductions reach only the direct peers of the two servers that paired.** Joining two existing groups therefore links each group with one server of the other; documented as a limit rather than adding multi-hop introductions.
 14. **Registry version 2** adds `introduced_by` and `added`. Version 1 is read and upgraded; 0.9.8 cannot read version 2.
+
+## D-018 Pair all: one request per server, one code per server (0.9.10)
+
+The maintainer asked for one action that reaches every server on the LAN, approved with a code on each, and reusable when a server is added or replaced.
+
+- **Pair all sends ordinary pairing requests, one per unpaired server, in parallel.** It is not a multicast request. The commit-and-reveal exchange of D-017 needs a conversation with each receiver, and all tested limits and outcomes apply unchanged.
+- **Each server has its own code.** A single code for the batch would have to come from the requester alone. An attacker posing as one receiver would learn it and could present it, with its own key, to the others. The page lists the code next to each server instead.
+- **The same action is the "rebroadcast".** It asks only servers that are not paired, so on a cluster member it reaches just the new server, and introductions link it to the rest.
+- **A waiting request closes when the two servers become linked another way** (status answer `linked`). Without this, Pair all from a new server left requests on every member after the first approval.
+- **Outgoing requests may number 32** (the peer limit) instead of 8. The receiving side's limits are unchanged.
+- **Removal still does not spread.** Replacing a server means removing its old link on each remaining server. A spreading removal would let one compromised member isolate the others.
+- **Not built, on purpose:** the pairing lock and the other hardening items listed in `docs/SECURITY.md`. They change what the operator sees and none can be checked on real servers yet.

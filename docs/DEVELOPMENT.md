@@ -81,3 +81,7 @@ The packaged 0.9.5 importer was exercised with a destination writeback failure a
 Built in order: protocol document and automatic cluster address; discovery, scan, pairing and introductions in `agent/internal/federation`; wiring into the agent, the sealed page actions and the CLI; the page rework (pop-up flow and `pairing()` removed); documentation. Design deviations are in DECISIONS D-017.
 
 Verified locally (Debian 13, Go 1.24.4, Node 20.19.2, offline): `make test`, `make test-race`, `make test-page`, `make package`, `make test-package`, `make installer`. All discovery and pairing tests run on an in-memory LAN; no test opens a socket other than Unix sockets in the test directory. Not verified: real multicast, MOS's notification, anything on a MOS server.
+
+### 2026-12-05 · 0.9.10 Pair all and security overview
+
+After the maintainer's first look at 0.9.9: one **Pair all** action that asks every unpaired server (one ordinary request and one code each), reused for adding a server later; waiting requests close once two servers are linked another way; `docs/SECURITY.md` explains the protection in plain terms. Decisions in D-018. Tested with four agents on the in-memory LAN. Nothing has run on a real MOS server.

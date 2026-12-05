@@ -49,6 +49,9 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 | OL-026 | A server whose LAN address changes after pairing (DHCP) keeps its old endpoint in the other servers' registries. It must be removed and paired again. A later version could let enrolled peers update each other's endpoints. |
 | OL-027 | Introductions link the newcomer only with the direct peers of the two servers that paired, and Remove does not spread. Joining two existing groups needs extra direct pairings. |
 | OL-028 | `peers.json` is now version 2; 0.9.8 and earlier cannot read it. A downgrade below 0.9.9 on a paired server needs the pairings removed first. |
+| OL-030 | Pairing lock: a switch to refuse new pairing requests and introductions once a cluster is complete (first item of "What is not done yet" in `docs/SECURITY.md`). Not built; changes operator-visible behaviour and waits for the maintainer's go-ahead. |
+| OL-031 | Audit entries for pairing events (who approved which fingerprint, when), endpoint updates between paired servers, and an optional longer code: planned hardening, see `docs/SECURITY.md`. |
+| OL-032 | Version 0.9.10 follows 0.9.9. The one-command installer compares versions correctly. How MOS's boot script orders two version folders, if an update ever leaves two behind, is not known; check on a real server that only `0.9.10` remains after the update. |
 | OL-029 | The peer listener and the discovery socket run in the root agent on every configured node, paired or not. Privilege separation (release hardening) now also covers them. |
 
 ## Closed

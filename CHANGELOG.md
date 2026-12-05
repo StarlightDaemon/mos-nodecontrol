@@ -2,6 +2,15 @@
 
 Versions are plain `X.Y.Z`.
 
+## 0.9.10 (public test release)
+
+- **Pair all.** One button asks every server listed under **Servers on this network** that is not paired yet. The page lists a code for each server; on each of them, check the code and choose **Approve**. As servers approve, they are introduced to each other, so every server ends up linked with every other.
+- **Adding a server later.** A server in a cluster says when new servers are on the network; **Pair all** then asks only those. Pair all on the new server works too: after one approval the requests on the other members close by themselves.
+- A waiting pairing request now closes on both servers as soon as the two are linked another way, and the page says so.
+- New `docs/SECURITY.md`: what the six-digit code protects, what someone on the LAN can and cannot do, and what is not done yet.
+- Console: `nodecontrold pair all`.
+- Still a test build: not yet accepted on real MOS servers.
+
 ## 0.9.9 (public test release)
 
 Pairing servers no longer needs addresses, pop-up windows or two pages open at once.

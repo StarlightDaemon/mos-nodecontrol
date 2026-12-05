@@ -32,12 +32,15 @@ The WebUI uses its same-origin MOS login on trusted HTTPS. The authenticated plu
 
 ## Discovery and pairing on the LAN
 
+A plain-language summary is in [SECURITY.md](SECURITY.md).
+
 Since 0.9.9 pairing no longer passes through browser windows. The agents talk to each other directly, as described in [PAIRING.md](PAIRING.md). What is trusted and what is not:
 
 - **Not trusted:** anything heard by multicast or found by a scan. It fills a list on the page and nothing else.
 - **Trusted for pairing:** the administrator's comparison of the code on the two pages, and the Approve click on the receiving node, which requires an interactive MOS administrator session. Skipping the comparison removes the protection against a host in the middle on the LAN during those 10 minutes.
 - **Trusted after pairing:** each enrolled peer may introduce further nodes. A compromised enrolled node can therefore add a node of the attacker's to every member that accepts introductions. Workload controls stay locked on each node until its own administrator enables them, and each migration still needs a locally installed profile naming the peer. Set `acceptIntroductions` to `false` on nodes where every link should need a local approval.
 - **New exposure:** the peer listener (TCP 9443 on the cluster address) now runs on every node that has an identity and an address, even before any pairing, and a UDP socket listens for multicast on the same port. Both are bound to the one private LAN address and interface and refuse non-private peers. They run in the root agent process, so the privilege-separation item below matters more than before.
+- **Pair all:** one click sends an ordinary request to every unpaired server. It adds no trust: every receiving server still needs its own comparison and approval, and each pair has its own code. It does make it easier to approve many requests in a row without comparing; the page lists the code per server to keep the comparison cheap.
 - **Residual risks:** a LAN host can keep the 8 request slots or the discovery list full and so delay pairing (a nuisance, not a breach); host names in the list are chosen by the announcing server and are restricted to host-name characters; clocks more than 10 minutes apart block pairing; a later change of a server's LAN address breaks its stored endpoint until it is paired again.
 
 A peer never receives the local MOS session. Trusted HTTPS origins, intact MOS pages and a trusted local administrator remain assumptions. The MOS plugin bridge and root-level administrators are in the trusted computing base.

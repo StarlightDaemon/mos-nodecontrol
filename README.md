@@ -46,9 +46,9 @@ curl -fsSL https://raw.githubusercontent.com/StarlightDaemon/mos-nodecontrol/mai
 ## Pair your servers
 
 1. Open **MOS NodeControl** on every server and choose **Connect MOS session**. Each server picks its cluster address by itself.
-2. On one server, find another under **Servers on this network** and choose **Pair**. Both pages show the same six-digit code.
-3. On the other server, within 10 minutes, check the code and choose **Approve**.
-4. Pair each further server with any server already in the group; the rest link up by themselves. To control or move workloads, choose **Enable workload controls** on each server involved.
+2. On one server, choose **Pair all** above the list **Servers on this network** (or **Pair** next to one server). The page shows a six-digit code for each server.
+3. On each other server, within 10 minutes, check that it shows the same code and choose **Approve**.
+4. Added a server later? Choose **Pair all** again on any server in the group and approve on the new one. To control or move workloads, choose **Enable workload controls** on each server involved.
 
 Full walkthrough: [operator guide](docs/OPERATOR.md).
 
@@ -106,7 +106,7 @@ Each server runs a small Go agent and the plugin page (Vue) in the MOS WebUI. Pa
 
 Moves are offline: the source stops and is fenced so it can't restart, the destination fetches and verifies a compressed archive, and ownership passes through a durable, numbered handover. An interruption can be resumed without two copies ever running.
 
-More: [architecture](docs/ARCHITECTURE.md) · [security model](docs/THREAT-MODEL.md)
+More: [architecture](docs/ARCHITECTURE.md) · [security overview](docs/SECURITY.md) · [threat model](docs/THREAT-MODEL.md)
 
 </details>
 

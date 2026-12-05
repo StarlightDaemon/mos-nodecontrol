@@ -62,7 +62,7 @@ A is the server where the operator clicks **Pair**; B is the server that approve
 | 3 | A → B `POST /v1/pair/reveal/{id}`: `{nonce_a}` | B: `SHA-256("mos-nodecontrol/pair-commit/1" ‖ nonce_a) == commitment`; within 30 s of step 1 |
 | 4 | Both compute the code. B lists the request on its page and sends a best-effort MOS notification | |
 | 5 | B's administrator clicks **Approve** (or **Decline**) | B enrolls A |
-| 6 | A polls `GET /v1/pair/status/{id}` every 2 s. When approved, B returns signed `{type:"approved", id, peer, public_key, nonce_a, nonce_b, to}` | A: signature; key equals the pin it dialled; nonces match; endpoint IP equals the dialled IP. A enrolls B |
+| 6 | A polls `GET /v1/pair/status/{id}` every 2 s (answers: `pending`, `approved`, `declined`, `expired`, `cancelled`, `linked`, `gone`). When approved, B returns signed `{type:"approved", id, peer, public_key, nonce_a, nonce_b, to}` | A: signature; key equals the pin it dialled; nonces match; endpoint IP equals the dialled IP. A enrolls B |
 | 7 | A makes its first enrolled request to B (`GET /v1/node`) | B shows "Paired"; both run introductions |
 
 `commitment`, `nonce_a` and `nonce_b` are 32 random bytes each (the commitment is a hash of `nonce_a`).
@@ -71,13 +71,23 @@ A is the server where the operator clicks **Pair**; B is the server that approve
 
 **Why the commitment.** Without it, an attacker in the middle who answers A last could try nonces until both sides showed the same code. A commits to `nonce_a` before it sees `nonce_b`, and B chooses `nonce_b` before it sees `nonce_a`, so neither side (and nobody between them) can steer the code. An attacker who substitutes a key gets a matching code once in a million attempts, and each attempt needs an administrator's click.
 
-**Limits on B:** request body at most 8 KiB; at most 8 waiting requests in total; one per requesting key (a new request from the same key replaces the old one); at most 5 requests per source address per minute; a commitment is never accepted twice while the request it came with could still be valid.
+**Limits on B:** request body at most 8 KiB; at most 8 waiting requests in total (the requesting side may have 32 waiting); one per requesting key (a new request from the same key replaces the old one); at most 5 requests per source address per minute; a commitment is never accepted twice while the request it came with could still be valid.
 
 **Lifetime:** 10 minutes from the request. **Decline** (on B), **Cancel** (on A, `POST /v1/pair/cancel/{id}`) or expiry removes the request on both sides and each page says which happened. Requests waiting in either direction are saved in `pairing.json` in the state directory (mode 0600), so a restart of either agent does not lose them.
 
 **One-sided result.** If B approves but A never finishes (for example A was switched off), B keeps A enrolled and shows "One-sided pairing". Remove the link on B and pair again.
 
 **Errors** returned on pair routes are fixed strings; input is never echoed. Logs carry node IDs and fingerprints, never nonces.
+
+## Pair all
+
+**Pair all** sends the pairing request above to every discovered server whose state is "Not paired", all at once, each over its own TLS connection. Servers shown as key changed, clock differs or incompatible are skipped, and so is any server that already has a request waiting in either direction. Nothing about the exchange differs from a single **Pair**: each server gets its own random values, its own code and its own approval. At most 32 requests can wait on the requesting server.
+
+It is deliberately not one multicast packet with one code. The code must contain a random value from the receiving server, fixed before that server learns the requester's value; a code that came from the requester alone could be learned by an attacker posing as one receiver and replayed to the others.
+
+On a server that is already in a cluster, the same action reaches only the servers that are not paired yet, so it serves as "add the new server".
+
+**Requests that are no longer needed close by themselves.** When two servers become linked another way while a request between them is waiting (usually by an introduction after the first approval of a Pair all), the receiving server closes the request and answers `linked` on the status route, and the requesting server stops asking. Both pages say so.
 
 ## Introductions
 
@@ -97,7 +107,7 @@ Calls that fail because a server is unreachable are retried every 30 s for 10 mi
 
 ## Console
 
-`nodecontrol-ctl discovered [refresh]` and `nodecontrol-ctl pairing` are read-only and show what the page shows. `nodecontrold pair list | scan | request ADDRESS | approve ID | decline ID | cancel ID` performs the page's actions from the root console.
+`nodecontrol-ctl discovered [refresh]` and `nodecontrol-ctl pairing` are read-only and show what the page shows. `nodecontrold pair list | scan | all | request ADDRESS | approve ID | decline ID | cancel ID` performs the page's actions from the root console.
 
 ## Registry
 
