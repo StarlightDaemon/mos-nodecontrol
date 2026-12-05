@@ -457,3 +457,46 @@ func TestLANOffNeverChoosesAnAddress(t *testing.T) {
 		t.Fatal("an address was chosen with the LAN off")
 	}
 }
+
+// System metrics need neither the LAN nor a finished setup: the sampler
+// starts with the agent and answers on the local socket.
+func TestMetricsOnLocalSocketWithLANOff(t *testing.T) {
+	cfg := testConfig(t)
+	start(t, cfg, Options{})
+	waitHealthy(t, cfg)
+	read := func(path string, into any) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		raw, err := health.QueryPath(ctx, cfg.SocketPath(), path)
+		if err != nil {
+			t.Fatal(path, err)
+		}
+		if err := json.Unmarshal(raw, into); err != nil {
+			t.Fatal(path, err)
+		}
+	}
+	var local federation.NodeMetrics
+	waitFor(t, "the first sample", func() bool {
+		read("/metrics/local", &local)
+		return local.Current != nil
+	})
+	if local.NodeID == "" || local.Static == nil || local.Static.Threads == 0 || local.Current.MemoryTotal == 0 || local.Series == nil || local.Series.Len() == 0 || local.Epoch == "" {
+		t.Fatalf("local metrics: %+v", local)
+	}
+	var all federation.ClusterMetrics
+	read("/metrics/cluster", &all)
+	if !all.Ready || len(all.Nodes) != 1 || !all.Nodes[0].Local || all.Nodes[0].Series.Len() == 0 || all.Cursor == "" {
+		t.Fatalf("cluster metrics: %+v", all)
+	}
+	var next federation.ClusterMetrics
+	read("/metrics/cluster?since="+all.Cursor, &next)
+	if next.Nodes[0].Series.Full || next.Nodes[0].Series.Len() != 0 {
+		t.Fatalf("delta: %+v", next.Nodes[0].Series)
+	}
+	var now federation.ClusterMetrics
+	read("/metrics/cluster?current=1", &now)
+	if now.Nodes[0].Series != nil || now.Nodes[0].Current == nil {
+		t.Fatalf("current only: %+v", now.Nodes[0])
+	}
+}

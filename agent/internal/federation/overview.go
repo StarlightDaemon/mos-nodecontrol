@@ -15,6 +15,7 @@ import (
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/health"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/metrics"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 )
 
@@ -45,6 +46,10 @@ type Overview struct {
 	// enrolled peers only.
 	Pair      *Pairing
 	Discovery *Discovery
+	// Metrics is this server's sampler. Without it the listener has no
+	// /v1/metrics route, exactly like a version from before the dashboard.
+	Metrics *metrics.Sampler
+	mc      metricsCache
 	// Net reads the host's interfaces; Address returns the cluster address.
 	Net     Network
 	Address func() string
@@ -93,6 +98,9 @@ func (o *Overview) PeerHandler() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(n)
 	})
+	if o.Metrics != nil {
+		enrolled.HandleFunc("GET /v1/metrics", o.handleMetrics)
+	}
 	if o.Control != nil {
 		enrolled.HandleFunc("/v1/control/", func(w http.ResponseWriter, r *http.Request) {
 			o.Control(r.Context().Value(callerKey{}).(Peer).NodeID, w, r)

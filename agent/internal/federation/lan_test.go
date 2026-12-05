@@ -25,6 +25,7 @@ type fakeLAN struct {
 	listeners map[string]*memListener
 	members   map[netip.Addr]*memPacket
 	multicast bool
+	dials     atomic.Int64 // connection attempts, for tests that count them
 }
 
 func newLAN() *fakeLAN {
@@ -68,6 +69,7 @@ func (l *fakeLAN) listen(endpoint string) *memListener {
 
 func (l *fakeLAN) dial(from netip.Addr) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, _, addr string) (net.Conn, error) {
+		l.dials.Add(1)
 		l.mu.Lock()
 		ln := l.listeners[addr]
 		l.mu.Unlock()

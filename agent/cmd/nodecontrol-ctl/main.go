@@ -5,6 +5,9 @@
 //	nodecontrol-ctl version             print the version
 //	nodecontrol-ctl discovered          servers found on the LAN and pairing state (read-only)
 //	nodecontrol-ctl pairing             pairing requests in both directions (read-only)
+//	nodecontrol-ctl metrics local       this server's system metrics and one hour of history (read-only)
+//	nodecontrol-ctl metrics cluster [--since CURSOR] [--res fine|coarse] [--current]
+//	nodecontrol-ctl metrics node ID [--since CURSOR] [--res fine|coarse]
 //
 // The query API discards stdout when a command exits non-zero, so "status"
 // exits 0 even when the agent is not running and prints a JSON document with
@@ -19,6 +22,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/control"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -86,6 +90,12 @@ func run(args []string) int {
 		return query("/tasks", true)
 	case "peers":
 		return query("/federation", true)
+	case "metrics":
+		endpoint, ok := metricsEndpoint(args[1:])
+		if !ok {
+			return usage()
+		}
+		return query(endpoint, true)
 	case "pairing":
 		if len(args) != 1 {
 			return usage()
@@ -113,8 +123,61 @@ func run(args []string) int {
 }
 
 func usage() int {
-	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | version")
+	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | version")
 	return 2
+}
+
+// metricsEndpoint turns "metrics ..." arguments into the agent's local
+// route. Everything is read-only; the cursor is opaque text the page got
+// from an earlier answer.
+func metricsEndpoint(args []string) (string, bool) {
+	if len(args) == 0 {
+		return "", false
+	}
+	path := "/metrics/" + args[0]
+	rest := args[1:]
+	switch args[0] {
+	case "local", "cluster":
+	case "node":
+		if len(rest) == 0 || !plain(rest[0], 64) {
+			return "", false
+		}
+		path, rest = path+"/"+rest[0], rest[1:]
+	default:
+		return "", false
+	}
+	q := url.Values{}
+	for i := 0; i < len(rest); i++ {
+		switch {
+		case rest[i] == "--current" && args[0] != "local":
+			q.Set("current", "1")
+		case rest[i] == "--res" && i+1 < len(rest) && (rest[i+1] == "fine" || rest[i+1] == "coarse"):
+			i++
+			q.Set("res", rest[i])
+		case rest[i] == "--since" && i+1 < len(rest) && args[0] != "local" && plain(rest[i+1], 16<<10):
+			i++
+			q.Set("since", rest[i])
+		default:
+			return "", false
+		}
+	}
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	return path, true
+}
+
+// plain accepts base64url text and node IDs: letters, digits, "-" and "_".
+func plain(s string, limit int) bool {
+	if s == "" || len(s) > limit {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 func post(endpoint string) int {

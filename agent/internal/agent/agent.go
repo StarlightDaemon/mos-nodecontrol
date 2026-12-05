@@ -30,6 +30,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/logging"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/metrics"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/tasks"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/version"
@@ -109,6 +110,18 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		overview.Net = *opts.Network
 	}
 	overview.Listen = opts.Listen
+	// System metrics: sampled from /proc and /sys, kept in memory only. This
+	// works before setup and with the LAN switched off; peers are asked for
+	// theirs only when a page wants them.
+	sampler := metrics.New(metrics.Options{
+		MountInfo: cfg.MountInfoPath,
+		Primary:   overview.PrimaryInterface,
+		Virtual:   federation.InternalInterface,
+		KnownPool: func() (string, string) { return cfg.LogPool, cfg.PoolMountPath() },
+	})
+	overview.Metrics = sampler
+	samplerDone := make(chan struct{})
+	go func() { defer close(samplerDone); sampler.Run(runCtx) }()
 	listener := federation.NewListener(overview)
 	defer listener.Stop()
 	say := func(msg string, args ...any) { log.Info(msg, args...) }
@@ -191,6 +204,8 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	}
 	srv, err := health.Listen(cfg.SocketPath(), localReport, func(m *http.ServeMux) {
 		m.Handle("GET /federation", overview)
+		m.HandleFunc("GET /metrics/{scope}", overview.ServeMetrics)
+		m.HandleFunc("GET /metrics/{scope}/{id}", overview.ServeMetrics)
 		jobs.Register(m)
 		m.HandleFunc("POST /control", ops.Local)
 		m.HandleFunc("GET /desktop/challenge", ops.Challenge)
@@ -332,6 +347,7 @@ loop:
 	cancelInit()
 	<-initDone
 	<-jobsDone
+	<-samplerDone
 	discovery.Stop()
 	pairing.Wait()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

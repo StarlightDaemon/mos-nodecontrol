@@ -1,0 +1,484 @@
+package federation
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"sort"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/metrics"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+)
+
+// NodeMetrics is what one server tells an enrolled peer about its system
+// load: an allowlist, like Node. It carries no addresses, interface names,
+// mount paths, process names or error text.
+type NodeMetrics struct {
+	NodeID        string           `json:"node_id"`
+	Hostname      string           `json:"hostname,omitempty"`
+	Status        string           `json:"status,omitempty"`
+	PluginVersion string           `json:"plugin_version,omitempty"`
+	MOSVersion    *string          `json:"mos_version"`
+	Epoch         string           `json:"epoch,omitempty"`
+	HistorySince  int64            `json:"history_since,omitempty"`
+	Static        *metrics.Static  `json:"static,omitempty"`
+	Current       *metrics.Current `json:"current,omitempty"`
+	Series        *metrics.Series  `json:"series,omitempty"`
+}
+
+// ClusterNode is one row of the cluster view the page asks for.
+type ClusterNode struct {
+	NodeMetrics
+	Local     bool  `json:"local"`
+	Reachable bool  `json:"reachable"`
+	LastSeen  int64 `json:"last_seen,omitempty"`
+	// Legacy marks a peer too old to answer /v1/metrics; Resources and Pool
+	// then hold what its /v1/node answer offers.
+	Legacy    bool           `json:"legacy,omitempty"`
+	Resources *mos.Resources `json:"resources,omitempty"`
+	Pool      *metrics.Pool  `json:"pool,omitempty"`
+}
+
+// ClusterMetrics is this server plus every paired server. Cursor goes back
+// in the next request so only newer history points are returned.
+type ClusterMetrics struct {
+	ObservedAt int64         `json:"observed_at"`
+	Ready      bool          `json:"ready"` // this server has its identity
+	Res        string        `json:"res"`
+	Cursor     string        `json:"cursor"`
+	Nodes      []ClusterNode `json:"nodes"`
+}
+
+const (
+	// A peer that failed is not asked again for this long; its last data is
+	// shown as stale meanwhile, so one dead server does not slow every poll.
+	metricsRetry = 15 * time.Second
+	// Several pages and widgets polling at once share one answer this fresh.
+	metricsFresh = 2 * time.Second
+	// A peer too old for /v1/metrics is asked again this often.
+	legacyRecheck = time.Minute
+	staticMaxAge  = 10 * time.Minute
+)
+
+type peerMetrics struct {
+	busy      bool
+	node      NodeMetrics // without Series
+	series    map[string]*metrics.Series
+	fetched   map[string]time.Time
+	staticAt  time.Time
+	lastSeen  time.Time
+	reachable bool
+	retryAt   time.Time
+	legacy    bool
+	legacyAt  time.Time
+	resources *mos.Resources
+	pool      *metrics.Pool
+}
+
+type metricsCache struct {
+	mu    sync.Mutex
+	peers map[string]*peerMetrics // by key fingerprint
+	// Zero means the defaults above; tests shorten them.
+	retry, fresh, legacy time.Duration
+}
+
+// InternalInterface reports container, virtual-machine and overlay
+// interfaces, which never count as physical network ports.
+func InternalInterface(name string) bool { return internalInterface(name) }
+
+// PrimaryInterface names the interface that holds the cluster address, or
+// else the one with the default route. The name stays inside the agent.
+func (o *Overview) PrimaryInterface() string {
+	address := o.Address()
+	if address == "" {
+		address, _ = o.Net.DefaultEndpoint()
+	}
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return ""
+	}
+	iface, _, err := o.Net.Subnet(ap.Addr())
+	if err != nil {
+		return ""
+	}
+	return iface.Name
+}
+
+// localMetrics builds this server's answer. since and epoch select a delta;
+// a different epoch (the asker last saw an earlier run) returns everything.
+func (o *Overview) localMetrics(res string, since uint64, epoch string, static, series bool) NodeMetrics {
+	r := o.report()
+	n := NodeMetrics{Hostname: r.Hostname, Status: r.Status, PluginVersion: r.PluginVersion, MOSVersion: r.MOSVersion}
+	if r.NodeID != nil {
+		n.NodeID = *r.NodeID
+	}
+	if o.Metrics == nil {
+		return n
+	}
+	n.Epoch, n.HistorySince, n.Current = o.Metrics.Epoch(), o.Metrics.Since(), o.Metrics.Current()
+	if static {
+		st := o.Metrics.Static()
+		n.Static = &st
+	}
+	if series {
+		if epoch != n.Epoch {
+			since = 0
+		}
+		n.Series = o.Metrics.Series(res).Since(since)
+	}
+	return n
+}
+
+func resolution(value string) (string, bool) {
+	switch value {
+	case "", metrics.Fine:
+		return metrics.Fine, true
+	case metrics.Coarse:
+		return metrics.Coarse, true
+	}
+	return "", false
+}
+
+// handleMetrics answers GET /v1/metrics for an enrolled peer.
+func (o *Overview) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	res, ok := resolution(q.Get("res"))
+	since, err := strconv.ParseUint(q.Get("since"), 10, 64)
+	if q.Get("since") == "" {
+		since, err = 0, nil
+	}
+	if !ok || err != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+	n := o.localMetrics(res, since, q.Get("epoch"), q.Get("static") != "0", true)
+	if n.NodeID == "" {
+		http.Error(w, "identity unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(n)
+}
+
+var errNoMetrics = errors.New("peer has no metrics route")
+
+func (o *Overview) fetchMetrics(ctx context.Context, p Peer, res string, since uint64, epoch string, static bool) (*NodeMetrics, error) {
+	c, err := NewTLS(o.dir, p.Fingerprint)
+	if err != nil {
+		return nil, err
+	}
+	client := http.Client{Transport: &http.Transport{TLSClientConfig: c, DialContext: o.dial, DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	q := url.Values{"res": {res}, "since": {strconv.FormatUint(since, 10)}, "epoch": {epoch}, "static": {"0"}}
+	if static {
+		q.Set("static", "1")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+p.Endpoint+"/v1/metrics?"+q.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, errNoMetrics
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, errors.New("peer metrics unavailable")
+	}
+	var n NodeMetrics
+	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 4<<20)).Decode(&n); err != nil {
+		return nil, err
+	}
+	if n.NodeID != p.NodeID {
+		return nil, errors.New("metrics identity mismatch")
+	}
+	// Everything a peer sends is bounded and scrubbed before it is kept.
+	if !cleanHostname(n.Hostname) {
+		n.Hostname = ""
+	}
+	n.Status, n.PluginVersion, n.Epoch = short(n.Status, 16), short(n.PluginVersion, 32), short(n.Epoch, 32)
+	if n.MOSVersion != nil {
+		v := short(*n.MOSVersion, 32)
+		n.MOSVersion = &v
+	}
+	if n.Static != nil {
+		n.Static.Clean()
+	}
+	if n.Current != nil {
+		n.Current.Clean()
+	}
+	if n.Series != nil && (n.Series.Res != res || !n.Series.Valid()) {
+		return nil, errors.New("malformed metrics history")
+	}
+	return &n, nil
+}
+
+// short keeps printable ASCII without markup or path characters.
+func short(s string, limit int) string {
+	out := make([]byte, 0, len(s))
+	for i := 0; i < len(s) && len(out) < limit; i++ {
+		if c := s[i]; c > ' ' && c < 0x7f && c != '<' && c != '>' && c != '/' && c != '\\' && c != '"' && c != '&' {
+			out = append(out, c)
+		}
+	}
+	return string(out)
+}
+
+func (o *Overview) peerState(pin string) *peerMetrics {
+	if o.mc.peers == nil {
+		o.mc.peers = map[string]*peerMetrics{}
+	}
+	st := o.mc.peers[pin]
+	if st == nil {
+		st = &peerMetrics{series: map[string]*metrics.Series{}, fetched: map[string]time.Time{}}
+		o.mc.peers[pin] = st
+	}
+	return st
+}
+
+// refreshPeer asks one peer for what is new and merges it into the cache.
+// It does nothing when another request is already asking that peer, when the
+// cache is fresh, or shortly after a failure.
+func (o *Overview) refreshPeer(ctx context.Context, p Peer, res string) {
+	retry, fresh := o.mc.retry, o.mc.fresh
+	if retry == 0 {
+		retry = metricsRetry
+	}
+	if fresh == 0 {
+		fresh = metricsFresh
+	}
+	recheck := o.mc.legacy
+	if recheck == 0 {
+		recheck = legacyRecheck
+	}
+	now := time.Now()
+	o.mc.mu.Lock()
+	st := o.peerState(p.Fingerprint)
+	if st.busy || now.Before(st.retryAt) || (st.reachable && now.Sub(st.fetched[res]) < fresh) {
+		o.mc.mu.Unlock()
+		return
+	}
+	st.busy = true
+	var since uint64
+	if s := st.series[res]; s != nil {
+		since = s.Last()
+	}
+	epoch := st.node.Epoch
+	static := st.node.Static == nil || now.Sub(st.staticAt) > staticMaxAge
+	legacy := st.legacy && now.Sub(st.legacyAt) < recheck
+	o.mc.mu.Unlock()
+
+	var n *NodeMetrics
+	var old *Node
+	var err error
+	if !legacy {
+		n, err = o.fetchMetrics(ctx, p, res, since, epoch, static)
+	}
+	if legacy || errors.Is(err, errNoMetrics) {
+		// An older MOS NodeControl: fall back to what /v1/node offers.
+		old, err = o.fetch(ctx, p)
+	}
+
+	now = time.Now()
+	o.mc.mu.Lock()
+	defer o.mc.mu.Unlock()
+	st.busy = false
+	if err != nil {
+		st.reachable, st.retryAt = false, now.Add(retry)
+		return
+	}
+	st.reachable, st.lastSeen, st.retryAt = true, now, time.Time{}
+	st.fetched[res] = now
+	if old != nil {
+		if !legacy {
+			st.legacyAt = now // /v1/metrics was just tried
+		}
+		st.legacy, st.series = true, map[string]*metrics.Series{}
+		st.node = NodeMetrics{NodeID: old.NodeID, Status: short(old.Status, 16), PluginVersion: short(old.PluginVersion, 32), MOSVersion: old.MOSVersion}
+		if cleanHostname(old.Hostname) {
+			st.node.Hostname = old.Hostname
+		}
+		resources := old.Resources
+		st.resources, st.pool = &resources, nil
+		if old.PoolName != nil && old.PoolSpace != nil {
+			st.pool = &metrics.Pool{Name: short(*old.PoolName, 64), Total: old.PoolSpace.Total, Available: old.PoolSpace.Available}
+		}
+		return
+	}
+	if st.legacy || n.Epoch != st.node.Epoch {
+		// The peer was updated or restarted: its sequence numbers began again.
+		st.series, st.fetched = map[string]*metrics.Series{}, map[string]time.Time{res: now}
+	}
+	st.legacy, st.resources, st.pool = false, nil, nil
+	series, static2 := n.Series, n.Static
+	n.Series = nil
+	if static2 == nil {
+		n.Static = st.node.Static
+	} else {
+		st.staticAt = now
+	}
+	st.node = *n
+	if series != nil {
+		limit := metrics.FineLen
+		if res == metrics.Coarse {
+			limit = metrics.CoarseLen
+		}
+		if st.series[res] == nil {
+			st.series[res] = &metrics.Series{}
+		}
+		st.series[res].Append(series, limit)
+	}
+}
+
+type cursorEntry struct {
+	Epoch string `json:"e"`
+	Seq   uint64 `json:"s"`
+}
+
+func decodeCursor(text string) map[string]cursorEntry {
+	out := map[string]cursorEntry{}
+	if raw, err := base64.RawURLEncoding.DecodeString(text); err == nil && len(text) <= 16<<10 {
+		_ = json.Unmarshal(raw, &out)
+	}
+	return out
+}
+
+func encodeCursor(c map[string]cursorEntry) string {
+	raw, _ := json.Marshal(c)
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+func copySeries(s *metrics.Series) *metrics.Series {
+	out := &metrics.Series{}
+	full := s.Full
+	out.Append(s, metrics.CoarseLen)
+	out.Full = full
+	return out
+}
+
+// Cluster returns the metrics of this server and its paired servers. Peers
+// are asked only now, when a page or widget wants the answer: an idle cluster
+// exchanges nothing. only limits the answer to one node ID; current leaves
+// the history out.
+func (o *Overview) Cluster(parent context.Context, res, cursor, only string, current bool) ClusterMetrics {
+	seen := decodeCursor(cursor)
+	next := map[string]cursorEntry{}
+	out := ClusterMetrics{ObservedAt: time.Now().Unix(), Res: res, Nodes: []ClusterNode{}}
+
+	local := o.localMetrics(res, 0, "", true, false)
+	out.Ready = local.NodeID != ""
+	key := local.NodeID
+	if key == "" {
+		key = "-"
+	}
+	if only == "" || only == local.NodeID {
+		if o.Metrics != nil && !current {
+			since := uint64(0)
+			if c, ok := seen[key]; ok && c.Epoch == local.Epoch {
+				since = c.Seq
+			}
+			local.Series = o.Metrics.Series(res).Since(since)
+			next[key] = cursorEntry{local.Epoch, max(local.Series.Last(), since)}
+			if local.Series.Len() > 0 {
+				next[key] = cursorEntry{local.Epoch, local.Series.Last()}
+			}
+		}
+		out.Nodes = append(out.Nodes, ClusterNode{NodeMetrics: local, Local: true, Reachable: true, LastSeen: out.ObservedAt})
+	}
+
+	var peers []Peer
+	if out.Ready {
+		all, _ := Peers(o.dir)
+		for _, p := range all {
+			if only == "" || only == p.NodeID {
+				peers = append(peers, p)
+			}
+		}
+	}
+	sort.Slice(peers, func(i, j int) bool { return peers[i].NodeID < peers[j].NodeID })
+	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, p := range peers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			o.refreshPeer(ctx, p, res)
+		}()
+	}
+	wg.Wait()
+
+	o.mc.mu.Lock()
+	defer o.mc.mu.Unlock()
+	for _, p := range peers {
+		st := o.peerState(p.Fingerprint)
+		row := ClusterNode{NodeMetrics: st.node, Reachable: st.reachable, Legacy: st.legacy, Resources: st.resources, Pool: st.pool}
+		row.NodeID = p.NodeID
+		if !st.lastSeen.IsZero() {
+			row.LastSeen = st.lastSeen.Unix()
+		}
+		if s := st.series[res]; s != nil && !current && !st.legacy {
+			since := uint64(0)
+			if c, ok := seen[p.NodeID]; ok && c.Epoch == st.node.Epoch {
+				since = c.Seq
+			}
+			row.Series = copySeries(s.Since(since))
+			next[p.NodeID] = cursorEntry{st.node.Epoch, s.Last()}
+		}
+		out.Nodes = append(out.Nodes, row)
+	}
+	// Forget peers that are no longer enrolled.
+	if only == "" {
+		keep := map[string]bool{}
+		for _, p := range peers {
+			keep[p.Fingerprint] = true
+		}
+		for pin := range o.mc.peers {
+			if !keep[pin] {
+				delete(o.mc.peers, pin)
+			}
+		}
+	}
+	out.Cursor = encodeCursor(next)
+	return out
+}
+
+// ServeMetrics answers the local socket: GET /metrics/local,
+// /metrics/cluster and /metrics/node/{id}, with res, since (a cursor) and
+// current=1 as query parameters. Read-only.
+func (o *Overview) ServeMetrics(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	res, ok := resolution(q.Get("res"))
+	if !ok {
+		http.Error(w, "res must be fine or coarse", http.StatusBadRequest)
+		return
+	}
+	var out any
+	switch scope := r.PathValue("scope"); scope {
+	case "local":
+		out = o.localMetrics(res, 0, "", true, true)
+	case "cluster":
+		out = o.Cluster(r.Context(), res, q.Get("since"), "", q.Get("current") == "1")
+	case "node":
+		id := r.PathValue("id")
+		if id == "" {
+			http.Error(w, "node ID required", http.StatusBadRequest)
+			return
+		}
+		out = o.Cluster(r.Context(), res, q.Get("since"), id, q.Get("current") == "1")
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
