@@ -99,3 +99,13 @@ Sampler cost, measured on the development machine (Intel i7-8650U, Debian 13, Go
 Verified locally and offline: see the release entry in `CHANGELOG.md` and the gates listed in `docs/TESTING.md`. The views were also rendered once in headless Firefox from fixture data (light and dark) as a layout check. Not verified: anything on a MOS server, including whether the Dashboard shows the card (OL-034), non-admin access (OL-035) and real hardware readings (OL-037).
 
 Resume checkpoint: lab round for the cluster dashboard (three servers on 0.9.12, then one left on 0.9.11 to see the update note).
+
+### 2026-12-05 · 0.9.13 empty history answers, installer clean-up
+
+The first run of 0.9.12 on real MOS servers showed "Metrics are not updating: can't access property Symbol.iterator, incoming.t is null". Cause: `copySeries` in `agent/internal/federation/metrics.go` copies a peer's delta through `Series.Append`, which leaves a nil time slice when the delta has no points; Go encodes that as `"t":null` with `"full":false`, and `merge()` in `page/src/metrics.js` spread it. The local server's own delta is a slice of a non-nil ring copy and encoded as `[]`, which is why a single server never showed it, and the page fixtures only had answers with points. Fix on both sides: `Series.MarshalJSON` writes empty lists for nil `t` and `cols`; `merge()` treats null or missing lists as empty. Tests first, failing: `TestEmptySeriesEncodesAnEmptyList`, an encoding check in `TestClusterMetricsDeltas`, and empty-delta cases in `page/tests/metrics.mjs`.
+
+The same run showed three version folders after two installer updates. The installer (`packaging/windows/install.sh.in`) now removes lower plain `X.Y.Z` folders after the new version has confirmed its identity and is staged; a failed update still keeps the version it rolls back to (`test_older_version_folders_are_removed`). MOS's boot script picks the newest folder with a version sort (see `docs/mos-platform-notes.md`), so the leftovers were not a boot risk.
+
+Verified locally: see `docs/TESTING.md` gates. Not verified: anything on a MOS server.
+
+Resume checkpoint: lab round on 0.9.13 (update three servers, check the folders, dashboard, pairing lock).

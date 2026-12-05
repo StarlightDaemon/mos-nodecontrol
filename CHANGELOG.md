@@ -2,6 +2,12 @@
 
 Versions are plain `X.Y.Z`.
 
+## 0.9.13 (public test release)
+
+- **Fixed: the dashboard stopped with "Metrics are not updating: … incoming.t is null".** Found in the first run of 0.9.12 on real MOS servers. Whenever a paired server had no new chart point since the page last asked (the usual case between two samples), the agent sent an empty history answer in a form the page could not read, and the Cluster view, Node view and Dashboard card stopped updating. The agent now always sends an empty list, and the page accepts an empty answer in either form, so a page served by 0.9.13 also works while other servers are still on 0.9.12.
+- **The one-command installer removes older version folders** once the new version is running with the same node identity, as MOS's own update does. Before, every update left the earlier folder (a full package each) on the boot disk. Folders left by earlier updates are removed by the next run.
+- Still a test build: not yet accepted on real MOS servers.
+
 ## 0.9.12 (public test release)
 
 - **Cluster dashboard.** The page now opens on a **Cluster** view: a summary of every paired server, one history chart with a line per server (CPU, memory or network; 1 hour or 24 hours), and a card per server with CPU, memory, pools, load, CPU temperature, network, uptime and workloads.
