@@ -17,7 +17,7 @@ On each server, in the MOS WebUI:
    ```
 
 2. **MOS Hub → Plugins → MOS NodeControl → Install.**
-3. **Plugins → MOS NodeControl → Open → Choose storage → Use pool → Connect MOS session.**
+3. **Plugins → MOS NodeControl → Open → Open over HTTPS** (accept the browser's certificate warning) **→ Choose storage → Use pool → Connect MOS session.**
 
 Done when the page shows **Healthy**, the version and a node ID.
 
