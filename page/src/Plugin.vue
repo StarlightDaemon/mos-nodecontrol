@@ -22,25 +22,77 @@
     <v-card v-if="report.node_id || report.needs_pool_setup" class="mb-4">
       <v-card-title>Cluster</v-card-title>
       <v-card-text>
-        <p v-if="httpsLink">Open the secure MOS page to connect nodes and manage workloads. <a :href="httpsLink">Open over HTTPS</a></p>
+        <p v-if="httpsLink">Open the secure MOS page to pair servers and manage workloads. <a :href="httpsLink">Open over HTTPS</a></p>
         <template v-else>
           <p v-if="report.needs_pool_setup">Choose storage for this node’s identity, tasks and migrations to finish setup.</p>
           <v-btn :disabled="busy" @click="discover">{{ report.needs_pool_setup ? 'Choose storage' : 'Connect MOS session' }}</v-btn>
           <v-btn v-if="selected==='local' && controls && (controls.unlocked || localWorkloads?.status==='ok')" :disabled="busy" @click="toggleWrite">{{ controls.unlocked ? 'Lock workload controls' : 'Enable workload controls' }}</v-btn>
-          <p v-if="addressOptions.length && !activeAddress">
-            <label>Local cluster address <select v-model="chosenAddress"><option v-for="ip in addressOptions" :key="ip" :value="ip">{{ ip }}</option></select></label>
-            <v-btn :disabled="!chosenAddress || busy" @click="saveAddress">Use address</v-btn>
-          </p>
           <p v-if="poolOptions.length && !report.pool?.name">
             <label>Storage for tasks and migration <select v-model="chosenPool"><option disabled value="">Select mounted pool</option><option v-for="pool in poolOptions" :key="pool">{{ pool }}</option></select></label>
             <v-btn :disabled="busy || !chosenPool" @click="savePool">Use pool</v-btn>
           </p>
+        </template>
+        <template v-if="report.node_id">
           <p v-if="activeAddress">Cluster address · {{ activeAddress }}</p>
-          <label v-if="report.node_id">Other MOS server <input v-model.trim="peerHost" type="text" placeholder="Hostname or address" /></label>
-          <v-btn v-if="report.node_id" :disabled="!peerHost || !activeAddress || busy || pairingActive" @click="addNode">Add node</v-btn>
-          <p v-if="requestOrigin">Allow the administrator at <strong>{{ requestOrigin }}</strong> to connect this node and see its workloads?</p>
-          <v-btn v-if="requestOrigin" :disabled="!activeAddress" @click="pair.approve()">Approve connection</v-btn>
-          <v-btn v-if="pairingActive" @click="pair.cancel()">{{ requestOrigin ? 'Decline' : 'Cancel pairing' }}</v-btn>
+          <p v-else-if="addressOptions.length">This server has more than one LAN address. Choose the one other MOS servers use to reach it.</p>
+          <p v-else-if="net">No LAN address was found on this server. Connect it to your network; the address appears here by itself.</p>
+          <details v-if="!httpsLink && addressOptions.length && !peers.length" :open="!activeAddress" class="mt-2">
+            <summary>Change address</summary>
+            <p v-if="activeAddress">The address can be changed until this server is paired with another.</p>
+            <label>Cluster address <select v-model="chosenAddress"><option disabled value="">Select address</option><option v-for="ip in addressOptions" :key="ip" :value="ip">{{ ip }}</option></select></label>
+            <v-btn :disabled="!chosenAddress || chosenAddress===activeAddress || busy" @click="saveAddress">Use address</v-btn>
+          </details>
+        </template>
+        <template v-if="report.node_id && net && activeAddress">
+          <h4 class="mt-4">Servers on this network</h4>
+          <p v-if="discoveryNote">{{ discoveryNote }}</p>
+          <v-table v-if="net.servers.length" density="compact">
+            <thead><tr><th>Server</th><th>Address</th><th>Version</th><th>State</th></tr></thead>
+            <tbody><tr v-for="row in net.servers" :key="row.fingerprint">
+              <td>{{ row.hostname }}<small v-if="row.scan"> · found by scan</small></td>
+              <td>{{ row.endpoint }}</td>
+              <td>{{ row.plugin_version }}</td>
+              <td>
+                <template v-if="row.state==='not_paired'">Not paired <v-btn v-if="!httpsLink" size="small" :disabled="busy" @click="pairWith(row)">Pair</v-btn></template>
+                <template v-else>{{ serverState(row) }}</template>
+              </td>
+            </tr></tbody>
+          </v-table>
+          <v-btn size="small" variant="text" :disabled="busy" @click="refreshServers">Refresh servers</v-btn>
+          <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy || net.scan.running" @click="scanNetwork">Scan network</v-btn>
+          <div v-if="net.outgoing.length" class="mt-3">
+            <h4>Waiting for approval</h4>
+            <p v-for="item in net.outgoing" :key="item.id">
+              Waiting for approval on {{ item.hostname }}. Open MOS NodeControl on {{ item.hostname }}, check that it shows code <strong>{{ item.code }}</strong>, then choose Approve there.
+              <span v-if="item.state==='unreachable'"> {{ item.hostname }} is not answering right now; still trying.</span>
+              {{ timeLeft(item.seconds_left) }}
+              <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="answer('pair-cancel',item)">Cancel</v-btn>
+            </p>
+          </div>
+          <div v-if="net.requests.length" class="mt-3">
+            <h4>Pairing requests</h4>
+            <div v-for="item in net.requests" :key="item.id" class="mb-2">
+              <template v-if="item.state==='pending'">
+                <strong>{{ item.hostname }}</strong> ({{ item.endpoint }}) wants to pair · code <strong>{{ item.code }}</strong> · {{ timeLeft(item.seconds_left) }}
+                <p>Approve only if the page on {{ item.hostname }} shows the same code.</p>
+                <template v-if="!httpsLink">
+                  <v-btn size="small" :disabled="busy" @click="answer('pair-approve',item)">Approve</v-btn>
+                  <v-btn size="small" variant="text" :disabled="busy" @click="answer('pair-decline',item)">Decline</v-btn>
+                </template>
+              </template>
+              <p v-else-if="item.state==='approved'">Approved, waiting for {{ item.hostname }} to finish. This takes a few seconds while {{ item.hostname }} is running.</p>
+              <p v-else>One-sided pairing: {{ item.hostname }} never finished. Remove {{ item.hostname }} under Paired nodes, then pair again.</p>
+            </div>
+          </div>
+          <ul v-if="net.events.length" class="mt-3" aria-live="polite">
+            <li v-for="(event,i) in recentEvents" :key="i">{{ event.message }}</li>
+          </ul>
+          <details v-if="!httpsLink" class="mt-3">
+            <summary>Pair by address</summary>
+            <p>Use this when a server is not listed. Enter its LAN address as shown under Cluster address on that server.</p>
+            <label>Other server’s address <input v-model.trim="peerHost" type="text" placeholder="LAN address" /></label>
+            <v-btn :disabled="!peerHost || busy" @click="pairByAddress">Pair</v-btn>
+          </details>
         </template>
         <v-btn v-if="report.node_id" variant="text" :disabled="loading" @click="downloadReport">Download cluster report</v-btn>
         <p v-if="syncSummary" aria-live="polite">{{ syncSummary }}</p>
@@ -133,7 +185,7 @@
             <th>{{ $t('plugin_nodecontrol.last_seen') }}</th>
           </tr></thead>
           <tbody><tr v-for="row in peers" :key="row.peer.fingerprint">
-            <td>{{ nodeLabel(row.peer.node_id) }}<br><small>{{ row.peer.node_id }}</small><v-btn v-if="!httpsLink" size="small" variant="text" @click="removeNode(row.peer)">Remove link</v-btn></td>
+            <td>{{ nodeLabel(row.peer.node_id) }}<br><small>{{ row.peer.node_id }}</small><small v-if="row.peer.introduced_by"> · added via {{ viaLabel(row.peer.introduced_by) }}</small><v-btn v-if="!httpsLink" size="small" variant="text" @click="removeNode(row.peer)">Remove link</v-btn></td>
             <td>{{ row.reachable ? $t('plugin_nodecontrol.status_' + row.node.status) : $t('plugin_nodecontrol.offline') }}</td>
             <td>{{ row.node?.mos_version || dash }}</td>
             <td>{{ row.node?.resources?.logical_cpus ?? dash }}</td>
@@ -259,7 +311,7 @@
 </template>
 
 <script setup>
-import { administer, pairing, taskSubmitter } from './operator.js';
+import { administer, taskSubmitter } from './operator.js';
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const POLL_INTERVAL = 10000;
@@ -332,8 +384,7 @@ const controlError = ref('');
 const message = ref('');
 const peerHost = ref('');
 const setupMessage = ref('');
-const requestOrigin = ref('');
-const pairingActive = ref(false);
+const net = ref(null);
 const addressOptions = ref([]);
 const chosenAddress = ref('');
 const activeAddress = ref('');
@@ -363,7 +414,6 @@ const focusWorkload=(id,item)=>{
 const filtered = row => row.data.items.filter(item => [row.id,nodeLabel(row.id),item.name,item.kind,item.state,item.compose].join(' ').toLowerCase().includes(filter.value.trim().toLowerCase()));
 const admin = (action, fields) => administer(query, action, fields);
 const submitTask = taskSubmitter(query);
-let pair;
 const setup = async fn => {
   if (busy.value) return;
   busy.value = true;
@@ -378,11 +428,7 @@ const discover = () => setup(async () => {
     return;
   }
   await admin('discover');
-  const addresses = await admin('addresses');
-  activeAddress.value = addresses.selected;
-  addressOptions.value = addresses.choices || [];
-  chosenAddress.value = addressOptions.value.find(ip => ip === globalThis.location?.hostname + ':9443') || (addressOptions.value.length === 1 ? addressOptions.value[0] : '');
-  setupMessage.value = activeAddress.value ? 'Connected to MOS. Workload discovery is available.' : 'Choose the local network address other MOS nodes can reach.';
+  setupMessage.value = 'Connected to MOS. Workload discovery is available.';
   if (!report.value.pool?.name) {
     poolOptions.value = await admin('pools');
     if (poolOptions.value.length===1) chosenPool.value=poolOptions.value[0];
@@ -397,8 +443,85 @@ const savePool = () => setup(async () => {
 const saveAddress = () => setup(async () => {
   await admin('address',{address:chosenAddress.value});
   activeAddress.value = chosenAddress.value;
-  setupMessage.value = 'Cluster address saved.';
+  setupMessage.value = 'Cluster address saved. Other servers on this network appear below within a minute.';
+  await loadNetwork();
 });
+// Discovery and pairing. The list is public LAN data read through
+// `nodecontrol-ctl discovered`; every action goes through the sealed
+// administrator channel and needs no earlier "Connect MOS session".
+const applyNetwork = state => {
+  net.value = state;
+  addressOptions.value = state.choices || [];
+  if (!addressOptions.value.includes(chosenAddress.value)) {
+    chosenAddress.value = state.cluster_address || addressOptions.value.find(ip => ip === globalThis.location?.hostname + ':9443') ||
+      (addressOptions.value.length === 1 ? addressOptions.value[0] : '');
+  }
+  // While something is in flight, look again soon.
+  clearTimeout(networkTimer);
+  if (state.outgoing.length || state.requests.some(r => r.state !== 'one-sided') || state.scan.running) networkTimer = setTimeout(loadNetwork, 2000);
+};
+let networkTimer = null;
+const loadNetwork = async (...extra) => {
+  try { applyNetwork(await query('discovered', ...extra)); } catch { /* An older agent, or one that is restarting: the status card says so. */ }
+};
+const refreshServers = () => setup(async () => {
+  await loadNetwork('refresh');
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  await loadNetwork();
+  setupMessage.value = net.value?.servers.length ? '' : 'No servers answered. If you expected one, choose Scan network, or use Pair by address.';
+});
+const scanNetwork = () => setup(async () => {
+  await admin('scan');
+  setupMessage.value = 'Scanning this network for MOS NodeControl servers. This takes up to a minute; servers appear in the list as they answer.';
+  await loadNetwork();
+});
+// The request then shows under "Waiting for approval" with its code.
+const pairWith = row => setup(async () => {
+  await admin('pair',{pin:row.fingerprint,endpoint:row.endpoint});
+  setupMessage.value = '';
+  await loadNetwork();
+});
+const pairByAddress = () => setup(async () => {
+  await admin('pair',{address:peerHost.value});
+  setupMessage.value = '';
+  peerHost.value = '';
+  await loadNetwork();
+});
+const answer = (action, item) => setup(async () => {
+  await admin(action,{id:item.id});
+  setupMessage.value = {
+    'pair-approve':`Approved ${item.hostname}. It finishes by itself in a few seconds; then it appears under Paired nodes.`,
+    'pair-decline':`Declined ${item.hostname}. Nothing was changed.`,
+    'pair-cancel':`Cancelled the request to ${item.hostname}. Nothing was changed.`,
+  }[action];
+  await loadNetwork();
+  await refresh();
+});
+const serverState = row => ({
+  paired:'Paired',
+  waiting:`Waiting (code ${row.code})`,
+  requested:'Wants to pair: see Pairing requests below',
+  key_changed:'Key changed: do not pair. If this server was reinstalled, remove its old entry under Paired nodes and wait two minutes.',
+  clock:`Clock differs from ${row.hostname}: set the date and time on both servers, then choose Refresh servers`,
+  incompatible:'Incompatible version: update MOS NodeControl on both servers',
+})[row.state] || row.state;
+const timeLeft = seconds => seconds >= 60 ? `${Math.ceil(seconds/60)} min left` : `${seconds} s left`;
+const recentEvents = computed(() => (net.value?.events || []).slice(-4).reverse());
+const discoveryNote = computed(() => {
+  const state = net.value;
+  if (!state) return '';
+  if (state.scan.running) return 'Scanning this network…';
+  const fallback = ' Choose Scan network, or use Pair by address.';
+  if (state.discovery.state === 'disabled') return 'Automatic discovery is turned off in this server’s settings.' + fallback;
+  if (state.discovery.state === 'error') return `Automatic discovery could not start (${state.discovery.error}).` + fallback;
+  if (state.discovery.state === 'unavailable') return 'Automatic discovery needs an IPv4 cluster address. Use Pair by address.';
+  if (state.servers.length) return '';
+  return 'No other servers found yet. A server appears here within a minute of starting MOS NodeControl 0.9.9 or later. If one is missing, your network may block discovery: choose Scan network, or use Pair by address.';
+});
+const viaLabel = pin => {
+  const via = peers.value.find(p => p.peer.fingerprint === pin);
+  return via ? nodeLabel(via.peer.node_id) : 'a server that is no longer paired';
+};
 const toggleWrite = () => setup(async () => {
   const lock = controls.value.unlocked;
   if (!lock && !globalThis.confirm('Allow enrolled peers and administrators to control workloads on this node using your current MOS session?')) return;
@@ -406,7 +529,6 @@ const toggleWrite = () => setup(async () => {
   await refresh();
   setupMessage.value = lock ? 'Workload controls locked.' : 'Workload controls enabled on this node.';
 });
-const addNode = () => {try {pair.start(peerHost.value);} catch(e){setupMessage.value=e.message;}};
 const removeNode = peer => setup(async () => {
   if (!globalThis.confirm('Disconnect this node from '+peer.endpoint+'?')) return;
   const result=await admin('remove',{pin:peer.fingerprint}); await refresh(); setupMessage.value=result.remote?'Both nodes removed this link.':'Local link removed. The peer was unreachable. Remove its remaining entry when it returns.';
@@ -548,15 +670,18 @@ const refresh = async () => {
       peers.value = peerRead.status === 'fulfilled' ? peerRead.value : [];
       peersError.value = peerRead.status === 'rejected' ? peerRead.reason.message : '';
       localWorkloads.value = localRead.status === 'fulfilled' ? localRead.value : { status: 'unknown', items: [] };
+      if (report.value.node_id) await loadNetwork();
       await readControls();
     } else {
       peers.value = [];
       localWorkloads.value = null;
       peersError.value = '';
+      net.value = null;
     }
   } catch (e) {
     report.value = { status: 'unreachable', error: e.message };
     activeAddress.value = '';
+    net.value = null;
     localWorkloads.value = null;
     peers.value = [];
     peersError.value = '';
@@ -581,11 +706,10 @@ const downloadReport=async()=>{
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 onMounted(() => {
-  if (globalThis.window) pair = pairing({admin,active:value=>pairingActive.value=value,identity:()=>report.value.public_key_fingerprint,status:s=>setupMessage.value=s,review:s=>requestOrigin.value=s,changed:refresh});
   refresh();
   timer = setInterval(refresh, POLL_INTERVAL);
 });
-onBeforeUnmount(() => { clearInterval(timer); pair?.close(); });
+onBeforeUnmount(() => { clearInterval(timer); clearTimeout(networkTimer); });
 
 const statusKey = computed(() => report.value.status || 'unreachable');
 const statusText = computed(() => t('plugin_nodecontrol.status_' + statusKey.value));
@@ -623,6 +747,8 @@ const warnings = computed(() => report.value.warnings || []);
 <style scoped>
 input, select { border: 1px solid currentColor; border-radius: 4px; padding: .35rem .55rem; margin: .25rem; max-width: 100%; }
 label { display: inline-block; }
+h4 { font-size: 1rem; margin-bottom: .35rem; }
+summary { cursor: pointer; }
 .cluster-layout { display: grid; grid-template-columns: minmax(10rem, 15rem) minmax(0, 1fr); gap: 1rem; }
 .cluster-detail { min-width: 0; }
 .cluster-tree { border-inline-end: 1px solid rgba(var(--v-theme-on-surface), .18); padding-inline-end: .75rem; }

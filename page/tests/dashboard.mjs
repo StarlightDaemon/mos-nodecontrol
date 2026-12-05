@@ -41,6 +41,7 @@ const replies = {
   status: { status: 'ok', cluster_address:'mesh.example:9443', node_id: 'local-node', resources: { logical_cpus: 4 }, pool: { name: 'pool', state: 'mounted' } },
   peers: [{ peer: { node_id: 'remote-node', fingerprint: 'pin' }, reachable: false,
     node: { resources: {}, workloads: { status: 'partial', items: [], unavailable: ['lxc'] } } }],
+  discovered: { cluster_address:'mesh.example:9443', choices:[], discovery:{state:'on',peers_seen:0}, scan:{running:false,found:0}, servers:[], requests:[], outgoing:[], events:[], accept_introductions:true },
   workloads, tasks: [{ id: 'job', operation: 'inventory-refresh', state: 'succeeded', progress: 100, updated_at: new Date().toISOString() }],
 };
 let refresh;
@@ -101,7 +102,7 @@ globalThis.fetch = async (path, opts) => {
       if (!journal.has(request_id)) journal.set(request_id,{...replies.tasks[0], id:'job-'+journal.size, request_id, operation});
       result = journal.get(request_id);
       if (loseReply) throw new Error('MOS reply lost');
-    } else result = accepted.action==='addresses' ? {selected:'test',choices:[]} : true;
+    } else result = true;
   }
   return { ok: true, json: async () => ({ success: true, output: JSON.stringify(result) }) };
 };
@@ -131,7 +132,7 @@ try {
   replies.workloads.status='ok';
   await refresh(); await nextTick();
   await findClick(root,'Connect MOS session')();
-  assert.equal(accepted.action,'addresses');
+  assert.equal(accepted.action,'discover');
   await findClick(root,'restart')();
   assert.equal(accepted.command.operation,'restart');
   assert.equal(accepted.command.name,'frontend');

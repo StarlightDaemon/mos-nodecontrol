@@ -336,7 +336,10 @@ func major(v string) string { m, _, _ := strings.Cut(v, "."); return m }
 // State assembles the discovery and pairing view.
 func (o *Overview) State(pluginVersion string) State {
 	s := State{ClusterAddress: o.Address(), Choices: []string{}, Servers: []ServerView{}, Requests: []RequestView{}, Outgoing: []OutgoingView{}, Events: []Event{}}
-	if s.ClusterAddress == "" {
+	peers, _ := Peers(o.dir)
+	// The address can be changed until the first pairing, so offer the
+	// choices until then.
+	if s.ClusterAddress == "" || len(peers) == 0 {
 		if choices, err := o.Net.Endpoints(); err == nil {
 			s.Choices = choices
 		}
@@ -350,7 +353,6 @@ func (o *Overview) State(pluginVersion string) State {
 		return s
 	}
 	s.Discovery, s.Scan = o.Discovery.Status(), o.Discovery.ScanStatus()
-	peers, _ := Peers(o.dir)
 	enrolledIDs := map[string]string{}
 	for pin, p := range peers {
 		enrolledIDs[p.NodeID] = pin

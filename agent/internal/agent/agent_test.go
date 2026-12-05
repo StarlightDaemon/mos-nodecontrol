@@ -408,7 +408,7 @@ func TestLANWiringWithInjectedNetwork(t *testing.T) {
 	for deadline := time.Now().Add(3 * time.Second); state.Discovery.State != "on" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		state = discoveryState(t, cfg)
 	}
-	if state.ClusterAddress != address.String() || state.Discovery.State != "on" || len(state.Choices) != 0 || !state.AcceptIntroductions {
+	if state.ClusterAddress != address.String() || state.Discovery.State != "on" || len(state.Choices) != 1 || state.Choices[0] != address.String() || !state.AcceptIntroductions {
 		t.Fatalf("state = %+v", state)
 	}
 	if got := waitHealthy(t, cfg).Discovery; got == nil || got.State != "on" {

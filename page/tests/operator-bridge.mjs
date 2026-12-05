@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
-import { administer, pairing, taskSubmitter } from '../src/operator.js';
+import { administer, taskSubmitter } from '../src/operator.js';
 
 const exec = promisify(execFile);
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
@@ -30,33 +30,13 @@ for (const node of [a,b]) {
   assert.equal((await node.query('control','local','status')).unlocked,false);
 }
 
-// Deliver only to the window selected by the operator at the named origin.
-const messages = [];
-function browser(origin, node) {
-  const host = {crypto:webcrypto,location:new URL(origin+'/plugins/nodecontrol'),
-    addEventListener(_,fn){this.receive=fn;},removeEventListener(){delete this.receive;}};
-  const view = {host,complete:false,prompt:''};
-  view.actions = pairing({host,admin:node.admin,identity:()=>node.pin,
-    status:()=>{},review:origin=>{view.prompt=origin;},changed:()=>{view.complete=true;}});
-  return view;
-}
-const left=browser('https://left.example',a),right=browser('https://right.example',b);
-function deliver(from,to,source,message,origin) {
-  assert.equal(origin,to.host.location.origin);
-  messages.push(() => to.host.receive({data:message,origin:from.host.location.origin,source}));
-}
-const wRight={postMessage:(msg,origin)=>deliver(left,right,wLeft,msg,origin)};
-const wLeft={postMessage:(msg,origin)=>deliver(right,left,wRight,msg,origin)};
-left.host.open=()=>wRight;
-right.host.opener=wLeft;
-async function deliverAll() { while(messages.length) await messages.shift()(); }
+// Enroll the two fixtures with signed invitations through the sealed channel.
+// The page's own pairing flow (discovery, code, approval) has its tests in
+// tests/pairing.mjs and in the agent's federation package.
 try {
-  left.actions.start(right.host.location.origin);
-  await deliverAll();
-  assert.equal(right.prompt,left.host.location.origin);
-  await right.actions.approve();
-  await deliverAll();
-  assert.ok(left.complete && right.complete);
+  const fromA = await a.admin('invite',{pin:b.pin}), fromB = await b.admin('invite',{pin:a.pin});
+  await a.admin('accept',{pin:b.pin,invite:fromB});
+  await b.admin('accept',{pin:a.pin,invite:fromA});
   assert.equal((await a.query('control',b.id,'status')).unlocked,false);
 
   for (const node of [a,b]) await node.admin('enable');
@@ -87,5 +67,5 @@ try {
   const history=await a.query('control',b.id,'history');
   assert.equal(history.length,1);
   assert.equal(history[0].request_id,job.request_id);
-  console.log('PASS graphical approval, real CLI, two pinned peers and one audited restart after a lost reply');
-} finally { left.actions.close(); right.actions.close(); }
+  console.log('PASS sealed enrollment, real CLI, two pinned peers and one audited restart after a lost reply');
+} finally { /* The Go fixture stops both nodes. */ }
