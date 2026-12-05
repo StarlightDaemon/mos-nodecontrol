@@ -1,159 +1,139 @@
 # MOS NodeControl
 
-**Manage several MOS servers from one place, and move workloads between them.**
+Manage several [MOS](https://github.com/mos-nas) servers from one dashboard, and move workloads between them.
 
-MOS NodeControl is a community plugin for [MOS](https://github.com/mos-nas), the Devuan-based NAS operating system. Install it on each of your MOS servers, pair them, and every server's plugin page shows all of them: their health, their LXC containers, Docker containers and Compose stacks, and a shared task history. From there you can start, stop and restart workloads on any paired server, move an LXC container or a Compose stack from one server to another, and empty a server before maintenance.
+> **Early beta.** Not yet tested on real MOS servers. Use test machines only. Unofficial; not affiliated with the MOS project.
 
-Think of it as a Proxmox-style datacenter view for MOS. It links independent servers rather than forming a high-availability cluster: each server keeps working on its own if the others are offline.
-
-> **Early beta (0.9.x).** Every feature below is built and passes automated tests, but none has yet been accepted on real MOS servers. Use it only on test machines whose data you can lose, and keep backups. Real-server testing is under way; see the [release plan](docs/ROADMAP.md).
->
-> MOS NodeControl is an independent project. It is not made or endorsed by the MOS developers.
-
-## What it does
-
-| Feature | What you get | Status |
-|---|---|---|
-| One dashboard | Every paired server's health, CPU, memory, pool space and workloads, with the time of each observation. An offline server shows its last known state. | Beta |
-| Pairing | Approve a new server from both MOS pages. Servers then talk over mutual TLS with pinned identities. Removing a server cuts it off. | Beta |
-| Remote control | Start, stop and restart LXC, Docker and Compose workloads on any paired server, with a task history recording who did what. Workload controls stay locked until you unlock them on each server. | Beta |
-| Move an LXC container | Offline move of a privileged, directory-backed LXC container on ext4 to another server, optionally under a new name. The original is kept, fenced so it can't start, until you remove it. | Beta |
-| Move a Compose stack | Offline move of a MOS Compose stack with its named volumes and a dedicated bind folder. | Beta |
-| Maintenance and evacuation | Put a server into maintenance and move its eligible workloads off one at a time, after a capacity check. | Beta |
-| Recovery | Interrupted moves can be resumed or reconciled. Each workload has exactly one owner at a time, and a moved-away copy refuses to start. | Beta |
-
-**Not planned for 1.0:** live migration, automatic failover, VMs, moving between different networks or subnets, and hardware passthrough.
-
-## Requirements
-
-- MOS **0.6.3-stable** on **amd64** (other versions are refused, by design)
-- A mounted **ext4** pool on each server, for the plugin's identity and data
-- Servers on the same LAN, each reachable at a stable address
-- The MOS WebUI over **HTTPS**, and an administrator login on each server
+**Needs:** MOS 0.6.3-stable on amd64, a mounted ext4 pool, and servers on the same LAN.
 
 ## Install
 
-Install on every server you want to manage.
+On each server, in the MOS WebUI:
 
-**Check the server first (optional, changes nothing):** paste into the MOS WebUI terminal. It prints PASS, WARN or FAIL for each requirement.
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/StarlightDaemon/mos-nodecontrol/main/tools/preflight.sh | bash
-```
-
-**From the MOS Hub (recommended):**
-
-1. **Settings → System Configuration → MOS Hub Settings:** turn on the MOS Hub, add `https://github.com/StarlightDaemon/mos-nodecontrol` as a repository, save, then **Refresh**.
+1. **Settings → System Configuration → MOS Hub Settings**: turn on the Hub, add `https://github.com/StarlightDaemon/mos-nodecontrol`, save, **Refresh**.
 2. **MOS Hub → Plugins → MOS NodeControl → Install.**
-3. **Plugins → MOS NodeControl → Open → Choose storage**, pick an ext4 pool, **Use pool**, wait for **Healthy**, then **Connect MOS session**.
+3. **Plugins → MOS NodeControl → Open → Choose storage → Use pool → Connect MOS session.**
 
-**Or with one command** in the MOS WebUI terminal (it runs as root), then do step 3:
+Done when the page shows **Healthy**, the version and a node ID.
+
+<details>
+<summary>Prefer the terminal? One command instead of steps 1 and 2</summary>
+
+Paste into the MOS WebUI terminal, then do step 3:
 
 ```bash
 curl -fsSL https://github.com/StarlightDaemon/mos-nodecontrol/releases/latest/download/install.sh -o /tmp/nc-install.sh && bash /tmp/nc-install.sh
 ```
 
-**Verify:** the plugin page shows **Healthy**, the version and a node ID. In the terminal:
+</details>
+
+<details>
+<summary>Check a server before installing</summary>
+
+Read-only. Prints PASS, WARN or FAIL for each requirement:
 
 ```bash
-/usr/bin/plugins/nodecontrol-ctl status
+curl -fsSL https://raw.githubusercontent.com/StarlightDaemon/mos-nodecontrol/main/tools/preflight.sh | bash
 ```
 
-It prints `"status":"ok"` with the node ID and version.
+</details>
 
-More detail, including what the installer checks: [docs/INSTALL.md](docs/INSTALL.md).
+## Pair your servers
 
-## First steps
+1. On the first server, enter the second server's HTTPS address and choose **Add node**.
+2. Approve the request in the second server's window.
+3. Repeat for each other server. To control or move workloads, choose **Enable workload controls** on each server involved.
 
-1. Install on two servers and open the plugin on both. Connect the MOS session on each.
-2. On the first server, enter the second server's HTTPS address and choose **Add node**. Approve the request in the second server's window.
-3. Both dashboards now show both servers and their workloads. Repeat for each additional server: trust is pairwise.
-4. To control or move workloads, choose **Enable workload controls** on each server involved. **Lock workload controls** takes that access away again.
+Full walkthrough: [operator guide](docs/OPERATOR.md).
 
-The [operator guide](docs/OPERATOR.md) covers moves, evacuation, recovery and cleanup step by step.
+---
 
-## Handy commands
+<details>
+<summary><b>Features</b></summary>
 
-Run these in the MOS terminal on any server. All print JSON and change nothing.
+| Feature | What you get |
+|---|---|
+| One dashboard | Health, CPU, memory, pool space and workloads for every paired server |
+| Pairing | Approved from both MOS pages; mutual TLS with pinned identities |
+| Remote control | Start, stop and restart LXC, Docker and Compose workloads, with task history |
+| Move LXC | Offline move of a container to another server; the original stays fenced until you remove it |
+| Move Compose | Offline move of a stack with its named volumes and a bind folder |
+| Evacuation | Maintenance mode and one-by-one moves off a server, after a capacity check |
+| Recovery | Interrupted moves resume; a workload never runs on two servers at once |
+
+Not planned for 1.0: live migration, automatic failover, VMs.
+
+</details>
+
+<details>
+<summary><b>Handy commands</b></summary>
+
+Read-only, run in the MOS terminal:
 
 | Command | Shows |
 |---|---|
-| `/usr/bin/plugins/nodecontrol-ctl status` | Agent health, node ID, public key fingerprint, plugin and MOS version, pool state |
-| `/usr/bin/plugins/nodecontrol-ctl peers` | Paired servers, whether each is reachable, and when it was last seen |
-| `/usr/bin/plugins/nodecontrol-ctl workloads` | This server's workloads as the plugin sees them |
-| `/usr/bin/plugins/nodecontrol-ctl tasks` | Recent tasks: who asked, which server ran it, the outcome |
-| `/usr/bin/plugins/nodecontrol-ctl version` | Installed plugin version |
-| `curl -fsSL https://raw.githubusercontent.com/StarlightDaemon/mos-nodecontrol/main/tools/preflight.sh | bash` | Requirements check (works before or after installing) |
+| `/usr/bin/plugins/nodecontrol-ctl status` | Health, node ID, versions, pool |
+| `/usr/bin/plugins/nodecontrol-ctl peers` | Paired servers and when each was last seen |
+| `/usr/bin/plugins/nodecontrol-ctl workloads` | This server's workloads |
+| `/usr/bin/plugins/nodecontrol-ctl tasks` | Recent tasks and outcomes |
 
-**Cluster report:** on any dashboard choose **Download cluster report** to save a JSON snapshot of health, reachability, inventory and tasks as that server sees them. It contains no keys or passwords, which makes it the best thing to attach to a bug report.
+**Cluster report:** choose **Download cluster report** on any dashboard. It contains no secrets, so it's the best thing to attach to a bug report.
 
-**Logs:** the agent writes `nodecontrold.log` under `/var/log`, or under `.mos-nodecontrol/logs` on the selected pool.
+**Logs:** `nodecontrold.log` in `/var/log`, or in `.mos-nodecontrol/logs` on the selected pool.
 
-## Updating and removing
+</details>
 
-- **Update:** MOS's normal plugin update check offers new releases. Updating keeps the node's identity, pairings and settings.
-- **Uninstall:** use the MOS plugin list. The agent stops and the plugin files go, but the node's identity and its records stay on the pool. Reinstalling brings back the same node, so peers recognise it. To retire a server for good, remove it from its peers first.
+<details>
+<summary><b>Updating and removing</b></summary>
 
-## How it works
+- **Update:** MOS's plugin update check offers new releases. Identity, pairings and settings are kept.
+- **Uninstall:** from the MOS plugin list. The node's identity stays on the pool, so reinstalling brings back the same node. To retire a server, remove it from its peers first.
 
-Each server runs a small agent (written in Go) installed by the plugin, plus the plugin page inside the MOS WebUI (Vue). The page talks to the local agent through MOS's plugin command runner. Agents on paired servers talk to each other directly over mutual TLS on a LAN address and port you choose, using identities pinned at pairing time. The plugin itself sends nothing outside your network.
+</details>
 
-Moves are offline. The source workload stops, is fenced so no normal start path can bring it back, and is packed into a compressed archive that the destination fetches and verifies. Ownership then passes to the destination through a durable, numbered handover, so an interruption at any point can be resumed without two copies ever running. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Security model: [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md).
+<details>
+<summary><b>How it works</b></summary>
 
-## Release plan
+Each server runs a small Go agent and the plugin page (Vue) in the MOS WebUI. Paired agents talk directly over mutual TLS on your LAN; the plugin sends nothing outside your network.
 
-| Stage | Versions | Goal |
-|---|---|---|
-| **Early beta (now)** | 0.9.x | Install from GitHub, then test every feature on real MOS servers, from install and reboot through pairing, control, moves, failure recovery and evacuation. Fix what testing finds. |
-| Release candidate | 0.99.x | All features accepted on real servers; privilege separation for the agent; clean installs, updates and removals through the MOS Hub. |
-| 1.0 | 1.0.0 | Stable for everyday use on MOS 0.6.3-stable amd64. |
-| Later | 1.x | Ideas: arm64, newer MOS releases, VM support, faster incremental moves on btrfs or ZFS. |
+Moves are offline: the source stops and is fenced so it can't restart, the destination fetches and verifies a compressed archive, and ownership passes through a durable, numbered handover. An interruption can be resumed without two copies ever running.
 
-Full plan and acceptance criteria: [docs/ROADMAP.md](docs/ROADMAP.md). Changes per version: [CHANGELOG.md](CHANGELOG.md).
+More: [architecture](docs/ARCHITECTURE.md) · [security model](docs/THREAT-MODEL.md)
 
-## Feedback and bugs
+</details>
 
-Open an issue on [GitHub](https://github.com/StarlightDaemon/mos-nodecontrol/issues). Include the MOS and plugin versions, what you did, what happened, and a cluster report if you have one. Never paste passwords, tokens, cookies or private keys.
+<details>
+<summary><b>Release plan</b></summary>
 
-## Building from source
+| Stage | Goal |
+|---|---|
+| **0.9.x beta (now)** | Test every feature on real MOS servers and fix what's found |
+| 0.99.x candidate | All features accepted; agent no longer runs fully as root; Hub install, update and removal accepted |
+| 1.0 | Stable on MOS 0.6.3-stable amd64 |
+| Later | arm64, newer MOS releases, VMs, faster moves on btrfs or ZFS |
 
-Needs Git, make, Go 1.24 or newer, Node.js 20.19 or newer with npm, `dpkg-deb` and shellcheck. Use a short checkout path (the tests create Unix sockets inside it).
+Details: [roadmap](docs/ROADMAP.md) · [changelog](CHANGELOG.md)
+
+</details>
+
+<details>
+<summary><b>Building from source</b></summary>
+
+Needs Git, make, Go 1.24+, Node.js 20.19+ with npm, `dpkg-deb` and shellcheck. Use a short checkout path (the tests create Unix sockets inside it).
 
 ```bash
-make test           # unit tests, shell tests, shellcheck, metadata and hygiene checks
-make package        # builds dist/mos-nodecontrol_<version>_amd64.deb and the other release files
-make test-package   # checks what package produced
-make installer      # writes dist/install.sh (the one-command installer)
+make test           # all tests and checks
+make package        # builds the .deb and release files in dist/
+make test-package   # checks the package
+make installer      # writes dist/install.sh
 ```
 
-`make package` writes:
+Releases are built by GitHub Actions from a plain `X.Y.Z` tag. Contributors: read [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md). Docs index: [docs/README.md](docs/README.md).
 
-| File | What it is |
-|---|---|
-| `dist/mos-nodecontrol_<X.Y.Z>_amd64.deb` | The package MOS installs: the agent, the command the page runs, and the built page. |
-| `dist/mos-nodecontrol_<X.Y.Z>_amd64.deb.md5` | Its checksum, which MOS verifies. |
-| `dist/mos-nodecontrol-<X.Y.Z>-release.tar.gz` | The same files laid out the way MOS keeps an installed plugin, for inspection and side-loading. |
-| `dist/SHA256SUMS` | Checksums of the three files above. |
+</details>
 
-Releases are built by GitHub Actions from a plain `X.Y.Z` tag (`.github/workflows/release.yml`).
+---
 
-## Repository layout
+**Bugs and feedback:** [GitHub issues](https://github.com/StarlightDaemon/mos-nodecontrol/issues). Include MOS and plugin versions and a cluster report; never paste passwords, tokens or keys.
 
-```text
-agent/                      Go module: the node agent, the status command, internal packages
-page/                       the MOS plugin page (Vue)
-functions                   plugin hooks (bash), read by MOS from the repository root
-settings.json               default plugin settings (non-secret only)
-maintainer.json, plugins/   this repository's own MOS Hub listing
-runtime/                    native helpers for LXC and Compose moves (Python)
-packaging/                  .deb build and the one-command installer
-tools/                      preflight.sh, the read-only pre-install check
-docs/                       guides, design, platform notes, testing, open loops
-tests/                      shell and Python tests
-```
-
-Start with [`docs/README.md`](docs/README.md). Agents and contributors: read [`AGENTS.md`](AGENTS.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md) first.
-
-## Licence
-
-[MIT](LICENSE), Copyright (c) 2026 StarlightDaemon. No code from MOS's own repositories is included; see [`DECISIONS.md`](DECISIONS.md) D-002.
+**Licence:** [MIT](LICENSE). No MOS code is included ([DECISIONS.md](DECISIONS.md) D-002).
