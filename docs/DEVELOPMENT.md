@@ -109,3 +109,12 @@ The same run showed three version folders after two installer updates. The insta
 Verified locally: see `docs/TESTING.md` gates. Not verified: anything on a MOS server.
 
 Resume checkpoint: lab round on 0.9.13 (update three servers, check the folders, dashboard, pairing lock).
+
+### 2026-12-05 · First results from real MOS servers (0.9.8 to 0.9.13)
+
+Run by the maintainer on three MOS 0.6.3-stable test servers (virtual machines on three hosts); the agents only saw the returned output. Passed: first install by the one-command installer and by the MOS Hub; MOS's boot script reinstalling the plugin and its extra packages at boot; updates in place 0.9.8 → 0.9.9 → 0.9.12 → 0.9.13 with the node identity and pairings kept; automatic cluster address; discovery across the three hosts; pairing with introductions (full mesh); `/v1/metrics` between paired servers and `nodecontrol-ctl metrics cluster`; the Cluster view staying live on 0.9.13; **Lock pairing** and its survival of a reboot; one version folder after the 0.9.13 update. Found and fixed from these runs: setup only offered over HTTPS (documented), the pop-up pairing flow (replaced in 0.9.9), the empty history answer (0.9.13), leftover version folders (0.9.13).
+
+Not yet tried on real servers: comparing the pairing codes on both sides, a locked server refusing a request, revocation, a non-administrator's view, the Dashboard card, an offline server on the Cluster view, and everything that changes a workload (remote start and stop, moves, recovery, evacuation). See `docs/TESTING.md` and `docs/OPEN-LOOPS.md`.
+
+Resume checkpoint: OL-038 if the test servers move to a newer MOS; otherwise the workload phases of the lab plan.
+
