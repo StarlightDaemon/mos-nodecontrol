@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
@@ -83,6 +84,18 @@ func TestAutomaticClusterAddress(t *testing.T) {
 	}
 	if two.SelectAddress(dir, netip.AddrPortFrom(lxc.Addr(), PeerPort).String(), "") == nil {
 		t.Fatal("container bridge address accepted")
+	}
+	// A saved address that left this server is replaced while there are no peers...
+	moved := fakeNetwork(t, defaultVia("eth0", "0"), NetInterface{Name: "eth0", Prefixes: []netip.Prefix{lan(44)}})
+	if got, err := moved.AutoSelect(dir, ""); err != nil || got != ep4(44) || ListenAddress(dir, "") != ep4(44) {
+		t.Fatalf("address not renewed: %q, %v", got, err)
+	}
+	// ...but never once a peer relies on it.
+	if err := enrollPeer(dir, Peer{NodeID: "6f1c2c1e-8c0a-4f0e-9d3b-1a2b3c4d5e6f", Fingerprint: strings.Repeat("ab", 32), Endpoint: ep4(9)}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := n.AutoSelect(dir, ""); err != nil || got != "" || ListenAddress(dir, "") != ep4(44) {
+		t.Fatalf("address changed under a peer: %q, %v", got, err)
 	}
 	configured := testutil.TempDir(t)
 	if got, _ := n.AutoSelect(configured, ep4(8)); got != "" {

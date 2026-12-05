@@ -217,7 +217,38 @@ func (o *Overview) ServePeers(ctx context.Context, address string) error {
 	}
 	return serve(ctx, ln, c, o.PeerHandler())
 }
+
+// maxConnections bounds the LAN listener. Any host on the LAN can open a
+// connection before it is authenticated; this keeps a flood from using up
+// the agent's file descriptors. Short timeouts free the slots again.
+const maxConnections = 128
+
+type limitedListener struct {
+	net.Listener
+	slots chan struct{}
+}
+type limitedConn struct {
+	net.Conn
+	once  sync.Once
+	slots chan struct{}
+}
+
+func (l *limitedListener) Accept() (net.Conn, error) {
+	l.slots <- struct{}{}
+	c, err := l.Listener.Accept()
+	if err != nil {
+		<-l.slots
+		return nil, err
+	}
+	return &limitedConn{Conn: c, slots: l.slots}, nil
+}
+func (c *limitedConn) Close() error {
+	c.once.Do(func() { <-c.slots })
+	return c.Conn.Close()
+}
+
 func serve(ctx context.Context, ln net.Listener, c *tls.Config, handler http.Handler) error {
+	ln = &limitedListener{ln, make(chan struct{}, maxConnections)}
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 4 * time.Hour, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192,
 		// Any host on the LAN can start a handshake; failed ones are not worth a log line each.
 		ErrorLog: log.New(io.Discard, "", 0)}

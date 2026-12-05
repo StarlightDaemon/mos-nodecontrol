@@ -218,8 +218,12 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		m.HandleFunc("POST /write/forget", func(w http.ResponseWriter, r *http.Request) { ops.Write.Forget(); w.WriteHeader(200) })
 		// Read-only discovery and pairing state for the page: public LAN data.
 		state := func(w http.ResponseWriter, _ *http.Request) {
-			if collector.Report().NodeID != nil && overview.Address() == "" {
-				reloadPeers() // the network may have come up since the agent started
+			if collector.Report().NodeID != nil {
+				// The network may have come up, or the address changed, since
+				// the agent started. An unpaired node follows it.
+				if peers, err := federation.Peers(cfg.StateDir); overview.Address() == "" || (err == nil && len(peers) == 0) {
+					reloadPeers()
+				}
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(overview.State(version.Version))

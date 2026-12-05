@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -212,13 +213,27 @@ func writeAddress(dir, addr string) error {
 }
 
 // AutoSelect saves the default cluster address when none was chosen yet and
-// exactly one sensible answer exists. It reports the address it saved, or "".
+// exactly one sensible answer exists. While the node has no peers it also
+// replaces a saved address that is no longer assigned to this server (a new
+// DHCP lease, a replaced network card) when there is one clear new answer.
+// It reports the address it saved, or "".
 func (n Network) AutoSelect(dir, configured string) (string, error) {
-	if _, err := os.Lstat(filepath.Join(dir, "peer-address")); err == nil || !errors.Is(err, os.ErrNotExist) {
+	saved, err := os.ReadFile(filepath.Join(dir, "peer-address"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	if configured != "" {
+	if err != nil && configured != "" {
 		return "", nil
+	}
+	if err == nil {
+		peers, e := Peers(dir)
+		if e != nil || len(peers) != 0 {
+			return "", e
+		}
+		assigned, e := n.Endpoints()
+		if e != nil || slices.Contains(assigned, strings.TrimSpace(string(saved))) {
+			return "", e
+		}
 	}
 	addr, err := n.DefaultEndpoint()
 	if err != nil || addr == "" {

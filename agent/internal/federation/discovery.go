@@ -14,12 +14,11 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/version"
@@ -81,24 +80,23 @@ type Found struct {
 	ClockDiffers  bool      `json:"clock_differs"`
 }
 
-// cleanHostname reports whether name can be shown to an operator as is.
-func cleanHostname(name string) bool {
-	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 64 {
-		return false
-	}
-	for _, r := range name {
-		if !unicode.IsPrint(r) {
-			return false
-		}
-	}
-	return true
-}
+// Host names from other servers are shown to administrators and put into
+// notifications, so only plain host-name characters are accepted: nothing
+// that could read as a sentence or an instruction.
+var hostPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
+func cleanHostname(name string) bool { return hostPattern.MatchString(name) }
+
+// displayHostname makes this server's own name fit that rule.
 func displayHostname(name string) string {
 	var b strings.Builder
 	for _, r := range name {
-		if unicode.IsPrint(r) && b.Len() < 60 {
+		switch {
+		case b.Len() >= 64:
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
 			b.WriteRune(r)
+		case b.Len() > 0:
+			b.WriteByte('-')
 		}
 	}
 	if b.Len() == 0 {

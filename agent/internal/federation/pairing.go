@@ -938,7 +938,14 @@ func (p *Pairing) complete(ctx context.Context, rec *outbound, raw []byte, cs *t
 		return
 	}
 	peer := Peer{NodeID: name, Fingerprint: pin, Endpoint: m.Peer.Endpoint, Added: p.Now().Unix()}
-	if err := enrollPeer(p.o.dir, peer); err != nil && !errors.Is(err, errEnrolled) {
+	err = enrollPeer(p.o.dir, peer)
+	if errors.Is(err, errEnrolled) {
+		// Fine only if it is this very key and node, added a moment ago.
+		if peers, e := Peers(p.o.dir); e == nil && peers[pin].NodeID == name {
+			err = nil
+		}
+	}
+	if err != nil {
 		p.finish(rec, "failed", "%s approved, but this server could not add it: %v. Fix that, remove this server on %s, then choose Pair again.", host, err, host)
 		return
 	}
