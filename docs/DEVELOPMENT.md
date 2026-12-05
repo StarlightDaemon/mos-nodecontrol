@@ -89,3 +89,13 @@ After the maintainer's first look at 0.9.9: one **Pair all** action that asks ev
 ### 2026-12-05 · 0.9.11 pairing lock
 
 A per-server switch that refuses pairing requests and introductions and starts none (D-019). Tested on the in-memory LAN: refusal with a clear message, survival of a restart, closing of waiting requests in both directions, refused introductions with the half-link taken back, existing links unaffected. Nothing has run on a real MOS server.
+
+### 2026-12-05 · 0.9.12 cluster dashboard
+
+Built in order: the sampler (`agent/internal/metrics`); the enrolled route, peer cache and local socket routes (`agent/internal/federation/metrics.go`); `nodecontrol-ctl metrics`; the page (view switch, Cluster and Node views, `LineChart.vue`, Manage moved unchanged) and the Dashboard card (`Widget.vue`, manifest `widget: true`, exposed `./Widget`). Plan and shapes: `docs/CLUSTER-DASHBOARD.md`. Decisions: D-020 to D-023.
+
+Sampler cost, measured on the development machine (Intel i7-8650U, Debian 13, Go 1.24.4): `BenchmarkSample` 54 µs, 0 B and 0 allocations per sample; `BenchmarkRefresh` (once a minute) 145 µs, 16.7 kB, 110 allocations; `TestSoak` over 10 minutes: 17.65 ms CPU time (0.0029 % of one core), resident memory 3844 kB to 4364 kB (+540 kB). Targets: under 0.1 % and under 2 MB.
+
+Verified locally and offline: see the release entry in `CHANGELOG.md` and the gates listed in `docs/TESTING.md`. The views were also rendered once in headless Firefox from fixture data (light and dark) as a layout check. Not verified: anything on a MOS server, including whether the Dashboard shows the card (OL-034), non-admin access (OL-035) and real hardware readings (OL-037).
+
+Resume checkpoint: lab round for the cluster dashboard (three servers on 0.9.12, then one left on 0.9.11 to see the update note).

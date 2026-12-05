@@ -2,6 +2,19 @@
 
 Versions are plain `X.Y.Z`.
 
+## 0.9.12 (public test release)
+
+- **Cluster dashboard.** The page now opens on a **Cluster** view: a summary of every paired server, one history chart with a line per server (CPU, memory or network; 1 hour or 24 hours), and a card per server with CPU, memory, pools, load, CPU temperature, network, uptime and workloads.
+- **Node view.** One server in detail: hardware, a bar per core, history for CPU, load, memory and network, disks, pools and workloads.
+- **A card on MOS's Dashboard** shows how many servers are online with a CPU and memory bar for each, and links to the page.
+- **Manage** holds everything the page had before (setup, pairing, workload controls, moves, tasks), unchanged. The "Cluster resources" strip is gone; the Cluster view replaces it.
+- Each server measures itself every 10 seconds from `/proc` and `/sys` and keeps 1 hour and 24 hours of history in memory only. Servers exchange the numbers over their existing paired link (`GET /v1/metrics`, paired servers only), and only while a page or the Dashboard is open. No new port. What paired servers see of each other is listed in `docs/SECURITY.md`.
+- A paired server on an older version keeps working and shows "Update MOS NodeControl on this server for full metrics".
+- Console: `nodecontrol-ctl metrics local`, `metrics cluster`, `metrics node ID`.
+- There is no NodeControl entry in the MOS sidebar: MOS does not let plugins add one (`docs/CLUSTER-DASHBOARD.md`).
+- Includes the pairing lock listed under 0.9.11 below; 0.9.11 was not published as a separate release.
+- Still a test build: not yet accepted on real MOS servers. Whether MOS 0.6.3-stable shows the Dashboard card is one of the things to check.
+
 ## 0.9.11 (public test release)
 
 - **Lock pairing.** A new switch on the page (and `nodecontrold pair lock` / `unlock`). A locked server refuses every pairing request and every automatic link, offers no Pair buttons, and closes requests that were waiting. Existing links keep working, and the lock survives restarts and updates. Lock each server when your cluster is complete; unlock to add or replace a server.

@@ -13,6 +13,7 @@ What this plugin relies on in MOS, with the source each fact comes from. Read th
 | mos-docs | `mos-nas/mos-docs` | `39f3413414cac43e54d1c2469d46b41707d5362d` (2026-11-30) | GPL-3.0 (`LICENSE`) |
 | mos-releases | `mos-nas/mos-releases` | `d713e7aefb87c0aee3a9b94636c44bea643ec2ee` | GPL-3.0 (`LICENSE`) |
 | mos-nethogs | `s3ppo/mos-nethogs` | `b8f2ee13ab8d26368fd3a5fa37c6c532626909de` (2026-06-09) | GPL-3.0 (`LICENSE`) |
+| mos-frontend | `mos-nas/mos-frontend` | `3b01f46435b5773d49cbfe8f1d99c4d7be7bc6c6` (tag `0.1.350`, read 2026-12-05) | AGPL-3.0 |
 
 Line numbers below refer to those commits. "mos-api" means `src/services/plugins.service.js` unless a file is named.
 
@@ -112,6 +113,31 @@ Consequences built into this plugin:
 - **a non-zero exit makes the API return stderr (or the error) instead of stdout** (L199 to L212). This is why `nodecontrol-ctl status` exits 0 and prints `{"status":"stopped", ...}` when the agent is down.
 
 Plugin functions other than the lifecycle hooks can be run with `executefunction`; `pre_install`, `install`, `uninstall`, `mos_start`, `mos_start_after_services`, `plugin_update` and `mos_osupdate` cannot (L1575 to L1607).
+
+## Frontend: sidebar, plugin pages and Dashboard cards
+
+Read at the mos-frontend commit above. Which frontend version ships in MOS 0.6.3-stable is not verified (OL-034).
+
+| Fact | Source |
+|---|---|
+| The sidebar is a fixed list built in code (Dashboard, Storage, Network access, MOS Hub, Virtualization, Plugins, MOS tools, Settings). There is no hook for a plugin to add an entry. | `src/layouts/AppShell.vue` L256 to L281 |
+| A plugin's page opens at `/plugins/<name>`, reached through **Plugins**. | `src/router/index.ts` L125 to L130; `src/views/pluginView.vue` |
+| For every installed plugin whose manifest has `widget: true`, the Dashboard loads the federated module `./Widget` from the plugin's `remoteEntry.js` and shows it as a card. The card can be moved and hidden like MOS's own. No props are passed to it. | `src/views/dashboard.vue` L203 to L220; `src/composables/usePlugins.ts` L111 to L140 |
+| The card's title is the translation `plugin_<name>.title`, else the plugin's display name. | `src/views/dashboard.vue` (`labelFor`) |
+| mos-api keeps the manifest's `widget` field and defaults it to `false`. | mos-api `src/services/plugins.service.js` L75 to L77 |
+
+This plugin therefore sets `widget: true` and exposes `./Widget`, and adds nothing to the sidebar (OL-033).
+
+## System figures and pools
+
+| Fact | Source |
+|---|---|
+| MOS's own Dashboard figures (CPU load, memory, network counters) come from mos-api functions `getCpuLoad`, `getMemoryLoad` and `getNetworkDynamicCounters`. Read only to keep this plugin's numbers comparable; the plugin samples `/proc` and `/sys` itself and does not call them. | mos-api `src/services/system.service.js` |
+| A pool is mounted at `/mnt/<pool name>`. | mos-api `src/services/mos.service.js` L963, L1040 to L1041 |
+| The member disks of a mergerfs pool are mounted under `/var/mergerfs/`, not under `/mnt/`. Remote shares are mounted two levels down, at `/mnt/remotes/<server>/<share>`. | mos-api `src/services/mos.service.js` L1072 to L1095 |
+| The plugin query route has no role check of its own in the routes file; middleware applied where the router is mounted was not read (OL-035). | mos-api `src/routes/plugins.routes.js` L152 |
+
+The plugin lists as pools the filesystems mounted exactly one level under `/mnt/`, skipping tmpfs, overlay and network filesystems.
 
 ## Hook behaviour that shaped `functions`
 

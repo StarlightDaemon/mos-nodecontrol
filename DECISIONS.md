@@ -138,3 +138,42 @@ The maintainer asked for one action that reaches every server on the LAN, approv
 - **Locked means no pairing in either direction:** requests and introductions are refused, and the server starts none. Requests it had already approved may finish; everything else waiting is closed on both sides with a message.
 - **The server stays visible.** It keeps announcing and answering hello, so another server's operator gets "pairing is locked there" instead of a silent failure. Hiding it would add little: the listener is still reachable by a scan.
 - **Not automatic.** Locking itself some time after the last pairing was considered and left for the maintainer (OL-030): it would surprise an operator who adds a server later.
+
+## D-020 Cluster dashboard: a Dashboard card and three views, no sidebar entry (0.9.12)
+
+The maintainer asked for NodeControl in the MOS menu beneath Dashboard and Disks.
+
+- **Not possible from a plugin without altering the host page, and the plugin never does that.** The MOS sidebar is a fixed list (`docs/mos-platform-notes.md`). Injecting an entry into the host's DOM or router would break on any MOS update and makes the plugin responsible for faults in MOS's own navigation.
+- **Instead: a card on MOS's Dashboard** (the supported `widget` mechanism) **and the plugin page split into Cluster, Node and Manage.** The card is the at-a-glance entry point; **Plugins → MOS NodeControl** stays the other.
+- **Manage is the old page, moved.** Its markup, actions and tests are unchanged apart from the wrapper, so none of the pairing or workload behaviour needed re-proving. The old "Cluster resources" strip is removed because the Cluster view replaces it.
+- **View state stays inside the component** (and `localStorage`). The host's URL and router are not touched. The card links with a plain `href="/plugins/nodecontrol"`.
+- **The card must never break the Dashboard:** it catches its own errors, shows a short message instead, and stops polling when removed.
+- **Upstream:** a real sidebar entry needs a change in MOS. No issue or pull request is opened without the maintainer (OL-033).
+
+## D-021 Metrics: sampled from /proc, kept in memory, fetched from peers only on demand (0.9.12)
+
+- **The agent samples `/proc` and `/sys` itself.** No MOS API call (it would need a credential and couple the agent to MOS's response shapes), no external commands, no new dependency. The root is injectable, so tests run against a fixture tree.
+- **Two rings in RAM: 360 points at 10 s and 1440 at 1 min.** Rule 7 and the efficiency section forbid routine writes to the boot disk; a pool may be absent. Losing history on restart is accepted for 0.9.x and stated on the page (OL-036).
+- **Files stay open and are re-read in place**, so a sample allocates nothing. Measured 54 µs per sample and 0.0029 % of one core over 10 minutes (`docs/CLUSTER-DASHBOARD.md`).
+- **Peers are asked only when a local page or card asks.** No background polling between servers: an idle cluster costs nothing on the network. The price is that a peer's history as seen here is whatever the peer itself holds, which is why history is served by each owner and not collected centrally.
+- **One enrolled-only, read-only route on the existing listener** (`GET /v1/metrics`). `/v1/node` is unchanged, so mixed versions keep working; a `404` marks an older peer, which falls back to its `/v1/node` figures.
+- **A fixed, reviewed field list.** No addresses, interface names, paths, serial numbers or process data leave a server; a test scans for them. Everything received from a peer is bounded and cleaned before use, because a paired server may be compromised.
+- **Same gate as the existing read-only queries.** `nodecontrol-ctl metrics` needs no administrator session, like `status` and `peers`. Whether MOS limits the query API to administrators is unmeasured; that is recorded as a finding (OL-035) and not changed silently for one command.
+
+## D-022 Charts: own SVG component, no chart library (0.9.12)
+
+- **`page/src/LineChart.vue` draws lines, a grid, a hover cursor and a legend in plain SVG.** The need is small (a few lines, at most 1440 points each), a library would multiply the size of the bundle the MOS WebUI loads, and no new npm dependency keeps the offline build and the licence notices unchanged.
+- **Colours are a fixed eight-colour set chosen for colour-blind readers**, assigned in order of appearance and kept for the life of the page; names appear in the legend, tooltip and cards, so colour is never the only cue. Surfaces and text use the host's Vuetify theme variables for light and dark.
+- **The Dashboard card is a second federated module** sharing one small helper module with the page. It asks for current values only.
+
+## D-023 Cluster dashboard: differences from the written plan (0.9.12)
+
+Made during the build; each keeps the plan's intent.
+
+1. **`epoch` parameter on `/v1/metrics`.** A sequence number alone cannot tell a restarted agent from a continuing one. The agent's run ID travels with the cursor; a mismatch returns the whole ring marked `full`.
+2. **History as columns** (one array per metric) instead of one object per point: about a third of the size, and absent readings are `null`.
+3. **"Physical interface" means it has a `/sys/class/net/<name>/device` link**, minus the internal bridges and container interfaces already excluded when choosing the cluster address. A name list would miss vendor naming schemes.
+4. **Pools are filesystems mounted one level under `/mnt/`**, skipping tmpfs, overlay and network filesystems, plus the selected pool. Read from the mount table once a minute, not from the MOS API.
+5. **Peer answers are reused for 2 seconds and a failed peer is not retried for 15 seconds**, so two open pages and a Dashboard card do not multiply requests, and a dead peer does not cost 3 seconds on every refresh.
+6. **Hardware facts are sent to the page with every answer.** They are small, and the alternative (a second request and a cache in the page) added more code than it saved.
+7. **The first sample is taken 1 second after start**, so a freshly started agent shows CPU use at once instead of after 10 seconds.

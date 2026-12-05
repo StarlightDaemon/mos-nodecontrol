@@ -27,7 +27,9 @@ The TCP listener on the cluster address (port 9443) now runs as soon as the node
 | Routes | Who may call |
 |---|---|
 | `/v1/pair/*` | Any certificate (rate-limited, size-limited) |
-| Everything else (`/v1/node`, `/v1/control/…`, `/v1/peers/introduce`) | Enrolled pins only; anything else gets `403` |
+| Everything else (`/v1/node`, `/v1/metrics`, `/v1/control/…`, `/v1/peers/introduce`) | Enrolled pins only; anything else gets `403` |
+
+`/v1/metrics` (0.9.12) is read-only and carries the system figures for the cluster dashboard; its shape and what it reveals to paired servers are in [CLUSTER-DASHBOARD.md](CLUSTER-DASHBOARD.md). It takes no part in pairing, and a locked server keeps answering it for its existing peers.
 
 The listener holds at most 128 connections at a time; further connections wait.
 

@@ -19,11 +19,31 @@ Install the plugin on each server from the MOS Hub or with the one-command insta
 
 To turn announcements off on a server, set `discovery` to `false` in its plugin settings and restart the plugin. **Scan network** and **Pair by address** still work. What the code protects is explained in the [security overview](SECURITY.md); the protocol is described in [PAIRING.md](PAIRING.md).
 
+## Watch the cluster
+
+The page has three views, chosen at the top: **Cluster**, **Node** and **Manage**. It opens on **Cluster** once setup is done, and remembers the view you used last. Everything described in the other sections of this guide is under **Manage**.
+
+- **Cluster** shows a summary of all servers that are online, one history chart with a line per server (choose CPU, Memory or Network, and 1 hour or 24 hours), and a card per server with its state, CPU, memory, pool use, load, CPU temperature, network rate, uptime, versions and number of workloads. Choose a card to open that server.
+- **Node** shows one server: system and processor facts with a bar per core, history for CPU, load, memory and network, its disks, its pools and its workloads. Choose another server from the row of names at the top.
+- **The Dashboard card.** MOS's own **Dashboard** shows a **MOS NodeControl** card with the number of servers online and a CPU and memory bar for each. **Open NodeControl** leads to this page. Like other Dashboard cards it can be moved or hidden with the Dashboard's own controls.
+
+What the states mean:
+
+| Shown | Meaning |
+|---|---|
+| **Online** | The server answered within the last few seconds. |
+| **Offline · last seen …** | It did not answer. The card is dimmed and shows what it last reported. Its line in the chart stops where it went quiet. |
+| **Update needed** | It runs a version before 0.9.12. Memory, load and its selected pool are shown; update MOS NodeControl there for the rest. |
+
+Numbers refresh every 5 seconds while the page is in front, and not at all while the tab is hidden. History is kept in each server's memory: one hour in 10-second steps and 24 hours in 1-minute steps. It starts again when MOS NodeControl or the server restarts; a note under the chart says since when. A server without a readable CPU sensor shows a dash for temperature. Network numbers are for the connection the server uses to reach the others, plus a total over its physical ports.
+
+There is no NodeControl entry in the MOS sidebar: MOS does not let plugins add one. Use the Dashboard card or **Plugins → MOS NodeControl**.
+
 ## Manage workloads
 
-Select the owning node under **Node controls**. Start, stop and restart actions name the workload before confirmation. Select an operation in task history to read progress and the outcome. If MOS loses a task acknowledgement, the page looks for the request in the target node’s history. If it still reports an unconfirmed task, repeat the same action with the same MOS account in that tab. The target journal uses the original request ID even after a page reload when browser session storage is available. In another browser or tab, check the target’s history first. Workload inventory refreshes every ten seconds. An offline peer displays the last successful observation from this agent's current run.
+Open **Manage**. Select the owning node under **Node controls**. Start, stop and restart actions name the workload before confirmation. Select an operation in task history to read progress and the outcome. If MOS loses a task acknowledgement, the page looks for the request in the target node’s history. If it still reports an unconfirmed task, repeat the same action with the same MOS account in that tab. The target journal uses the original request ID even after a page reload when browser session storage is available. In another browser or tab, check the target’s history first. Workload inventory refreshes every ten seconds. An offline peer displays the last successful observation from this agent's current run.
 
-To move an eligible LXC container, select its source in **Cluster resources** and choose a destination under **Node controls**. Open **Prepare an LXC container for migration**, choose the container, optionally enter a new destination name, and set memory and disk budgets large enough for its data. Preparation reads the source configuration, registers matching local mappings, and installs the source start check. Its task reports unsupported settings or occupied slots. Select **Check placement** and inspect that task before choosing **Move**. The container will stop during transfer. Check the application on the destination and keep source recovery data until independent verification succeeds.
+To move an eligible LXC container, select its source in the **Node** list under **Node controls** and choose a destination there. Open **Prepare an LXC container for migration**, choose the container, optionally enter a new destination name, and set memory and disk budgets large enough for its data. Preparation reads the source configuration, registers matching local mappings, and installs the source start check. Its task reports unsupported settings or occupied slots. Select **Check placement** and inspect that task before choosing **Move**. The container will stop during transfer. Check the application on the destination and keep source recovery data until independent verification succeeds.
 
 Graphical preparation supports privileged directory-backed LXC on mounted ext4, a standard LXC include, one interface and a fixed MAC. A veth interface needs the same Linux bridge on both nodes. A macvlan interface needs an active Ethernet parent with the same name on each node. The wizard preserves the configured macvlan mode and accepts bridge, private, vepa or the LXC default. Verify that both parent interfaces reach the intended LAN. Check macvlan application reachability from a third machine. Existing 0.0.2 profiles remain readable.
 

@@ -13,6 +13,8 @@ Since 0.9.9 the page pairs servers by itself (see the [operator guide](OPERATOR.
 |---|---|
 | `nodecontrol-ctl discovered` | Lists servers heard on the LAN (read-only). `discovered refresh` asks them to answer now. |
 | `nodecontrol-ctl pairing` | Lists waiting pairing requests and their codes (read-only). |
+| `nodecontrol-ctl metrics local` | This server's live figures and last hour of history (read-only; `--res coarse` for 24 hours). |
+| `nodecontrol-ctl metrics cluster --current` | Live figures for this server and every paired one (read-only). `metrics node ID` asks for one server. |
 | `nodecontrold pair list` | Servers found, requests and codes. |
 | `nodecontrold pair scan` | Tries every address of the LAN once for servers that do not announce. |
 | `nodecontrold pair all` | Asks every unpaired server found. `pair list` then shows each request and its code. |

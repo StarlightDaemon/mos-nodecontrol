@@ -15,6 +15,7 @@ New here? Start with [INSTALL.md](INSTALL.md), then [OPERATOR.md](OPERATOR.md). 
 | [../AGENTS.md](../AGENTS.md) | Instructions for agents and contributors. |
 | [PRODUCT.md](PRODUCT.md) | Operator workflows and release scope. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Federation protocol and authority transfer. |
+| [CLUSTER-DASHBOARD.md](CLUSTER-DASHBOARD.md) | The cluster dashboard as built: what is measured, how it travels between servers, the page views and the Dashboard card. |
 | [PAIRING.md](PAIRING.md) | How servers find each other on the LAN and pair: messages, checks, limits and settings. |
 | [ROADMAP.md](ROADMAP.md) | Release plan: beta stages, what each must show, and what comes after 1.0. |
 | [SECURITY.md](SECURITY.md) | Plain-language security overview: what the pairing code protects, what a LAN attacker can and cannot do, what is not done yet. |

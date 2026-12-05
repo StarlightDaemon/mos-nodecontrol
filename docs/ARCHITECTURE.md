@@ -8,6 +8,10 @@ From 0.9.9 the agents find each other and pair directly; [PAIRING.md](PAIRING.md
 
 An inventory adapter queries local MOS and projects explicit fields into a versioned response. Return node UUID, observation time, workload kind and ID, state, resource limits and pool capacity. Peers request that projection. They cannot supply a MOS API URL or shell command. The local administrator provisions local API access. Credentials stay behind the adapter. Local root actions use a separate helper with enumerated verbs, validated IDs, fixed operation roots and authenticated local callers.
 
+## Metrics
+
+Each agent samples its own `/proc` and `/sys` every 10 seconds into two in-memory rings (1 hour at 10 seconds, 24 hours at 1 minute); nothing is written to disk. The enrolled-only route `GET /v1/metrics` returns the current sample, hardware facts and the history after a given sequence number. An agent asks its peers only while a local page or Dashboard card is asking it, caches each answer briefly, and marks a silent peer stale with the time it was last seen. The page reads through `nodecontrol-ctl metrics`, and a second federated module, `./Widget`, is the card MOS shows on its Dashboard. Shapes, limits and measured cost are in [CLUSTER-DASHBOARD.md](CLUSTER-DASHBOARD.md).
+
 ## State and recovery design
 
 | Store | Contents and recovery |

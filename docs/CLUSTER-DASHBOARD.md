@@ -1,0 +1,115 @@
+# Cluster dashboard
+
+What 0.9.12 adds, as built: live numbers and short history for every paired server, on the plugin page and as a card on MOS's own Dashboard. Decisions and their reasons are in [DECISIONS.md](../DECISIONS.md) D-020 to D-023. Nothing here has run on a real MOS server yet; see [TESTING.md](TESTING.md).
+
+## What the operator sees
+
+| Where | What |
+|---|---|
+| MOS **Dashboard** | A card titled **MOS NodeControl**: "3 of 4 servers online", one line per server with a state dot and CPU and memory bars (up to 8, then "+N more"), and the link **Open NodeControl**. Before setup it says **Finish setup in NodeControl.** |
+| Plugin page, **Cluster** | A summary strip (servers online, CPU threads, cluster CPU, memory, pool space, network), one chart with a line per server (CPU, memory or network; 1 hour or 24 hours), and a card per server. Choosing a card opens that server in the Node view. |
+| Plugin page, **Node** | One server: system facts, processor with per-core bars, CPU and load history, memory, network, disks, pools and its workloads. |
+| Plugin page, **Manage** | Everything the page had before 0.9.12: setup, pairing, paired nodes, workloads, node controls and tasks. Moved, not rewritten. |
+
+The page opens on **Cluster** once the server has its identity and on **Manage** while setup is unfinished. The chosen view, time range and server are remembered in the browser (`localStorage` keys `nodecontrol.view`, `nodecontrol.range`, `nodecontrol.node`). The page does not touch MOS's address bar or router.
+
+**Why there is no "NodeControl" entry in the MOS sidebar:** the sidebar is a fixed list in the MOS frontend with no hook for plugins ([platform notes](mos-platform-notes.md)). The plugin never modifies the host page, so the Dashboard card and **Plugins → MOS NodeControl** are the two ways in. A real entry needs a change in MOS itself (OL-033).
+
+## Where the numbers come from
+
+Each agent samples its own server from `/proc` and `/sys` (package `agent/internal/metrics`). It runs no commands and calls no MOS API for this.
+
+| Number | Source | Notes |
+|---|---|---|
+| CPU busy %, per core | `/proc/stat` | Difference between two samples; idle and iowait count as not busy. |
+| Load 1, 5, 15 min | `/proc/loadavg` | |
+| Memory | `/proc/meminfo` | Used = total − available. Cache = `Cached` + `Buffers` + `SReclaimable`. Swap used = total − free. |
+| Network in / out | `/proc/net/dev` | Bytes per second. "Primary" is the interface that holds the cluster address; "all" sums physical interfaces (those with a `/sys/class/net/<name>/device` link), so bridges, veth pairs and container interfaces are not counted twice. |
+| CPU temperature | `/sys/class/hwmon`, `/sys/class/thermal` | `k10temp` (Tdie, else Tctl), `zenpower`, `coretemp` package sensor, else the `x86_pkg_temp` thermal zone. No sensor → no value; the page shows a dash. |
+| Pools | mount table + `statfs` | Filesystems mounted exactly one level under `/mnt/`, plus the selected pool. tmpfs, overlay and network filesystems are skipped. Name, size and free space only. |
+| Disks | `/sys/block` | Name, size, kind (NVMe, SSD or hard disk) and model. Loop, RAM, device-mapper, md, nbd, optical and floppy devices are skipped. No serial numbers. |
+| System | `/proc/sys/kernel/osrelease`, `/proc/cpuinfo`, `/proc/uptime` | Kernel, architecture, CPU model, sockets, cores, threads, boot time. |
+
+**Schedule.** One sample every 10 seconds (the first after 1 second). Disks, pools, interfaces and sensors are looked up again once a minute, so a pool mounted later appears within a minute.
+
+**History is kept in memory only.** Two rings per server: 360 points at 10 seconds (1 hour) and 1440 points at 1 minute (24 hours; each is the average of six samples, plus the highest CPU sample as `cpu_max`). Nothing is written to the boot disk or a pool. History starts again when the agent restarts; the page says since when.
+
+**Cost, measured** (development machine, Intel i7-8650U, Go 1.24.4): one sample takes 54 µs and allocates nothing (the files stay open and are re-read in place); the once-a-minute refresh takes 145 µs. A 10-minute run used 17.65 ms of CPU time, 0.0029 % of one core, and the process grew by 540 kB. Targets were under 0.1 % and under 2 MB. Reproduce with `go test -bench . ./internal/metrics` and `NC_SOAK=10m go test -run TestSoak -timeout 15m ./internal/metrics`.
+
+## How the numbers travel
+
+```text
+browser page ──MOS plugin query──▶ nodecontrol-ctl metrics … ──Unix socket──▶ local agent
+                                                                                 │ only when asked
+                                                                                 ▼
+                                                    GET /v1/metrics over the existing pinned
+                                                    mutual-TLS link, to enrolled peers only
+```
+
+- **No new port and nothing new in the open.** `/v1/metrics` is one more route on the existing peer listener and, like `/v1/node`, answers only a certificate that is enrolled now. Anything else gets `403`.
+- **Fetched only when someone looks.** The agent asks its peers only while a page or the Dashboard card is asking it. An idle cluster exchanges nothing extra.
+- **Read-only.** The route takes `GET` only and changes nothing.
+
+### Peer route
+
+`GET /v1/metrics?res=fine|coarse&since=<sequence>&epoch=<run id>&static=1`
+
+- `res` (default `fine`) selects the ring. `since` and `epoch` ask for only the points after a known one; if the epoch is not this run's, or the sequence is no longer held, the whole ring is sent with `"full": true`. `static=1` adds the hardware facts (asked for on first contact and every 10 minutes).
+- `400` for a malformed parameter, `503` before the node has an identity, `404` on a peer older than 0.9.12.
+
+```json
+{
+  "node_id": "…", "hostname": "nas-a", "status": "ok",
+  "plugin_version": "0.9.12", "mos_version": "0.6.3-stable",
+  "epoch": "…", "history_since": 1796500000,
+  "static": { "kernel": "…", "arch": "amd64", "cpu_model": "…", "sockets": 1, "cores": 4, "threads": 8,
+              "memory_total_bytes": 0, "swap_total_bytes": 0, "boot_time": 0,
+              "disks": [{ "name": "sda", "size_bytes": 0, "kind": "hdd", "model": "…" }] },
+  "current": { "t": 0, "uptime_seconds": 0, "cpu": 38.2, "per_core": [0], "load": [0.5, 0.4, 0.3],
+               "memory_total_bytes": 0, "memory_used_bytes": 0, "memory_cached_bytes": 0, "memory_available_bytes": 0,
+               "swap_total_bytes": 0, "swap_used_bytes": 0,
+               "rx_primary": 0, "tx_primary": 0, "rx_all": 0, "tx_all": 0, "temp_c": 45,
+               "pools": [{ "name": "tank", "total_bytes": 0, "available_bytes": 0 }] },
+  "series": { "res": "fine", "step": 10, "first_seq": 1200, "full": false,
+              "t": [1796500000], "cols": { "cpu": [38.2], "temp": [null] } }
+}
+```
+
+History is sent as columns: one `t` array and one array per metric (`cpu`, `load1`, `load5`, `load15`, `mem_used`, `mem_cached`, `mem_avail`, `swap_used` in MiB, `rx`, `tx`, `rx_all`, `tx_all` in bytes per second, `temp`; the coarse ring adds `cpu_max`). A missing reading is `null`. A full 24-hour answer is about 150 kB.
+
+**What every paired server can see about this one:** host name, MOS and plugin versions, kernel and CPU model, core counts, memory and swap totals and use, load, CPU temperature, network throughput (rates only), disk names, sizes, kinds and models, and pool names, sizes and free space. **Not sent:** IP or MAC addresses, interface names, mount paths, disk serial numbers, process lists, file names, or anything from inside a workload. A test scans the answer for these.
+
+### What the local agent does with peers
+
+- Each peer has one cache entry. A peer asked less than 2 seconds ago is not asked again; a peer is never asked twice at once.
+- All peers are asked in parallel with a 3-second limit. A peer that does not answer is shown with what it last sent and **last seen**, and is not retried for 15 seconds.
+- A peer that answers `404` runs an older version. The agent falls back to that peer's `/v1/node` answer (memory, load and the selected pool) and the page says **Update MOS NodeControl on this server for full metrics.** It is checked again once a minute, so the note clears by itself after the update.
+- Everything a peer sends is checked before it is kept or shown: sizes are capped (4 MB answer, 1024 cores, 64 disks, 32 pools, ring lengths), text is cut to printable characters, numbers are clamped to possible ranges, and the node ID must be the pinned peer's.
+- A removed peer's cache entry is dropped.
+
+### Command the page runs
+
+`nodecontrol-ctl metrics …`, through the MOS plugin query API. Read-only; needs no session, like `status` and `peers`.
+
+| Command | Returns |
+|---|---|
+| `metrics local [--res fine\|coarse]` | This server only. Never contacts a peer. |
+| `metrics cluster [--current] [--res fine\|coarse] [--since CURSOR]` | This server and every paired one. `--current` leaves the history out (the Dashboard card uses this). |
+| `metrics node ID [--res …] [--since CURSOR]` | One server by node ID. |
+
+The answer has `observed_at`, `ready` (false before setup), `res`, `cursor` and `nodes`. Each node carries the fields above plus `local`, `reachable`, `last_seen` and, for an older peer, `legacy` with `resources` and `pool`. `cursor` is an opaque token the page sends back with `--since` to get only new points; it holds a run ID and sequence number per server and nothing else, and contains only characters the MOS query API allows. A cluster answer completes within 5 seconds.
+
+## The page
+
+- **Polling.** One request every 5 seconds while the page is visible (the card: every 15). Hidden tab: no requests. After three failures in a row: every 30 seconds until one succeeds. Never more than one request in flight. The 24-hour ring is asked at most once a minute.
+- **Charts** are plain SVG drawn by `page/src/LineChart.vue`; no chart library is bundled. Gaps (a server that was off) stay gaps. Hovering shows the time and each server's value by name.
+- **Colours.** Eight fixed colours chosen to stay apart for the common forms of colour blindness; a ninth server reuses the first colour with a dashed line. A server keeps its colour while the page is open. Colour is never the only cue: names are in the legend, the tooltip and on every card.
+- **Theme.** All surfaces, text and state colours come from the Vuetify theme variables of the host, so the page follows MOS's light and dark themes.
+- **Units.** Percent, GiB/TiB for memory and pools, MB/s for network (decimal), °C.
+
+## Limits and what is open
+
+- Not run on MOS: whether the frontend in 0.6.3-stable shows plugin Dashboard cards at all (OL-034), and what a non-admin MOS user can read through the plugin query API (OL-035).
+- History is lost on agent restart (OL-036).
+- Temperature covers the CPU only. Disk temperatures, SMART, per-disk I/O, GPU and fan readings are not collected ([ROADMAP](ROADMAP.md)).
+- Pool detection reads mounts, not MOS's pool list; an unusual layout could show a non-pool mount under `/mnt/` or miss a pool mounted elsewhere.

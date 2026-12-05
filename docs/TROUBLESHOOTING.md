@@ -21,3 +21,8 @@
 | Workload controls absent | Check the selected node, complete discovery and unlock write access on the submitting and receiving nodes. HTTPS and a console-approved tab key enable dashboard writes. |
 | Task interrupted during restart | Inspect the runtime and audit before retrying a lifecycle action. A move resumes from the durable epoch after unlock. |
 | Prepare or activation failed | Keep both nodes and their persistent pools intact. Restore the reported prerequisite and reissue a move for the same workload and destination. A source that has relinquished stays fenced. |
+| No MOS NodeControl card on the MOS Dashboard | Check the Dashboard's own setting for hidden cards first. If the card is not offered there, this MOS version may not show plugin cards; the plugin page under **Plugins → MOS NodeControl** works without it. Please report the MOS version. |
+| A server shows **Update needed** | It runs MOS NodeControl before 0.9.12. Update it there; the note clears within a minute. |
+| A server shows **Offline** on the Cluster view but is running | Open MOS NodeControl on that server and check that it is Healthy and still paired with this one (**Manage → Paired nodes**). An address change after pairing needs the link removed and paired again. |
+| Charts are empty or short | History is kept in memory and starts when MOS NodeControl starts. The 1-hour chart fills within seconds; the 24-hour chart gains one point a minute. |
+| CPU temperature shows a dash | The server exposes no CPU sensor the plugin knows (AMD `k10temp` or `zenpower`, Intel `coretemp`, or the package thermal zone). Common in virtual machines. |

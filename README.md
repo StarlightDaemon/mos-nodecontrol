@@ -21,6 +21,8 @@ On each server, in the MOS WebUI:
 
 Done when the page shows **Healthy**, the version and a node ID.
 
+Once servers are paired, **Plugins → MOS NodeControl** opens on a cluster view with live CPU, memory, network and pool numbers for every server, and MOS's own **Dashboard** gets a **MOS NodeControl** card.
+
 <details>
 <summary>Prefer the terminal? One command instead of steps 1 and 2</summary>
 
@@ -59,7 +61,8 @@ Full walkthrough: [operator guide](docs/OPERATOR.md).
 
 | Feature | What you get |
 |---|---|
-| One dashboard | Health, CPU, memory, pool space and workloads for every paired server |
+| Cluster dashboard | Live CPU, memory, load, network, temperature and pool space for every paired server, with 1-hour and 24-hour history; a card on MOS's Dashboard |
+| Node view | One server in detail: hardware, per-core use, history charts, disks, pools and workloads |
 | Pairing | Servers on your LAN are listed by themselves; one click to ask, one to approve, with a matching code; mutual TLS with pinned identities |
 | Remote control | Start, stop and restart LXC, Docker and Compose workloads, with task history |
 | Move LXC | Offline move of a container to another server; the original stays fenced until you remove it |
@@ -68,6 +71,20 @@ Full walkthrough: [operator guide](docs/OPERATOR.md).
 | Recovery | Interrupted moves resume; a workload never runs on two servers at once |
 
 Not planned for 1.0: live migration, automatic failover, VMs.
+
+</details>
+
+<details>
+<summary><b>The cluster dashboard</b></summary>
+
+- **Dashboard card.** MOS's own Dashboard shows a **MOS NodeControl** card: how many servers are online and a CPU and memory bar for each. **Open NodeControl** leads to the page.
+- **Cluster.** A summary of the whole group, one chart with a line per server, and a card per server. Choose a card to open that server.
+- **Node.** System and processor facts, history for CPU, load, memory and network, disks, pools and workloads of one server.
+- **Manage.** Setup, pairing, workload controls, moves and task history.
+
+Each server measures itself every 10 seconds and keeps one hour at that detail and 24 hours at one point a minute, in memory only: nothing is written to disk, and history starts again when the plugin restarts. Servers exchange these numbers only over their paired, encrypted link and only while someone has the page or the Dashboard open. What a paired server can see is listed in the [security overview](docs/SECURITY.md). A server still on an older version shows fewer numbers and a note to update it.
+
+MOS's sidebar cannot be extended by a plugin, so there is no NodeControl entry there. Details: [cluster dashboard](docs/CLUSTER-DASHBOARD.md).
 
 </details>
 
@@ -83,9 +100,11 @@ Read-only, run in the MOS terminal:
 | `/usr/bin/plugins/nodecontrol-ctl discovered` | MOS NodeControl servers heard on this network |
 | `/usr/bin/plugins/nodecontrol-ctl pairing` | Pairing requests waiting in either direction, with their codes |
 | `/usr/bin/plugins/nodecontrol-ctl workloads` | This server's workloads |
+| `/usr/bin/plugins/nodecontrol-ctl metrics local` | This server's live numbers and last hour of history |
+| `/usr/bin/plugins/nodecontrol-ctl metrics cluster --current` | Live numbers for every paired server |
 | `/usr/bin/plugins/nodecontrol-ctl tasks` | Recent tasks and outcomes |
 
-**Cluster report:** choose **Download cluster report** on any dashboard. It contains no secrets, so it's the best thing to attach to a bug report.
+**Cluster report:** choose **Download cluster report** under **Manage** on any server. It contains no secrets, so it's the best thing to attach to a bug report.
 
 **Logs:** `nodecontrold.log` in `/var/log`, or in `.mos-nodecontrol/logs` on the selected pool.
 

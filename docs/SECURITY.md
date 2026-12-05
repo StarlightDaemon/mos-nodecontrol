@@ -44,9 +44,26 @@ The lasting protection is the keys. The code only protects the moment two server
 | You → the page | MOS's own login. The page is part of the MOS WebUI. |
 | Page → agent | Administrator actions (Pair, Approve, workload controls) travel in a single-use encrypted request that carries your MOS session; the agent checks with MOS that you are an administrator. |
 | Agent's local socket | Usable by root only; both ends check who is on the other side. |
-| Server ↔ server | Mutual TLS 1.3 with the keys pinned at pairing. Every request re-checks that the peer is still paired, so removing a link cuts it off at once. A server that is not paired can reach only the pairing routes. |
+| Server ↔ server | Mutual TLS 1.3 with the keys pinned at pairing. Every request re-checks that the peer is still paired, so removing a link cuts it off at once. A server that is not paired can reach only the pairing routes (`/v1/pair/*`); `/v1/node`, `/v1/metrics`, `/v1/control/…` and `/v1/peers/introduce` answer paired servers only. |
 | Workload control | Locked on every server until its own administrator enables it. Moves also need a profile approved on the receiving server. |
 | Network | One TCP port and one UDP port (9443) on the cluster address. Discovery packets have a hop limit of 1. |
+
+## What paired servers can see of each other
+
+From 0.9.12 every paired server can read these about every other, over the same encrypted link, to draw the cluster dashboard:
+
+- host name, MOS version, plugin version, kernel version, CPU model, number of cores;
+- CPU use (total and per core), load, memory and swap use, CPU temperature;
+- network throughput as rates (bytes per second), never addresses;
+- disk names (such as `sda`), sizes, kinds and models;
+- pool names, sizes and free space;
+- the workload list, as before.
+
+**Not sent:** IP or MAC addresses, network interface names, folder paths, disk serial numbers, running processes, file names or anything from inside a container or VM.
+
+Only paired servers can ask (`GET /v1/metrics`, enrolled keys only; everyone else gets a refusal), the request cannot change anything, and no new port is opened. A server asks the others only while someone has the page or the MOS Dashboard open. The history behind the charts is kept in memory and never written to disk. A server that receives numbers treats them as untrusted: sizes are capped and text is cleaned before it is shown.
+
+Anyone who can open the MOS WebUI page of one server sees these numbers for all paired servers. Whether a MOS user who is not an administrator can read them through MOS's plugin query interface has not been tested on a real server (as with the existing status and server list).
 
 ## Lock pairing when you are done
 

@@ -12,6 +12,7 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 | OL-013 | How development builds reach the lab. | Decided 2026-12-05: public GitHub releases, with this repository as its own MOS Hub repository, plus a one-command `install.sh` release asset. Confirm both routes on a MOS server. |
 | OL-014 | Whether NodeControl becomes a RAIDEN instance later or keeps the lighter records style. | Lighter style, as in the maintainer's other repositories. |
 | OL-015 | Adding NodeControl to the maintainer's workspace map. | Not touched (not this task's to do). |
+| OL-033 | A "NodeControl" entry in the MOS sidebar. The sidebar is a fixed list in mos-frontend with no plugin hook (`src/layouts/AppShell.vue` L256 to L281 at tag `0.1.350`, commit `3b01f46435b5773d49cbfe8f1d99c4d7be7bc6c6`). It needs an upstream change: for example, MOS listing installed plugins that ask for it in their manifest. Whether and when to propose that to the MOS developers is the maintainer's decision; it belongs with OL-009. | No issue or pull request opened. The plugin never modifies the host page. Entry points are the Dashboard card and **Plugins → MOS NodeControl**. |
 
 ## Needs a real MOS node
 
@@ -52,6 +53,10 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 | OL-030 | Pairing lock: built in 0.9.11 (per server, off by default). Open: try it on real servers; decide whether a server should lock itself automatically some time after its last pairing. |
 | OL-031 | Audit entries for pairing events (who approved which fingerprint, when), endpoint updates between paired servers, and an optional longer code: planned hardening, see `docs/SECURITY.md`. |
 | OL-032 | Version 0.9.10 follows 0.9.9. The one-command installer compares versions correctly. How MOS's boot script orders two version folders, if an update ever leaves two behind, is not known; check on a real server that only `0.9.10` remains after the update. |
+| OL-034 | The Dashboard card relies on mos-frontend loading `./Widget` from plugins whose manifest has `widget: true` (read at tag `0.1.350`). Which frontend version MOS 0.6.3-stable ships, and whether it has this, is not verified. If it does not, the card is simply absent and the page is unaffected. Check on a real server and record the frontend version. |
+| OL-035 | **Finding, not changed:** `nodecontrol-ctl metrics` is gated like the existing read-only queries (`status`, `peers`, `workloads`): no administrator session. In the mos-api source read, the plugin query route carries no role check of its own (`src/routes/plugins.routes.js` L152); whether router-level middleware limits it to administrators was not established. So a signed-in non-admin MOS user may be able to read cluster metrics, as they may already read status and the peer list. Measure with a non-admin account on a real server (roadmap step 2), then decide whether all read-only queries should require the sealed administrator session. |
+| OL-036 | Metrics history lives in memory and is lost on agent restart, by design for 0.9.x (no boot-disk writes). Persistence on the selected pool is an after-1.0 idea in the roadmap. |
+| OL-037 | Metrics on real hardware: sensor names on the test servers, pool detection against MOS's own pool list (unusual mounts under `/mnt/`), physical-interface detection with bonds or bridges, and the sampler's CPU cost on a NAS-class processor (measured only on the development machine). |
 | OL-029 | The peer listener and the discovery socket run in the root agent on every configured node, paired or not. Privilege separation (release hardening) now also covers them. |
 
 ## Closed
