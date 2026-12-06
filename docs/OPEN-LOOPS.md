@@ -37,7 +37,6 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 | ID | Item |
 |---|---|
 | OL-016 | The operator supplied the 0.0.2 page on MOS. The 0.9.0 page rendered in local Firefox with a simulated MOS host. Pairing and migration on the current MOS build still require guest evidence. |
-| OL-017 | `ci.yml` and `release.yml` ran successfully on GitHub on 2026-12-05 (CI on the publish commit, then the 0.9.6 release build). Still open: action versions are pinned by tag, not commit hash. |
 | OL-018 | MOS's source-tarball limit is 10 MB. Keep the repository small; check `git archive` size before each release. |
 | OL-019 | `settings.json` is not copied on update, so settings added later never reach existing nodes. Every key must stay optional. |
 | OL-020 | arm64: only a cross-compile check exists. A release needs exactly one `.deb` per architecture; the 0.0.1 release is amd64 only. |
@@ -58,7 +57,6 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 | OL-029 | The peer listener and the discovery socket run in the root agent on every configured node, paired or not. Privilege separation (release hardening) now also covers them. |
 | OL-038 | The plugin supports a fixed list of MOS versions (`0.6.3-stable`; `0.6.4-stable` added in 0.9.14 after the test servers were updated): every hook and the installer refuse any other. A MOS system update to a newer version therefore stops the agent at the next boot until a release adds that version (`mos_osupdate` only reports). Each new MOS release needs: a look at what changed in the interfaces the plugin uses, the version added to the supported list (`functions`, `agent/internal/mos`, `packaging/windows/install.sh.in`, `tools/preflight.sh`), and a release. 0.6.4: public sources checked (`docs/mos-platform-notes.md`), run on a 0.6.4 server pending. Moves between a 0.6.3 and a 0.6.4 server are allowed (both supported) and untested. Consider a clearer message on the page for this case. |
 | OL-039 | CPU "busy" is everything except idle and iowait, so steal time counts as busy. On a virtual machine with a contended host this can overstate load. Decide whether to show steal separately. |
-| OL-040 | The agent tests need a short temporary directory because of the Unix socket path limit; in a working tree with a long path `make test` fails until `NC_TEST_TMP` is set to a shorter folder. Make the default robust (a short folder chosen by the Makefile) or say so in `docs/TESTING.md`. |
 
 ## Planned after 1.0
 
@@ -94,6 +92,8 @@ F-07 (self-repairing membership) stays under its existing loops OL-026 and OL-02
 | OL-005 | 2026-11-30 | Plugin id renamed to `nodecontrol` on the maintainer's decision, so MOS's two derived names agree. See DECISIONS D-001. Lab items 6 and 7 still check reinstall and update behaviour on a node. |
 | OL-032 | 2026-12-05 | Confirmed on three test servers with 0.9.13: the installer removed the folders left by earlier updates, one version folder remained, and a reboot started the new version with the same node identity and pairings. |
 | OL-013 | 2026-12-05 | Both routes worked on MOS 0.6.3-stable test servers: the one-command installer (first install and three updates in place, node identity and pairings kept) and the MOS Hub with this repository added (first install on two servers). Updating through the Hub has not been tried. |
+| OL-017 | 2026-12-05 | The actions in `ci.yml` and `release.yml` are pinned to full commit hashes, with the tag kept as a comment (hashes read from GitHub's public API for `checkout` v4, `setup-go` v5, `setup-node` v4, `upload-artifact` v4). Hosted CI passed on the pinned workflow. `release.yml` runs with them at the next release. Updating a pin is a workflow change and needs the maintainer. |
+| OL-040 | 2026-12-05 | Every test target now checks the length of the test folder's path first and stops with a clear message naming `NC_TEST_TMP` when it is over 72 bytes (measured: the suite passes at 73 and fails at 78). A shorter folder cannot be chosen automatically without leaving the working tree, which rule 11 forbids. See `docs/TESTING.md`. |
 
 ## Release evidence still required
 

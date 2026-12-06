@@ -172,6 +172,9 @@ type Pairing struct {
 	ctx     context.Context
 	wg      sync.WaitGroup
 	polling bool
+	// stopping is set by Wait, under mu, so that no background work is added
+	// to wg while Wait is counting it down.
+	stopping bool
 }
 
 func NewPairing(o *Overview) *Pairing {
@@ -186,11 +189,20 @@ func (p *Pairing) Start(ctx context.Context) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.ctx = ctx
+	p.stopping = false
 	p.load()
 	p.kick()
 }
 
-func (p *Pairing) Wait() { p.wg.Wait() }
+// Wait returns once background work has ended. Work asked for after Wait
+// began is not started: a request that arrives during shutdown must not race
+// the countdown.
+func (p *Pairing) Wait() {
+	p.mu.Lock()
+	p.stopping = true
+	p.mu.Unlock()
+	p.wg.Wait()
+}
 
 func (p *Pairing) path() string { return filepath.Join(p.o.dir, "pairing.json") }
 
@@ -853,7 +865,7 @@ func (p *Pairing) Cancel(ctx context.Context, id string) error {
 
 // kick starts the poller if requests are waiting. The caller holds p.mu.
 func (p *Pairing) kick() {
-	if p.polling || len(p.out) == 0 || p.ctx.Err() != nil {
+	if p.polling || p.stopping || len(p.out) == 0 || p.ctx.Err() != nil {
 		return
 	}
 	p.polling = true

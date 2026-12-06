@@ -2,6 +2,13 @@
 
 Versions are plain `X.Y.Z`.
 
+## Unreleased
+
+On `main`, not in any release yet.
+
+- **Fixed: a rare data race when the agent stops** while a paired server is still talking to it (background pairing work could be started while shutdown was waiting for it to end). Found by the race detector.
+- Development: `make test` stops at once with a clear message when the test folder's path is too long for Unix sockets (OL-040); the GitHub Actions used by CI and the release build are pinned to commit hashes (OL-017).
+
 ## 0.9.14 (public test release)
 
 - **Supports MOS 0.6.4-stable** as well as 0.6.3-stable. Before, a MOS system update to 0.6.4 left the plugin refusing to install or start. Every version check (the plugin hooks, the agent, the one-command installer and `tools/preflight.sh`) now accepts both. MOS's public 0.6.4 notes and source show no change to how plugins are installed or run, but 0.9.14 has not yet been run on a 0.6.4 server.

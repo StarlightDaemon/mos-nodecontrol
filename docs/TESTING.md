@@ -6,6 +6,8 @@ Two kinds of evidence exist here, and they are kept apart: what runs on the deve
 
 `make test` runs all of these. Nothing in them binds a network port, starts a service or leaves a process behind. Temporary files go in short directories under `NC_TEST_TMP` (default `.tmp` in the working tree).
 
+**Long working-tree paths.** Tests create Unix sockets below `NC_TEST_TMP`, and a socket path is limited to about 108 bytes. Every test target first checks the folder's path (`make check-test-tmp`): above 72 bytes it stops at once and says so, instead of failing somewhere in the middle. In that case choose a shorter folder that you own, for example `make test NC_TEST_TMP=/path/to/short/folder`. Keep it off the system temp directory (rule 11) and remove it afterwards. GitHub's runners have a short path and need nothing.
+
 | Check | Where | Covers |
 |---|---|---|
 | gofmt, `go vet` | `make lint-go` | Formatting and static checks. |
@@ -21,7 +23,7 @@ Two kinds of evidence exist here, and they are kept apart: what runs on the deve
 | Package | `make test-package` | The `.deb`'s name, control fields and contents; nothing outside the expected paths; the packaged binaries run and report the version; the `.md5` verifies; the side-load tarball has the plugin-folder layout the boot script expects (version folder named plain `X.Y.Z`, one `.deb`, `functions`, `template.json`). |
 | Race detector | `make test-race` | Go tests under `-race` (needs cgo). |
 
-CI (`.github/workflows/ci.yml`) runs `make test`, builds the package and runs `make test-package` on a GitHub-hosted Ubuntu runner. `release.yml` exists but has not been run.
+CI (`.github/workflows/ci.yml`) runs `make test`, builds the package and runs `make test-package` on a GitHub-hosted Ubuntu runner. `release.yml` builds and publishes a release when a plain `X.Y.Z` tag is pushed; it has run for every public release since 0.9.6 and is never run without the maintainer's approval. Both workflows use actions pinned to full commit hashes (the tag is kept as a comment).
 
 ### What local tests do not show
 

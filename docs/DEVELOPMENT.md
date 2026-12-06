@@ -8,7 +8,7 @@ The private acceptance kit is 0.9.5. It adds local administrative peer credentia
 
 **0.9.9 (2026-12-05):** LAN discovery and pairing with a code are built and tested on an in-memory network of three agents. Nothing in it has run on a real MOS server. The next step is the three-server run in ROADMAP step 2: update all three to 0.9.9, check that each lists the other two (note whether **Scan network** was needed), pair with two Pair and two Approve clicks, and check `nodecontrol-ctl peers` on each. Open items OL-023 to OL-029.
 
-The next guest run covers three HTTPS dashboards and read-only inventories before lifecycle and migration. The peer-facing agent's process privileges, native start fencing across reboot and update, and the MOS Hub lifecycle remain release gates. The repository has no remote.
+**Now (2026-12-05, after 0.9.14):** the repository is public on GitHub with hosted CI, and 0.9.14 is the latest release (MOS 0.6.3-stable and 0.6.4-stable). The paragraphs above are history. Work in progress on `main`, unreleased, is listed under `## Unreleased` in `CHANGELOG.md`; the newest log entries below say where it stands. Still needing real servers: 0.9.14 itself, and everything that changes a workload (remote start and stop, moves, recovery, evacuation).
 
 ## Log
 
@@ -131,3 +131,16 @@ Resume checkpoint: OL-038 if the test servers move to a newer MOS; otherwise the
 Docs only. Six features are planned for after 1.0 in `docs/FUTURE-FEATURES.md` (F-01 alerts, F-02 standby copies and recovery, F-03 update coordinator, F-04 activity timeline and audit, F-05 saved history and export, F-06 storage health), each with a design sketch, decisions needed, risks and tests. Five more ideas are on hold, and the research behind both is recorded there with sources. Open loops OL-041 to OL-051; roadmap "After 1.0" rewritten. Nothing is built; 1.0 comes first.
 
 Resume checkpoint: unchanged (lab round on 0.9.14).
+
+### 2026-12-05 · Long run, M0: baseline clean-up
+
+Start of a series of milestones merged to `main` without a release (`VERSION` stays 0.9.14 until the maintainer chooses one).
+
+- **Shutdown race fixed.** The baseline race run failed once in four on unchanged `main`: `Pairing.Wait` could count down its wait group while a request arriving during shutdown added to it (`introduce`). `Wait` now marks the pairing as stopping under its lock, and nothing is added afterwards.
+- **OL-040:** `make check-test-tmp` runs before every test target and refuses a test folder path over 72 bytes with advice.
+- **OL-017:** actions pinned to commit hashes in both workflows; nothing else in them changed.
+- Stale text corrected in `AGENTS.md`, `docs/TESTING.md` and the resume checkpoint above.
+
+Verified locally, offline: `make test`, `test-race` (five runs), `test-page`, `test-artifact`, `package`, `test-package`, `installer`, arm64 agent build.
+
+Resume checkpoint: M1 (CPU steal time, a clear page message on an unsupported MOS version).

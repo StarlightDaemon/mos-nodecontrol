@@ -135,11 +135,12 @@ func (p *Pairing) pause(ctx context.Context) bool {
 func (p *Pairing) introduce(newcomer Peer) {
 	p.mu.Lock()
 	ctx := p.ctx
-	p.mu.Unlock()
-	if ctx.Err() != nil {
+	if p.stopping || ctx.Err() != nil {
+		p.mu.Unlock()
 		return
 	}
 	p.wg.Add(1)
+	p.mu.Unlock()
 	go func() {
 		defer p.wg.Done()
 		var key ed25519.PublicKey

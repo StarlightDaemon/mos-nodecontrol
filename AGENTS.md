@@ -4,7 +4,7 @@
 
 `StarlightDaemon/mos-nodecontrol` is **MOS NodeControl**, an unofficial open-source community plugin for MOS (a Devuan-based NAS operating system). It turns independent MOS servers into nodes under one control: one dashboard for every node and, later, stopping a workload (an LXC container first, then Docker, then VMs) on one node and starting it on another. It is a federation of independent nodes, not a high-availability cluster: no automatic failover and no consensus in the early versions.
 
-Plugin id: `nodecontrol` (MOS's folder name for the plugin). Repository, Go module and Debian package: `mos-nodecontrol`. Licence: MIT. Supported platform: MOS 0.6.3-stable and 0.6.4-stable (the list is `nodecontrol_supported_mos` in `functions` and `supportedVersions` in `agent/internal/mos`). Current milestone: 0.0.1 "foundation" (an agent that starts, keeps a node identity and reports health). See `docs/DESIGN.md` for what comes next.
+Plugin id: `nodecontrol` (MOS's folder name for the plugin). Repository, Go module and Debian package: `mos-nodecontrol`. Licence: MIT. Supported platform: MOS 0.6.3-stable and 0.6.4-stable (the list is `nodecontrol_supported_mos` in `functions` and `supportedVersions` in `agent/internal/mos`). Current stage: early beta, 0.9.x. Every feature planned for 1.0 is built; what remains is proof on real MOS servers and the hardening listed in `docs/ROADMAP.md`. `docs/DEVELOPMENT.md` has the resume checkpoint.
 
 This file is the authoritative instruction set for every agent working here (Claude Code, Codex, Gemini CLI). `CLAUDE.md` only points to it.
 
@@ -41,8 +41,11 @@ make test         vet, gofmt, shellcheck, metadata and hygiene checks, Go tests,
 make package      build and write dist/ (the .deb, its .md5, the side-load tarball, SHA256SUMS)
 make installer    write dist/install.sh (one-command installer; after make package)
 make test-package check what package produced
-make build ARCH=arm64   cross-compile check
+make build-agent ARCH=arm64   cross-compile check
+make test-race, make test-page, make test-artifact   race detector, page tests, archive metadata test
 ```
+
+`make test` stops at once when the test folder (`NC_TEST_TMP`, default `.tmp` in the working tree) has a path longer than 72 bytes; set it to a shorter folder (see `docs/TESTING.md`).
 
 Everything the build writes stays inside the working tree (`.cache`, `.tmp`, `agent/bin`, `page/dist`, `dist`; all ignored by Git).
 

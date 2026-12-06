@@ -48,24 +48,37 @@ build-page:
 	cd page && npm ci --no-audit --no-fund
 	cd page && PLUGIN_VERSION=$(VERSION) npm run build
 
-test: lint check-version hygiene test-go test-shell test-runtime test-operator
+test: check-test-tmp lint check-version hygiene test-go test-shell test-runtime test-operator
 
-test-go:
+# Unix socket paths are limited to about 108 bytes, and the tests add up to 25
+# bytes below NC_TEST_TMP. Stop at once with advice when the folder's path is
+# too long, instead of failing in the middle of the run (OL-040).
+NC_TEST_TMP_MAX := 72
+.PHONY: check-test-tmp
+check-test-tmp:
+	@n=$$(printf %s '$(NC_TEST_TMP)' | wc -c); if [ "$$n" -gt $(NC_TEST_TMP_MAX) ]; then \
+	  echo "The test folder path is $$n bytes long; the limit is $(NC_TEST_TMP_MAX), because tests create Unix sockets below it." >&2; \
+	  echo "  NC_TEST_TMP=$(NC_TEST_TMP)" >&2; \
+	  echo "Set NC_TEST_TMP to a shorter absolute folder that you own, for example one beside this working tree:" >&2; \
+	  echo "  make $(MAKECMDGOALS) NC_TEST_TMP=/short/folder" >&2; \
+	  exit 1; fi
+
+test-go: check-test-tmp
 	mkdir -p $(NC_TEST_TMP)
 	cd agent && go test -count=1 ./...
 
 # The race detector needs cgo, so it is a separate target.
-test-race:
+test-race: check-test-tmp
 	mkdir -p $(NC_TEST_TMP)
 	cd agent && CGO_ENABLED=1 go test -race -count=1 ./...
 
 # The shell tests drive the real agent binary, so build it first.
-test-shell: build-agent
+test-shell: check-test-tmp build-agent
 	mkdir -p $(NC_TEST_TMP)
 	bash tests/functions_test.sh
 
 .PHONY: test-operator
-test-operator: build-agent
+test-operator: check-test-tmp build-agent
 	mkdir -p $(NC_TEST_TMP)
 	cd agent && NC_TEST_CTL="$(CURDIR)/$(BIN_DIR)/nodecontrol-ctl" go test -count=1 -v ./internal/control -run '^TestGraphicalCommandsThroughCLI$$'
 
@@ -77,7 +90,7 @@ test-page:
 	cd page && node tests/widget.mjs
 
 .PHONY: test-runtime
-test-runtime:
+test-runtime: check-test-tmp
 	mkdir -p $(NC_TEST_TMP)
 	python3 -I -B tests/runtime_test.py
 	python3 -I -B tests/installer_test.py
