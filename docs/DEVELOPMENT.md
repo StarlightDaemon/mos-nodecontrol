@@ -8,7 +8,7 @@ The private acceptance kit is 0.9.5. It adds local administrative peer credentia
 
 **0.9.9 (2026-12-05):** LAN discovery and pairing with a code are built and tested on an in-memory network of three agents. Nothing in it has run on a real MOS server. The next step is the three-server run in ROADMAP step 2: update all three to 0.9.9, check that each lists the other two (note whether **Scan network** was needed), pair with two Pair and two Approve clicks, and check `nodecontrol-ctl peers` on each. Open items OL-023 to OL-029.
 
-**Now (2026-12-05, after 0.9.14):** the repository is public on GitHub with hosted CI, and 0.9.14 is the latest release (MOS 0.6.3-stable and 0.6.4-stable). The paragraphs above are history. Work in progress on `main`, unreleased, is listed under `## Unreleased` in `CHANGELOG.md`; the newest log entries below say where it stands. Still needing real servers: 0.9.14 itself, and everything that changes a workload (remote start and stop, moves, recovery, evacuation).
+**Now (2026-12-06, after 0.9.15):** the repository is public on GitHub with hosted CI, and 0.9.15 is the latest release (MOS 0.6.3-stable and 0.6.4-stable). The paragraphs above are history. Nothing on `main` is unreleased; later work is listed under `## Unreleased` in `CHANGELOG.md`, and the newest log entries below say where it stands. Still needing real servers: everything new in 0.9.15 (none of it has run on a MOS server), the open checks on 0.9.14, and everything that changes a workload (remote start and stop, moves, recovery, evacuation).
 
 ## Log
 
@@ -290,3 +290,15 @@ A read-only review of M2 to M6 listed seven findings. Each was checked against t
 - **P2 startup alert behaviour (M6): doc wrong, docs fixed; behaviour change deferred.** The code announces a never-reached server after 3 checks, and the existing `TestNeverSeenAndRemovedServers` pins that. A 10-minute startup grace was written and tested but not applied, because it would change that existing test; D-030 records the choice for the maintainer. `alerts/coldstart_test.go` covers cold start under the current rule.
 
 Verified locally, offline: the whole Go suite, the race detector on the changed packages, vet, gofmt and the hygiene scan. Nothing here was run on a MOS server.
+
+### 2026-12-06 · 0.9.15 released (public test release)
+
+Everything merged since 0.9.14 (long run M0 to M9 and the review fixes) is released as 0.9.15, so the test servers can update to it the way MOS itself would. The release commit changes only the version (`VERSION`, `page/plugin.config.js`), `CHANGELOG.md` and the sentences in the docs that said "not yet released". No code changed.
+
+- **OL-052 is released as documented, by the maintainer's decision (2026-12-06):** with two processes, keep workload controls locked when no move is running, and check a moved workload from another machine before removing retained data. Signing control messages between the root processes stays open for before 1.0.
+- **Saved history is on by default** and writes to the selected pool every 10 minutes, which keeps the pool's disks from sleeping (D-031; `"historySaveMinutes"`, `"saveHistory": false`).
+- Verified locally, offline, on the release commit: `make test`, `test-race`, `test-page`, `test-artifact`, `package`, `test-package`, `installer`, the arm64 agent build, `make hygiene`, and a scan of every commit since the 0.9.14 tag for private addresses, lab names, keys and attribution trailers.
+- One test is sensitive to load: `TestSplitOnlyOneServerSendsTheNotice` failed once in the first full race-detector run on the release commit ("both servers sent a notice"), then passed 20 times alone and in a second full run. A server sends the offline notice itself when it cannot reach the server that would send it, so a missed check on a busy machine gives a second notice. The cost in use is a duplicate notification; the test's timing should be made sturdier.
+- **Not verified: anything on a MOS server.** No feature of this release has run on one, including the two-process start under MOS's boot and an update from 0.9.14 in place.
+
+Resume checkpoint: the lab rounds, first the open ones on 0.9.14, then the update to 0.9.15 with one server left on 0.9.14 for a while, then one round per new feature.

@@ -84,7 +84,7 @@ A is the server where the operator clicks **Pair**; B is the server that approve
 
 ## Longer code
 
-On a network you trust less (a shared LAN, many unknown devices), a server can ask for a 10-digit code: `"longPairingCode": true` in its `settings.json` (D-029; not in a release yet). A swapped key then matches by luck once in ten billion attempts instead of once in a million.
+On a network you trust less (a shared LAN, many unknown devices), a server can ask for a 10-digit code: `"longPairingCode": true` in its `settings.json` (D-029; since 0.9.15). A swapped key then matches by luck once in ten billion attempts instead of once in a million.
 
 - The request carries `code_digits` (6 or 10): what the asking server wants at least. The challenge carries the length that will be used: the longer of the request and the approving server's own setting. Both fields are inside the signed messages.
 - The long code is `SHA-256("mos-nodecontrol/pair-code/2" ‖ pin_A ‖ pin_B ‖ nonce_a ‖ nonce_b)`, first 8 bytes as a number, modulo 10^10, shown as `123 456 7890`. Both pages say "10-digit code" next to it.
@@ -133,7 +133,7 @@ Calls that fail because a server is unreachable are retried every 30 s for 10 mi
 
 ## Address changes
 
-A paired server whose LAN address changes does not need to be removed and paired again (D-028; not in a release yet).
+A paired server whose LAN address changes does not need to be removed and paired again (D-028; since 0.9.15).
 
 - **The moved server** checks once a minute that it still has its cluster address. If not, and one clear new address exists, it saves it, listens there and tells every paired server over mutual TLS (`POST /v1/peers/endpoint`). It also tells them at every start. Servers it cannot reach are tried again after 1, 2, 4 … up to 15 minutes.
 - **The receiving server** accepts a notice only from a paired server, for that server's own entry, and only for a private address in its own subnet. It then connects to the new address itself and changes its registry only if the same key and node ID answer there. It checks at most once per 30 seconds for each paired server.

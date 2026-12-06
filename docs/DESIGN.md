@@ -28,7 +28,7 @@ Everything installed under `/usr` and `/var` lives in RAM on MOS and is put back
 
 ### Two processes (`agent/internal/privsep`)
 
-Since the change after 0.9.14 the agent is two processes: the root main process described below, and an unprivileged network process that it starts and supervises. Everything in this document about the local socket, identity, state and logs is the main process. [PRIVSEP.md](PRIVSEP.md) describes the split.
+Since 0.9.15 the agent is two processes: the root main process described below, and an unprivileged network process that it starts and supervises. Everything in this document about the local socket, identity, state and logs is the main process. [PRIVSEP.md](PRIVSEP.md) describes the split.
 
 ### Agent start-up (`agent/internal/agent`)
 

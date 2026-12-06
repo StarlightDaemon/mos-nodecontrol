@@ -1,6 +1,6 @@
 # Notifications when nobody is watching
 
-A server can send a MOS notification when a paired server stops answering or answers again, or when one of its own readings stays past a limit. Built on 2026-12-05 (F-01, decision D-030). Not yet in a release, and not yet seen working on a real MOS server.
+A server can send a MOS notification when a paired server stops answering or answers again, or when one of its own readings stays past a limit. Built on 2026-12-05 (F-01, decision D-030). In 0.9.15; not yet seen working on a real MOS server.
 
 **Everything is off until an administrator turns it on.** A server with nothing turned on runs no timer and sends nothing between servers that it did not send before.
 
