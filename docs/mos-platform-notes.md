@@ -2,7 +2,7 @@
 
 What this plugin relies on in MOS, with the source each fact comes from. Read these before changing packaging, hooks or state handling.
 
-**Scope:** MOS 0.6.3-stable, the only supported version. Sources are public upstream repositories, read on 2026-11-30 at the pinned commits below. Nothing was copied from them: MOS's API and frontend are AGPL-3.0, so this repository only cites file and line.
+**Scope:** MOS 0.6.3-stable; 0.6.4-stable is also supported since 0.9.14 (see "MOS 0.6.4" below). Sources are public upstream repositories, read on 2026-11-30 at the pinned commits below. Nothing was copied from them: MOS's API and frontend are AGPL-3.0, so this repository only cites file and line.
 
 ## Sources and pinned commits
 
@@ -165,3 +165,16 @@ It has no long-running daemon, so this plugin's detached agent has no upstream p
 The MOS API reference documents LXC start/stop/restart, the Docker Engine proxy and MOS Compose stack lifecycle. The plugin requests all Docker containers, including stopped ones, via /docker/containers/json?all=1. The stack list has an independent running boolean and includes stacks without a running service. The exact deployed response remains a guest acceptance check. [MOS API reference](https://docs.mos-official.net/docs/API/API-Reference/)
 
 At the pinned mos-api commit above, src/services/dockercompose.service.js uses a boot master and an AppData working directory, and can reconstruct the latter during start. Stack removal can remove named volumes. The adapter keeps the MOS registration, compares its approved definition with the MOS details response and gates every service start with a locally owned permission file. MOS stack labels are distinct from Docker Compose project names. [Pinned Compose service](https://github.com/mos-nas/mos-api/blob/e04778ed9803f731d3b2d0f562d55543ad6d5424/src/services/dockercompose.service.js)
+
+## MOS 0.6.4 (checked 2026-12-05)
+
+Checked from public sources only, for the 0.9.14 compatibility release:
+
+- The `mos-releases` notes for 0.6.4-stable list kernel 6.18.66, Docker and QEMU updates, file operations, pool and SnapRAID changes and VM fixes. No item mentions plugins, hooks, the Hub or plugin installation.
+- mos-api: the commits after the pinned `e04778e` up to `d4455cf` (2026-12-04) change only the VM and pool routes and services. `src/services/plugins.service.js` and `src/services/mos.service.js` (which reads `/etc/mos-release.json`) are unchanged, so everything above still applies at that commit.
+- mos-rootfs commits from 2026-11-26 to 2026-12-05 change the netbird and tailscaled init scripts, `mos-api_cli`, `mos-snapraid` and the build workflow; none touches plugin installation at boot.
+- mos-frontend 0.1.339 to 0.1.350 (18 commits) changes `src/views/dashboard.vue`, but no lines that load plugin widgets.
+- A 0.6.4 `/etc/mos-release.json` keeps the nested `mos` object with `version` and `channel`, plus other fields and a `base` list (first 300 characters seen on a test server).
+
+Not checked: whether the code inside the 0.6.4 image matches these repository commits (OL-012), the full 0.6.4 release file, and behaviour on a running 0.6.4 server. Accepting 0.6.4 in the version checks does not prove the plugin works there.
+

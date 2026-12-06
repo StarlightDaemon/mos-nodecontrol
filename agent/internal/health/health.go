@@ -167,7 +167,7 @@ func (c *Collector) Report() Report {
 		ok := mos.Compatible(v)
 		r.MOSVersion, r.MOSCompatible = &v, &ok
 		if !ok {
-			warnings = append(warnings, "MOS "+v+" is not supported; supported: "+mos.SupportedVersion)
+			warnings = append(warnings, "MOS "+v+" is not supported; supported: "+mos.Supported())
 			degraded = true
 		}
 	} else {

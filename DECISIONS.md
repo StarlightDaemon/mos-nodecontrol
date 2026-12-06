@@ -66,7 +66,7 @@ Why not the plugin's own folder (the handoff's interim default): MOS deletes `/b
 
 ## D-009 Version gate repeated in every hook
 
-MOS ignores a failing `pre_install`. `functions` therefore checks that MOS is 0.6.3-stable in `pre_install`, `install`, `mos_start` and `plugin_update`, and starts nothing otherwise. `mos_osupdate` only reports. Nothing ever releases anything the agent protects, which keeps room for the later fencing milestone.
+MOS ignores a failing `pre_install`. `functions` therefore checks that MOS is a supported version (0.6.3-stable or 0.6.4-stable since 0.9.14) in `pre_install`, `install`, `mos_start` and `plugin_update`, and starts nothing otherwise. `mos_osupdate` only reports. Nothing ever releases anything the agent protects, which keeps room for the later fencing milestone.
 
 ## D-010 `uninstall` keeps state
 

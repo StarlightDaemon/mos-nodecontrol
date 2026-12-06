@@ -6,7 +6,7 @@ root=/boot/optional/plugins
 target=$root/nodecontrol
 [[ $(id -u) == 0 ]] || { echo 'MOS administrator access is required.'; exit 1; }
 [[ $(dpkg --print-architecture) == amd64 ]] || { echo 'This installer needs an amd64 MOS node.'; exit 1; }
-jq -e '(.mos // .) | (.version=="0.6.3" and (.channel | split(".")[0])=="stable") or .version=="0.6.3-stable"' /etc/mos-release.json >/dev/null || { echo 'This package supports MOS 0.6.3-stable.'; exit 1; }
+jq -e '(.mos // .) | ((.version=="0.6.3" or .version=="0.6.4") and (.channel | split(".")[0])=="stable") or .version=="0.6.3-stable" or .version=="0.6.4-stable"' /etc/mos-release.json >/dev/null || { echo 'This package supports MOS 0.6.3-stable and 0.6.4-stable.'; exit 1; }
 mkdir -p "$root"
 exec 9>/run/mos-nodecontrol-install.lock
 flock -n 9 || { echo 'Another installer is already running.'; exit 1; }

@@ -102,10 +102,17 @@ if mos_version "$PATH" >/dev/null; then fail "missing release file accepted"; el
 echo "== compatibility check"
 write_release "$SUPPORTED"
 check "supported MOS passes" hook nodecontrol_check_mos
-write_release '{"mos":{"version":"0.6.4","channel":"stable"}}'
+write_release '{"mos":{"version":"0.6.4","build":"20261205-0830","channel":"stable","frontend":"0.1.350"},"base":[]}'
+check "MOS 0.6.4-stable passes" hook nodecontrol_check_mos
+write_release '{"version":"0.6.4","channel":"stable"}'
+check "MOS 0.6.4-stable flat layout passes" hook nodecontrol_check_mos
+write_release '{"mos":{"version":"0.6.4","channel":"beta"}}'
+if hook nodecontrol_check_mos >/dev/null 2>&1; then fail "0.6.4-beta accepted"; else pass "0.6.4-beta refused"; fi
+write_release '{"mos":{"version":"0.6.5","channel":"stable"}}'
 if msg=$(hook nodecontrol_check_mos 2>&1 >/dev/null); then fail "unsupported MOS accepted"; else pass "unsupported MOS returns non-zero"; fi
 check "the message says why" grep -q 'not supported' <<<"$msg"
-if NODECONTROL_SUPPORTED_MOS="0.6.3-stable 0.6.4-stable" hook nodecontrol_check_mos >/dev/null 2>&1; then
+check "the message lists both versions" grep -q 'supported: 0.6.3-stable 0.6.4-stable' <<<"$msg"
+if NODECONTROL_SUPPORTED_MOS="0.6.3-stable 0.6.5-stable" hook nodecontrol_check_mos >/dev/null 2>&1; then
   pass "supported list can be overridden"
 else
   fail "supported list override ignored"

@@ -110,6 +110,14 @@ Verified locally: see `docs/TESTING.md` gates. Not verified: anything on a MOS s
 
 Resume checkpoint: lab round on 0.9.13 (update three servers, check the folders, dashboard, pairing lock).
 
+### 2026-12-05 · 0.9.14 MOS 0.6.4-stable accepted
+
+The test servers were updated by MOS to 0.6.4-stable, which 0.9.13 refuses (OL-038). 0.9.14 adds `0.6.4-stable` to every version check and keeps `0.6.3-stable`: `nodecontrol_supported_mos` in `functions`, `supportedVersions` in `agent/internal/mos` (the single `SupportedVersion` constant is gone; `Supported()` lists them), the `jq` check in `packaging/windows/install.sh.in` and `tools/preflight.sh`. A destination checking a move used the constant as its own and the source's MOS version; it now uses the version it reads from its release file, which `ready()` has already checked. Before widening the gate, the public MOS sources were checked for plugin-system changes (`docs/mos-platform-notes.md`, "MOS 0.6.4"): none found.
+
+Verified locally: see `docs/TESTING.md` gates. Not verified: anything on a MOS 0.6.4 server.
+
+Resume checkpoint: lab round on 0.9.14 (fresh install on three 0.6.4 servers, pairing, Cluster view, Dashboard card).
+
 ### 2026-12-05 · First results from real MOS servers (0.9.8 to 0.9.13)
 
 Run by the maintainer on three MOS 0.6.3-stable test servers (virtual machines on three hosts); the agents only saw the returned output. Passed: first install by the one-command installer and by the MOS Hub; MOS's boot script reinstalling the plugin and its extra packages at boot; updates in place 0.9.8 → 0.9.9 → 0.9.12 → 0.9.13 with the node identity and pairings kept; automatic cluster address; discovery across the three hosts; pairing with introductions (full mesh); `/v1/metrics` between paired servers and `nodecontrol-ctl metrics cluster`; the Cluster view staying live on 0.9.13; **Lock pairing** and its survival of a reboot; one version folder after the 0.9.13 update. Found and fixed from these runs: setup only offered over HTTPS (documented), the pop-up pairing flow (replaced in 0.9.9), the empty history answer (0.9.13), leftover version folders (0.9.13).

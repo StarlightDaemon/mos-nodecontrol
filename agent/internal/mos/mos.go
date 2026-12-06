@@ -9,11 +9,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
-// SupportedVersion is the only MOS version this plugin supports so far.
-const SupportedVersion = "0.6.3-stable"
+// supportedVersions lists every MOS version this plugin supports, as
+// "<version>-<channel>". Keep it in step with nodecontrol_supported_mos in
+// functions, the check in packaging/windows/install.sh.in and tools/preflight.sh.
+var supportedVersions = []string{"0.6.3-stable", "0.6.4-stable"}
+
+// Supported returns the supported MOS versions, separated by spaces.
+func Supported() string { return strings.Join(supportedVersions, " ") }
 
 // ErrNoVersion means the release file had no usable version.
 var ErrNoVersion = errors.New("no version in MOS release file")
@@ -55,7 +61,7 @@ func ReadRelease(path string) (string, error) {
 }
 
 // Compatible reports whether a MOS version is supported.
-func Compatible(version string) bool { return version == SupportedVersion }
+func Compatible(version string) bool { return slices.Contains(supportedVersions, version) }
 
 // IsMountPoint reports whether target is a mount point according to a
 // mountinfo-format file (normally /proc/self/mountinfo). A plain directory on

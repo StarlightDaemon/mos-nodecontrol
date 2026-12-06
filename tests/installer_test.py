@@ -105,6 +105,23 @@ done""",
         self.assertEqual((self.base / "installed").read_text(), "0.2.0")
 
 
+    def test_mos_version_gate(self):
+        accepted = ('{"version":"0.6.3","channel":"stable"}', '{"mos":{"version":"0.6.3","channel":"stable"}}',
+                    '{"mos":{"version":"0.6.4","build":"20261205-0830","channel":"stable"},"base":[]}',
+                    '{"version":"0.6.4","channel":"stable"}', '{"version":"0.6.4-stable"}')
+        for release in accepted:
+            with self.subTest(release=release):
+                (self.base / "release").write_text(release)
+                result = self.install("0.1.0")
+                self.assertEqual(result.returncode, 0, result.stdout)
+        for release in ('{"mos":{"version":"0.6.5","channel":"stable"}}', '{"mos":{"version":"0.6.4","channel":"beta"}}',
+                        '{"version":"0.6.2","channel":"stable"}', '{}'):
+            with self.subTest(release=release):
+                (self.base / "release").write_text(release)
+                result = self.install("0.2.0")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("supports MOS 0.6.3-stable and 0.6.4-stable", result.stdout)
+
     def test_older_version_folders_are_removed(self):
         # 0.9.9 then 0.9.10 and 0.9.12: versions compare as numbers, not text.
         for version in ("0.9.8", "0.9.9"):

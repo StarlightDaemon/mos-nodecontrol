@@ -35,9 +35,9 @@ main() {
     mos=$(jq -r '(.mos // .) | if .version and .channel then "\(.version)-\(.channel | split(".")[0])" else (.version // "unknown") end' /etc/mos-release.json 2>/dev/null || echo unknown)
   fi
   case "$mos" in
-    0.6.3-stable) pass "MOS $mos" ;;
+    0.6.3-stable|0.6.4-stable) pass "MOS $mos" ;;
     unknown)      fail 'MOS release not found (/etc/mos-release.json): is this a MOS server?' ;;
-    *)            fail "MOS $mos: this version of MOS NodeControl supports 0.6.3-stable only" ;;
+    *)            fail "MOS $mos: this version of MOS NodeControl supports 0.6.3-stable and 0.6.4-stable only" ;;
   esac
 
   local arch

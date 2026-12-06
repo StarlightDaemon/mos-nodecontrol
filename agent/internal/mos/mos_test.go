@@ -15,6 +15,7 @@ func TestReadRelease(t *testing.T) {
 	}{
 		{"nested", `{"mos": {"version": "0.6.3", "channel": "stable"}}`, "0.6.3-stable", nil},
 		{"flat", `{"version": "0.6.3", "channel": "stable"}`, "0.6.3-stable", nil},
+		{"0.6.4 shape with extra fields", `{"mos": {"version": "0.6.4", "build": "20261205-0830", "recommended_kernel": "6.18.66-mos", "channel": "stable", "frontend": "0.1.350", "api": "20261204-2111", "security_notice": ""}, "base": []}`, "0.6.4-stable", nil},
 		{"channel suffix dropped", `{"mos": {"version": "0.7.0", "channel": "alpha.4"}}`, "0.7.0-alpha", nil},
 		{"no channel", `{"mos": {"version": "0.6.3"}}`, "0.6.3", nil},
 		{"channel already in version", `{"version": "0.6.3-stable", "channel": "stable"}`, "0.6.3-stable", nil},
@@ -48,10 +49,12 @@ func TestReadReleaseErrors(t *testing.T) {
 }
 
 func TestCompatible(t *testing.T) {
-	if !Compatible("0.6.3-stable") {
-		t.Error("0.6.3-stable must be compatible")
+	for _, v := range []string{"0.6.3-stable", "0.6.4-stable"} {
+		if !Compatible(v) {
+			t.Errorf("%q must be compatible", v)
+		}
 	}
-	for _, v := range []string{"0.6.3", "0.6.4-stable", "0.6.3-beta", ""} {
+	for _, v := range []string{"0.6.3", "0.6.4", "0.6.5-stable", "0.6.3-beta", "0.6.4-beta", "0.6.2-stable", "0.6.3-stable 0.6.4-stable", ""} {
 		if Compatible(v) {
 			t.Errorf("%q must not be compatible", v)
 		}
@@ -86,5 +89,11 @@ func TestIsMountPoint(t *testing.T) {
 	}
 	if _, err := IsMountPoint(filepath.Join(filepath.Dir(p), "nope"), "/mnt/tank"); err == nil {
 		t.Error("missing mountinfo must be an error, not 'not mounted'")
+	}
+}
+
+func TestSupported(t *testing.T) {
+	if got := Supported(); got != "0.6.3-stable 0.6.4-stable" {
+		t.Errorf("Supported() = %q", got)
 	}
 }

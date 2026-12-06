@@ -28,7 +28,7 @@ nodecontrol_warn() { echo "[mos-nodecontrol] $*" >&2; }
 nodecontrol_bin() { echo "${NODECONTROL_BIN:-/usr/bin/nodecontrold}"; }
 nodecontrol_run_dir() { echo "${NODECONTROL_RUN_DIR:-/run/mos-nodecontrol}"; }
 nodecontrol_pidfile() { echo "$(nodecontrol_run_dir)/nodecontrold.pid"; }
-nodecontrol_supported_mos() { echo "${NODECONTROL_SUPPORTED_MOS:-0.6.3-stable}"; }
+nodecontrol_supported_mos() { echo "${NODECONTROL_SUPPORTED_MOS:-0.6.3-stable 0.6.4-stable}"; }
 
 # start-stop-daemon is not always on PATH on MOS.
 nodecontrol_ssd() {

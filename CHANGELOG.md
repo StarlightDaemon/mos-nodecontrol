@@ -2,6 +2,12 @@
 
 Versions are plain `X.Y.Z`.
 
+## 0.9.14 (public test release)
+
+- **Supports MOS 0.6.4-stable** as well as 0.6.3-stable. Before, a MOS system update to 0.6.4 left the plugin refusing to install or start. Every version check (the plugin hooks, the agent, the one-command installer and `tools/preflight.sh`) now accepts both. MOS's public 0.6.4 notes and source show no change to how plugins are installed or run, but 0.9.14 has not yet been run on a 0.6.4 server.
+- When MOS is not supported, the message now lists every supported version.
+- No other changes from 0.9.13.
+
 ## 0.9.13 (public test release)
 
 - **Fixed: the dashboard stopped with "Metrics are not updating: … incoming.t is null".** Found in the first run of 0.9.12 on real MOS servers. Whenever a paired server had no new chart point since the page last asked (the usual case between two samples), the agent sent an empty history answer in a form the page could not read, and the Cluster view, Node view and Dashboard card stopped updating. The agent now always sends an empty list, and the page accepts an empty answer in either form, so a page served by 0.9.13 also works while other servers are still on 0.9.12.

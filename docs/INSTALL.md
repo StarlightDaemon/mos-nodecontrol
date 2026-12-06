@@ -1,6 +1,6 @@
 # Install MOS NodeControl
 
-For MOS 0.6.3-stable on amd64. Test build: use disposable test machines only.
+For MOS 0.6.3-stable or 0.6.4-stable on amd64. Test build: use disposable test machines only.
 
 Install on every server you want to manage, then pair them (see the [operator guide](OPERATOR.md)).
 

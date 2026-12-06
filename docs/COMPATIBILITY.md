@@ -3,6 +3,7 @@
 | Configuration | Local evidence | MOS acceptance |
 |---|---|---|
 | MOS 0.6.3-stable, amd64, sysvinit | Hook fixtures, Go tests and package inspection for foundation | Installation, WebUI role checks, reboot, update and uninstall pending |
+| MOS 0.6.4-stable, amd64, sysvinit | Accepted by every version check since 0.9.14; release-file parsing tested with the 0.6.4 field layout. Public MOS sources show no change to the plugin installer, hooks or release-file parsing between 0.6.3 and 0.6.4 (`docs/mos-platform-notes.md`) | Not yet run on MOS 0.6.4 |
 | MOS 0.6.3-stable, arm64 | Foundation binaries cross-compiled in scaffold record | Runtime untested |
 | Other or unreadable MOS release | Foundation hooks check version before startup | New migrations must remain disabled until separately validated |
 | Privileged directory-backed LXC on ext4, single LAN | Target for offline migration | Archive fidelity, start-path fencing, MAC handling and independent network observation pending |

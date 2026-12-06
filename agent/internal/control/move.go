@@ -453,15 +453,18 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 			}
 		}
 		if e == nil {
+			// ready() has already checked that this MOS release is supported.
+			// A read failure leaves it empty, and Evaluate then refuses.
+			local, _ := mos.ReadRelease(s.Config.MOSReleasePath)
 			target.ID = s.NodeID()
-			target.MOS = mos.SupportedVersion
+			target.MOS = local
 			on, err := s.maintenance()
 			target.AcceptingWorkloads = !on && err == nil
 			if err := s.reserveOthers(a.p.ID, &target); err != nil {
 				write(w, nil, err)
 				return
 			}
-			result := migration.Evaluate(migration.Request{SourceID: actor, SourceMOS: mos.SupportedVersion, Guest: o.Guest, Target: target, Name: a.p.Name, MAC: a.p.Guest.MAC})
+			result := migration.Evaluate(migration.Request{SourceID: actor, SourceMOS: local, Guest: o.Guest, Target: target, Name: a.p.Name, MAC: a.p.Guest.MAC})
 			switch {
 			case o.Guest.Kind != a.p.Kind:
 				e = errors.New("destination profile has a different workload kind")

@@ -4,7 +4,7 @@
 
 `StarlightDaemon/mos-nodecontrol` is **MOS NodeControl**, an unofficial open-source community plugin for MOS (a Devuan-based NAS operating system). It turns independent MOS servers into nodes under one control: one dashboard for every node and, later, stopping a workload (an LXC container first, then Docker, then VMs) on one node and starting it on another. It is a federation of independent nodes, not a high-availability cluster: no automatic failover and no consensus in the early versions.
 
-Plugin id: `nodecontrol` (MOS's folder name for the plugin). Repository, Go module and Debian package: `mos-nodecontrol`. Licence: MIT. First supported platform: MOS 0.6.3-stable only. Current milestone: 0.0.1 "foundation" (an agent that starts, keeps a node identity and reports health). See `docs/DESIGN.md` for what comes next.
+Plugin id: `nodecontrol` (MOS's folder name for the plugin). Repository, Go module and Debian package: `mos-nodecontrol`. Licence: MIT. Supported platform: MOS 0.6.3-stable and 0.6.4-stable (the list is `nodecontrol_supported_mos` in `functions` and `supportedVersions` in `agent/internal/mos`). Current milestone: 0.0.1 "foundation" (an agent that starts, keeps a node identity and reports health). See `docs/DESIGN.md` for what comes next.
 
 This file is the authoritative instruction set for every agent working here (Claude Code, Codex, Gemini CLI). `CLAUDE.md` only points to it.
 

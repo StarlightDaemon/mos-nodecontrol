@@ -4,7 +4,7 @@ Manage several [MOS](https://github.com/mos-nas) servers from one dashboard, and
 
 > **Early beta.** Not yet tested on real MOS servers. Use test machines only. Unofficial; not affiliated with the MOS project.
 
-**Needs:** MOS 0.6.3-stable on amd64, a mounted ext4 pool, and servers on the same LAN.
+**Needs:** MOS 0.6.3-stable or 0.6.4-stable on amd64, a mounted ext4 pool, and servers on the same LAN.
 
 ## Install
 
