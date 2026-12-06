@@ -18,6 +18,7 @@ Trust is unchanged: Ed25519 node keys, pinned by fingerprint, mutual TLS 1.3 for
 - Interfaces whose names start with `docker`, `br-`, `veth`, `lxcbr`, `virbr`, `cni`, `flannel`, `tailscale`, `wg` or `zt` are never used and never offered.
 - With no default route, two default routes of equal metric, or several private addresses on that interface, nothing is chosen and the page asks. The agent retries for the first ten minutes after it starts, and whenever the page loads.
 - The address can be changed until the first pairing. While the server has no peers, a saved address that is no longer assigned to it is replaced by a fresh automatic choice.
+- A paired server that loses its saved address (a new DHCP lease) takes the one clear new answer by the same rule, and the paired servers follow: see [Address changes](#address-changes).
 - Setting the environment variable `NODECONTROL_LAN=off` for the agent disables the automatic choice, the listener and discovery together. The test suite uses it; an installed plugin never sets it.
 
 ## Peer listener
@@ -119,6 +120,17 @@ Calls that fail because a server is unreachable are retried every 30 s for 10 mi
 **Result for three servers:** pair `nas-b` with `nas-a`, then pair `nas-c` with `nas-a`. `nas-a` introduces `nas-b` and `nas-c` to each other. With `acceptIntroductions` set to `false` on `nas-b`, `nas-b` and `nas-c` stay unlinked and both pages say so; pair them directly if wanted.
 
 **Limits of introductions.** They link the newcomer with the direct peers of the two servers that paired. Joining two existing clusters links each cluster with the one server from the other side, not every server with every server. **Remove** is local plus a disconnect request to that one peer; it does not spread through the cluster.
+
+## Address changes
+
+A paired server whose LAN address changes does not need to be removed and paired again (D-028; not in a release yet).
+
+- **The moved server** checks once a minute that it still has its cluster address. If not, and one clear new address exists, it saves it, listens there and tells every paired server over mutual TLS (`POST /v1/peers/endpoint`). It also tells them at every start. Servers it cannot reach are tried again after 1, 2, 4 … up to 15 minutes.
+- **The receiving server** accepts a notice only from a paired server, for that server's own entry, and only for a private address in its own subnet. It then connects to the new address itself and changes its registry only if the same key and node ID answer there. It checks at most once per 30 seconds for each paired server.
+- **Announcements.** A signed LAN announcement from a paired server at another address than the registry holds starts the same check. An old announcement sent again by someone else changes nothing, because the check connects to the address and needs the server's key to answer.
+- **The pairing lock** does not stop this: no server is added and no key changes.
+- **The Activity view** shows "Address changed" on each server that followed.
+- **Limits.** A server on 0.9.14 does not follow; remove the link and pair again there. Two servers that both change address while multicast is blocked, or a server that moves to another subnet, need pairing again.
 
 ## Console
 

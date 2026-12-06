@@ -75,6 +75,7 @@ type Overview struct {
 	report func() health.Report
 	mu     sync.Mutex
 	cache  map[string]Observation
+	ep     endpointState
 }
 
 func NewOverview(dir string, report func() health.Report) *Overview {
@@ -130,6 +131,7 @@ func (o *Overview) PeerHandler() http.Handler {
 	if o.Pair != nil {
 		enrolled.HandleFunc("POST /v1/peers/introduce", o.Pair.handleIntroduce)
 	}
+	enrolled.HandleFunc("POST /v1/peers/endpoint", o.handleEndpoint)
 	root := http.NewServeMux()
 	root.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.TLS == nil {

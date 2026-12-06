@@ -252,6 +252,40 @@ func (n Network) AutoSelect(dir, configured string) (string, error) {
 	return addr, n.save(dir, addr)
 }
 
+// Lost reports whether a paired server's saved cluster address is no longer
+// assigned to it. It costs one interface listing.
+func (n Network) Lost(dir string) (bool, error) {
+	saved, err := os.ReadFile(filepath.Join(dir, "peer-address"))
+	if err != nil {
+		return false, nil
+	}
+	assigned, err := n.Endpoints()
+	return err == nil && !slices.Contains(assigned, strings.TrimSpace(string(saved))), err
+}
+
+// Follow replaces the saved cluster address of a paired server when the
+// server no longer has it (a new DHCP lease) and exactly one sensible new
+// answer exists. The paired servers are then told (TellEndpoint). It reports
+// the address it saved, or "". A server without peers is AutoSelect's work.
+func (n Network) Follow(dir string) (string, error) {
+	saved, err := os.ReadFile(filepath.Join(dir, "peer-address"))
+	if err != nil {
+		return "", nil
+	}
+	assigned, err := n.Endpoints()
+	if err != nil || slices.Contains(assigned, strings.TrimSpace(string(saved))) {
+		return "", err
+	}
+	if peers, err := Peers(dir); err != nil || len(peers) == 0 {
+		return "", err
+	}
+	addr, err := n.DefaultEndpoint()
+	if err != nil || addr == "" || !slices.Contains(assigned, addr) {
+		return "", err
+	}
+	return addr, n.save(dir, addr)
+}
+
 func SelectAddress(dir, addr, configured string) error {
 	return System.SelectAddress(dir, addr, configured)
 }

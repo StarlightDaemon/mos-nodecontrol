@@ -126,6 +126,7 @@ func newSplitNetwork(cfg *config.Config, opts Options, log *slog.Logger, collect
 			return f
 		},
 		Node: overview.LocalNode, Metrics: overview.LocalMetrics, Notify: notify,
+		Assigned: func() ([]string, error) { return overview.Net.Endpoints() },
 	}
 	return s
 }

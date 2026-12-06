@@ -184,6 +184,7 @@ type Discovery struct {
 	lastScan  time.Time
 	scanFound int
 	scans     sync.WaitGroup
+	moves     sync.WaitGroup // checks of a paired server's new address
 }
 
 func NewDiscovery(o *Overview) *Discovery {
@@ -197,6 +198,7 @@ func (d *Discovery) Stop() {
 	defer d.run.Unlock()
 	d.stop("off")
 	d.scans.Wait()
+	d.moves.Wait()
 }
 
 func (d *Discovery) stop(state string) {
@@ -424,6 +426,17 @@ func (d *Discovery) receive(packet []byte, src netip.Addr) {
 		return
 	}
 	d.store(found)
+	// A paired server announcing from another address than the registry
+	// holds: check the new address and, if it is really there, record it.
+	d.o.endpointHeard(found, now, func(work func(context.Context)) {
+		d.moves.Add(1)
+		go func() {
+			defer d.moves.Done()
+			ctx, cancel := context.WithTimeout(d.Base, 10*time.Second)
+			defer cancel()
+			work(ctx)
+		}()
+	})
 }
 
 func (d *Discovery) store(f Found) bool {

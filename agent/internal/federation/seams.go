@@ -105,12 +105,17 @@ type Registry interface {
 	AddIntroduced(peer Peer) (already bool, err error)
 	// RemoveIntroduced takes back a peer that introducer by added.
 	RemoveIntroduced(pin, node, by string) (removed bool, err error)
+	// MoveEndpoint records a new address for the enrolled peer with this
+	// key and node ID. It never adds a peer or changes a key.
+	MoveEndpoint(pin, node, endpoint string) (changed bool, err error)
 }
 
 // Registry errors that callers test for.
 var (
 	ErrEnrolled  = errEnrolled
 	ErrPeerLimit = errPeerLimit
+	// ErrNotEnrolled: the registry has no peer with that key and node ID.
+	ErrNotEnrolled = errors.New("not an enrolled peer")
 )
 
 // FileRegistry edits peers.json in a state directory.
@@ -138,6 +143,26 @@ func (f FileRegistry) RemoveIntroduced(pin, node, by string) (bool, error) {
 		return nil
 	})
 	return removed, err
+}
+
+func (f FileRegistry) MoveEndpoint(pin, node, endpoint string) (bool, error) {
+	if LANEndpoint(endpoint) != nil {
+		return false, errors.New("expected a private LAN address")
+	}
+	changed := false
+	err := edit(f.Dir, func(reg registry) error {
+		old, ok := reg.Peers[pin]
+		if !ok || old.NodeID != node {
+			return ErrNotEnrolled
+		}
+		if old.Endpoint != endpoint {
+			old.Endpoint = endpoint
+			reg.Peers[pin] = old
+			changed = true
+		}
+		return nil
+	})
+	return changed && err == nil, err
 }
 
 // ValidPeer reports whether a registry entry has the shape the registry

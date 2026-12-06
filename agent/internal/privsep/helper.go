@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -67,8 +68,12 @@ type Helper struct {
 	// Activity reads this server's activity record; Audit adds to it.
 	Activity func(epoch string, since uint64) audit.Answer
 	Audit    func(kind, actor, subject, detail string)
+	// Assigned lists the private addresses this server has now. With it, a
+	// paired server may replace a cluster address it no longer has.
+	Assigned func() ([]string, error)
 	Now      func() time.Time
 	reported limiter
+	moved    limiter
 
 	mu sync.Mutex // state changes run one at a time
 }
@@ -123,6 +128,7 @@ func (h *Helper) Handler() http.Handler {
 	m.HandleFunc("GET /metrics", h.metrics)
 	m.HandleFunc("POST /registry/add", h.registryAdd)
 	m.HandleFunc("POST /registry/remove-introduced", h.registryRemoveIntroduced)
+	m.HandleFunc("POST /registry/endpoint", h.registryEndpoint)
 	m.HandleFunc("PUT /state/pairing", h.savePairing)
 	m.HandleFunc("PUT /state/address", h.saveAddress)
 	m.HandleFunc("POST /notify", h.notify)
@@ -316,6 +322,51 @@ func (h *Helper) registryAdd(w http.ResponseWriter, r *http.Request) {
 	reply(w, map[string]bool{"already": already})
 }
 
+// registryEndpoint records a new address for a server that is already
+// enrolled. The key and node ID must match the registry; nothing is added.
+// The pairing lock does not apply: no server joins and no key changes, and a
+// locked cluster must survive a new DHCP lease (D-028).
+func (h *Helper) registryEndpoint(w http.ResponseWriter, r *http.Request) {
+	raw, ok := body(w, r, maxSmallBody)
+	if !ok {
+		return
+	}
+	var req struct {
+		Pin      string `json:"pin"`
+		Node     string `json:"node"`
+		Endpoint string `json:"endpoint"`
+	}
+	if !strict(raw, &req) || !federation.ValidPeer(federation.Peer{NodeID: req.Node, Fingerprint: req.Pin, Endpoint: req.Endpoint}) {
+		refuse(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.moved.allow(h.now()) {
+		refuse(w, http.StatusTooManyRequests, "rate")
+		return
+	}
+	changed, err := federation.FileRegistry{Dir: h.StateDir}.MoveEndpoint(req.Pin, req.Node, req.Endpoint)
+	switch {
+	case errors.Is(err, federation.ErrNotEnrolled):
+		refuse(w, http.StatusConflict, "not-enrolled")
+		return
+	case err != nil:
+		refuse(w, http.StatusInternalServerError, "failed")
+		return
+	}
+	if changed {
+		if err := h.SyncMirror(); err != nil {
+			refuse(w, http.StatusInternalServerError, "failed")
+			return
+		}
+		if h.Audit != nil {
+			h.Audit(audit.AddressChanged, audit.Peer, req.Pin, "")
+		}
+	}
+	reply(w, map[string]bool{"changed": changed})
+}
+
 func (h *Helper) registryRemoveIntroduced(w http.ResponseWriter, r *http.Request) {
 	raw, ok := body(w, r, maxSmallBody)
 	if !ok {
@@ -374,11 +425,14 @@ func (h *Helper) saveAddress(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	// As in a single process: once paired, the address is not changed here.
+	// As in a single process: once paired, the address is changed only when
+	// this server no longer has the saved one and does have the new one.
 	if peers, err := federation.Peers(h.StateDir); err != nil || len(peers) != 0 {
 		if _, e := os.Lstat(filepath.Join(h.StateDir, federation.AddressFile)); e == nil || err != nil {
-			refuse(w, http.StatusConflict, "paired")
-			return
+			if err != nil || !h.lostAddress(addr) {
+				refuse(w, http.StatusConflict, "paired")
+				return
+			}
 		}
 	}
 	err := federation.SaveAddress(h.StateDir, addr)
@@ -390,6 +444,18 @@ func (h *Helper) saveAddress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, true)
+}
+
+// lostAddress reports whether the saved cluster address is gone from this
+// server's interfaces while addr is assigned: the only case in which a paired
+// server's address may be replaced.
+func (h *Helper) lostAddress(addr string) bool {
+	if h.Assigned == nil {
+		return false
+	}
+	assigned, err := h.Assigned()
+	saved := federation.ListenAddress(h.StateDir, "")
+	return err == nil && saved != "" && !slices.Contains(assigned, saved) && slices.Contains(assigned, addr)
 }
 
 // printable keeps letters, digits, spaces and ordinary punctuation.

@@ -186,3 +186,18 @@ Compatibility: a 0.9.14 server answers 404 on the new route and is shown as "no 
 Verified locally, offline: all gates, with the new tests listed in `docs/TESTING.md`. Earlier tests are unchanged except one helper: `serveFake` in `federation/metrics_test.go` opened its listener inside a goroutine, so `TestPeerMetricsAreScrubbed` failed about once in 100 runs (also on the commit before this work); the listener is now opened before the helper returns. No assertion changed. Not verified: on real servers (OL-044).
 
 Resume checkpoint: M4 address changes between paired servers (OL-026).
+
+### 2026-12-05: address changes between paired servers (long run M4)
+
+A paired server's new LAN address is followed without pairing again (D-028, OL-026).
+
+- **`agent/internal/federation/endpoint.go`** is new: the enrolled-only route `POST /v1/peers/endpoint`, the checks on a new address (private, in the own subnet, paced), the connect-back that must find the pinned key and node ID, `TellEndpoint` for the moved server, and the hook for announcements.
+- **`federation/seams.go`**: `Registry.MoveEndpoint` changes only the address of an enrolled entry. **`federation/address.go`**: `Lost` and `Follow` let a paired server replace a cluster address it no longer has. **`federation/discovery.go`** hands each valid announcement to the hook and waits for running checks when it stops.
+- **`agent/internal/agent/netside.go`**: a small loop checks once a minute that the address is still assigned and tells the paired servers after a change and at start, with retries from 1 to 15 minutes while some cannot be reached.
+- **`agent/internal/privsep`**: helper verb `POST /registry/endpoint`; `PUT /state/address` now accepts a new address for a paired server only when the saved one is gone from the interfaces and the new one is present.
+
+Idle cost: one interface listing and one small file read per minute; no network traffic unless the address changed or a paired server has not acknowledged it. At start, one small request to each paired server.
+
+Verified locally, offline: the new tests listed in `docs/TESTING.md`, and all gates. Not verified: on real servers (OL-026 lists the lab check).
+
+Resume checkpoint: M5 optional 10-digit pairing code.

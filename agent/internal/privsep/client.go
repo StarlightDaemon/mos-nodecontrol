@@ -182,6 +182,26 @@ func (c *Client) RemoveIntroduced(pin, node, by string) (bool, error) {
 	return answer.Removed, nil
 }
 
+// MoveEndpoint implements federation.Registry.
+func (c *Client) MoveEndpoint(pin, node, endpoint string) (bool, error) {
+	raw, _ := json.Marshal(map[string]string{"pin": pin, "node": node, "endpoint": endpoint})
+	ctx, cancel := short(context.Background())
+	defer cancel()
+	out, err := c.call(ctx, http.MethodPost, "/registry/endpoint", raw, 256)
+	var code refusal
+	switch {
+	case errors.As(err, &code) && code == "not-enrolled":
+		return false, federation.ErrNotEnrolled
+	case err != nil:
+		return false, err
+	}
+	var answer struct {
+		Changed bool `json:"changed"`
+	}
+	_ = json.Unmarshal(out, &answer)
+	return answer.Changed, nil
+}
+
 // SaveAddress is federation.Network.Save: the main process stores the
 // cluster address and refreshes this process's copy before it answers.
 func (c *Client) SaveAddress(_, addr string) error {

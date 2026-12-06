@@ -35,6 +35,18 @@ type memLAN struct {
 	mu        sync.Mutex
 	listeners map[string]*memListener
 	members   map[netip.Addr]*memPacket
+	blocked   map[string]bool
+}
+
+// block makes an endpoint unreachable (or reachable again), as a server
+// that is switched off would be.
+func (l *memLAN) block(endpoint string, on bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.blocked == nil {
+		l.blocked = map[string]bool{}
+	}
+	l.blocked[endpoint] = on
 }
 
 func newMemLAN() *memLAN {
@@ -83,6 +95,9 @@ func (l *memLAN) dial(from netip.Addr) func(context.Context, string, string) (ne
 	return func(ctx context.Context, _, addr string) (net.Conn, error) {
 		l.mu.Lock()
 		ln := l.listeners[addr]
+		if l.blocked[addr] {
+			ln = nil
+		}
 		l.mu.Unlock()
 		if ln == nil {
 			return nil, errors.New("connection refused")
@@ -207,9 +222,23 @@ func (h *halves) inProcess(t *testing.T, opts Options) launcher {
 
 type splitNode struct {
 	cfg    *config.Config
+	mu     sync.Mutex // guards ip once the agent runs
 	ip     netip.Addr
 	halves *halves
 	run    *running
+}
+
+// setIP gives the server another LAN address, as a new DHCP lease would.
+func (n *splitNode) setIP(ip netip.Addr) {
+	n.mu.Lock()
+	n.ip = ip
+	n.mu.Unlock()
+}
+
+func (n *splitNode) address() netip.Addr {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.ip
 }
 
 func (n *splitNode) endpoint() string {
@@ -229,9 +258,9 @@ func startSplit(t *testing.T, lan *memLAN, last byte, prepare ...func(*config.Co
 	testutil.WriteFile(t, routes, "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"+
 		"eth0\t00000000\t0100000A\t0003\t0\t0\t0\t00000000\n")
 	network := &federation.Network{RoutePath: routes, Interfaces: func() ([]federation.NetInterface, error) {
-		return []federation.NetInterface{{Name: "eth0", Index: 2, Prefixes: []netip.Prefix{netip.PrefixFrom(n.ip, 24)}}}, nil
+		return []federation.NetInterface{{Name: "eth0", Index: 2, Prefixes: []netip.Prefix{netip.PrefixFrom(n.address(), 24)}}}, nil
 	}}
-	inner := Options{Network: network, Listen: lan.listen, Dial: lan.dial(n.ip),
+	inner := Options{Network: network, Listen: lan.listen, Dial: lan.dial(n.ip), AddressCheck: 50 * time.Millisecond,
 		OpenDiscovery: func(_ federation.NetInterface, local netip.Addr) (federation.PacketConn, error) {
 			return lan.packetConn(local), nil
 		}}

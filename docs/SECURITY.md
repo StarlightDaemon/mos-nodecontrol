@@ -85,7 +85,7 @@ Built after 0.9.14; not yet run on a MOS server. The agent runs as two processes
 
 In the order we plan to do it:
 
-1. **Address changes.** A paired server whose LAN address changes must be removed and paired again.
+1. **Address changes.** Done on 2026-12-05 (not yet released): a paired server whose LAN address changes tells the others, and each of them records the new address only after connecting to it and finding the same key there ([PAIRING.md](PAIRING.md), "Address changes"; D-028). A link with a 0.9.14 server still has to be removed and paired again.
 2. **Audit entries for pairing.** Done on 2026-12-05 (not yet released): each server records pairing requests, approvals, declines, added and removed servers, lock changes, workload-control changes, approved profiles and tasks, and the Activity view shows every server's record with its source. Entries name a role ("Administrator on server X"), never a MOS user (D-027).
 3. **A longer code** as an option for less trusted networks.
 

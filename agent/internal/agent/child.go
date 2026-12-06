@@ -74,7 +74,7 @@ func RunNetwork(ctx context.Context, spec networkSpec, helper, serve *privsep.Li
 	identified := func() bool { return client.Facts().NodeID != "" }
 	side := newNetSide(ctx, ctx, overview, netOptions{
 		Dir: spec.Dir, PeerListen: spec.PeerListen, LAN: spec.LAN, Discovery: spec.Discovery,
-		AcceptIntroductions: spec.AcceptIntroductions, OpenDiscovery: opts.OpenDiscovery,
+		AcceptIntroductions: spec.AcceptIntroductions, OpenDiscovery: opts.OpenDiscovery, AddressCheck: opts.AddressCheck,
 		Compatible: func() bool {
 			f := client.Facts()
 			return f.MOSVersion != nil && mos.Compatible(*f.MOSVersion)

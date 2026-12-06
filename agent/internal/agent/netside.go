@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"sync"
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
@@ -52,6 +53,16 @@ type netOptions struct {
 	Notify     func(title, message string)
 	// OpenDiscovery replaces the multicast socket (tests).
 	OpenDiscovery func(federation.NetInterface, netip.Addr) (federation.PacketConn, error)
+	// AddressCheck is how often a paired server checks that it still has
+	// its cluster address; zero means once a minute.
+	AddressCheck time.Duration
+}
+
+func (o netOptions) addressCheck() time.Duration {
+	if o.AddressCheck > 0 {
+		return o.AddressCheck
+	}
+	return time.Minute
 }
 
 // netSide owns the listener, discovery and pairing.
@@ -63,10 +74,12 @@ type netSide struct {
 	pairing   *federation.Pairing
 	base      context.Context // the listener's lifetime
 	run       context.Context // background work's lifetime
+	tell      chan struct{}   // a reload happened: the address may be new
+	work      sync.WaitGroup
 }
 
 func newNetSide(base, run context.Context, overview *federation.Overview, opts netOptions) *netSide {
-	n := &netSide{opts: opts, overview: overview, base: base, run: run}
+	n := &netSide{opts: opts, overview: overview, base: base, run: run, tell: make(chan struct{}, 1)}
 	n.listener = federation.NewListener(overview)
 	n.discovery = federation.NewDiscovery(overview)
 	n.discovery.Log, n.discovery.Base = opts.Log, run
@@ -91,13 +104,59 @@ func (n *netSide) Reload() {
 	if chosen, err := n.overview.Net.AutoSelect(n.opts.Dir, n.opts.PeerListen); err == nil && chosen != "" {
 		n.opts.Log("cluster address chosen automatically", "address", chosen)
 	}
+	// A paired server keeps its address unless it has lost it (a new DHCP
+	// lease): then it takes the one clear new answer and tells the others.
+	if moved, err := n.overview.Net.Follow(n.opts.Dir); err == nil && moved != "" {
+		n.opts.Log("this server's address changed; telling the paired servers")
+	}
 	address := n.overview.Address()
 	n.listener.Reload(n.base, address, func(err error) { n.opts.Warn("peer listener unavailable", "err", err) })
 	n.discovery.Reload(n.run, address, n.opts.Discovery)
+	select {
+	case n.tell <- struct{}{}:
+	default:
+	}
+}
+
+// watch keeps the paired servers informed of this server's address. Once a
+// minute it checks that the cluster address is still assigned here (one
+// interface listing); after a change, and after every start, it tells each
+// paired server that has not acknowledged the address, trying again with
+// growing pauses while some cannot be reached.
+func (n *netSide) watch(ctx context.Context) {
+	check := time.NewTicker(n.opts.addressCheck())
+	defer check.Stop()
+	retry, due := time.Duration(0), time.Time{} // when to tell again; zero: nobody is waiting
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-n.tell:
+			retry = 0
+		case <-check.C:
+			if lost, _ := n.overview.Net.Lost(n.opts.Dir); lost {
+				n.Reload() // follows the address and comes back here through n.tell
+			}
+			if due.IsZero() || time.Now().Before(due) {
+				continue
+			}
+		}
+		if !n.opts.LAN || !n.opts.Identified() {
+			continue
+		}
+		if n.overview.TellEndpoint(ctx) == 0 {
+			retry, due = 0, time.Time{}
+		} else {
+			retry = min(15*time.Minute, max(n.opts.addressCheck(), 2*retry))
+			due = time.Now().Add(retry)
+		}
+	}
 }
 
 func (n *netSide) Start(ctx context.Context) {
 	n.pairing.Start(ctx)
+	n.work.Add(1)
+	go func() { defer n.work.Done(); n.watch(ctx) }()
 	n.Reload()
 	// Without a cluster address the network may simply not be up yet.
 	// Look again for the first ten minutes, then leave it to the page.
@@ -117,6 +176,7 @@ func (n *netSide) Begin(context.Context) {}
 func (n *netSide) Stop() {
 	n.discovery.Stop()
 	n.pairing.Wait()
+	n.work.Wait()
 	n.listener.Stop()
 }
 
@@ -240,6 +300,14 @@ func (r auditedRegistry) Add(peer federation.Peer) error {
 		r.add(audit.PeerAdded, audit.Server, peer.Fingerprint, "paired")
 	}
 	return err
+}
+
+func (r auditedRegistry) MoveEndpoint(pin, node, endpoint string) (bool, error) {
+	changed, err := r.FileRegistry.MoveEndpoint(pin, node, endpoint)
+	if changed {
+		r.add(audit.AddressChanged, audit.Peer, pin, "")
+	}
+	return changed, err
 }
 
 func (r auditedRegistry) AddIntroduced(peer federation.Peer) (bool, error) {

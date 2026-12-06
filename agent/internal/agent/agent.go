@@ -66,6 +66,9 @@ type Options struct {
 	// unprivileged process (docs/PRIVSEP.md). The agent's entry point sets
 	// it unless the settings say "privsep": false.
 	Split bool
+	// AddressCheck is how often a paired server checks that it still has
+	// its cluster address (default one minute).
+	AddressCheck time.Duration
 	// launch replaces how the network process is started (tests).
 	launch launcher
 }
@@ -161,7 +164,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		overview.Registry = auditedRegistry{federation.FileRegistry{Dir: cfg.StateDir}, activity.Add}
 		nw = newNetSide(ctx, runCtx, overview, netOptions{
 			Dir: cfg.StateDir, PeerListen: cfg.PeerListen, LAN: cfg.LAN, Discovery: cfg.Discovery,
-			AcceptIntroductions: cfg.AcceptIntroductions, OpenDiscovery: opts.OpenDiscovery,
+			AcceptIntroductions: cfg.AcceptIntroductions, OpenDiscovery: opts.OpenDiscovery, AddressCheck: opts.AddressCheck,
 			Compatible: func() bool {
 				version, err := mos.ReadRelease(cfg.MOSReleasePath)
 				return err == nil && mos.Compatible(version)
