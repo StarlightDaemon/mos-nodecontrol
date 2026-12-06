@@ -221,11 +221,13 @@ func (h *halves) inProcess(t *testing.T, opts Options) launcher {
 }
 
 type splitNode struct {
-	cfg    *config.Config
-	mu     sync.Mutex // guards ip once the agent runs
-	ip     netip.Addr
-	halves *halves
-	run    *running
+	cfg *config.Config
+	mu  sync.Mutex // guards ip and notices once the agent runs
+	ip  netip.Addr
+	// notices are the messages the agent sent to the MOS notification socket.
+	notices []string
+	halves  *halves
+	run     *running
 }
 
 // setIP gives the server another LAN address, as a new DHCP lease would.
@@ -233,6 +235,20 @@ func (n *splitNode) setIP(ip netip.Addr) {
 	n.mu.Lock()
 	n.ip = ip
 	n.mu.Unlock()
+}
+
+// noticed reports whether a notification containing part was sent, and how
+// many such notifications there were.
+func (n *splitNode) noticed(part string) (bool, int) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	count := 0
+	for _, m := range n.notices {
+		if strings.Contains(m, part) {
+			count++
+		}
+	}
+	return count > 0, count
 }
 
 func (n *splitNode) address() netip.Addr {
@@ -264,7 +280,27 @@ func startSplit(t *testing.T, lan *memLAN, last byte, prepare ...func(*config.Co
 		OpenDiscovery: func(_ federation.NetInterface, local netip.Addr) (federation.PacketConn, error) {
 			return lan.packetConn(local), nil
 		}}
-	n.run = start(t, cfg, Options{Split: true, Network: network, launch: n.halves.inProcess(t, inner),
+	socket := filepath.Join(filepath.Dir(cfg.StateDir), "n.sock")
+	mosNotify, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mosNotify.Close() })
+	go func() {
+		for {
+			conn, err := mosNotify.Accept()
+			if err != nil {
+				return
+			}
+			var m struct{ Message string }
+			_ = json.NewDecoder(conn).Decode(&m)
+			conn.Close()
+			n.mu.Lock()
+			n.notices = append(n.notices, m.Message)
+			n.mu.Unlock()
+		}
+	}()
+	n.run = start(t, cfg, Options{Split: true, Network: network, launch: n.halves.inProcess(t, inner), NotifySocket: socket, AlertInterval: 50 * time.Millisecond,
 		// The main half must never touch the network: these would fail the test.
 		Listen: func(string) (net.Listener, error) { t.Error("the main half listened"); return nil, net.ErrClosed },
 		Dial: func(context.Context, string, string) (net.Conn, error) {

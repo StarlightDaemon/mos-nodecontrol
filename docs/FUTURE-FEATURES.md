@@ -42,6 +42,8 @@ Each plan has to keep the project's fixed rules:
 
 ## F-01 Alerts when nobody is watching
 
+**Status: brought forward and built on 2026-12-05, before 1.0** (D-030). What was built is described in [ALERTS.md](ALERTS.md); the plan below is kept as written. Differences from the plan: no periodic repeat while something stays wrong, and task results stay with the older `notifyTasks` setting.
+
 **What it does.** A server sends a MOS notification when:
 - a paired server stops answering, or comes back;
 - one of its own readings crosses a limit the administrator set (for example pool over 90 % full, CPU temperature over a limit for 5 minutes, memory nearly exhausted for 10 minutes, the selected pool missing);

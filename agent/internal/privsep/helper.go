@@ -45,6 +45,8 @@ type Facts struct {
 	Status        string  `json:"status"`
 	PluginVersion string  `json:"plugin_version"`
 	MOSVersion    *string `json:"mos_version"`
+	// Alerts: this server sends notices about other servers (package alerts).
+	Alerts bool `json:"alerts,omitempty"`
 }
 
 // Helper is the main process's side: the closed list of things the network

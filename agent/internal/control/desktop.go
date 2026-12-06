@@ -13,11 +13,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/alerts"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
@@ -71,6 +73,7 @@ type desktopRequest struct {
 	Endpoint string
 	Invite   string
 	Command  Command
+	Alerts   *alerts.Settings
 }
 
 func (c *challenges) open(packet sealed) (desktopRequest, error) {
@@ -191,6 +194,18 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		packet, err := federation.Invite(s.Config.StateDir, federation.ListenAddress(s.Config.StateDir, s.Config.PeerListen), req.Pin, time.Now())
 		write(w, packet, err)
 		return
+	case "alerts-save":
+		if req.Alerts == nil || s.SaveAlerts == nil {
+			err = errors.New("the notification settings are missing from the request")
+		} else {
+			err = s.SaveAlerts(*req.Alerts)
+		}
+	case "alerts-test":
+		if s.TestAlert == nil {
+			err = errors.New("notifications are not available")
+		} else if e := s.TestAlert(); e != nil {
+			err = fmt.Errorf("MOS did not take the notification (%v). Check that MOS notifications work on this server.", e)
+		}
 	case "accept":
 		err = federation.AcceptMatching(s.Config.StateDir, req.Pin, req.Invite, time.Now())
 	case "remove":

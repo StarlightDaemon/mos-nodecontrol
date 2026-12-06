@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/alerts"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
@@ -58,6 +59,10 @@ type Service struct {
 	ReloadConfig func()
 	// Audit, when set, adds an entry to the activity record (package audit).
 	Audit func(kind, actor, subject, detail string)
+	// SaveAlerts stores new notification settings and puts them to use;
+	// TestAlert sends one test notification (package alerts).
+	SaveAlerts func(alerts.Settings) error
+	TestAlert  func() error
 	// Network, when set, does what needs the LAN in the unprivileged network
 	// process: reaching another server and the pairing actions
 	// (docs/PRIVSEP.md). Nil means this process does both itself.

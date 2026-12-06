@@ -30,6 +30,8 @@ type network interface {
 	// the cluster address after either changed.
 	Reload()
 	Observe(ctx context.Context) ([]federation.Observation, error)
+	// Ping checks every paired server once (alerts).
+	Ping(ctx context.Context) ([]federation.Liveness, error)
 	DiscoveryStatus() federation.DiscoveryStatus
 	// Routes registers the local-socket routes that need the network side.
 	Routes(m *http.ServeMux, ready func() error)
@@ -184,6 +186,10 @@ func (n *netSide) Stop() {
 
 func (n *netSide) Observe(ctx context.Context) ([]federation.Observation, error) {
 	return n.overview.Observe(ctx)
+}
+
+func (n *netSide) Ping(ctx context.Context) ([]federation.Liveness, error) {
+	return n.overview.PingPeers(ctx)
 }
 
 func (n *netSide) DiscoveryStatus() federation.DiscoveryStatus { return n.discovery.Status() }

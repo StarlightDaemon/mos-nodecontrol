@@ -117,6 +117,12 @@ func run(args []string) int {
 			return usage()
 		}
 		return query("/pairing", true)
+	case "alerts":
+		// The notification settings and what is raised now (read-only).
+		if len(args) != 1 {
+			return usage()
+		}
+		return query("/alerts", true)
 	case "discovered":
 		// "discovered refresh" also asks the other servers to announce now.
 		if len(args) == 2 && args[1] == "refresh" {
@@ -139,7 +145,7 @@ func run(args []string) int {
 }
 
 func usage() int {
-	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | activity [local|cluster] [--since CURSOR] | version")
+	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | activity [local|cluster] [--since CURSOR] | alerts | version")
 	return 2
 }
 

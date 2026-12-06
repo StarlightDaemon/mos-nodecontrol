@@ -306,6 +306,10 @@
         <p v-if="message" role="status">{{ message }}</p>
       </v-card-text>
     </v-card>
+    <v-card v-if="report.node_id && report.resources" class="mt-4">
+      <v-card-title>Notifications</v-card-title>
+      <v-card-text><AlertsCard :query="query" :admin="admin" /></v-card-text>
+    </v-card>
     <v-card v-if="showTasks" class="mt-4">
       <v-card-title>{{ $t('plugin_nodecontrol.tasks') }}</v-card-title>
       <v-card-text>
@@ -331,6 +335,7 @@
 import { administer, taskSubmitter } from './operator.js';
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import ActivityView from './ActivityView.vue';
+import AlertsCard from './AlertsCard.vue';
 import { createActivityStore } from './activity.js';
 import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';

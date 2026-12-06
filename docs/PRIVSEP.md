@@ -38,7 +38,7 @@ The main process treats every helper request as if an attacker had written it. U
 | Request | Arguments | What the main process checks and does |
 |---|---|---|
 | `GET /identity` | none | Returns the node ID, public key and fingerprint. |
-| `GET /facts` | none | Returns the host name, node ID, status word, plugin version and MOS version: what this server already tells others about itself. |
+| `GET /facts` | none | Returns the host name, node ID, status word, plugin version and MOS version: what this server already tells others about itself. Since 2026-12-05 also one yes/no: whether this server sends offline notices (`alerts`), which the network process repeats in its `/v1/ping` answer. |
 | `POST /sign/certificate` | none | Builds the 24-hour TLS certificate itself (subject = node ID) and returns it. The caller cannot choose its contents or lifetime. |
 | `POST /sign/handshake` | the bytes a TLS 1.3 handshake asks to be signed | Signs only input of exactly that shape: 64 spaces, the text `TLS 1.3, server CertificateVerify` or `TLS 1.3, client CertificateVerify`, a zero byte and a 32- or 48-byte hash. |
 | `POST /sign/message` | one discovery or pairing message, at most 8 KiB | Signs only a JSON object whose `proto` is the discovery or the pairing protocol label. Enrollment invitations and anything else are refused. |
@@ -65,6 +65,7 @@ Assume the worst: a bug lets someone on the LAN run code inside the network proc
 - **They can ask the main process what a paired server could ask**, naming any enrolled server as the caller. Workload controls stay locked until the administrator enables them, every move still needs a locally installed profile, and no fence, authority epoch, start gate or refusal is reachable except through the existing checks.
 - **They can answer in a paired server's name.** The main process sends its requests to other servers through the network process and reads the answers from it, so a network process that has been taken over can make up what another server said: its inventory, its figures, and its answers during a move. This server's own records (its authority record, fences, start gate and installed profiles) cannot be changed that way, but a move that relies on the other server's answer could be misled. Before this change the same takeover gave root, so nothing got worse; closing the gap needs answers signed by the other server's main process, which older versions cannot produce. It is listed as OL-052.
 - **They can add a server to the registry while pairing is unlocked**, as a paired server already can through an introduction. **With pairing locked they cannot:** the lock is kept and enforced by the main process. Lock pairing when your cluster is complete.
+- **They can fake or hide whether a paired server answers.** The once-a-minute liveness check of the notifications feature (D-030, off by default) runs in the network process on request of the main process. A false "offline" or "back" notice, or a missing one, is possible; nothing else follows from an alert.
 - **They can read what paired servers may see** (the `/v1/node` and `/v1/metrics` answers) and disturb discovery and pairing.
 
 ## The user

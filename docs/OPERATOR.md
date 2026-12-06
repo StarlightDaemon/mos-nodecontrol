@@ -27,6 +27,8 @@ The page has four views, chosen at the top: **Cluster**, **Node**, **Activity** 
 - **Node** shows one server: system and processor facts with a bar per core, history for CPU, load, memory and network, its disks, its pools and its workloads. Choose another server from the row of names at the top.
 - **The Dashboard card.** MOS's own **Dashboard** shows a **MOS NodeControl** card with the number of servers online and a CPU and memory bar for each. **Open NodeControl** leads to this page. Like other Dashboard cards it can be moved or hidden with the Dashboard's own controls.
 
+**Notifications.** The dashboard only helps while it is open. Under **Manage → Notifications** each server can send a MOS notification when a paired server stops answering or answers again, or when its own pool space, CPU temperature or memory stays past a limit you set, or its pool is not mounted. Everything there is off until you turn it on. Turn the offline notice on on every server that should take part; one of them sends the notice. Use **Send test notification** first to see that MOS delivers notices on that server. Details: [ALERTS.md](ALERTS.md).
+
 What the states mean:
 
 | Shown | Meaning |

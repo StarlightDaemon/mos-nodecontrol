@@ -63,6 +63,7 @@ func RunNetwork(ctx context.Context, spec networkSpec, helper, serve *privsep.Li
 	overview.Local, overview.MetricsFrom = client.Node, client.Metrics
 	overview.Saved, overview.Control = client.Saved, client.Control
 	overview.Activity, overview.Audit = client.Activity, client.Audit
+	overview.Alerting = func() bool { return client.Facts().Alerts }
 	overview.Address = func() string { return federation.ListenAddress(spec.Dir, spec.PeerListen) }
 	if opts.Network != nil {
 		overview.Net = *opts.Network
@@ -120,6 +121,15 @@ func RunNetwork(ctx context.Context, spec networkSpec, helper, serve *privsep.Li
 	m.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(side.DiscoveryStatus())
+	})
+	m.HandleFunc("GET /ping", func(w http.ResponseWriter, r *http.Request) {
+		results, err := side.Ping(r.Context())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(results)
 	})
 	m.HandleFunc("GET /observe", func(w http.ResponseWriter, r *http.Request) {
 		observations, err := side.Observe(r.Context())

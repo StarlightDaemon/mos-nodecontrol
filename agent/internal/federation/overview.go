@@ -63,6 +63,9 @@ type Overview struct {
 	// Audit adds one entry to it (kind, actor, subject, detail: package audit).
 	Activity func(epoch string, since uint64) audit.Answer
 	Audit    func(kind, actor, subject, detail string)
+	// Alerting reports whether this server sends notices about other
+	// servers (package alerts); nil means it does not.
+	Alerting func() bool
 	// Saved is told the new content of pairing.json after each change.
 	Saved func(name string, content []byte)
 	// Net reads the host's interfaces; Address returns the cluster address.
@@ -76,6 +79,7 @@ type Overview struct {
 	mu     sync.Mutex
 	cache  map[string]Observation
 	ep     endpointState
+	pings  pingState
 }
 
 func NewOverview(dir string, report func() health.Report) *Overview {
@@ -132,6 +136,7 @@ func (o *Overview) PeerHandler() http.Handler {
 		enrolled.HandleFunc("POST /v1/peers/introduce", o.Pair.handleIntroduce)
 	}
 	enrolled.HandleFunc("POST /v1/peers/endpoint", o.handleEndpoint)
+	enrolled.HandleFunc("GET /v1/ping", o.handlePing)
 	root := http.NewServeMux()
 	root.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.TLS == nil {

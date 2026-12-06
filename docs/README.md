@@ -16,6 +16,7 @@ New here? Start with [INSTALL.md](INSTALL.md), then [OPERATOR.md](OPERATOR.md). 
 | [PRODUCT.md](PRODUCT.md) | Operator workflows and release scope. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Federation protocol and authority transfer. |
 | [CLUSTER-DASHBOARD.md](CLUSTER-DASHBOARD.md) | The cluster dashboard as built: what is measured, how it travels between servers, the page views and the Dashboard card. |
+| [ALERTS.md](ALERTS.md) | Notifications when nobody is watching: what can be watched, the once-a-minute check between servers, how one sender is chosen, limits. |
 | [PAIRING.md](PAIRING.md) | How servers find each other on the LAN and pair: messages, checks, limits and settings. |
 | [ROADMAP.md](ROADMAP.md) | Release plan: beta stages, what each must show, and what comes after 1.0. |
 | [FUTURE-FEATURES.md](FUTURE-FEATURES.md) | Plans for features after 1.0 (alerts, standby copies, update coordinator, activity timeline, saved history, storage health), ideas on hold, and the research behind them. |

@@ -264,3 +264,18 @@ Decided during the 2026-12-05 long run (SECURITY "What is not done yet", item 3)
 - **The setting lives in the settings file, not on the page.** Turning it off from the page would let anyone with a page session weaken it in one click, and settings are read at start anyway. *Revisit* if Heath wants a switch under Manage.
 - **Record.** The activity entries for "asked to pair" and "approved pairing" carry the note "10-digit code" when the long form was used; no note means 6 digits.
 - **Stored state.** A waiting request keeps its length in `pairing.json` (`code_digits`, absent for 6), so the code on the page survives a restart. 0.9.14 ignores the field.
+
+## D-030 Notifications when nobody is watching (F-01 brought forward)
+
+Decided during the 2026-12-05 long run. Default chosen 2026-12-05 by Heath; revisit after lab results. Built as described in `docs/ALERTS.md`.
+
+- **Off by default, per server.** Nothing is watched and nothing new is sent until an administrator turns it on under Manage → Notifications. *Revisit* whether the offline notice should be on once a server is paired.
+- **An exception to D-021, only while turned on.** A server with the offline notice on asks each paired server once a minute for the new `GET /v1/ping` (enrolled keys only, read-only, answers the node ID and whether that server sends offline notices). 3 missed checks in a row mean offline, 2 good ones mean back. With the notice off there is no timer and no request. Measured on three servers: 2 connections and about 8.4 KB per watching server per minute.
+- **0.9.14 keeps working.** An older server answers 404 to `/v1/ping`; it is then asked for `/v1/node` and tried again hourly. It can be watched but does not watch.
+- **One sender, without a controller.** Among the servers that have the notice on and still answer each other, the one with the lowest node ID sends; the server the notice is about is not counted. Another server takes over after 5 minutes if the sender is gone too. A per-server choice overrides this: automatic, always, never. This is a tie-break for notifications only; it gives no server any authority over workloads. A split network gives one notice per side.
+- **Fixed windows, settable limits.** Pool full 5 minutes, CPU temperature 5 minutes, memory 10 minutes, pool missing 2 minutes; limits 50 to 99 %, 40 to 110 °C, 50 to 99 %. *Revisit* the windows and whether they should be settings.
+- **At most one notice per hour per thing, no repeats.** A notice when it starts and one when it ends. A second start within the hour is recorded but not sent. *Revisit* whether a long outage should be repeated daily.
+- **Recorded.** Each start and end is an activity entry (`alert-raised`, `alert-cleared`) on the sending server, whether or not MOS took the notification. Settings changes are not recorded yet (*revisit*).
+- **Settings in the state folder** (`alerts.json`, written through a temporary file), changed only through the administrator channel of the page; a damaged file turns everything off and is reported. 0.9.14 ignores the file.
+- **Alerts only notify.** No alert starts, stops, moves or fences anything.
+- **Known limits:** delivery through MOS's notification socket is unobserved (OL-025); with two processes a taken-over network process can fake or hide another server's liveness (false or missing notices only).

@@ -26,6 +26,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/alerts"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/control"
@@ -69,6 +70,10 @@ type Options struct {
 	// AddressCheck is how often a paired server checks that it still has
 	// its cluster address (default one minute).
 	AddressCheck time.Duration
+	// NotifySocket is MOS's notification socket and AlertInterval the pause
+	// between two rounds of alert checks (tests; defaults apply when empty).
+	NotifySocket  string
+	AlertInterval time.Duration
 	// launch replaces how the network process is started (tests).
 	launch launcher
 }
@@ -143,24 +148,59 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	_, _ = rand.Read(runID[:])
 	activity := audit.New(hex.EncodeToString(runID[:]))
 	answer := func(epoch string, since uint64) audit.Answer { return activity.Since(epoch, since, audit.MaxAnswer) }
+	if opts.NotifySocket == "" {
+		opts.NotifySocket = "/var/run/mos-notify.sock"
+	}
+	if opts.AlertInterval <= 0 {
+		opts.AlertInterval = alerts.Interval
+	}
 	notify := func(title, message string) {
 		go func() { // best effort: MOS may have no notification socket
-			_ = mos.NotifyMessage(runCtx, "/var/run/mos-notify.sock", title, message, "normal")
+			_ = mos.NotifyMessage(runCtx, opts.NotifySocket, title, message, "normal")
 		}()
 	}
+	// Alerts: everything is off until an administrator turns it on.
+	watch := alerts.New()
+	watch.Audit = activity.Add
+	watch.Notify = func(title, message string) error {
+		return mos.NotifyMessage(runCtx, opts.NotifySocket, title, message, "normal")
+	}
+	watch.Self = func() (string, string) {
+		r := collector.Report()
+		if r.NodeID == nil {
+			return "", r.Hostname
+		}
+		return *r.NodeID, r.Hostname
+	}
+	alertsChanged := make(chan struct{}, 1)
+	loadAlerts := func() {
+		s, err := alerts.Load(cfg.StateDir)
+		problem := ""
+		if err != nil {
+			problem = "The notification settings could not be read, so no notices are sent: " + err.Error()
+			log.Warn("alert settings unreadable; alerts are off", "err", err)
+		}
+		watch.Use(s, problem)
+		select {
+		case alertsChanged <- struct{}{}:
+		default:
+		}
+	}
+	loadAlerts()
 	identified := func() bool { return collector.Report().NodeID != nil }
 	// The network side: in this process, or in the unprivileged network
 	// process when the agent was started with the split (docs/PRIVSEP.md).
 	var nw network
 	var split *splitNetwork
 	if opts.Split {
-		split = newSplitNetwork(cfg, opts, log, collector, overview, notify)
+		split = newSplitNetwork(cfg, opts, log, collector, overview, notify, watch.Sending)
 		split.helper.Activity, split.helper.Audit = answer, activity.Add
 		split.audit = activity.Add
 		nw = split
 	} else {
 		overview.UseDialer(opts.Dial)
 		overview.Activity, overview.Audit = answer, activity.Add
+		overview.Alerting = watch.Sending
 		overview.Registry = auditedRegistry{federation.FileRegistry{Dir: cfg.StateDir}, activity.Add}
 		nw = newNetSide(ctx, runCtx, overview, netOptions{
 			Dir: cfg.StateDir, PeerListen: cfg.PeerListen, LAN: cfg.LAN, Discovery: cfg.Discovery,
@@ -199,6 +239,14 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		return *r.NodeID
 	}}
 	ops.Audit, jobs.Audit = activity.Add, activity
+	ops.SaveAlerts = func(s alerts.Settings) error {
+		if err := alerts.Save(cfg.StateDir, s); err != nil {
+			return err
+		}
+		loadAlerts()
+		return nil
+	}
+	ops.TestAlert = watch.Test
 	reconfigure := make(chan struct{}, 1)
 	ops.ReloadConfig = func() {
 		select {
@@ -244,6 +292,10 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		m.HandleFunc("POST /peers/reload", func(w http.ResponseWriter, r *http.Request) { reloadPeers(); w.WriteHeader(http.StatusOK) })
 		jobs.Register(m)
 		m.HandleFunc("POST /control", ops.Local)
+		m.HandleFunc("GET /alerts", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(watch.View())
+		})
 		m.HandleFunc("GET /desktop/challenge", ops.Challenge)
 		m.HandleFunc("POST /desktop", ops.Desktop)
 		m.HandleFunc("POST /browser", ops.Browser)
@@ -306,6 +358,51 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	jobsDone := make(chan struct{})
 	go func() { defer close(jobsDone); jobs.Run(initCtx) }()
 	nw.Begin(runCtx)
+	// The alert checks: nothing runs, not even a timer, while every alert
+	// is off. Otherwise one round a minute.
+	alertsDone := make(chan struct{})
+	go func() {
+		defer close(alertsDone)
+		for {
+			var round <-chan time.Time
+			var timer *time.Timer
+			if watch.Settings().Any() {
+				timer = time.NewTimer(opts.AlertInterval)
+				round = timer.C
+			}
+			select {
+			case <-runCtx.Done():
+				if timer != nil {
+					timer.Stop()
+				}
+				return
+			case <-alertsChanged:
+				if timer != nil {
+					timer.Stop()
+				}
+				continue
+			case <-round:
+			}
+			s := watch.Settings()
+			var reading *alerts.Reading
+			if s.Local() {
+				reading = alertReading(collector.Report(), sampler.Current())
+			}
+			var peers []alerts.Peer
+			if s.Peers && identified() {
+				ctx, cancel := context.WithTimeout(runCtx, 20*time.Second)
+				results, err := nw.Ping(ctx)
+				cancel()
+				if err == nil { // an error is "could not check", not "nobody answers"
+					peers = make([]alerts.Peer, 0, len(results))
+					for _, r := range results {
+						peers = append(peers, alerts.Peer{Fingerprint: r.Fingerprint, NodeID: r.NodeID, Hostname: r.Hostname, OK: r.OK, Alerts: r.Alerts})
+					}
+				}
+			}
+			watch.Tick(reading, peers)
+		}
+	}()
 	initDone := make(chan struct{})
 	go func() {
 		defer close(initDone)
@@ -355,6 +452,7 @@ loop:
 	<-initDone
 	<-jobsDone
 	<-samplerDone
+	<-alertsDone
 	nw.Stop()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -467,3 +565,27 @@ func acquireLock(path string) (*lockFile, error) {
 }
 
 func (l *lockFile) Close() { l.f.Close() } // closing releases the flock
+
+// alertReading turns the status report and the latest sample into what the
+// alert rules look at.
+func alertReading(report health.Report, now *metrics.Current) *alerts.Reading {
+	r := &alerts.Reading{PoolMissing: report.Pool.Name != nil && report.Pool.State == "not_mounted"}
+	if now == nil {
+		return r
+	}
+	for _, p := range now.Pools {
+		if p.Total == 0 || p.Available > p.Total {
+			continue
+		}
+		if used := 100 * float64(p.Total-p.Available) / float64(p.Total); !r.PoolKnown || used > r.PoolPercent {
+			r.PoolName, r.PoolPercent, r.PoolKnown = p.Name, used, true
+		}
+	}
+	if now.Temp != nil {
+		r.Temp, r.TempKnown = float64(*now.Temp), true
+	}
+	if now.MemoryTotal > 0 && now.MemoryAvail <= now.MemoryTotal {
+		r.Memory, r.MemoryKnown = 100*float64(now.MemoryTotal-now.MemoryAvail)/float64(now.MemoryTotal), true
+	}
+	return r
+}

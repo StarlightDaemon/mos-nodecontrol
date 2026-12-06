@@ -214,3 +214,21 @@ Resume checkpoint: M5 optional 10-digit pairing code.
 No background work was added. Verified locally, offline: the new tests listed in `docs/TESTING.md`, the earlier pairing tests unchanged, all gates. Not verified: on real servers (two servers with the setting on show the same ten digits; a 0.9.14 server is refused with a clear message).
 
 Resume checkpoint: M6 alerts (F-01).
+
+### 2026-12-05: notifications when nobody is watching (long run M6, F-01 brought forward)
+
+MOS notifications for a paired server going offline or coming back and for limits on a server's own readings (D-030, `docs/ALERTS.md`). Off by default.
+
+- **`agent/internal/alerts`** (new): the rules only, no network and no clock of its own. Settings (`alerts.json` in the state folder), the offline and back state machine (3 misses, 2 answers), the four limits with fixed windows, the hourly cool-down, the choice of one sender (lowest node ID among the servers that answer and send, the subject left out, takeover after 5 minutes), the test notification, and the view the page reads.
+- **`agent/internal/federation/ping.go`** (new): `GET /v1/ping` for enrolled keys, and `PingPeers`, which asks every paired server once and falls back to `/v1/node` for a server that answers 404 (asked again with `/v1/ping` hourly).
+- **`agent/internal/agent`**: one loop that runs only while something is turned on; it feeds the rules with the sampler's latest readings and the liveness results. With two processes the round runs in the network process (`GET /ping` on the internal channel) and the main process decides and notifies. `GET /alerts` on the local socket; `nodecontrol-ctl alerts`.
+- **`agent/internal/control`**: `alerts-save` and `alerts-test` on the administrator channel.
+- **Page**: `AlertsCard.vue` and `alerts.js`, the Notifications section under Manage, laid out for a phone first; alert wording on the Activity view.
+
+**Idle cost, measured** (`federation/ping_test.go` `TestPingCost`, three servers on one machine): one round is 2 connections, about 4.2 KB sent and 4.1 KB received, 3.7 ms. That is per watching server per minute. With everything off the loop holds no timer (`TestSplitNoLivenessChecksByDefault`); the M2 idle figures in `docs/PRIVSEP.md` are unchanged.
+
+Verified locally, offline: the tests listed in `docs/TESTING.md`, all gates. Not verified: MOS showing a notification (OL-025); one notice on real servers when one is powered off.
+
+Known limits, recorded in D-030: settings changes are not in the activity record; a taken-over network process can fake liveness; a split network gives a notice per side.
+
+Resume checkpoint: M7 saved history and export (F-05).

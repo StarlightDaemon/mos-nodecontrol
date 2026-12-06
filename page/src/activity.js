@@ -25,6 +25,14 @@ const DETAILS = {
   'pairing locked': 'pairing is locked', 'introductions off': 'automatic links are turned off',
   'destination added': 'another destination', '10-digit code': 'with a 10-digit code',
 };
+// What an alert entry says, when it starts and when it ends.
+const ALERTS = {
+  'pool space': ['Pool space is running low', 'Pool space is back under the limit'],
+  'cpu temperature': ['CPU temperature is over the limit', 'CPU temperature is back under the limit'],
+  memory: ['Memory use is over the limit', 'Memory use is back under the limit'],
+  'pool missing': ['The selected pool is not mounted', 'The selected pool is mounted again'],
+  'test notification': ['Test notification sent', 'Test notification sent'],
+};
 const WHO = { administrator: 'Administrator', console: 'Console', server: 'This server', peer: 'A paired server' };
 export const GROUPS = { all: 'Everything', security: 'Pairing and controls', tasks: 'Tasks' };
 
@@ -43,6 +51,15 @@ export function describe(entry, names = {}) {
     const words = String(entry.detail || '').split(' ');
     const state = words.pop() || '';
     return { title: `Task ${words.join(' ')}`.trim() + (state ? `: ${state}` : ''), note: '' };
+  }
+  if (entry.kind === 'alert-raised' || entry.kind === 'alert-cleared') {
+    const ended = entry.kind === 'alert-cleared';
+    if (entry.detail === 'server offline') {
+      const name = subjectName(entry.subject, names);
+      return { title: `${name} ${ended ? 'is answering again' : 'is not answering'}`, note: ended ? 'alert ended' : 'alert' };
+    }
+    const words = ALERTS[entry.detail];
+    if (words) return { title: words[ended ? 1 : 0], note: entry.detail === 'test notification' ? '' : ended ? 'alert ended' : 'alert' };
   }
   const title = TITLES[entry.kind] || entry.kind;
   const about = subjectName(entry.subject, names);

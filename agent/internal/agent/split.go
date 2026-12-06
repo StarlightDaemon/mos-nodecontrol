@@ -105,7 +105,7 @@ type splitNetwork struct {
 
 var errNetworkDown = errors.New("The network part of the agent is restarting. Try again in a moment.")
 
-func newSplitNetwork(cfg *config.Config, opts Options, log *slog.Logger, collector *health.Collector, overview *federation.Overview, notify func(title, message string)) *splitNetwork {
+func newSplitNetwork(cfg *config.Config, opts Options, log *slog.Logger, collector *health.Collector, overview *federation.Overview, notify func(title, message string), alerting func() bool) *splitNetwork {
 	s := &splitNetwork{cfg: cfg, log: log, launch: opts.launch, state: "not started"}
 	if s.launch == nil {
 		s.launch = spawnNetwork
@@ -120,7 +120,7 @@ func newSplitNetwork(cfg *config.Config, opts Options, log *slog.Logger, collect
 		StateDir: cfg.StateDir, MirrorDir: cfg.NetDir(), Owner: s.owner, AcceptIntroductions: cfg.AcceptIntroductions,
 		Facts: func() privsep.Facts {
 			r := collector.Report()
-			f := privsep.Facts{Hostname: r.Hostname, Status: r.Status, PluginVersion: r.PluginVersion, MOSVersion: r.MOSVersion}
+			f := privsep.Facts{Hostname: r.Hostname, Status: r.Status, PluginVersion: r.PluginVersion, MOSVersion: r.MOSVersion, Alerts: alerting()}
 			if r.NodeID != nil {
 				f.NodeID = *r.NodeID
 			}
@@ -293,6 +293,18 @@ func (s *splitNetwork) Observe(ctx context.Context) ([]federation.Observation, e
 		return nil, err
 	}
 	var out []federation.Observation
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, errors.New("invalid answer from the network process")
+	}
+	return out, nil
+}
+
+func (s *splitNetwork) Ping(ctx context.Context) ([]federation.Liveness, error) {
+	raw, err := s.call(ctx, http.MethodGet, "/ping", nil, 1<<20)
+	if err != nil {
+		return nil, err
+	}
+	var out []federation.Liveness
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, errors.New("invalid answer from the network process")
 	}

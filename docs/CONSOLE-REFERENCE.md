@@ -14,6 +14,7 @@ Since 0.9.9 the page pairs servers by itself (see the [operator guide](OPERATOR.
 | `nodecontrol-ctl discovered` | Lists servers heard on the LAN (read-only). `discovered refresh` asks them to answer now. |
 | `nodecontrol-ctl pairing` | Lists waiting pairing requests and their codes (read-only). |
 | `nodecontrol-ctl metrics local` | This server's live figures and last hour of history (read-only; `--res coarse` for 24 hours). |
+| `nodecontrol-ctl alerts` | The notification settings of this server, what is active now, and whether this server is the one that sends offline notices, as JSON (read-only). Settings are changed on the page. |
 | `nodecontrol-ctl activity cluster` | The activity record of this server and every paired one, as JSON (read-only). `activity local` asks only this server; `--since CURSOR` continues from an earlier answer's `cursor`. |
 | `nodecontrol-ctl metrics cluster --current` | Live figures for this server and every paired one (read-only). `metrics node ID` asks for one server. |
 | `nodecontrold pair list` | Servers found, requests and codes. |
