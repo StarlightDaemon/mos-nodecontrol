@@ -54,7 +54,7 @@ The lasting protection is the keys. The code only protects the moment two server
 
 From 0.9.12 every paired server can read these about every other, over the same encrypted link, to draw the cluster dashboard:
 
-- host name, MOS version, plugin version, kernel version, CPU model, number of cores;
+- host name, MOS version, plugin version, the list of MOS versions its plugin supports (checked and cut to 16 short names by the receiver), kernel version, CPU model, number of cores;
 - CPU use (total, per core, and the part taken by a virtual machine's host), load, memory and swap use, CPU temperature;
 - network throughput as rates (bytes per second), never addresses;
 - disk names (such as `sda`), sizes, kinds and models;

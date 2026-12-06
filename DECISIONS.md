@@ -294,3 +294,14 @@ Decided during the 2026-12-05 long run. Default chosen 2026-12-05 by Heath; revi
 - **The export cannot be led elsewhere.** The agent is root and the path is the administrator's choice, so the write starts from the pool's mount point (which must be a mounted filesystem), walks down without following links or leaving that filesystem, and needs the last folder to exist, belong to root and be writable only by root. Otherwise nothing is written and the log says why.
 - **The export also keeps disks awake** (a write a minute). That is the price of fresh numbers and is stated where the setting is described. *Revisit* whether the interval should be a setting.
 - **Not built:** an HTTP `/metrics` endpoint (a new port needs its own decision), cluster-wide export from one server, a switch for these settings on the page.
+
+## D-033 Versions at a glance (F-03 phase 1 brought forward)
+
+Decided during the 2026-12-05 long run. Default chosen 2026-12-05 by Heath; revisit after lab results. Built as described in `docs/CLUSTER-DASHBOARD.md` ("Versions").
+
+- **Read-only.** The Cluster view gets a **Versions** section: one row per server with its MOS version, its MOS NodeControl version and whether its MOS NodeControl lists that MOS version as supported. Nothing can be changed from it. No guided update, no remote update, no release check, no new rights.
+- **Each server judges only itself.** Every server sends the list of MOS versions its own MOS NodeControl supports (`supported_mos` in the `/v1/metrics` answer). A server is checked against its own list only. A server on 0.9.14 sends no list, and nobody guesses for it from another server's list: the page says "Not reported (older MOS NodeControl)". An absent list is kept apart from an empty one (supports nothing).
+- **Untrusted like everything a peer sends.** A received list is cut to 16 entries of at most 32 characters made of letters, digits, dot, underscore and hyphen; the rest is dropped. The page shows every version as plain text. A dishonest server can only misstate its own versions.
+- **Warnings, each only when true:** servers run different MOS NodeControl versions; a server's MOS version is not in its own list (its agent will not start after a restart until MOS NodeControl is updated on it, see OL-038); servers run different MOS versions (information only). Always, a reminder to check support before updating MOS, with what each reporting version supports. "Older" is judged on plain `X.Y.Z` only; anything else is just "different".
+- **No internet.** The page cannot know a MOS release that no installed plugin lists. That would need a release check, which is not built and needs its own decision.
+- **Phases 2 and 3 stay planned** (guided one-server-at-a-time update, then evacuation and rolling updates), after the lab shows evacuation works.

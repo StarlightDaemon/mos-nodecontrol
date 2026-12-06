@@ -74,6 +74,11 @@ export function merge(held, incoming, limit) {
   return true;
 }
 
+// The versions a server says its MOS NodeControl supports. null (not an
+// empty list) when it sent none, so "not reported" differs from "supports
+// nothing". Entries are kept only as plain strings.
+export const supportedList = value => Array.isArray(value) ? value.filter(v => typeof v === 'string') : null;
+
 // createStore holds every server's facts, latest sample and history, and the
 // cursors that make the next answer a delta.
 export function createStore() {
@@ -99,7 +104,7 @@ export function createStore() {
         Object.assign(node, {
           id, local: !!row.local, reachable: !!row.reachable, lastSeen: row.last_seen || 0, legacy: !!row.legacy,
           hostname: row.hostname || node.hostname || '', status: row.status || '', pluginVersion: row.plugin_version || '',
-          mosVersion: row.mos_version || '', historySince: row.history_since || 0,
+          mosVersion: row.mos_version || '', supportedMos: supportedList(row.supported_mos), historySince: row.history_since || 0,
           history: Array.isArray(row.history) ? row.history.filter(r => typeof r === 'string') : [], epoch: row.epoch || '',
           resources: row.resources || null, pool: row.pool || null, color: PALETTE[store.colors.get(id) % PALETTE.length],
           dashed: store.colors.get(id) >= PALETTE.length,

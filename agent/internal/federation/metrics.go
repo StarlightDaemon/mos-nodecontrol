@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"sync"
@@ -31,10 +32,14 @@ type NodeMetrics struct {
 	// History lists the resolutions this server offers beyond "fine" and
 	// "coarse" ("5m", "1h"). A server on 0.9.14 or older sends none and is
 	// never asked for them.
-	History []string         `json:"history,omitempty"`
-	Static  *metrics.Static  `json:"static,omitempty"`
-	Current *metrics.Current `json:"current,omitempty"`
-	Series  *metrics.Series  `json:"series,omitempty"`
+	History []string `json:"history,omitempty"`
+	// SupportedMOS lists the MOS versions this server's MOS NodeControl runs
+	// on. A server on 0.9.14 sends none, which the page shows as "not
+	// reported", different from an empty list.
+	SupportedMOS []string         `json:"supported_mos,omitempty"`
+	Static       *metrics.Static  `json:"static,omitempty"`
+	Current      *metrics.Current `json:"current,omitempty"`
+	Series       *metrics.Series  `json:"series,omitempty"`
 }
 
 // ClusterNode is one row of the cluster view the page asks for.
@@ -126,6 +131,7 @@ func (o *Overview) localMetrics(res string, since uint64, epoch string, static, 
 	if r.NodeID != nil {
 		n.NodeID = *r.NodeID
 	}
+	n.SupportedMOS = mos.SupportedList()
 	if o.Metrics == nil {
 		return n
 	}
@@ -222,6 +228,7 @@ func (o *Overview) fetchMetrics(ctx context.Context, p Peer, res string, since u
 		}
 	}
 	n.History = history
+	n.SupportedMOS = cleanSupported(n.SupportedMOS)
 	if n.Static != nil {
 		n.Static.Clean()
 	}
@@ -232,6 +239,23 @@ func (o *Overview) fetchMetrics(ctx context.Context, p Peer, res string, since u
 		return nil, errors.New("malformed metrics history")
 	}
 	return &n, nil
+}
+
+var supportedMOSPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._-]*$`)
+
+// cleanSupported keeps at most 16 well-formed version names from a peer. No
+// valid entry at all gives nil, so the list stays "not reported".
+func cleanSupported(in []string) []string {
+	var out []string
+	for _, v := range in {
+		if len(out) == 16 {
+			break
+		}
+		if len(v) <= 32 && supportedMOSPattern.MatchString(v) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // short keeps printable ASCII without markup or path characters.

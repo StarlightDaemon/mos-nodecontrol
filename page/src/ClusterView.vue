@@ -58,6 +58,7 @@
         </button>
       </v-card>
     </div>
+    <VersionsCard :nodes="nodes" />
     <p v-if="nodes.length === 1 && ready" class="nc-hint mt-4">
       Only this server so far. To add your other MOS servers, open
       <button type="button" class="nc-link" @click="$emit('manage')">Manage</button> and choose Pair all.
@@ -68,6 +69,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import LineChart from './LineChart.vue';
+import VersionsCard from './VersionsCard.vue';
 import { METRICS, RANGES, clock, column, dateTime, offeredRanges, shownRange, dash, duration, facts, load, name, pct, rate, state, summary, temp, usage, ago } from './metrics.js';
 
 const props = defineProps({

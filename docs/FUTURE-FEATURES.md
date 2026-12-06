@@ -111,6 +111,8 @@ MOS passes the notification on through whatever providers the administrator has 
 
 ## F-03 Version and update coordinator
 
+**Status: phase 1 (versions at a glance) brought forward and built on 2026-12-06, before 1.0** (D-033). What was built is in [CLUSTER-DASHBOARD.md](CLUSTER-DASHBOARD.md) ("Versions"). Phases 2 and 3 (guided rolling update, evacuation) are still planned; the plan below is kept as written.
+
 **What it does.**
 - **Versions at a glance.** One table shows each server's MOS version, plugin version and whether this plugin supports that MOS version. It warns when servers differ, or when a server is on a MOS version the plugin doesn't support yet.
 - **Guided rolling update.** A checklist steps through servers one at a time:

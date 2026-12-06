@@ -250,3 +250,15 @@ History that survives a restart and reaches 7 and 90 days, and an optional Prome
 Verified locally, offline: the tests listed in `docs/TESTING.md`, all gates. Not verified: a reboot on a real server; disk spin-down with the default interval; a real collector reading the export file.
 
 Resume checkpoint: M8 version table (F-03 phase 1).
+
+### 2026-12-06: versions at a glance (long run M8, F-03 phase 1 brought forward)
+
+A read-only Versions section on the Cluster view (D-033).
+
+- **`agent/internal/federation/metrics.go`**: `NodeMetrics.SupportedMOS` (`supported_mos`), set in `localMetrics` from `mos.SupportedList()`; `cleanSupported` scrubs a peer's list in `fetchMetrics` (16 entries, 32 characters, `^[0-9A-Za-z][0-9A-Za-z._-]*$`; nothing usable gives none, so it stays "not reported"). With two processes the main half builds the answer and the helper relays it as JSON, so no privsep change was needed; `nodecontrol-ctl metrics` passes it through.
+- **`page/src/versions.js`** (new): comparison of plain `X.Y.Z`, the per-server verdict (from that server's own list only), the three warnings and the "supported by" sentences. **`page/src/VersionsCard.vue`** (new): one table markup that CSS turns into stacked label: value blocks below 34rem of container width; text only. `metrics.js` keeps `supportedMos` (null when absent); `ClusterView.vue` shows the card after the server cards.
+- **Tests:** `federation/versions_test.go`, `agent/split_versions_test.go`, `page/tests/versions.mjs` (added to `make test-page`).
+
+Verified locally, offline: the tests listed in `docs/TESTING.md`. Not verified: a look on real servers with one still on 0.9.14 (OL-043). Phases 2 and 3 are not built.
+
+Resume checkpoint: M9 mobile-first pass.
