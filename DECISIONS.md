@@ -310,3 +310,15 @@ Decided during the 2026-12-05 long run. Default chosen 2026-12-05 by Heath; revi
 - **Warnings, each only when true:** servers run different MOS NodeControl versions; a server's MOS version is not in its own list (its agent will not start after a restart until MOS NodeControl is updated on it, see OL-038); servers run different MOS versions (information only). Always, a reminder to check support before updating MOS, with what each reporting version supports. "Older" is judged on plain `X.Y.Z` only; anything else is just "different".
 - **No internet.** The page cannot know a MOS release that no installed plugin lists. That would need a release check, which is not built and needs its own decision.
 - **Phases 2 and 3 stay planned** (guided one-server-at-a-time update, then evacuation and rolling updates), after the lab shows evacuation works.
+
+## D-034 Mobile-first layout with container queries
+
+Decided during the 2026-12-05 long run (M9). Default chosen 2026-12-05 by Heath; revisit after lab results. Built as described in `docs/CLUSTER-DASHBOARD.md` ("Layout").
+
+- **Phone first.** The plain rules are the narrow layout; wider layouts are added on top. A browser that ignores the wider rules still gets a page that works at every width.
+- **Container queries, not the window.** The page lives inside MOS's WebUI and the card in a Dashboard column, so the window width is a poor guess at the plugin's room. Each view sizes by its own root (`container-type: inline-size`) and each wide table by its own box. This needs Chrome or Edge 105, Safari 16.0 or Firefox 110 (2022 and early 2023). *Revisit* if MOS is used from older browsers. The two viewport breakpoints that existed (640 px, 900 px) were replaced.
+- **Never style the host.** Every rule is scoped to the plugin, including the few that reach into Vuetify's components (button height and wrapping, card title wrapping, table cells), which apply only inside the plugin's root. No CSS framework, no new dependency; light and dark still come from MOS's `--v-theme-*` variables.
+- **Wide tables become stacked rows** (one markup, `data-label` on each cell, switched by a container query, the pattern of the Versions table). Scrolling sideways inside the table's box was the alternative; stacked rows were chosen because the tables are short and their first column is not always the identifying one. Paired nodes, with seven columns, stays stacked up to 50rem.
+- **Touch.** At least 44 px for every control, 16 px field text, chart values by tap (second tap or tap elsewhere closes), nothing shown only on hover. Confirmations stay the browser's own dialog.
+- **Behaviour unchanged.** Same buttons, requests and polling, and the existing texts; the only new texts replace hover titles (the card's percentages and "offline" or "update needed", the Node view's busiest and least busy thread, what steal means). The existing page tests pass unchanged.
+- **Open:** how MOS's WebUI frames the plugin on a phone has not been seen (OL-053); the local check used stand-ins for MOS's Vuetify components.

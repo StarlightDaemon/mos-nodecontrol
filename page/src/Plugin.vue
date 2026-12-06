@@ -1,5 +1,5 @@
 <template>
-  <div class="pa-4">
+  <div class="pa-4 nc-page">
     <div class="mb-6">
       <h2 class="text-h5 font-weight-bold mb-2">{{ $t('plugin_nodecontrol.title') }}</h2>
       <p class="text-body-2 text-medium-emphasis">{{ $t('plugin_nodecontrol.description') }}</p>
@@ -61,26 +61,28 @@
           <p v-if="net.long_code">This server asks for 10-digit pairing codes (the setting "longPairingCode" is on). A server on 0.9.14 or older cannot pair with it.</p>
           <h4 class="mt-4">Servers on this network</h4>
           <p v-if="discoveryNote">{{ discoveryNote }}</p>
-          <v-table v-if="net.servers.length" density="compact">
+          <v-table v-if="net.servers.length" density="compact" class="nc-stack">
             <thead><tr><th>Server</th><th>Address</th><th>Version</th><th>State</th></tr></thead>
             <tbody><tr v-for="row in net.servers" :key="row.fingerprint">
-              <td>{{ row.hostname }}<small v-if="row.scan"> · found by scan</small></td>
-              <td>{{ row.endpoint }}</td>
-              <td>{{ row.plugin_version }}</td>
-              <td>
+              <td class="nc-wide nc-lead">{{ row.hostname }}<small v-if="row.scan"> · found by scan</small></td>
+              <td data-label="Address">{{ row.endpoint }}</td>
+              <td data-label="Version">{{ row.plugin_version }}</td>
+              <td data-label="State" class="nc-wide">
                 <template v-if="row.state==='not_paired'">Not paired <v-btn v-if="!httpsLink && !net.pairing_locked" size="small" :disabled="busy" @click="pairWith(row)">Pair</v-btn></template>
                 <template v-else>{{ serverState(row) }}</template>
               </td>
             </tr></tbody>
           </v-table>
           <p v-if="peers.length && unpaired.length && !net.pairing_locked">{{ unpaired.length }} new server{{ unpaired.length===1?'':'s' }} on this network. Choose Pair all to add {{ unpaired.length===1?'it':'them' }} to this cluster.</p>
-          <v-btn v-if="!httpsLink && unpaired.length && !net.pairing_locked" size="small" :disabled="busy" @click="pairAll">Pair all ({{ unpaired.length }})</v-btn>
-          <v-btn size="small" variant="text" :disabled="busy" @click="refreshServers">Refresh servers</v-btn>
-          <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy || net.scan.running" @click="scanNetwork">Scan network</v-btn>
+          <div class="nc-actions">
+            <v-btn v-if="!httpsLink && unpaired.length && !net.pairing_locked" size="small" class="nc-main" :disabled="busy" @click="pairAll">Pair all ({{ unpaired.length }})</v-btn>
+            <v-btn size="small" variant="text" :disabled="busy" @click="refreshServers">Refresh servers</v-btn>
+            <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy || net.scan.running" @click="scanNetwork">Scan network</v-btn>
+          </div>
           <div v-if="net.outgoing.length" class="mt-3">
             <h4>Waiting for approval</h4>
             <p>Open MOS NodeControl on each server below, check that it shows the same code as here, then choose Approve there. Each server has its own code.</p>
-            <p v-for="item in net.outgoing" :key="item.id">
+            <p v-for="item in net.outgoing" :key="item.id" class="nc-pairbox">
               <strong>{{ item.hostname }}</strong> · code <strong class="nc-code">{{ item.code }}</strong> ·<template v-if="item.code_digits===10"> 10-digit code ·</template>
               <span v-if="item.state==='unreachable'"> not answering right now, still trying · </span>
               {{ timeLeft(item.seconds_left) }}
@@ -89,14 +91,14 @@
           </div>
           <div v-if="net.requests.length" class="mt-3">
             <h4>Pairing requests</h4>
-            <div v-for="item in net.requests" :key="item.id" class="mb-2">
+            <div v-for="item in net.requests" :key="item.id" class="mb-2 nc-pairbox">
               <template v-if="item.state==='pending'">
                 <strong>{{ item.hostname }}</strong> ({{ item.endpoint }}) wants to pair · code <strong class="nc-code">{{ item.code }}</strong> ·<template v-if="item.code_digits===10"> 10-digit code ·</template> {{ timeLeft(item.seconds_left) }}
                 <p>Approve only if the page on {{ item.hostname }} shows the same code.</p>
-                <template v-if="!httpsLink">
-                  <v-btn size="small" :disabled="busy" @click="answer('pair-approve',item)">Approve</v-btn>
+                <div v-if="!httpsLink" class="nc-actions">
+                  <v-btn size="small" class="nc-main" :disabled="busy" @click="answer('pair-approve',item)">Approve</v-btn>
                   <v-btn size="small" variant="text" :disabled="busy" @click="answer('pair-decline',item)">Decline</v-btn>
-                </template>
+                </div>
               </template>
               <p v-else-if="item.state==='approved'">Approved, waiting for {{ item.hostname }} to finish. This takes a few seconds while {{ item.hostname }} is running.</p>
               <p v-else>One-sided pairing: {{ item.hostname }} never finished. Remove {{ item.hostname }} under Paired nodes, then pair again.</p>
@@ -134,7 +136,7 @@
           {{ report.error }}
         </v-alert>
 
-        <v-table density="compact">
+        <v-table density="compact" class="nc-pairs">
           <tbody>
             <tr>
               <td>{{ $t('plugin_nodecontrol.node_id') }}</td>
@@ -192,7 +194,7 @@
       <v-card-title>{{ $t('plugin_nodecontrol.paired_nodes') }}</v-card-title>
       <v-card-text>
         <v-alert v-if="peersError" type="warning">{{ peersError }}</v-alert>
-        <v-table v-if="peers.length" density="compact">
+        <v-table v-if="peers.length" density="compact" class="nc-stack nc-many">
           <thead><tr>
             <th>{{ $t('plugin_nodecontrol.node_id') }}</th>
             <th>{{ $t('plugin_nodecontrol.status') }}</th>
@@ -203,30 +205,30 @@
             <th>{{ $t('plugin_nodecontrol.last_seen') }}</th>
           </tr></thead>
           <tbody><tr v-for="row in peers" :key="row.peer.fingerprint">
-            <td>{{ nodeLabel(row.peer.node_id) }}<br><small>{{ row.peer.node_id }}</small><small v-if="row.peer.introduced_by"> · added via {{ viaLabel(row.peer.introduced_by) }}</small><v-btn v-if="!httpsLink" size="small" variant="text" @click="removeNode(row.peer)">Remove link</v-btn></td>
-            <td>{{ row.reachable ? $t('plugin_nodecontrol.status_' + row.node.status) : $t('plugin_nodecontrol.offline') }}</td>
-            <td>{{ row.node?.mos_version || dash }}</td>
-            <td>{{ row.node?.resources?.logical_cpus ?? dash }}</td>
-            <td>{{ capacity(row.node?.resources?.memory_available_bytes, row.node?.resources?.memory_total_bytes) }}</td>
-            <td>{{ capacity(row.node?.pool_space?.available_bytes, row.node?.pool_space?.total_bytes) }}</td>
-            <td>{{ row.last_seen ? new Date(row.last_seen).toLocaleString() : dash }}</td>
+            <td class="nc-wide nc-lead">{{ nodeLabel(row.peer.node_id) }}<br><small>{{ row.peer.node_id }}</small><small v-if="row.peer.introduced_by"> · added via {{ viaLabel(row.peer.introduced_by) }}</small><v-btn v-if="!httpsLink" size="small" variant="text" @click="removeNode(row.peer)">Remove link</v-btn></td>
+            <td :data-label="$t('plugin_nodecontrol.status')">{{ row.reachable ? $t('plugin_nodecontrol.status_' + row.node.status) : $t('plugin_nodecontrol.offline') }}</td>
+            <td :data-label="$t('plugin_nodecontrol.mos_version')">{{ row.node?.mos_version || dash }}</td>
+            <td :data-label="$t('plugin_nodecontrol.cpu')">{{ row.node?.resources?.logical_cpus ?? dash }}</td>
+            <td :data-label="$t('plugin_nodecontrol.memory_available')">{{ capacity(row.node?.resources?.memory_available_bytes, row.node?.resources?.memory_total_bytes) }}</td>
+            <td :data-label="$t('plugin_nodecontrol.pool_available')">{{ capacity(row.node?.pool_space?.available_bytes, row.node?.pool_space?.total_bytes) }}</td>
+            <td :data-label="$t('plugin_nodecontrol.last_seen')">{{ row.last_seen ? new Date(row.last_seen).toLocaleString() : dash }}</td>
           </tr></tbody>
         </v-table>
       </v-card-text>
     </v-card>
     <v-card id="nc-workloads" v-if="inventories.length" class="mt-4">
       <v-card-title>{{ $t('plugin_nodecontrol.workloads') }}</v-card-title>
-      <label class="pa-4">Filter workloads <input type="search" v-model="filter" placeholder="Name, node, kind or state" /></label>
+      <label class="pa-4 nc-filter">Filter workloads <input type="search" v-model="filter" placeholder="Name, node, kind or state" /></label>
       <v-card-text>
         <div v-for="source in inventories" :key="source.id" class="mb-3">
           <strong>{{ nodeLabel(source.id) }}</strong>
           <span v-if="!source.live"> · {{ $t('plugin_nodecontrol.offline') }}</span>
           <p v-if="source.data.status !== 'ok'">{{ $t('plugin_nodecontrol.inventory_' + source.data.status) }} {{ source.data.unavailable?.join(', ') }}</p>
           <p v-else-if="!source.data.items.length">{{ $t('plugin_nodecontrol.empty_workloads') }}</p>
-          <v-table v-if="source.data.items.length" density="compact">
+          <v-table v-if="source.data.items.length" density="compact" class="nc-stack">
             <thead><tr><th>{{ $t('plugin_nodecontrol.kind') }}</th><th>{{ $t('plugin_nodecontrol.name') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>Compose</th></tr></thead>
             <tbody><tr v-for="item in filtered(source)" :key="item.kind + '/' + item.name">
-              <td>{{ item.kind }}</td><td>{{ item.name }}</td><td>{{ item.state }}</td><td>{{ item.compose || dash }}</td>
+              <td :data-label="$t('plugin_nodecontrol.kind')">{{ item.kind }}</td><td :data-label="$t('plugin_nodecontrol.name')">{{ item.name }}</td><td :data-label="$t('plugin_nodecontrol.status')">{{ item.state }}</td><td data-label="Compose">{{ item.compose || dash }}</td>
             </tr></tbody>
           </v-table>
         </div>
@@ -265,7 +267,7 @@
           <template v-if="controls.unlocked">
             <template v-if="!httpsLink">
               <v-btn @click="submit({ operation: controls.maintenance ? 'maintenance-off' : 'maintenance-on' })">{{ controls.maintenance ? 'Leave maintenance' : 'Enter maintenance' }}</v-btn>
-              <div v-for="item in actionItems" :key="item.kind + item.name" class="mt-3">
+              <div v-for="item in actionItems" :key="item.kind + item.name" class="mt-3 nc-workload">
                 <strong>{{ item.kind }} · {{ item.name }}</strong>
                 <v-btn v-for="verb in ['start','stop','restart']" :key="verb" size="small" variant="text"
                        :disabled="busy || (controls.maintenance && verb !== 'stop')" @click="submit({ operation: verb, kind: item.kind, name: item.name })">{{ verb }}</v-btn>
@@ -315,9 +317,9 @@
       <v-card-text>
         <p v-if="taskError">{{ taskError }}</p>
         <p v-else-if="!tasks.length">{{ $t('plugin_nodecontrol.empty_tasks') }}</p>
-        <v-table v-else density="compact">
+        <v-table v-else density="compact" class="nc-stack">
           <thead><tr><th>{{ $t('plugin_nodecontrol.operation') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>{{ $t('plugin_nodecontrol.progress') }}</th><th>{{ $t('plugin_nodecontrol.last_updated') }}</th></tr></thead>
-          <tbody><tr v-for="job in tasks" :key="job.id"><td><v-btn variant="text" @click="inspectTask(job.id)">{{ job.operation }}</v-btn></td><td>{{ job.state }}</td><td>{{ job.progress }}%</td><td>{{ new Date(job.updated_at).toLocaleString() }}</td></tr></tbody>
+          <tbody><tr v-for="job in tasks" :key="job.id"><td :data-label="$t('plugin_nodecontrol.operation')"><v-btn variant="text" @click="inspectTask(job.id)">{{ job.operation }}</v-btn></td><td :data-label="$t('plugin_nodecontrol.status')">{{ job.state }}</td><td :data-label="$t('plugin_nodecontrol.progress')">{{ job.progress }}%</td><td :data-label="$t('plugin_nodecontrol.last_updated')">{{ new Date(job.updated_at).toLocaleString() }}</td></tr></tbody>
         </v-table>
         <p v-if="detailError" role="status">{{ detailError }}</p>
         <div v-if="detail">
@@ -858,14 +860,48 @@ const warnings = computed(() => report.value.warnings || []);
 </script>
 
 <style scoped>
-input, select { border: 1px solid currentColor; border-radius: 4px; padding: .35rem .55rem; margin: .25rem; max-width: 100%; }
-label { display: inline-block; }
+/* Phone first: the plain rules are the narrow layout, and @container rules
+   widen it by the width the plugin itself gets inside MOS's page (not the
+   browser window), so a MOS sidebar or a Dashboard column is accounted for.
+   Every rule here is scoped to the plugin; the host page is never styled. */
+.nc-page { container-type: inline-size; }
+input, select { min-height: 44px; max-width: 100%; margin: .25rem 0; padding: 0 .6rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px;
+  font-size: 1rem; background: transparent; color: inherit; }
+label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 .5rem; max-width: 100%; margin-inline-end: .5rem; }
+.nc-filter { display: flex; padding-bottom: 0 !important; }
+.nc-filter input { flex: 1 1 12rem; }
 h4 { font-size: 1rem; margin-bottom: .35rem; }
-summary { cursor: pointer; }
-/* The pairing code is compared by eye, often on a phone: large, evenly spaced digits that never break across lines. */
-.nc-code { font-size: 1.35em; font-variant-numeric: tabular-nums; letter-spacing: .04em; white-space: nowrap; }
-.nc-tabs { display: inline-flex; margin-bottom: 1.25rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 8px; overflow: hidden; }
-.nc-tabs button { padding: .45rem 1.3rem; font-weight: 500; }
+ul { padding-inline-start: 1.25rem; }
+/* A summary is a tap target too: 24 px of text plus padding makes 44 px. */
+summary { cursor: pointer; padding-block: .625rem; line-height: 1.5rem; }
+/* Vuetify's buttons are 28 or 36 px high and never wrap; on a phone they
+   need 44 px and room to wrap a long label. */
+.nc-manage :deep(.v-btn) { min-height: 44px; height: auto; margin: .25rem .5rem .25rem 0; }
+.nc-manage :deep(.v-btn__content) { white-space: normal; text-align: center; }
+.nc-page :deep(.v-card-title) { white-space: normal; overflow-wrap: anywhere; }
+.nc-actions { display: flex; flex-wrap: wrap; align-items: center; margin: .25rem 0; }
+.nc-actions :deep(.v-btn) { flex: 1 1 7rem; }
+.nc-actions :deep(.nc-main) { flex-basis: 100%; font-weight: 700; background: rgba(var(--v-theme-primary), .18); }
+/* The pairing code is compared by eye, often on a phone held at arm's length:
+   large, evenly spaced digits in the groups the agent sends, never split. */
+.nc-code { display: inline-block; font-size: 1.75rem; line-height: 1.25; font-variant-numeric: tabular-nums; letter-spacing: .06em; white-space: nowrap; vertical-align: -.15em; }
+.nc-pairbox { margin: .5rem 0; padding: .6rem .75rem; border: 1px solid rgba(var(--v-theme-on-surface), .2); border-radius: 8px; }
+.nc-workload { display: flex; flex-wrap: wrap; align-items: center; }
+.nc-workload strong { flex: 1 0 100%; }
+.nc-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 1.25rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 8px; overflow: hidden; }
+.nc-tabs button { min-height: 44px; padding: .25rem .2rem; font-size: .875rem; font-weight: 500; }
 .nc-tabs button[aria-selected=true] { background: rgba(var(--v-theme-primary), .2); font-weight: 700; }
 .nc-tabs button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+/* Four tabs need about 17.5rem; a narrower box gets two rows of two. */
+@container (max-width: 17.5rem) { .nc-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 30rem) {
+  .nc-tabs { display: inline-flex; }
+  .nc-tabs button { padding: .45rem 1.3rem; font-size: 1rem; }
+  .nc-actions :deep(.v-btn), .nc-actions :deep(.nc-main) { flex: 0 1 auto; }
+  .nc-workload strong { flex: 0 1 auto; margin-inline-end: .5rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nc-page, .nc-page :deep(*) { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
 </style>
+<style scoped src="./stack.css"></style>

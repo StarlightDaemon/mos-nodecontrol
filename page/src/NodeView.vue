@@ -4,7 +4,7 @@
       <button v-for="n in nodes" :key="n.id" type="button" :aria-pressed="n.id === node?.id" @click="$emit('select', n.id)">
         <span class="dot" :style="{ background: n.color }"></span>{{ name(n) }}<small v-if="n.local"> · this server</small><small v-if="!n.reachable"> · offline</small>
       </button>
-      <span class="nc-switch" role="group" aria-label="Time range">
+      <span class="nc-switch nc-range" role="group" aria-label="Time range">
         <button v-for="key in offered" :key="key" type="button" :aria-pressed="shown === key" @click="$emit('range', key)">{{ RANGES[key].label }}</button>
       </span>
     </div>
@@ -42,11 +42,13 @@
               <template v-if="f.steal != null"><dt title="Time this virtual machine waited for its host. It is part of Busy.">Taken by the host (steal)</dt><dd>{{ pct(f.steal) }}</dd></template>
               <dt>Temperature</dt><dd>{{ temp(f.temp) }}</dd>
             </dl>
+            <p v-if="f.steal != null" class="nc-hint nc-first">Steal is time this virtual machine waited for its host. It is part of Busy.</p>
             <div v-if="node.current?.per_core?.length" class="nc-cores" aria-label="Busy per thread">
               <span v-for="(busy, i) in node.current.per_core" :key="i" class="nc-core" :title="'Thread ' + i + ': ' + pct(busy)">
                 <i :style="{ height: Math.min(100, busy) + '%' }"></i>
               </span>
             </div>
+            <p v-if="node.current?.per_core?.length" class="nc-hint">One bar per thread. Busiest {{ pct(Math.max(...node.current.per_core)) }}, least busy {{ pct(Math.min(...node.current.per_core)) }}.</p>
           </v-card-text>
         </v-card>
 
@@ -92,10 +94,10 @@
           <v-card-title>Disks</v-card-title>
           <v-card-text>
             <p v-if="!node.static?.disks?.length" class="nc-hint">{{ node.legacy ? 'Not reported by this version.' : 'No disks reported.' }}</p>
-            <v-table v-else density="compact">
+            <v-table v-else density="compact" class="nc-stack">
               <thead><tr><th>Disk</th><th>Type</th><th>Size</th><th>Model</th></tr></thead>
               <tbody><tr v-for="disk in node.static.disks" :key="disk.name">
-                <td>{{ disk.name }}</td><td>{{ kinds[disk.kind] || dash }}</td><td>{{ size(disk.size_bytes) }}</td><td>{{ disk.model || dash }}</td>
+                <td data-label="Disk">{{ disk.name }}</td><td data-label="Type">{{ kinds[disk.kind] || dash }}</td><td data-label="Size">{{ size(disk.size_bytes) }}</td><td data-label="Model">{{ disk.model || dash }}</td>
               </tr></tbody>
             </v-table>
           </v-card-text>
@@ -118,9 +120,9 @@
             <p v-if="!inventory" class="nc-hint">No workload list for this server yet.</p>
             <p v-else-if="inventory.status !== 'ok' && !inventory.items?.length" class="nc-hint">The workload list is not available. Open Manage and choose Connect MOS session on that server.</p>
             <p v-else-if="!inventory.items.length" class="nc-hint">No workloads reported.</p>
-            <v-table v-else density="compact">
+            <v-table v-else density="compact" class="nc-stack">
               <thead><tr><th>Type</th><th>Name</th><th>State</th></tr></thead>
-              <tbody><tr v-for="item in inventory.items" :key="item.kind + '/' + item.name"><td>{{ item.kind }}</td><td>{{ item.name }}</td><td>{{ item.state }}</td></tr></tbody>
+              <tbody><tr v-for="item in inventory.items" :key="item.kind + '/' + item.name"><td data-label="Type">{{ item.kind }}</td><td data-label="Name">{{ item.name }}</td><td data-label="State">{{ item.state }}</td></tr></tbody>
             </v-table>
             <p class="nc-hint">To start, stop or move a workload, open <button type="button" class="nc-link" @click="$emit('manage')">Manage</button>.</p>
           </v-card-text>
@@ -174,20 +176,25 @@ const sinceText = computed(() => {
 </script>
 
 <style scoped>
+/* Phone first: one column of cards, "name above value" facts in a narrow
+   card, and the @container rules widen it by the width this view gets
+   inside MOS (see docs/CLUSTER-DASHBOARD.md, "Layout"). */
+.nc-nodeview { container-type: inline-size; }
 .nc-picker { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: 1rem; }
-.nc-picker > button { padding: .3rem .8rem; border-radius: 999px; border: 1px solid rgba(var(--v-theme-on-surface), .3); }
+.nc-picker > button { min-height: 44px; padding: .3rem .9rem; border-radius: 999px; border: 1px solid rgba(var(--v-theme-on-surface), .3); }
 .nc-picker > button[aria-pressed=true] { background: rgba(var(--v-theme-primary), .2); font-weight: 600; }
 .nc-picker small { opacity: .7; }
-.nc-switch { display: inline-flex; flex-wrap: wrap; margin-inline-start: auto; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; overflow: hidden; font-size: .85rem; }
-.nc-switch button { padding: .25rem .7rem; min-height: 44px; min-width: 44px; }
+.nc-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1 1 100%; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; overflow: hidden; font-size: .85rem; }
+.nc-switch button { padding: .25rem .5rem; min-height: 44px; min-width: 44px; line-height: 1.2; }
 .nc-switch button[aria-pressed=true] { background: rgba(var(--v-theme-primary), .2); font-weight: 600; }
 button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .dot { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; margin-inline-end: .4rem; }
-.nc-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.nc-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.nc-cards > * { container-type: inline-size; }
 .nc-cards .wide { grid-column: 1 / -1; }
 .nc-cards.stale { opacity: .6; }
-dl { display: grid; grid-template-columns: minmax(8rem, auto) 1fr; gap: .25rem 1rem; margin: 0 0 .8rem; }
-dt { opacity: .7; }
+dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 1rem; margin: 0 0 .8rem; }
+dt { opacity: .7; font-size: .8rem; margin-top: .35rem; }
 dd { margin: 0; overflow-wrap: anywhere; }
 .nc-cores { display: flex; flex-wrap: wrap; gap: 3px; align-items: flex-end; }
 .nc-core { position: relative; width: 10px; height: 44px; border-radius: 2px; background: rgba(var(--v-theme-on-surface), .14); overflow: hidden; }
@@ -198,6 +205,17 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .nc-bar i.high { background: rgb(var(--v-theme-error)); }
 .nc-note { margin: 0 0 .8rem; color: rgb(var(--v-theme-warning)); }
 .nc-hint { font-size: .82rem; opacity: .75; margin: .5rem 0 0; }
-.nc-link { text-decoration: underline; }
-@media (max-width: 900px) { .nc-cards { grid-template-columns: 1fr; } .nc-switch { margin-inline-start: 0; } }
+.nc-first { margin: 0 0 .6rem; }
+.nc-link { text-decoration: underline; min-height: 44px; }
+@container (min-width: 20rem) {
+  dl { grid-template-columns: minmax(7rem, auto) minmax(0, 1fr); gap: .25rem 1rem; }
+  dt { font-size: inherit; margin-top: 0; }
+}
+@container (min-width: 30rem) {
+  .nc-switch { display: inline-flex; flex: 0 0 auto; margin-inline-start: auto; }
+  .nc-switch button { padding: .25rem .7rem; }
+}
+@container (min-width: 44rem) { .nc-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { .nc-nodeview :deep(*) { transition: none !important; animation: none !important; } }
 </style>
+<style scoped src="./stack.css"></style>

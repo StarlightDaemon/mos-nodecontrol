@@ -13,13 +13,13 @@
     </div>
 
     <v-card class="mb-4">
-      <v-card-title class="d-flex align-center flex-wrap">
+      <v-card-title class="d-flex align-center flex-wrap nc-chart-title">
         <span>{{ METRICS[metric].label }} history · all servers</span>
         <v-spacer />
-        <span class="nc-switch" role="group" aria-label="Metric">
+        <span class="nc-switch nc-metric" role="group" aria-label="Metric">
           <button v-for="(m, key) in METRICS" :key="key" type="button" :aria-pressed="metric === key" @click="metric = key">{{ m.label }}</button>
         </span>
-        <span class="nc-switch" role="group" aria-label="Time range">
+        <span class="nc-switch nc-range" role="group" aria-label="Time range">
           <button v-for="key in offered" :key="key" type="button" :aria-pressed="shown === key" @click="$emit('range', key)">{{ RANGES[key].label }}</button>
         </span>
       </v-card-title>
@@ -113,15 +113,20 @@ const missingText = computed(() => {
 </script>
 
 <style scoped>
-.nc-summary { display: flex; flex-wrap: wrap; gap: .75rem; margin-bottom: 1rem; }
-.nc-stat { flex: 1 1 9rem; padding: .6rem .8rem; border-radius: 6px; border: 1px solid rgba(var(--v-theme-on-surface), .16); }
+/* Phone first; the @container rules at the end widen it by the width this
+   view gets inside MOS (see docs/CLUSTER-DASHBOARD.md, "Layout"). */
+.nc-cluster { container-type: inline-size; }
+.nc-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(8.5rem, 100%), 1fr)); gap: .6rem; margin-bottom: 1rem; }
+.nc-stat { padding: .55rem .75rem; border-radius: 6px; border: 1px solid rgba(var(--v-theme-on-surface), .16); }
 .nc-stat small, .nc-facts small { display: block; opacity: .7; font-size: .75rem; }
 .nc-stat strong { font-size: 1.05rem; }
-.nc-switch { display: inline-flex; flex-wrap: wrap; margin: .2rem 0 .2rem .6rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; overflow: hidden; font-size: .85rem; }
-.nc-switch button { padding: .25rem .7rem; min-height: 44px; min-width: 44px; }
+.nc-chart-title { gap: .4rem; }
+.nc-switch { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); flex: 1 1 100%; margin: .2rem 0; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; overflow: hidden; font-size: .85rem; }
+.nc-range { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.nc-switch button { padding: .25rem .5rem; min-height: 44px; min-width: 44px; line-height: 1.2; }
 .nc-switch button[aria-pressed=true] { background: rgba(var(--v-theme-primary), .2); font-weight: 600; }
 .nc-switch button:focus-visible, .nc-open:focus-visible, .nc-link:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
-.nc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 1rem; }
+.nc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr)); gap: 1rem; }
 .nc-open { display: block; width: 100%; padding: .9rem 1rem; text-align: start; }
 .nc-head { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin-bottom: .6rem; }
 .nc-head small { opacity: .7; }
@@ -141,5 +146,9 @@ const missingText = computed(() => {
 .nc-hint { font-size: .82rem; opacity: .75; margin: .5rem 0 0; }
 .nc-link { text-decoration: underline; }
 .stale .nc-row, .stale .nc-facts { opacity: .5; }
-@media (max-width: 640px) { .nc-grid { grid-template-columns: 1fr; } .nc-switch { margin-inline-start: 0; } }
+@container (min-width: 30rem) {
+  .nc-switch, .nc-range { display: inline-flex; flex: 0 0 auto; }
+  .nc-switch button { padding: .25rem .7rem; }
+}
+@container (min-width: 48rem) { .nc-switch { margin-inline-start: .6rem; } }
 </style>

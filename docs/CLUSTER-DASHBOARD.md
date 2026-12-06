@@ -132,10 +132,33 @@ The answer has `observed_at`, `ready` (false before setup), `res`, `cursor` and 
 ## The page
 
 - **Polling.** One request every 5 seconds while the page is visible (the card: every 15). Hidden tab: no requests. After three failures in a row: every 30 seconds until one succeeds. Never more than one request in flight. The 24-hour ring is asked at most once a minute.
-- **Charts** are plain SVG drawn by `page/src/LineChart.vue`; no chart library is bundled. Gaps (a server that was off) stay gaps. Hovering shows the time and each server's value by name.
+- **Charts** are plain SVG drawn by `page/src/LineChart.vue`; no chart library is bundled. Gaps (a server that was off) stay gaps. With a mouse, hovering shows the time and each server's value by name; on a phone a tap shows them and keeps them until a second tap on the chart or a tap anywhere else. Charts stretch with the width of their box.
 - **Colours.** Eight fixed colours chosen to stay apart for the common forms of colour blindness; a ninth server reuses the first colour with a dashed line. A server keeps its colour while the page is open. Colour is never the only cue: names are in the legend, the tooltip and on every card.
 - **Theme.** All surfaces, text and state colours come from the Vuetify theme variables of the host, so the page follows MOS's light and dark themes.
 - **Units.** Percent, GiB/TiB for memory and pools, MB/s for network (decimal), °C.
+
+## Layout
+
+Since 2026-12-06 (D-034) the page and the Dashboard card are laid out for a phone first and widen when there is room.
+
+- **Sized by the plugin's own space, not the window.** MOS puts the page inside its own WebUI (with its menu and margins) and the card in a Dashboard column, so the browser window says little about the room the plugin gets. Every view therefore uses CSS container queries on its own root (`container-type: inline-size`), and each wide table is its own container, so a table in a half-width card decides by its own width. There are no viewport media queries left except `prefers-reduced-motion`. Every rule is scoped to the plugin; nothing styles MOS's page.
+- **Breakpoints** (widths of the plugin's own box, 1rem = 16 px):
+
+  | Width | What changes |
+  |---|---|
+  | below 17.5rem | The four view tabs become two rows of two. |
+  | below 20rem (a card) | Node view facts show the name above the value. |
+  | below 22rem (a chart) | The time axis keeps its first, middle and last label. |
+  | below 36rem (a chart) | The tooltip sits at the chart's left edge instead of beside the cursor. |
+  | 26rem | The Dashboard card shows each server on one line (below: name, then the two meters). |
+  | 30rem | Tabs, metric and range switches become one row; pairing buttons stop stretching. |
+  | 34rem | A table becomes a real table (below: each row is a small block of "label above value" pairs, two to a line). Paired nodes, with seven columns, waits until 50rem. |
+  | 44rem | The Node view shows its cards in two columns. |
+
+- **Phones.** Every button, switch, select and field is at least 44 px high; field text is 16 px, so phones do not zoom in when a field is touched. Vuetify's 28 and 36 px buttons are raised to 44 px inside the plugin and may wrap a long label. Pairing codes are shown large, in the groups the agent sends (`482 913`, `305 118 7264`), each pairing request in its own box with Approve as a full-width button. Confirmations use the browser's own dialog, which phones show as a touch dialog. No figure is shown only on hover: the card writes out CPU and memory percentages and "offline" or "update needed", and the Node view writes out the busiest and least busy thread.
+- **Motion.** The plugin has no animations of its own. With "reduce motion" set on the device, transitions and animations inside the plugin (for example Vuetify's button ripple) are switched off.
+- **Browser versions.** Container queries need Chrome or Edge 105, Safari 16.0 (iOS 16.0) or Firefox 110, or later (all released in 2022 and early 2023). On an older browser the `@container` rules are ignored and the plain rules apply, which are the phone layout: the page still works at any width, just narrower than it could be on a large screen (one column, tables as stacked rows). `min()` in the grid sizes needs Chrome 79, Safari 11.1 or Firefox 75.
+- **Checked locally** by rendering every view from made-up data in headless Firefox at 360, 390, 768 and 1280 px, light and dark, with stand-ins for MOS's Vuetify components (see `docs/TESTING.md`). How MOS's own WebUI frames the plugin on a phone has not been seen yet (OL-053).
 
 ## Limits and what is open
 

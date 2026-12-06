@@ -56,7 +56,7 @@ const byline = row => { const note = describe(row, props.names).note; return act
 .nc-filters label { display: flex; flex-direction: column; font-size: .8rem; gap: .15rem; flex: 1 1 12rem; }
 .nc-filters select { min-height: 44px; padding: 0 .6rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; font-size: 1rem; background: transparent; color: inherit; }
 .nc-switch { display: inline-flex; flex-wrap: wrap; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; overflow: hidden; }
-.nc-switch button { min-height: 44px; padding: 0 .9rem; font-size: .9rem; }
+.nc-switch button { flex: 1 1 auto; min-height: 44px; padding: 0 .9rem; font-size: .9rem; }
 .nc-switch button[aria-pressed=true] { background: rgba(var(--v-theme-primary), .2); font-weight: 600; }
 .nc-switch button:focus-visible, .nc-more:focus-visible, .nc-filters select:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .nc-timeline { list-style: none; margin: 0; padding: 0; }

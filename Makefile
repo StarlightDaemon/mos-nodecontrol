@@ -93,6 +93,7 @@ test-page:
 	cd page && node tests/alerts.mjs
 	cd page && node tests/longrange.mjs
 	cd page && node tests/versions.mjs
+	cd page && node tests/mobile.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp

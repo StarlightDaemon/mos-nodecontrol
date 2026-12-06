@@ -263,6 +263,20 @@ Verified locally, offline: the tests listed in `docs/TESTING.md`. Not verified: 
 
 Resume checkpoint: M9 mobile-first pass.
 
+### 2026-12-06: mobile-first pass (long run M9)
+
+The plugin page and the Dashboard card laid out for a phone first (D-034).
+
+- **Container queries on the plugin's own roots** replace the two viewport breakpoints (`ClusterView.vue` 640 px, `NodeView.vue` 900 px); each wide table is its own container. Breakpoints and browser versions: `docs/CLUSTER-DASHBOARD.md`, "Layout". Every rule is scoped; the few that reach Vuetify's components (button height and wrapping, card title wrapping, table cells) sit under the plugin's root.
+- **`page/src/stack.css`** (new, used scoped by `Plugin.vue` and `NodeView.vue`): `nc-stack` tables become "label above value" blocks below 34rem of their own width (Paired nodes, `nc-many`, below 50rem); `nc-pairs` puts a name above its value. Cells carry `data-label`, as in `VersionsCard.vue`.
+- **`Plugin.vue`**: tabs as a four-column grid (two rows of two below 17.5rem), 44 px buttons that wrap, 16 px fields, 44 px summaries, pairing requests in their own boxes with Approve and Pair all full width, larger pairing codes; every Manage table stacked. **`ClusterView.vue`**, **`NodeView.vue`**: stat tiles two to a row, switches as grids, server picker 44 px, Node cards in one column below 44rem, facts name-above-value in a narrow card, the per-thread figures and what steal means written out. **`LineChart.vue`**: the tooltip opens on a tap (or click) and closes on a second tap or a pointer press anywhere else; mouse hover unchanged; the touch handlers that opened a tooltip nothing closed are gone; in a narrow chart the tooltip sits at the left edge and the time axis keeps three labels. **`Widget.vue`**: two lines per server on a narrow card, percentages and "offline" / "update needed" written out, a 44 px link. **`ActivityView.vue`**: filter buttons fill their row. Reduced motion switches off transitions inside the plugin.
+- **Tests:** `page/tests/mobile.mjs` (added to `make test-page`); existing page tests unchanged and passing.
+- **Local rendering** (private workspace, not in the repository): the real components built into one classic script with the page's own Vite, stand-ins for the Vuetify components, a fake query API, rendered in headless Firefox from `file://` (no port) at 360, 390, 768 and 1280 px, light and dark. It flags anything sticking out sideways and any control under 44 px; the final pictures show none.
+
+Verified locally, offline: `make test-page`, `make build-page`, the rendering above. Not verified: a real phone inside MOS's WebUI (OL-053).
+
+Resume checkpoint: M11 wrap-up.
+
 ### 2026-12-06: fixes from the code review of the long run
 
 A read-only review of M2 to M6 listed seven findings. Each was checked against the code with a new test first (in a new file); existing tests are unchanged.

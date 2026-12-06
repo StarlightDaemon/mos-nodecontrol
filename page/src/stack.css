@@ -1,0 +1,53 @@
+/* Tables on a phone (used scoped by Plugin.vue and NodeView.vue).
+
+   class="nc-stack" on a v-table with a header row: in a narrow box each row
+   becomes a small block of "label above value" pairs, two to a line, with the
+   label taken from the cell's data-label; a cell with class nc-wide takes the
+   whole line. From 34rem of the table's own width it is a normal table.
+   class="nc-pairs" on a two-column "name, value" v-table: narrow, the name
+   sits above its value.
+
+   The table's own box is the container, so a table in a half-width card
+   decides by its own width. Add nc-many to a table with many columns: it
+   becomes a table only from 50rem. Browsers without container queries keep the
+   narrow form, which works at every width. Vuetify's own cell rules are more
+   specific than a scoped rule, hence the few !important marks. */
+.v-table.nc-stack, .v-table.nc-pairs { container: nc-table / inline-size; }
+.v-table.nc-stack :deep(table), .v-table.nc-pairs :deep(table) { display: block; }
+.v-table.nc-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.v-table.nc-stack tbody, .v-table.nc-pairs tbody { display: block; }
+.v-table.nc-stack tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem 1rem; padding: .6rem 0; border-top: thin solid rgba(var(--v-theme-on-surface), .12); }
+.v-table.nc-stack tr:first-child, .v-table.nc-pairs tr:first-child { border-top: 0; }
+.v-table.nc-stack td, .v-table.nc-pairs td { display: block; height: auto !important; padding: 0 !important; border: 0 !important; overflow-wrap: anywhere; }
+.v-table.nc-stack td[data-label]::before { content: attr(data-label); display: block; font-size: .75rem; opacity: .7; }
+.v-table.nc-stack td.nc-wide { grid-column: 1 / -1; }
+.v-table.nc-stack td.nc-lead { font-weight: 600; }
+.v-table.nc-stack td.nc-lead small { font-weight: 400; }
+.v-table.nc-pairs tr { display: block; padding: .45rem 0; border-top: thin solid rgba(var(--v-theme-on-surface), .12); }
+.v-table.nc-pairs td:first-child { font-size: .75rem; opacity: .7; }
+.v-table.nc-stack code, .v-table.nc-pairs code { overflow-wrap: anywhere; word-break: break-all; }
+
+@container nc-table (min-width: 34rem) {
+  .v-table.nc-stack:not(.nc-many) :deep(table), .v-table.nc-pairs :deep(table) { display: table; }
+  .v-table.nc-stack:not(.nc-many) thead { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+  .v-table.nc-stack:not(.nc-many) tbody, .v-table.nc-pairs tbody { display: table-row-group; }
+  .v-table.nc-stack:not(.nc-many) tr, .v-table.nc-pairs tr { display: table-row; padding: 0; border: 0; }
+  .v-table.nc-stack:not(.nc-many) td, .v-table.nc-pairs td { display: table-cell; height: var(--v-table-row-height) !important; padding: .35rem 16px !important;
+    border-bottom: thin solid rgba(var(--v-theme-on-surface), .12) !important; vertical-align: middle; overflow-wrap: normal; }
+  .v-table.nc-stack:not(.nc-many) tr:last-child td, .v-table.nc-pairs tr:last-child td { border-bottom: 0 !important; }
+  .v-table.nc-stack:not(.nc-many) td[data-label]::before { content: none; }
+  .v-table.nc-stack:not(.nc-many) td.nc-lead { font-weight: inherit; }
+  .v-table.nc-pairs td:first-child { font-size: inherit; opacity: .8; white-space: nowrap; }
+}
+/* A table with many columns (Paired nodes) needs more room before it is a table. */
+@container nc-table (min-width: 50rem) {
+  .v-table.nc-stack.nc-many :deep(table) { display: table; }
+  .v-table.nc-stack.nc-many thead { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+  .v-table.nc-stack.nc-many tbody { display: table-row-group; }
+  .v-table.nc-stack.nc-many tr { display: table-row; padding: 0; border: 0; }
+  .v-table.nc-stack.nc-many td { display: table-cell; height: var(--v-table-row-height) !important; padding: .35rem 16px !important;
+    border-bottom: thin solid rgba(var(--v-theme-on-surface), .12) !important; vertical-align: middle; overflow-wrap: normal; }
+  .v-table.nc-stack.nc-many tr:last-child td { border-bottom: 0 !important; }
+  .v-table.nc-stack.nc-many td[data-label]::before { content: none; }
+  .v-table.nc-stack.nc-many td.nc-lead { font-weight: inherit; }
+}

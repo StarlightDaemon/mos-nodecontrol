@@ -25,6 +25,7 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 | OL-010 | `page/vite.config.js` follows the overall shape of the reference plugin's build, which is GPL-3.0. Nothing was copied, but the maintainer should confirm that is acceptable or ask for a rewrite from the build tool's own documentation. | Left as is, flagged. |
 | OL-011 | Order of the plugin boot step relative to the LXC and storage init scripts; where `mos_start_after_services` is called from; what `mos_osupdate` is called with and when. | The agent depends on neither network nor pools; `mos_osupdate` only reports. |
 | OL-012 | The mos-api commit read is repository head on 2026-11-30, not necessarily the code in a 0.6.3-stable image. | Sources cited by commit; re-check against a node's installed code when one is available. |
+| OL-053 | The mobile-first layout (D-034) has been seen only in a local rendering with made-up data and stand-ins for MOS's Vuetify components and frame. Nobody has yet seen the plugin page or the Dashboard card on a real phone inside MOS's WebUI: how much width MOS leaves the plugin, what its menu does, whether anything scrolls sideways, and how taps on the chart, the confirmation dialogs, selects and the on-screen keyboard behave. | Laid out by the plugin's own width (container queries), phone layout as the default. Close with one screenshot of the plugin page (Manage, with a pairing code showing if possible) and one of the Dashboard card, taken on a phone; fix what they show in a later release. |
 
 ## Discovery acceptance
 

@@ -1,8 +1,8 @@
 <template>
   <!-- A small dependency-free line chart. `spark` draws the line alone. -->
   <div class="nc-chart" :class="{ spark }">
-    <div class="nc-plot" :style="{ height: height + 'px' }" role="img" :aria-label="label"
-         @mousemove="hover" @mouseleave="at = null" @touchstart.passive="hover" @touchmove.passive="hover">
+    <div ref="plot" class="nc-plot" :style="{ height: height + 'px' }" role="img" :aria-label="label"
+         @mousemove="hover" @mouseleave="leave" @click="tap">
       <svg :viewBox="`0 0 ${W} ${H}`" preserveAspectRatio="none" aria-hidden="true">
         <template v-if="!spark">
           <line v-for="g in grid" :key="g.y" class="grid" x1="0" :x2="W" :y1="g.y" :y2="g.y" />
@@ -31,7 +31,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 
 const props = defineProps({
   // [{ name, color, dashed, points: [{ t: unix seconds, v }] }]
@@ -53,7 +53,9 @@ const props = defineProps({
 
 const W = 600;
 const H = 200;
-const at = ref(null); // hovered position, 0..1
+const at = ref(null); // hovered or tapped position, 0..1
+const pinned = ref(false); // shown by a tap, not by the mouse passing over
+const plot = ref(null);
 
 const end = computed(() => props.end || Math.max(0, ...props.series.flatMap(s => s.points.length ? [s.points.at(-1).t] : [])));
 const start = computed(() => end.value - props.seconds);
@@ -93,12 +95,36 @@ const ticks = computed(() => {
   return [0, 0.25, 0.5, 0.75, 1].map(part => time(start.value + part * props.seconds));
 });
 
-const hover = event => {
+const position = event => {
   const box = event.currentTarget?.getBoundingClientRect?.();
-  const point = event.touches?.[0] || event;
-  if (!box?.width) return;
-  at.value = Math.min(1, Math.max(0, (point.clientX - box.left) / box.width));
+  if (!box?.width) return null;
+  return Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
 };
+// A mouse shows the values while it is over the chart. A phone has no
+// hover: a tap shows them and keeps them, a second tap on the chart or a tap
+// anywhere else closes them.
+const hover = event => {
+  if (pinned.value) return;
+  const where = position(event);
+  if (where !== null) at.value = where;
+};
+const leave = () => { if (!pinned.value) at.value = null; };
+const outside = event => { if (!plot.value?.contains?.(event.target)) close(); };
+const close = () => {
+  pinned.value = false;
+  at.value = null;
+  globalThis.document?.removeEventListener?.('pointerdown', outside, true);
+};
+const tap = event => {
+  if (props.spark) return;
+  if (pinned.value) { close(); return; }
+  const where = position(event);
+  if (where === null) return;
+  at.value = where;
+  pinned.value = true;
+  globalThis.document?.addEventListener?.('pointerdown', outside, true);
+};
+onBeforeUnmount(close);
 // The values nearest the hovered time, one row per server, named.
 const cursor = computed(() => {
   if (at.value === null || props.spark) return null;
@@ -116,21 +142,28 @@ const cursor = computed(() => {
   if (!rows.length) return null;
   return { x: x(shown), time: long.value ? new Date(shown * 1000).toLocaleString() : new Date(shown * 1000).toLocaleTimeString(), rows };
 });
-defineExpose({ hover, cursor });
+defineExpose({ hover, tap, close, cursor, pinned });
 </script>
 
 <style scoped>
-.nc-plot { position: relative; margin-inline-start: 3.4rem; }
+/* The chart's own width decides how much fits; the SVG stretches with it. */
+.nc-chart:not(.spark) { container-type: inline-size; }
+.nc-plot { position: relative; margin-inline-start: 3.4rem; cursor: crosshair; touch-action: manipulation; }
 .spark .nc-plot { margin: 0; }
 svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .grid { stroke: rgba(var(--v-theme-on-surface), .16); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .cursor { stroke: rgba(var(--v-theme-on-surface), .55); stroke-width: 1; }
 .y-label { position: absolute; right: 100%; transform: translateY(-50%); padding-inline-end: .4rem; font-size: .72rem; white-space: nowrap; opacity: .75; }
 .x-axis { display: flex; justify-content: space-between; gap: .25rem; text-align: center; margin-inline-start: 3.4rem; font-size: .72rem; opacity: .75; }
-.legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; list-style: none; padding: 0; margin: .5rem 0 0; font-size: .85rem; }
+.legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; list-style: none; padding: 0; margin: .5rem 0 .4rem; font-size: .85rem; }
 .dot { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; margin-inline-end: .35rem; }
-.tip { position: absolute; top: 0; z-index: 2; margin-inline-start: .5rem; padding: .35rem .55rem; border-radius: 4px; font-size: .8rem; white-space: nowrap; pointer-events: none;
+.tip { position: absolute; top: 0; z-index: 2; margin-inline-start: .5rem; padding: .35rem .55rem; border-radius: 4px; font-size: .8rem; width: max-content; max-width: 16rem; overflow-wrap: anywhere; pointer-events: none;
   background: rgb(var(--v-theme-surface)); color: rgb(var(--v-theme-on-surface)); border: 1px solid rgba(var(--v-theme-on-surface), .25); }
 .tip.left { transform: translateX(-100%); margin-inline-start: -.5rem; }
+/* Five times do not fit under a phone-width chart: keep the first, middle and last. */
+@container (max-width: 22rem) { .x-axis span:nth-child(even) { visibility: hidden; } }
+/* In a narrow chart a box beside the cursor would run off the card: it sits
+   at the chart's left edge instead, and the cursor line marks the time. */
+@container (max-width: 36rem) { .tip, .tip.left { left: 0 !important; transform: none; margin-inline-start: 0; max-width: 100%; } }
 .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; opacity: .7; }
 </style>
