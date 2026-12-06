@@ -224,6 +224,7 @@ Decided during the 2026-12-05 long run (OL-029, OL-007). Default chosen 2026-12-
 - **`"privsep": false`** runs one root process as before. It is a diagnosis switch for the lab, shown as a warning in the status. *Revisit:* remove it once two-process operation is accepted on real servers.
 - **Tests keep the single-process path by default.** `agent.Run` splits only when its options say so; the installed entry point says so unless the setting is off. Every earlier test runs unchanged, and the federation code is the same in both arrangements (it reaches the key, the registry and the sampler through the seams in `agent/internal/federation/seams.go`).
 - **Known limit, recorded as OL-052:** the root process reads other servers' answers through the network process. Signed answers would close that, but need a protocol change older versions cannot speak.
+- **Amended 2026-12-06 (code review of the long run).** *Signing:* the helper signed any JSON object with a discovery or pairing `proto`, and the enrollment-invitation reader ignores unknown keys and their case, so an invitation with a pairing marker added was signed and accepted by another server's invitation reader (shown by test). The helper now accepts only the exact keys this build writes for each of the two message kinds, each once, with values of the right type; no such key matches an invitation field, so the overlap is gone by construction (a fuzz test checks it). Signed bytes are unchanged, so 0.9.14 is unaffected. The existing helper test still requires a body of only `proto` and `type` to be signed, so the type and the presence of each field are not checked yet; that would be the next tightening. *OL-052:* the analysis found that the never-two-copies rule rests on the network process while workload controls are enabled (forged incoming moves); no code change, decision for the maintainer (OL-052).
 
 ## D-027 Activity record: what is written, who is named, where it is kept
 
@@ -236,6 +237,7 @@ Decided during the 2026-12-05 long run (F-04, OL-031, OL-044). Default chosen 20
 - **With two processes, the root process owns the record.** The network process may report only what happens inside it: a pairing requested, approved, declined or cancelled, and a refused introduction, at a limited rate (40 at once, then one per two seconds). Adding a server, removing one, the lock, workload controls, profiles and tasks are recorded by the root process from its own actions. A network process that was taken over could therefore add false pairing-request lines, but not false "server added", lock, control or task lines.
 - **Console command differs from the sketch.** `nodecontrol-ctl activity [local|cluster] [--since CURSOR]` prints JSON, like `metrics`. Filtering by server and kind is done in the page; the plan's `--node` and time filter were left out to keep one read path.
 - **Not recorded yet:** changes made with `nodecontrold peers …` while the agent is stopped (the command edits the registry file directly), and exporting the timeline with the cluster report. Both are noted in OL-044.
+- **Amended 2026-12-06 (code review of the long run).** Task changes write their entries inside the task store's own transaction, so the logger's "prune every 100 writes" never counted them: a server with mostly task activity grew past both limits until a restart. The task store now keeps the 10,000-row limit on every task entry (a cheap delete by sequence number) and prunes by age on the first task change after opening, every 100 changes and at least daily while tasks run.
 
 ## D-028 A paired server's new address is followed, after the receiver checks it
 
@@ -250,6 +252,7 @@ Decided during the 2026-12-05 long run (OL-026). Default chosen 2026-12-05 by He
 - **Older servers.** 0.9.14 answers 404 on the new route and does not follow announcements; for a link to such a server, remove and pair again as before. The sender treats 404 as "told" and does not ask again in that run.
 - **Not covered.** Two paired servers that both change address while LAN announcements are blocked cannot find each other; remove and pair again. A move to another subnet is refused by design. Passing a third server's new address along (F-07, OL-027) stays on hold.
 - **With two processes** the network process asks the root process to change the registry (`POST /registry/endpoint`) and to save a new cluster address; the root process checks both again (an enrolled key and node ID only; the own address only when the saved one is gone from the interfaces and the new one is present) and writes the activity entry itself.
+- **Amended 2026-12-06 (code review of the long run).** If saving the registry worked but refreshing the network process's copy failed, a retry found the address already saved, skipped the refresh and answered success, so the sender stopped telling while the network process kept the old address. The root process now refreshes the copy on every such request and answers only after that worked; the activity entry is written as soon as the registry changed.
 
 ## D-029 Optional 10-digit pairing code
 
@@ -264,6 +267,7 @@ Decided during the 2026-12-05 long run (SECURITY "What is not done yet", item 3)
 - **The setting lives in the settings file, not on the page.** Turning it off from the page would let anyone with a page session weaken it in one click, and settings are read at start anyway. *Revisit* if Heath wants a switch under Manage.
 - **Record.** The activity entries for "asked to pair" and "approved pairing" carry the note "10-digit code" when the long form was used; no note means 6 digits.
 - **Stored state.** A waiting request keeps its length in `pairing.json` (`code_digits`, absent for 6), so the code on the page survives a restart. 0.9.14 ignores the field.
+- **Amended 2026-12-06 (code review of the long run).** A 6-digit request saved before the setting was turned on could be restored and completed after the restart. Now, with the setting on: a waiting 6-digit request on the approving server is closed at start and refused by **Approve**; a waiting 6-digit request on the asking server is withdrawn (with a best-effort cancel to the other server) instead of completed. Approvals already given stay. Never shortened, as before.
 
 ## D-030 Notifications when nobody is watching (F-01 brought forward)
 
@@ -279,6 +283,7 @@ Decided during the 2026-12-05 long run. Default chosen 2026-12-05 by Heath; revi
 - **Settings in the state folder** (`alerts.json`, written through a temporary file), changed only through the administrator channel of the page; a damaged file turns everything off and is reported. 0.9.14 ignores the file.
 - **Alerts only notify.** No alert starts, stops, moves or fences anything.
 - **Known limits:** delivery through MOS's notification socket is unobserved (OL-025); with two processes a taken-over network process can fake or hide another server's liveness (false or missing notices only).
+- **Amended 2026-12-06 (code review of the long run).** *Settings after a late pool mount:* the settings were read before the state pool might be mounted, so a missing file meant "all off" until the next restart or save; they are now read again once the node identity is ready. *Startup:* docs/ALERTS.md said a server never reached since the agent started raises no notice; the code (and an existing test, `TestNeverSeenAndRemovedServers`) announce it after 3 checks like any other. The docs now say what the code does. A safer default was prepared (a server not reached since watching began is announced only after 10 minutes of misses, so a shared restart gives no false "offline"), but it changes what that existing test pins, so it waits for the maintainer. Default chosen during the long run; revisit after lab results.
 
 ## D-031 Saved chart history and a metrics export file (F-05 brought forward)
 

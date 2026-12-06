@@ -265,8 +265,15 @@ func (p *Pairing) load() {
 		p.Log("ignoring unreadable saved pairing requests")
 		return
 	}
+	dropped := false
 	for _, r := range f.Inbound {
 		if r != nil && id4(r.ID) && pinPattern.MatchString(r.From.Fingerprint) && (r.State == "pending" || r.State == "approved") {
+			if r.State == "pending" && p.tooShort(r.Digits) {
+				// Saved before the long code was turned on: never shortened.
+				p.event("expired", "The pairing request from %s used a 6-digit code, and this server now asks for 10 digits, so it was closed. Choose Pair on either server again.", r.Hostname)
+				dropped = true
+				continue
+			}
 			p.in = append(p.in, r)
 		}
 	}
@@ -275,7 +282,14 @@ func (p *Pairing) load() {
 			p.out = append(p.out, r)
 		}
 	}
+	if dropped {
+		p.save()
+	}
 }
+
+// tooShort reports whether a request with this code length may not go on
+// here: with the long code on, only 10 digits are accepted (D-029).
+func (p *Pairing) tooShort(digits int) bool { return p.LongCode && digits != longCode }
 
 func id4(s string) bool {
 	u, err := uuid.Parse(s)
@@ -679,6 +693,11 @@ func (p *Pairing) Approve(id string) error {
 		if rec.ID != id || rec.State != "pending" {
 			continue
 		}
+		if p.tooShort(rec.Digits) {
+			p.drop(rec)
+			p.save()
+			return errors.New("That pairing request used a 6-digit code, and this server asks for 10 digits. Choose Pair on either server again.")
+		}
 		peer := rec.From
 		peer.Added = p.Now().Unix()
 		if err := p.o.registry().Add(peer); err != nil {
@@ -1004,6 +1023,17 @@ func (p *Pairing) finish(rec *outbound, kind, format string, args ...any) bool {
 
 func (p *Pairing) poll(ctx context.Context, rec *outbound) {
 	host := rec.Hostname
+	if p.tooShort(rec.Digits) {
+		// Saved before the long code was turned on: withdraw it, also on
+		// the other server, rather than complete it with 6 digits.
+		if client, err := p.pairClient(rec.Fingerprint); err == nil {
+			one, cancel := context.WithTimeout(ctx, 3*time.Second)
+			_, _, _, _ = exchange(one, client, http.MethodPost, "https://"+rec.Endpoint+"/v1/pair/cancel/"+rec.ID, nil)
+			cancel()
+		}
+		p.finish(rec, "failed", "The pairing request to %s used a 6-digit code, and this server now asks for 10 digits, so it was withdrawn. If %s approved it already, remove this server there. Then choose Pair again.", host, host)
+		return
+	}
 	if p.Now().Unix() >= rec.Expires {
 		p.finish(rec, "expired", "The pairing request to %s expired before it was approved. Choose Pair again, then approve it on %s within 10 minutes.", host, host)
 		return

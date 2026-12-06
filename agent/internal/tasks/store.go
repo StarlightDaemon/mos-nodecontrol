@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
@@ -36,7 +37,14 @@ type Detail struct {
 	Task
 	Events []Event `json:"events"`
 }
-type Store struct{ db *sql.DB }
+type Store struct {
+	db *sql.DB
+	// Task changes write activity entries inside their own transaction,
+	// outside the audit logger, so the store bounds them itself.
+	pruneMu     sync.Mutex
+	taskEntries int
+	lastPrune   time.Time
+}
 
 const schema = `
 CREATE TABLE IF NOT EXISTS tasks (
@@ -79,7 +87,7 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db}
+	s := &Store{db: db}
 	if err := s.init(); err != nil {
 		db.Close()
 		return nil, err
@@ -175,7 +183,11 @@ func (s *Store) submit(actor, request, operation, payload string) (Task, error) 
 	if err := auditTask(tx, t.ID, t.State, actor); err != nil {
 		return Task{}, err
 	}
-	return t, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return Task{}, err
+	}
+	s.boundTaskEntries()
+	return t, nil
 }
 
 func (s *Store) change(id, from, to string, progress int, msg string) error {
@@ -204,7 +216,13 @@ func (s *Store) change(id, from, to string, progress int, msg string) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if from != to {
+		s.boundTaskEntries()
+	}
+	return nil
 }
 func (s *Store) Cancel(id string) error {
 	return s.change(id, "queued", "cancelled", 0, "cancelled by local administrator")
@@ -324,8 +342,29 @@ func auditTask(tx *sql.Tx, id, state, submitter string) error {
 	if !ok {
 		return nil
 	}
-	_, err := tx.Exec("INSERT INTO audit(at,kind,actor,subject,detail) VALUES(?,?,?,?,?)", time.Now().UTC().Format(time.RFC3339), e.Kind, e.Actor, e.Subject, e.Detail)
+	if _, err := tx.Exec("INSERT INTO audit(at,kind,actor,subject,detail) VALUES(?,?,?,?,?)", time.Now().UTC().Format(time.RFC3339), e.Kind, e.Actor, e.Subject, e.Detail); err != nil {
+		return err
+	}
+	// The row limit is kept exactly; seq is the table's key, so this is cheap.
+	_, err := tx.Exec("DELETE FROM audit WHERE seq<=(SELECT MAX(seq) FROM audit)-?", audit.MaxRows)
 	return err
+}
+
+// boundTaskEntries applies the activity record's age limit (audit.MaxAge)
+// after a task change: on the first change after opening, every 100 changes
+// and at least once a day while tasks run, so a server whose activity is
+// mostly tasks stays within it. The row limit is kept in auditTask.
+func (s *Store) boundTaskEntries() {
+	s.pruneMu.Lock()
+	defer s.pruneMu.Unlock()
+	s.taskEntries++
+	now := time.Now()
+	if s.taskEntries%100 != 0 && now.Sub(s.lastPrune) < 24*time.Hour {
+		return
+	}
+	if s.PruneAudit(now.Add(-audit.MaxAge), audit.MaxRows) == nil {
+		s.lastPrune = now
+	}
 }
 
 // AppendAudit implements audit.Backend.

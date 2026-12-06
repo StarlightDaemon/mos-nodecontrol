@@ -93,15 +93,14 @@ func (o *Overview) endpointMove(ctx context.Context, p Peer, endpoint string) (b
 	if err != nil {
 		return false, err
 	}
-	if changed {
-		// What was known about the old address is stale now.
-		o.mu.Lock()
-		if row, ok := o.cache[p.Fingerprint]; ok {
-			row.Peer.Endpoint = endpoint
-			o.cache[p.Fingerprint] = row
-		}
-		o.mu.Unlock()
+	// The registry holds the new address now, also when an earlier attempt
+	// already saved it, so what was known about the old address is stale.
+	o.mu.Lock()
+	if row, ok := o.cache[p.Fingerprint]; ok {
+		row.Peer.Endpoint = endpoint
+		o.cache[p.Fingerprint] = row
 	}
+	o.mu.Unlock()
 	return changed, nil
 }
 

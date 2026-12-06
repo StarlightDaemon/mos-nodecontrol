@@ -22,7 +22,7 @@ Task results (a move, an evacuation or a recovery finished or failed) are the ol
 
 **Manage → Notifications** on each server. The settings are per server: turn the offline notice on on every server that should take part. **Send test notification** sends one notice through MOS at once and writes a line to the Activity view, so you can see whether MOS delivers it.
 
-The settings are kept in `alerts.json` in the agent's state folder on the selected pool. If that file is damaged, everything is off and the section says so until the settings are saved again. Console, read-only: `nodecontrol-ctl alerts`.
+The settings are kept in `alerts.json` in the agent's state folder on the selected pool. If that file is damaged, everything is off and the section says so until the settings are saved again. If the pool mounts after the agent started, the settings are read again as soon as the agent can use its state folder, so they apply without a restart. Console, read-only: `nodecontrol-ctl alerts`.
 
 ## The check between servers
 
@@ -59,5 +59,5 @@ Every alert that starts or ends is written to the Activity view of the server th
 - **Delivery depends on MOS.** The agent hands the notice to MOS's local notification socket and waits one second. Whether MOS 0.6.3 or 0.6.4 shows and forwards it has not been observed (OL-025). Use **Send test notification**.
 - **A notice says what one server saw.** "Not answering" means not reachable over the paired link from the sender: the server may be off, its agent stopped, or the network between them broken.
 - **With the network process taken over** (see [PRIVSEP.md](PRIVSEP.md)), an attacker could make a paired server look offline or online to this server, so a false notice or a missing one is possible. No workload, fence or record is affected: alerts only ever send notifications.
-- **A server that was never reached since the agent started** raises no notice; there is nothing to compare with.
+- **A paired server that is already down when the agent starts** (or when the offline notice is turned on) is announced like any other, after 3 checks without an answer: about 3 minutes after the agent starts (the first check runs one minute after start). That is what tells you about a server that stayed off after a power cut. The other side of it: a server that needs longer than that to answer after a shared restart gives an "is not answering" notice and, soon after, an "is answering again" notice. A longer grace at start is being considered (D-030).
 - **Removing a pairing** ends any alert about that server silently.

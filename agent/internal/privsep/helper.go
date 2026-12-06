@@ -358,14 +358,16 @@ func (h *Helper) registryEndpoint(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusInternalServerError, "failed")
 		return
 	}
-	if changed {
-		if err := h.SyncMirror(); err != nil {
-			refuse(w, http.StatusInternalServerError, "failed")
-			return
-		}
-		if h.Audit != nil {
-			h.Audit(audit.AddressChanged, audit.Peer, req.Pin, "")
-		}
+	// The registry has changed even if the copy below fails, so record it now.
+	if changed && h.Audit != nil {
+		h.Audit(audit.AddressChanged, audit.Peer, req.Pin, "")
+	}
+	// Refresh the copy also when nothing changed: an earlier request may have
+	// saved the registry and then failed here, and a retry must repair the
+	// copy before it is acknowledged.
+	if err := h.SyncMirror(); err != nil {
+		refuse(w, http.StatusInternalServerError, "failed")
+		return
 	}
 	reply(w, map[string]bool{"changed": changed})
 }

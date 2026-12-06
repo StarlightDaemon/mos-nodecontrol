@@ -436,6 +436,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 			return
 		}
 		close(stateReady)
+		// The state folder is usable now. The settings were first read
+		// before that, when a pool that mounts late reads as "all off".
+		loadAlerts()
 		nw.Start(initCtx)
 	}()
 

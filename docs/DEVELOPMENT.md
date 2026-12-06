@@ -262,3 +262,17 @@ A read-only Versions section on the Cluster view (D-033).
 Verified locally, offline: the tests listed in `docs/TESTING.md`. Not verified: a look on real servers with one still on 0.9.14 (OL-043). Phases 2 and 3 are not built.
 
 Resume checkpoint: M9 mobile-first pass.
+
+### 2026-12-06: fixes from the code review of the long run
+
+A read-only review of M2 to M6 listed seven findings. Each was checked against the code with a new test first (in a new file); existing tests are unchanged.
+
+- **P1 signing boundary (M2): real, fixed.** The helper signed any JSON object with a discovery or pairing `proto`; an enrollment invitation with that marker added was signed and then accepted by another server's invitation reader (`TestHelperRefusesInvitationWithPairingMarker` failed with the peer enrolled). `federation.SignableMessage` now accepts only the exact keys this build writes, each once, with values of the right type; the signed bytes are unchanged, so 0.9.14 peers verify as before. Not done: checking the message type and required fields, because an existing helper test requires `{"proto","type":"x"}` to be signed.
+- **P1 retained copies (M2, OL-052): real, and wider than stated; no code change.** False relayed answers cannot make a move's source startable again, but can let **Remove retained source data** delete the only copy when the destination never received it. Worse: a taken-over network process can forge a move *into* its own server while workload controls are enabled, giving two running copies (`control/relay_trust_test.go`, two tests skipped by default). No small change separates forged from real moves without signed control messages; written up in OL-052, PRIVSEP.md and THREAT-MODEL.md for the maintainer's decision.
+- **P2 task-path activity retention (M3): real, fixed.** Task entries bypassed the logger's pruning (`TestTaskActivityStaysWithinRowLimit`: 10,360 rows kept; age test: 50 entries older than 90 days kept). The task store now bounds them itself.
+- **P2 registry after a partial address update (M4): real, fixed.** A retry after a failed copy refresh was acknowledged with the network copy still old (`TestHelperRepairsNetworkCopyOnRetry`). The helper now refreshes the copy before every answer to that request.
+- **P2 10-digit policy on restored requests (M5): real, fixed.** A saved 6-digit request was offered, approved and completed after turning the long code on, on both sides (`federation/longcode_restore_test.go`). Now closed on the approver and withdrawn on the requester.
+- **P2 alert settings after a late pool mount (M6): real, fixed.** Saved settings stayed off after a late mount (`TestAlertSettingsFollowALatePoolMount` timed out in one and two processes). They are read again once the identity is ready.
+- **P2 startup alert behaviour (M6): doc wrong, docs fixed; behaviour change deferred.** The code announces a never-reached server after 3 checks, and the existing `TestNeverSeenAndRemovedServers` pins that. A 10-minute startup grace was written and tested but not applied, because it would change that existing test; D-030 records the choice for the maintainer. `alerts/coldstart_test.go` covers cold start under the current rule.
+
+Verified locally, offline: the whole Go suite, the race detector on the changed packages, vet, gofmt and the hygiene scan. Nothing here was run on a MOS server.

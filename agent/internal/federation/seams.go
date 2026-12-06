@@ -1,6 +1,7 @@
 package federation
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ed25519"
@@ -14,6 +15,8 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
@@ -217,14 +220,90 @@ func (o *Overview) Dir() string { return o.dir }
 // SignableMessage reports whether body is a discovery or pairing message:
 // the only things, besides TLS handshakes, that the main process signs for
 // the network process. Enrollment invitations are deliberately not included.
+//
+// The body must be one JSON object whose keys are spelt exactly as this
+// build writes them for that protocol, each at most once. That keeps every
+// signable body apart from an enrollment invitation: the invitation reader
+// needs "Protocol", "Public" and "Recipient" (matched without regard to case),
+// and no key of a discovery or pairing message matches those names, so an
+// invitation built from a signable body always has an empty protocol and is
+// refused. The bytes themselves are signed unchanged.
 func SignableMessage(body []byte) bool {
-	var m struct {
-		Proto string `json:"proto"`
-	}
-	if len(body) == 0 || len(body) > MaxSignedMessage || json.Unmarshal(body, &m) != nil {
+	if len(body) == 0 || len(body) > MaxSignedMessage {
 		return false
 	}
-	return m.Proto == discoverProtocol || m.Proto == pairProtocol
+	fields, ok := objectFields(body)
+	if !ok {
+		return false
+	}
+	var proto string
+	if json.Unmarshal(fields["proto"], &proto) != nil {
+		return false
+	}
+	var allowed map[string]bool
+	var into any
+	switch proto {
+	case discoverProtocol:
+		allowed, into = announcementKeys, &announcement{}
+	case pairProtocol:
+		allowed, into = pairMessageKeys, &pairMessage{}
+	default:
+		return false
+	}
+	for key := range fields {
+		if !allowed[key] {
+			return false
+		}
+	}
+	// Every value must also have the type this build reads it as.
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.DisallowUnknownFields()
+	return d.Decode(into) == nil
+}
+
+// The keys this build writes in a signed announcement and a pairing message.
+var (
+	announcementKeys = jsonKeys(announcement{})
+	pairMessageKeys  = jsonKeys(pairMessage{})
+)
+
+func jsonKeys(v any) map[string]bool {
+	keys := map[string]bool{}
+	t := reflect.TypeOf(v)
+	for i := 0; i < t.NumField(); i++ {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		keys[name] = true
+	}
+	return keys
+}
+
+// objectFields reads body as exactly one JSON object and returns its values
+// by key, as written. A repeated key, a non-object or trailing data fails.
+func objectFields(body []byte) (map[string]json.RawMessage, bool) {
+	d := json.NewDecoder(bytes.NewReader(body))
+	if t, err := d.Token(); err != nil || t != json.Delim('{') {
+		return nil, false
+	}
+	fields := map[string]json.RawMessage{}
+	for d.More() {
+		t, err := d.Token()
+		key, isKey := t.(string)
+		if err != nil || !isKey {
+			return nil, false
+		}
+		var value json.RawMessage
+		if _, seen := fields[key]; seen || d.Decode(&value) != nil {
+			return nil, false
+		}
+		fields[key] = value
+	}
+	if t, err := d.Token(); err != nil || t != json.Delim('}') {
+		return nil, false
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return nil, false
+	}
+	return fields, true
 }
 
 // MaxSignedMessage bounds a discovery or pairing message before signing.

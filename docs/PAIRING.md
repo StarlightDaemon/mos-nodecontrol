@@ -90,6 +90,7 @@ On a network you trust less (a shared LAN, many unknown devices), a server can a
 - The long code is `SHA-256("mos-nodecontrol/pair-code/2" ‖ pin_A ‖ pin_B ‖ nonce_a ‖ nonce_b)`, first 8 bytes as a number, modulo 10^10, shown as `123 456 7890`. Both pages say "10-digit code" next to it.
 - It is never shortened. If the other server is on 0.9.14 or older, pairing is refused with a message that says which server to update. Two servers with the setting off pair as before, also with 0.9.14.
 - **Pair all** uses the right length for each server. Introductions carry no code and do not change.
+- **Requests saved before the setting was turned on** (in `pairing.json`, with a 6-digit code) do not survive the restart that turns it on. On the approving server a waiting 6-digit request is closed when the agent starts and cannot be approved; the requester then hears that the request is gone. On the asking server a waiting 6-digit request is withdrawn: it tells the other server to cancel it (best effort) and the page says why. A request the other server had already approved is not completed here either; remove this server there and pair again. Requests the administrator had already approved on this server stay approved. (Since 2026-12-06.)
 
 ## Pair all
 
