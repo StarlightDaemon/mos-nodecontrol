@@ -868,6 +868,7 @@ const warnings = computed(() => report.value.warnings || []);
 input, select { min-height: 44px; max-width: 100%; margin: .25rem 0; padding: 0 .6rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px;
   font-size: 1rem; background: transparent; color: inherit; }
 label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 .5rem; max-width: 100%; margin-inline-end: .5rem; }
+label input, label select { min-width: 0; }
 .nc-filter { display: flex; padding-bottom: 0 !important; }
 .nc-filter input { flex: 1 1 12rem; }
 h4 { font-size: 1rem; margin-bottom: .35rem; }
@@ -884,7 +885,7 @@ summary { cursor: pointer; padding-block: .625rem; line-height: 1.5rem; }
 .nc-actions :deep(.nc-main) { flex-basis: 100%; font-weight: 700; background: rgba(var(--v-theme-primary), .18); }
 /* The pairing code is compared by eye, often on a phone held at arm's length:
    large, evenly spaced digits in the groups the agent sends, never split. */
-.nc-code { display: inline-block; font-size: 1.75rem; line-height: 1.25; font-variant-numeric: tabular-nums; letter-spacing: .06em; white-space: nowrap; vertical-align: -.15em; }
+.nc-code { display: inline-block; font-size: min(1.75rem, 7.5cqi); line-height: 1.25; font-variant-numeric: tabular-nums; letter-spacing: .06em; white-space: nowrap; vertical-align: -.15em; }
 .nc-pairbox { margin: .5rem 0; padding: .6rem .75rem; border: 1px solid rgba(var(--v-theme-on-surface), .2); border-radius: 8px; }
 .nc-workload { display: flex; flex-wrap: wrap; align-items: center; }
 .nc-workload strong { flex: 1 0 100%; }

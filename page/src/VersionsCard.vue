@@ -56,7 +56,8 @@ const lines = computed(() => supportedLines(props.nodes));
 .nc-versions { container-type: inline-size; }
 .nc-table, .nc-table tbody, .nc-table tr, .nc-table td { display: block; }
 .nc-table { width: 100%; border-collapse: collapse; margin-top: .5rem; }
-.nc-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.nc-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.nc-table th { display: block; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .nc-table tr { padding: .5rem 0; border-top: 1px solid rgba(var(--v-theme-on-surface), .12); }
 .nc-table td { padding: .15rem 0; overflow-wrap: anywhere; }
 .nc-table td::before { content: attr(data-label) ': '; opacity: .7; font-size: .8rem; }
@@ -74,7 +75,7 @@ const lines = computed(() => supportedLines(props.nodes));
   .nc-table tbody { display: table-row-group; }
   .nc-table tr { display: table-row; padding: 0; }
   .nc-table th, .nc-table td { display: table-cell; padding: .45rem .6rem .45rem 0; text-align: start; vertical-align: top; border-top: 1px solid rgba(var(--v-theme-on-surface), .12); }
-  .nc-table th { font-size: .8rem; font-weight: 600; opacity: .8; border-top: 0; }
+  .nc-table th { width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; font-size: .8rem; font-weight: 600; opacity: .8; border-top: 0; }
   .nc-table td::before { content: none; }
 }
 </style>

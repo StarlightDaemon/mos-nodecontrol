@@ -161,7 +161,7 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
   background: rgb(var(--v-theme-surface)); color: rgb(var(--v-theme-on-surface)); border: 1px solid rgba(var(--v-theme-on-surface), .25); }
 .tip.left { transform: translateX(-100%); margin-inline-start: -.5rem; }
 /* Five times do not fit under a phone-width chart: keep the first, middle and last. */
-@container (max-width: 22rem) { .x-axis span:nth-child(even) { visibility: hidden; } }
+@container (max-width: 22rem) { .x-axis span:nth-child(even) { display: none; } }
 /* In a narrow chart a box beside the cursor would run off the card: it sits
    at the chart's left edge instead, and the cursor line marks the time. */
 @container (max-width: 36rem) { .tip, .tip.left { left: 0 !important; transform: none; margin-inline-start: 0; max-width: 100%; } }
