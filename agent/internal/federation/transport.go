@@ -2,18 +2,13 @@ package federation
 
 import (
 	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"errors"
 	"fmt"
-	"math/big"
 	"sync"
 	"time"
-
-	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
 )
 
 // NewTLS creates a mutually authenticated transport. A nonempty expectedPin
@@ -23,18 +18,17 @@ import (
 // be enrolled (see Overview.PeerHandler). Session tickets are disabled so
 // every connection checks the current registry.
 func NewTLS(dir, expectedPin string) (*tls.Config, error) {
-	return newTLS(dir, expectedPin, expectedPin == "", true)
+	return newTLS(FileKeys{dir}, dir, expectedPin, expectedPin == "", true)
 }
 
 // NewPairTLS is the client side for the pairing routes, where the server is
 // not enrolled yet. A nonempty expectedPin still pins the server's key.
 func NewPairTLS(dir, expectedPin string) (*tls.Config, error) {
-	return newTLS(dir, expectedPin, false, false)
+	return newTLS(FileKeys{dir}, dir, expectedPin, false, false)
 }
 
-func newTLS(dir, expectedPin string, server, enrolled bool) (*tls.Config, error) {
-	id, key, err := identity.Signer(dir)
-	if err != nil {
+func newTLS(keys Keys, dir, expectedPin string, server, enrolled bool) (*tls.Config, error) {
+	if _, err := keys.Signing(); err != nil {
 		return nil, err
 	}
 	var mu sync.Mutex
@@ -46,16 +40,11 @@ func newTLS(dir, expectedPin string, server, enrolled bool) (*tls.Config, error)
 		if cert != nil && now.Add(time.Hour).Before(cert.Leaf.NotAfter) {
 			return cert, nil
 		}
-		serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
+		fresh, err := keys.Certificate(now)
 		if err != nil {
 			return nil, err
 		}
-		leaf := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: id.NodeID}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(24 * time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}}
-		der, err := x509.CreateCertificate(rand.Reader, leaf, leaf, id.PublicKey, key)
-		if err != nil {
-			return nil, err
-		}
-		cert = &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}
+		cert = fresh
 		return cert, nil
 	}
 	c := &tls.Config{MinVersion: tls.VersionTLS13, SessionTicketsDisabled: true,

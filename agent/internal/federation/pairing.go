@@ -21,7 +21,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
 	"github.com/google/uuid"
 )
 
@@ -249,10 +248,21 @@ func (p *Pairing) save() {
 	if f.Outbound == nil {
 		f.Outbound = []*outbound{}
 	}
+	content, err := json.Marshal(f)
+	if err != nil {
+		p.Log("cannot save pairing requests", "err", err)
+		return
+	}
+	content = append(content, '\n')
+	if p.o.Saved != nil {
+		// The network process keeps a working copy and hands the content
+		// to the main process, which owns the saved file.
+		defer p.o.Saved("pairing.json", content)
+	}
 	tmp, err := os.CreateTemp(p.o.dir, ".pairing-*")
 	if err == nil {
 		defer os.Remove(tmp.Name())
-		if err = json.NewEncoder(tmp).Encode(f); err == nil {
+		if _, err = tmp.Write(content); err == nil {
 			err = tmp.Sync()
 		}
 		if e := tmp.Close(); err == nil {
@@ -392,7 +402,7 @@ func (p *Pairing) handleRequest(w http.ResponseWriter, r *http.Request) {
 		pairFail(w, http.StatusBadRequest, "rejected")
 		return
 	}
-	self, signer, err := identity.Signer(p.o.dir)
+	self, err := p.o.keys().Signing()
 	if err != nil || LANEndpoint(p.o.Address()) != nil {
 		pairFail(w, http.StatusServiceUnavailable, "not-ready")
 		return
@@ -431,7 +441,7 @@ func (p *Pairing) handleRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	rec := &inbound{ID: uuid.NewString(), From: Peer{NodeID: name, Fingerprint: pin, Endpoint: m.From.Endpoint}, Hostname: m.Hostname,
 		Commitment: m.Commitment, NonceB: nonce, Created: now.Unix(), Expires: now.Add(pairLifetime).Unix(), State: "new"}
-	reply, err := seal(signer, pairMessage{Proto: pairProtocol, Type: "challenge", ID: rec.ID, NonceB: nonce, To: pin,
+	reply, err := sealWith(p.o.keys(), pairMessage{Proto: pairProtocol, Type: "challenge", ID: rec.ID, NonceB: nonce, To: pin,
 		Hostname: displayHostname(p.o.report().Hostname), Issued: now.Unix()})
 	if err != nil {
 		pairFail(w, http.StatusServiceUnavailable, "not-ready")
@@ -506,7 +516,7 @@ func (p *Pairing) handleReveal(w http.ResponseWriter, r *http.Request) {
 		pairFail(w, http.StatusBadRequest, "rejected")
 		return
 	}
-	self, err := identity.Existing(p.o.dir)
+	self, err := p.o.keys().Public()
 	if err != nil {
 		pairFail(w, http.StatusServiceUnavailable, "not-ready")
 		return
@@ -565,12 +575,12 @@ func (p *Pairing) handleStatus(w http.ResponseWriter, r *http.Request) {
 		pairReply(w, map[string]string{"state": state})
 		return
 	}
-	self, signer, err := identity.Signer(p.o.dir)
+	self, err := p.o.keys().Signing()
 	if err != nil {
 		pairFail(w, http.StatusServiceUnavailable, "not-ready")
 		return
 	}
-	packet, err := seal(signer, pairMessage{Proto: pairProtocol, Type: "approved", ID: approved.ID,
+	packet, err := sealWith(p.o.keys(), pairMessage{Proto: pairProtocol, Type: "approved", ID: approved.ID,
 		Peer: &Peer{NodeID: self.NodeID, Fingerprint: self.Fingerprint, Endpoint: p.o.Address()}, PublicKey: self.PublicKey,
 		Hostname: displayHostname(p.o.report().Hostname), To: pin, NonceA: approved.NonceA, NonceB: approved.NonceB, Issued: p.Now().Unix()})
 	if err != nil {
@@ -612,7 +622,7 @@ func (p *Pairing) Approve(id string) error {
 		}
 		peer := rec.From
 		peer.Added = p.Now().Unix()
-		if err := enrollPeer(p.o.dir, peer); err != nil {
+		if err := p.o.registry().Add(peer); err != nil {
 			if errors.Is(err, errPeerLimit) {
 				return errors.New("This server already has 32 paired servers. Remove one, then approve again.")
 			}
@@ -672,7 +682,7 @@ func (p *Pairing) seen(peer Peer) {
 }
 
 func (p *Pairing) pairClient(pin string) (*http.Client, error) {
-	c, err := NewPairTLS(p.o.dir, pin)
+	c, err := p.o.pairTLS(pin)
 	if err != nil {
 		return nil, err
 	}
@@ -705,7 +715,7 @@ func unreachable(host string) error {
 // server who it is). It returns the request with the code to compare.
 func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (OutgoingView, error) {
 	none := OutgoingView{}
-	self, signer, err := identity.Signer(p.o.dir)
+	self, err := p.o.keys().Signing()
 	if err != nil {
 		return none, errors.New("This server's identity is not ready. Wait until it shows Healthy, then choose Pair again.")
 	}
@@ -759,7 +769,7 @@ func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (O
 		return none, err
 	}
 	now := p.Now()
-	body, err := seal(signer, pairMessage{Proto: pairProtocol, Type: "request",
+	body, err := sealWith(p.o.keys(), pairMessage{Proto: pairProtocol, Type: "request",
 		From: &Peer{NodeID: self.NodeID, Fingerprint: self.Fingerprint, Endpoint: local}, Hostname: displayHostname(p.o.report().Hostname),
 		PublicKey: self.PublicKey, To: pin, Commitment: commitment(nonce), Issued: now.Unix()})
 	if err != nil {
@@ -962,7 +972,7 @@ func (p *Pairing) complete(ctx context.Context, rec *outbound, raw []byte, cs *t
 	invalid := func() {
 		p.finish(rec, "failed", "%s sent an approval that did not match this request, so nothing was changed. Choose Pair again and compare the codes.", host)
 	}
-	self, err := identity.Existing(p.o.dir)
+	self, err := p.o.keys().Public()
 	pin, key, name, keyErr := peerKey(cs)
 	var m pairMessage
 	if err != nil || keyErr != nil || pin != rec.Fingerprint || openSigned(raw, key, &m) != nil {
@@ -986,7 +996,7 @@ func (p *Pairing) complete(ctx context.Context, rec *outbound, raw []byte, cs *t
 		return
 	}
 	peer := Peer{NodeID: name, Fingerprint: pin, Endpoint: m.Peer.Endpoint, Added: p.Now().Unix()}
-	err = enrollPeer(p.o.dir, peer)
+	err = p.o.registry().Add(peer)
 	if errors.Is(err, errEnrolled) {
 		// Fine only if it is this very key and node, added a moment ago.
 		if peers, e := Peers(p.o.dir); e == nil && peers[pin].NodeID == name {
@@ -1011,7 +1021,7 @@ func (p *Pairing) complete(ctx context.Context, rec *outbound, raw []byte, cs *t
 // is waiting on, and recent outcomes.
 func (p *Pairing) View() ([]RequestView, []OutgoingView, []Event) {
 	in, out := []RequestView{}, []OutgoingView{}
-	self, err := identity.Existing(p.o.dir)
+	self, err := p.o.keys().Public()
 	if err != nil {
 		return in, out, []Event{}
 	}

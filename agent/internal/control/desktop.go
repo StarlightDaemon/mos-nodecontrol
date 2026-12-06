@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -217,6 +218,17 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 // pairing handles the administrator's discovery and pairing actions. The
 // protocol itself is in the federation package (docs/PAIRING.md).
 func (s *Service) pairing(w http.ResponseWriter, r *http.Request, req desktopRequest) {
+	if s.Network != nil {
+		action := strings.TrimPrefix(req.Action, "pair-")
+		if req.Action == "pair" {
+			action = "request"
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+		defer cancel()
+		out, err := s.Network.Pair(ctx, action, req.ID, req.Address, req.Pin, req.Endpoint)
+		write(w, out, err)
+		return
+	}
 	pair, found := s.Federation.Pair, s.Federation.Discovery
 	if pair == nil || found == nil {
 		write(w, nil, errors.New("pairing is not available on this server"))

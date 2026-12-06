@@ -56,6 +56,14 @@ type Options struct {
 	Network       *federation.Network
 	Listen        func(address string) (net.Listener, error)
 	OpenDiscovery func(federation.NetInterface, netip.Addr) (federation.PacketConn, error)
+	// Dial replaces how this server connects to others (tests).
+	Dial func(ctx context.Context, network, address string) (net.Conn, error)
+	// Split runs everything that talks to the network in a second,
+	// unprivileged process (docs/PRIVSEP.md). The agent's entry point sets
+	// it unless the settings say "privsep": false.
+	Split bool
+	// launch replaces how the network process is started (tests).
+	launch launcher
 }
 
 // Run runs the agent until ctx is cancelled. It returns ErrAlreadyRunning
@@ -122,41 +130,39 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	overview.Metrics = sampler
 	samplerDone := make(chan struct{})
 	go func() { defer close(samplerDone); sampler.Run(runCtx) }()
-	listener := federation.NewListener(overview)
-	defer listener.Stop()
 	say := func(msg string, args ...any) { log.Info(msg, args...) }
-	discovery := federation.NewDiscovery(overview)
-	discovery.Log, discovery.Base = say, runCtx
-	if opts.OpenDiscovery != nil {
-		discovery.Open = opts.OpenDiscovery
-	}
-	pairing := federation.NewPairing(overview)
-	pairing.Log, pairing.AcceptIntroductions = say, cfg.AcceptIntroductions
-	pairing.Notify = func(title, message string) {
+	notify := func(title, message string) {
 		go func() { // best effort: MOS may have no notification socket
 			_ = mos.NotifyMessage(runCtx, "/var/run/mos-notify.sock", title, message, "normal")
 		}()
 	}
-	overview.Pair, overview.Discovery = pairing, discovery
-	// reloadPeers brings the LAN listener and discovery in line with the
-	// node's state. It is cheap when nothing changed.
-	reloadPeers := func() {
-		version, err := mos.ReadRelease(cfg.MOSReleasePath)
-		if !cfg.LAN || err != nil || !mos.Compatible(version) || collector.Report().NodeID == nil {
-			listener.Stop()
-			discovery.Stop()
-			return
+	identified := func() bool { return collector.Report().NodeID != nil }
+	// The network side: in this process, or in the unprivileged network
+	// process when the agent was started with the split (docs/PRIVSEP.md).
+	var nw network
+	var split *splitNetwork
+	if opts.Split {
+		split = newSplitNetwork(cfg, opts, log, collector, overview, notify)
+		nw = split
+	} else {
+		overview.UseDialer(opts.Dial)
+		nw = newNetSide(ctx, runCtx, overview, netOptions{
+			Dir: cfg.StateDir, PeerListen: cfg.PeerListen, LAN: cfg.LAN, Discovery: cfg.Discovery,
+			AcceptIntroductions: cfg.AcceptIntroductions, OpenDiscovery: opts.OpenDiscovery,
+			Compatible: func() bool {
+				version, err := mos.ReadRelease(cfg.MOSReleasePath)
+				return err == nil && mos.Compatible(version)
+			},
+			Identified: identified, Log: say, Notify: notify,
+			Warn: func(msg string, args ...any) { log.Warn(msg, args...) },
+		})
+		if !cfg.Privsep {
+			collector.AddWarning("Privilege separation is switched off in the settings (\"privsep\": false): the part of the agent that talks to the network runs as root. Use this for diagnosis only.")
 		}
-		if chosen, err := overview.Net.AutoSelect(cfg.StateDir, cfg.PeerListen); err == nil && chosen != "" {
-			log.Info("cluster address chosen automatically", "address", chosen)
-		}
-		address := overview.Address()
-		listener.Reload(ctx, address, func(err error) { log.Warn("peer listener unavailable", "err", err) })
-		discovery.Reload(runCtx, address, cfg.Discovery)
 	}
-	pairing.Reload = reloadPeers
+	reloadPeers := nw.Reload
 	jobs := tasks.NewService(cfg, func(ctx context.Context) (string, error) {
-		observations, err := overview.Observe(ctx)
+		observations, err := nw.Observe(ctx)
 		if err != nil {
 			return "", err
 		}
@@ -183,7 +189,12 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		}
 	}
 	ops.ReloadPeers = reloadPeers
-	overview.Control = ops.Peer
+	if split != nil {
+		ops.Network = split
+		split.helper.Control = ops.Peer
+	} else {
+		overview.Control = ops.Peer
+	}
 	jobs.Execute = ops.Execute
 	if cfg.NotifyTasks {
 		jobs.Notify = func(ctx context.Context, id, op, state string) {
@@ -197,15 +208,22 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		report := collector.Report()
 		if report.NodeID != nil {
 			report.ClusterAddress = overview.Address()
-			found := discovery.Status()
+			found := nw.DiscoveryStatus()
 			report.Discovery = &health.Discovery{State: found.State, PeersSeen: found.PeersSeen}
+		}
+		state, warning := nw.Describe()
+		if split == nil && !cfg.Privsep {
+			state = "off (single process)"
+		}
+		report.NetworkProcess = state
+		if warning != "" {
+			report.Warnings = append(report.Warnings, warning)
 		}
 		return report
 	}
 	srv, err := health.Listen(cfg.SocketPath(), localReport, func(m *http.ServeMux) {
-		m.Handle("GET /federation", overview)
-		m.HandleFunc("GET /metrics/{scope}", overview.ServeMetrics)
-		m.HandleFunc("GET /metrics/{scope}/{id}", overview.ServeMetrics)
+		nw.Routes(m, ops.Ready)
+		m.HandleFunc("POST /peers/reload", func(w http.ResponseWriter, r *http.Request) { reloadPeers(); w.WriteHeader(http.StatusOK) })
 		jobs.Register(m)
 		m.HandleFunc("POST /control", ops.Local)
 		m.HandleFunc("GET /desktop/challenge", ops.Challenge)
@@ -231,30 +249,6 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 			w.WriteHeader(200)
 		})
 		m.HandleFunc("POST /write/forget", func(w http.ResponseWriter, r *http.Request) { ops.Write.Forget(); w.WriteHeader(200) })
-		// Read-only discovery and pairing state for the page: public LAN data.
-		state := func(w http.ResponseWriter, _ *http.Request) {
-			if collector.Report().NodeID != nil {
-				// The network may have come up, or the address changed, since
-				// the agent started. An unpaired node follows it.
-				if peers, err := federation.Peers(cfg.StateDir); overview.Address() == "" || (err == nil && len(peers) == 0) {
-					reloadPeers()
-				}
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(overview.State(version.Version))
-		}
-		m.HandleFunc("GET /discovery", state)
-		m.HandleFunc("POST /discovery/query", func(w http.ResponseWriter, r *http.Request) {
-			_ = discovery.Query() // rate-limited; nothing to report when discovery is off
-			state(w, r)
-		})
-		m.HandleFunc("GET /pairing", func(w http.ResponseWriter, _ *http.Request) {
-			requests, outgoing, events := pairing.View()
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"requests": requests, "outgoing": outgoing, "events": events})
-		})
-		m.HandleFunc("POST /pair", func(w http.ResponseWriter, r *http.Request) { localPairing(w, r, ops, overview) })
-		m.HandleFunc("POST /peers/reload", func(w http.ResponseWriter, r *http.Request) { reloadPeers(); w.WriteHeader(http.StatusOK) })
 		m.HandleFunc("GET /workloads", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(overview.Inventory.Read(r.Context()))
@@ -278,6 +272,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	})
 	if err != nil {
 		log.Error("cannot open health socket", "path", cfg.SocketPath(), "err", err)
+		nw.Stop()
 		return fmt.Errorf("health socket: %w", err)
 	}
 	serveErr := make(chan error, 1)
@@ -287,6 +282,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	initCtx, cancelInit := runCtx, cancelRun
 	jobsDone := make(chan struct{})
 	go func() { defer close(jobsDone); jobs.Run(initCtx) }()
+	nw.Begin(runCtx)
 	initDone := make(chan struct{})
 	go func() {
 		defer close(initDone)
@@ -297,19 +293,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		if initCtx.Err() != nil || collector.Report().NodeID == nil {
 			return
 		}
-		pairing.Start(initCtx)
-		reloadPeers()
-		// Without a cluster address the network may simply not be up yet.
-		// Look again for the first ten minutes, then leave it to the page.
-		for wait, waited := 5*time.Second, time.Duration(0); overview.Address() == "" && waited < 10*time.Minute; wait = min(time.Minute, 2*wait) {
-			select {
-			case <-initCtx.Done():
-				return
-			case <-time.After(wait):
-			}
-			waited += wait
-			reloadPeers()
-		}
+		nw.Start(initCtx)
 	}()
 
 	var result error
@@ -348,8 +332,7 @@ loop:
 	<-initDone
 	<-jobsDone
 	<-samplerDone
-	discovery.Stop()
-	pairing.Wait()
+	nw.Stop()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil && result == nil {
@@ -461,49 +444,3 @@ func acquireLock(path string) (*lockFile, error) {
 }
 
 func (l *lockFile) Close() { l.f.Close() } // closing releases the flock
-
-// localPairing is the console path for pairing (nodecontrold pair ...). The
-// local socket admits only the service account, as for POST /control.
-func localPairing(w http.ResponseWriter, r *http.Request, ops *control.Service, overview *federation.Overview) {
-	var req struct{ Action, ID, Address string }
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
-	if err == nil {
-		err = json.Unmarshal(body, &req)
-	}
-	if err == nil {
-		err = ops.Ready()
-	}
-	var out any = true
-	if err == nil {
-		switch req.Action {
-		case "request":
-			ctx, cancel := context.WithTimeout(r.Context(), 7*time.Second)
-			defer cancel()
-			out, err = overview.Pair.Request(ctx, "", "", req.Address)
-		case "all":
-			ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
-			defer cancel()
-			out, err = overview.PairAll(ctx)
-		case "lock", "unlock":
-			ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
-			defer cancel()
-			err = overview.Pair.SetLocked(ctx, req.Action == "lock")
-		case "approve":
-			err = overview.Pair.Approve(req.ID)
-		case "decline":
-			err = overview.Pair.Decline(req.ID)
-		case "cancel":
-			err = overview.Pair.Cancel(r.Context(), req.ID)
-		case "scan":
-			err = overview.Discovery.StartScan()
-		default:
-			err = errors.New("unknown pairing action")
-		}
-	}
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusConflict)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(out)
-}

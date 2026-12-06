@@ -152,4 +152,19 @@ Resume checkpoint: M1 (CPU steal time, a clear page message on an unsupported MO
 
 Verified locally, offline: all gates in `docs/TESTING.md`. Not verified on a MOS server.
 
-Resume checkpoint: M2 privilege separation (`docs/PRIVSEP.md` first).
+
+### 2026-12-05: privilege separation (long run M2)
+
+The agent now runs as two processes (D-026, `docs/PRIVSEP.md`): the root main process and `nodecontrold network`, an unprivileged process for everything that touches the LAN.
+
+- **`agent/internal/privsep`** is new: the channel (`link.go`: socket pairs, one passed descriptor per connection, plain HTTP on top), the helper the main process serves (`helper.go`: the closed list), the network process's client for it (`client.go`), the read-only copies in RAM (`mirror.go`) and the launch (`spawn.go`: numeric user, empty group list, `no_new_privs` by a second start).
+- **`agent/internal/federation/seams.go`** lets the unchanged federation code get the key, the registry, this server's `/v1/node` and `/v1/metrics` answers and the cluster address either from files (one process) or from the helper (network process).
+- **`agent/internal/agent`**: `netside.go` is the listener, discovery and pairing wiring that used to sit in `Run`; `split.go` is the main process's supervisor and its pass-through routes; `child.go` is the network process. `Run` splits only with `Options.Split`, which `cmd/nodecontrold` sets unless `"privsep": false`.
+- **`agent/internal/control`** reaches other servers and the pairing actions through `Service.Network` when it is set.
+- The pairing lock marker stays in the state directory and the main process enforces it. Nothing on disk changed format, owner or mode.
+
+Idle cost measured on the development machine (LAN off, 120 s): one process 13.0 MB resident; two processes 13.5 MB and 13.4 MB; CPU time below 0.01 s in every case (`docs/PRIVSEP.md`, "Cost").
+
+Verified locally, offline: every earlier test unchanged, plus the new tests listed in `docs/TESTING.md`; all gates. Not verified: anything as root or on a MOS server (OL-029). New open loop: OL-052.
+
+Resume checkpoint: M3 activity timeline (`docs/FUTURE-FEATURES.md` F-04).

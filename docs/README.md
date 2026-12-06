@@ -19,6 +19,7 @@ New here? Start with [INSTALL.md](INSTALL.md), then [OPERATOR.md](OPERATOR.md). 
 | [PAIRING.md](PAIRING.md) | How servers find each other on the LAN and pair: messages, checks, limits and settings. |
 | [ROADMAP.md](ROADMAP.md) | Release plan: beta stages, what each must show, and what comes after 1.0. |
 | [FUTURE-FEATURES.md](FUTURE-FEATURES.md) | Plans for features after 1.0 (alerts, standby copies, update coordinator, activity timeline, saved history, storage health), ideas on hold, and the research behind them. |
+| [PRIVSEP.md](PRIVSEP.md) | Privilege separation: the root main process, the unprivileged network process, the closed list of requests between them, and what a takeover of the network process would allow. |
 | [SECURITY.md](SECURITY.md) | Plain-language security overview: what the pairing code protects, what a LAN attacker can and cannot do, what is not done yet. |
 | [THREAT-MODEL.md](THREAT-MODEL.md) | Trust boundaries and verification. |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | Supported configurations and evidence gaps. |

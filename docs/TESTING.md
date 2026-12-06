@@ -25,7 +25,11 @@ Two kinds of evidence exist here, and they are kept apart: what runs on the deve
 
 CI (`.github/workflows/ci.yml`) runs `make test`, builds the package and runs `make test-package` on a GitHub-hosted Ubuntu runner. `release.yml` builds and publishes a release when a plain `X.Y.Z` tag is pushed; it has run for every public release since 0.9.6 and is never run without the maintainer's approval. Both workflows use actions pinned to full commit hashes (the tag is kept as a comment).
 
+**Privilege separation** (`docs/PRIVSEP.md`) is tested at three levels, all in `make test` and `make test-race`: the helper alone (`agent/internal/privsep`: every refusal, the three signable shapes, the registry guard and the pairing lock, the control caller check); two agents each in two halves on an in-memory LAN (`agent/internal/agent/split_test.go`: pairing with the code, inventory, metrics and a control request across both halves, the lock, a restart of the network half, an unchanged state directory); and the real second process (`agent/cmd/nodecontrold/split_test.go`: the test binary starts itself as the agent, which starts `/proc/self/exe network`; the test reads `/proc` to check `NoNewPrivs`, the environment and the open descriptors, then kills each process in turn). These run without root, so the user is not changed in them.
+
 ### What local tests do not show
+
+- The real change of user for the network process (it needs root), its view of MOS's filesystem as that user, and MOS's boot and stop with two processes (OL-029).
 
 - Anything that happens inside MOS: that MOS accepts the `.deb`, runs the hooks as expected, runs `nodecontrol-ctl` through its query API, or loads the page.
 - The page in a browser. It compiles and is packaged; it has not been rendered.

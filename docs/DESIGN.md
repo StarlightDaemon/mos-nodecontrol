@@ -26,6 +26,10 @@ MOS WebUI ── page (Plugin.vue)
 
 Everything installed under `/usr` and `/var` lives in RAM on MOS and is put back from the `.deb` at each boot. Only the node identity must outlive the boot, and it is kept in a state directory chosen so that uninstall does not delete it (DECISIONS D-006).
 
+### Two processes (`agent/internal/privsep`)
+
+Since the change after 0.9.14 the agent is two processes: the root main process described below, and an unprivileged network process that it starts and supervises. Everything in this document about the local socket, identity, state and logs is the main process. [PRIVSEP.md](PRIVSEP.md) describes the split.
+
 ### Agent start-up (`agent/internal/agent`)
 
 1. Create the run directory (`/run/mos-nodecontrol`, mode 0700) and take an exclusive lock. A second copy exits quietly.

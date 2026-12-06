@@ -55,6 +55,19 @@ func seal(key ed25519.PrivateKey, v any) ([]byte, error) {
 	return json.Marshal(signed{body, ed25519.Sign(key, body)})
 }
 
+// sealWith is seal with the signature made through k.
+func sealWith(k Keys, v any) ([]byte, error) {
+	body, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	signature, err := k.Sign(body)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(signed{body, signature})
+}
+
 type announcement struct {
 	Proto         string `json:"proto"`
 	Type          string `json:"type"`
@@ -316,7 +329,7 @@ func (o *Overview) Announcement(now time.Time) ([]byte, error) {
 	if LANEndpoint(address) != nil {
 		return nil, errors.New("no cluster address")
 	}
-	id, key, err := identity.Signer(o.dir)
+	id, err := o.keys().Signing()
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +337,7 @@ func (o *Overview) Announcement(now time.Time) ([]byte, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	return seal(key, announcement{discoverProtocol, "announce", id.NodeID, displayHostname(o.report().Hostname), address,
+	return sealWith(o.keys(), announcement{discoverProtocol, "announce", id.NodeID, displayHostname(o.report().Hostname), address,
 		id.Fingerprint, id.PublicKey, version.Version, now.Unix(), nonce})
 }
 
@@ -395,7 +408,7 @@ func (d *Discovery) receive(packet []byte, src netip.Addr) {
 		}
 		return
 	}
-	self, err := identity.Existing(d.o.dir)
+	self, err := d.o.keys().Public()
 	if err != nil {
 		return
 	}
@@ -512,11 +525,11 @@ func (o *Overview) hello(ctx context.Context, endpoint, pin string, connect time
 	if err != nil || LANEndpoint(endpoint) != nil {
 		return Found{}, errors.New("expected a private LAN address")
 	}
-	self, err := identity.Existing(o.dir)
+	self, err := o.keys().Public()
 	if err != nil {
 		return Found{}, err
 	}
-	c, err := NewPairTLS(o.dir, pin)
+	c, err := o.pairTLS(pin)
 	if err != nil {
 		return Found{}, err
 	}

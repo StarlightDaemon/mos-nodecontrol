@@ -13,8 +13,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
 )
 
 // introduction is the body of POST /v1/peers/introduce. The caller is an
@@ -29,7 +27,7 @@ type introduction struct {
 }
 
 func (o *Overview) peerClient(p Peer) (*http.Client, error) {
-	c, err := NewTLS(o.dir, p.Fingerprint)
+	c, err := o.tls(p.Fingerprint)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +226,7 @@ func (p *Pairing) handleIntroduce(w http.ResponseWriter, r *http.Request) {
 		pairFail(w, http.StatusBadRequest, "rejected")
 		return
 	}
-	self, err := identity.Existing(p.o.dir)
+	self, err := p.o.keys().Public()
 	if err != nil {
 		pairFail(w, http.StatusServiceUnavailable, "not-ready")
 		return
@@ -247,14 +245,7 @@ func (p *Pairing) handleIntroduce(w http.ResponseWriter, r *http.Request) {
 	}
 	via := p.o.hostname(caller)
 	if in.Declined {
-		removed := false
-		err := edit(p.o.dir, func(reg registry) error {
-			if old, ok := reg.Peers[in.Peer.Fingerprint]; ok && old.IntroducedBy == caller.Fingerprint && old.NodeID == in.Peer.NodeID {
-				delete(reg.Peers, in.Peer.Fingerprint)
-				removed = true
-			}
-			return nil
-		})
+		removed, err := p.o.registry().RemoveIntroduced(in.Peer.Fingerprint, in.Peer.NodeID, caller.Fingerprint)
 		if err != nil {
 			pairFail(w, http.StatusServiceUnavailable, "not-ready")
 			return
@@ -292,14 +283,11 @@ func (p *Pairing) handleIntroduce(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := "accepted"
-	err = edit(p.o.dir, func(reg registry) error {
-		if old, ok := reg.Peers[in.Peer.Fingerprint]; ok && old.NodeID == in.Peer.NodeID {
-			result = "already"
-			return nil
-		}
-		return reg.add(Peer{NodeID: in.Peer.NodeID, Fingerprint: in.Peer.Fingerprint, Endpoint: in.Peer.Endpoint,
-			IntroducedBy: caller.Fingerprint, Added: p.Now().Unix()})
-	})
+	already, err := p.o.registry().AddIntroduced(Peer{NodeID: in.Peer.NodeID, Fingerprint: in.Peer.Fingerprint, Endpoint: in.Peer.Endpoint,
+		IntroducedBy: caller.Fingerprint, Added: p.Now().Unix()})
+	if already {
+		result = "already"
+	}
 	if err != nil {
 		pairFail(w, http.StatusConflict, "rejected")
 		return

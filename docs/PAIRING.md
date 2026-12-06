@@ -135,4 +135,7 @@ Both keys are optional in the plugin's `settings.json` and are read when the age
 | Key | Default | Effect when `false` |
 |---|---|---|
 | `discovery` | `true` | No announcements are sent or listened for. **Scan network** and **Pair by address** still work. |
+| `privsep` | `true` | `false` runs the network code in the root process again, as up to 0.9.14. For diagnosis only ([PRIVSEP.md](PRIVSEP.md)). |
 | `acceptIntroductions` | `true` | Introductions from cluster members are refused; every link needs its own pairing. |
+
+`privsepUser` (default `60931`) is the numeric user and group of the network process; change it only if another account on the server already uses that number.

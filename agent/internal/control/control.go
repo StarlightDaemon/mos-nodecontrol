@@ -55,6 +55,19 @@ type Service struct {
 	desktop      challenges
 	ReloadPeers  func()
 	ReloadConfig func()
+	// Network, when set, does what needs the LAN in the unprivileged network
+	// process: reaching another server and the pairing actions
+	// (docs/PRIVSEP.md). Nil means this process does both itself.
+	Network Remote
+}
+
+// Remote is the main process's view of the network process.
+type Remote interface {
+	// Client returns how to send control requests to an enrolled server.
+	Client(node string) (*http.Client, string, error)
+	// Pair carries out one pairing or discovery action chosen by the
+	// administrator: request, all, lock, unlock, approve, decline, cancel, scan.
+	Pair(ctx context.Context, action, id, address, pin, endpoint string) (any, error)
 }
 
 func id(s string) bool { u, e := uuid.Parse(s); return e == nil && u != uuid.Nil && u.String() == s }
@@ -123,6 +136,9 @@ func decode(r io.Reader, v any) error {
 func (s *Service) client(node string) (*http.Client, string, error) {
 	if s.clientFor != nil {
 		return s.clientFor(node)
+	}
+	if s.Network != nil {
+		return s.Network.Client(node)
 	}
 	return s.Federation.Client(node)
 }

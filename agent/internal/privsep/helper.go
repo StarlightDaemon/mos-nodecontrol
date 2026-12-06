@@ -1,0 +1,446 @@
+package privsep
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"context"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
+)
+
+// Limits on what the network process may send.
+const (
+	maxHandshake   = 160
+	maxPairingFile = 1 << 20
+	maxSmallBody   = 16 << 10
+	maxTitle       = 80
+	maxMessage     = 400
+)
+
+// CallerHeader names the enrolled server on whose behalf the network process
+// relays a control request. The main process checks it against its own
+// registry; it is never taken from the LAN.
+const CallerHeader = "Nodecontrol-Caller"
+
+// Facts is the little the network process needs to know about this server
+// to describe it to others. Everything in it is already public to peers.
+type Facts struct {
+	Hostname      string  `json:"hostname"`
+	NodeID        string  `json:"node_id"`
+	Status        string  `json:"status"`
+	PluginVersion string  `json:"plugin_version"`
+	MOSVersion    *string `json:"mos_version"`
+}
+
+// Helper is the main process's side: the closed list of things the network
+// process may ask for. Every request is treated as hostile input.
+type Helper struct {
+	// StateDir holds the real registry, key and state. MirrorDir is the
+	// network process's read-only copy; Owner (may be nil) owns its files.
+	StateDir  string
+	MirrorDir string
+	Owner     *Owner
+	// AcceptIntroductions mirrors the setting: without it no introduced
+	// peer is added, whatever the network process says.
+	AcceptIntroductions bool
+
+	Facts   func() Facts
+	Node    func(context.Context) (federation.Node, bool)
+	Metrics func(res string, since uint64, epoch string, static, series bool) federation.NodeMetrics
+	// Control handles a relayed /v1/control/ request for an enrolled caller.
+	Control func(actor string, w http.ResponseWriter, r *http.Request)
+	Notify  func(title, message string)
+	Now     func() time.Time
+
+	mu sync.Mutex // state changes run one at a time
+}
+
+// Owner is the user and group of the network process.
+type Owner struct{ UID, GID int }
+
+func (h *Helper) now() time.Time {
+	if h.Now != nil {
+		return h.Now()
+	}
+	return time.Now()
+}
+
+func refuse(w http.ResponseWriter, status int, code string) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, code)
+}
+
+func reply(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// body reads at most limit bytes; a longer body is refused, not cut.
+func body(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, bool) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil {
+		refuse(w, http.StatusRequestEntityTooLarge, "too-large")
+		return nil, false
+	}
+	return raw, true
+}
+
+// strict decodes one JSON value with no unknown fields and nothing after it.
+func strict(raw []byte, v any) bool {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	return d.Decode(v) == nil && d.Decode(new(any)) == io.EOF
+}
+
+// Handler returns the helper's routes. Anything else answers 404.
+func (h *Helper) Handler() http.Handler {
+	m := http.NewServeMux()
+	m.HandleFunc("GET /identity", h.identity)
+	m.HandleFunc("GET /facts", func(w http.ResponseWriter, _ *http.Request) { reply(w, h.Facts()) })
+	m.HandleFunc("POST /sign/certificate", h.certificate)
+	m.HandleFunc("POST /sign/handshake", h.handshake)
+	m.HandleFunc("POST /sign/message", h.message)
+	m.HandleFunc("GET /node", h.node)
+	m.HandleFunc("GET /metrics", h.metrics)
+	m.HandleFunc("POST /registry/add", h.registryAdd)
+	m.HandleFunc("POST /registry/remove-introduced", h.registryRemoveIntroduced)
+	m.HandleFunc("PUT /state/pairing", h.savePairing)
+	m.HandleFunc("PUT /state/address", h.saveAddress)
+	m.HandleFunc("POST /notify", h.notify)
+	m.HandleFunc("/control/", h.control)
+	return m
+}
+
+func (h *Helper) identity(w http.ResponseWriter, _ *http.Request) {
+	id, err := identity.Existing(h.StateDir)
+	if err != nil {
+		refuse(w, http.StatusServiceUnavailable, "not-ready")
+		return
+	}
+	reply(w, map[string]any{"node_id": id.NodeID, "public_key": []byte(id.PublicKey), "fingerprint": id.Fingerprint})
+}
+
+func (h *Helper) certificate(w http.ResponseWriter, r *http.Request) {
+	if raw, ok := body(w, r, 1); !ok || len(raw) != 0 {
+		refuse(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	id, key, err := identity.Signer(h.StateDir)
+	if err != nil {
+		refuse(w, http.StatusServiceUnavailable, "not-ready")
+		return
+	}
+	// The main process chooses the subject and the lifetime; the caller
+	// cannot obtain a certificate that outlives its own access.
+	der, _, err := federation.NodeCertificate(id, key, h.now())
+	if err != nil {
+		refuse(w, http.StatusInternalServerError, "failed")
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = w.Write(der)
+}
+
+// The exact text TLS 1.3 signs in a CertificateVerify message (RFC 8446,
+// section 4.4.3): 64 spaces, a context string, a zero byte, the transcript hash.
+var handshakeContexts = [][]byte{[]byte("TLS 1.3, server CertificateVerify"), []byte("TLS 1.3, client CertificateVerify")}
+
+// HandshakeInput reports whether message is what a TLS 1.3 handshake signs.
+func HandshakeInput(message []byte) bool {
+	const pad = 64
+	if len(message) < pad || strings.Trim(string(message[:pad]), " ") != "" {
+		return false
+	}
+	rest := message[pad:]
+	for _, context := range handshakeContexts {
+		if bytes.HasPrefix(rest, context) {
+			tail := rest[len(context):]
+			return len(tail) > 1 && tail[0] == 0 && (len(tail) == 1+32 || len(tail) == 1+48)
+		}
+	}
+	return false
+}
+
+func (h *Helper) sign(w http.ResponseWriter, message []byte) {
+	_, key, err := identity.Signer(h.StateDir)
+	if err != nil {
+		refuse(w, http.StatusServiceUnavailable, "not-ready")
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = w.Write(ed25519.Sign(key, message))
+}
+
+func (h *Helper) handshake(w http.ResponseWriter, r *http.Request) {
+	raw, ok := body(w, r, maxHandshake)
+	if !ok {
+		return
+	}
+	if !HandshakeInput(raw) {
+		refuse(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	h.sign(w, raw)
+}
+
+func (h *Helper) message(w http.ResponseWriter, r *http.Request) {
+	raw, ok := body(w, r, federation.MaxSignedMessage)
+	if !ok {
+		return
+	}
+	if !federation.SignableMessage(raw) {
+		refuse(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	h.sign(w, raw)
+}
+
+func (h *Helper) node(w http.ResponseWriter, r *http.Request) {
+	n, ready := h.Node(r.Context())
+	if !ready {
+		refuse(w, http.StatusServiceUnavailable, "not-ready")
+		return
+	}
+	reply(w, n)
+}
+
+func (h *Helper) metrics(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	res := q.Get("res")
+	if res != "fine" && res != "coarse" {
+		refuse(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	since, err := strconv.ParseUint(q.Get("since"), 10, 64)
+	epoch := q.Get("epoch")
+	if err != nil || len(epoch) > 64 || !flag(q.Get("static")) || !flag(q.Get("series")) {
+		refuse(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	reply(w, h.Metrics(res, since, epoch, q.Get("static") == "1", q.Get("series") == "1"))
+}
+
+func flag(v string) bool { return v == "0" || v == "1" }
+
+type addRequest struct {
+	Peer       federation.Peer `json:"peer"`
+	Introduced bool            `json:"introduced"`
+}
+
+func (h *Helper) registryAdd(w http.ResponseWriter, r *http.Request) {
+	raw, ok := body(w, r, maxSmallBody)
+	if !ok {
+		return
+	}
+	var req addRequest
+	if !strict(raw, &req) || !federation.ValidPeer(req.Peer) || req.Introduced != (req.Peer.IntroducedBy != "") {
+		refuse(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	self, err := identity.Existing(h.StateDir)
+	if err != nil {
+		refuse(w, http.StatusServiceUnavailable, "not-ready")
+		return
+	}
+	if req.Peer.Fingerprint == self.Fingerprint || req.Peer.NodeID == self.NodeID {
+		refuse(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	// The lock is the administrator's, kept here: a network process that has
+	// been taken over cannot add a server to a locked node.
+	if federation.PairingLocked(h.StateDir) {
+		refuse(w, http.StatusConflict, "locked")
+		return
+	}
+	files := federation.FileRegistry{Dir: h.StateDir}
+	already := false
+	if req.Introduced {
+		peers, e := federation.Peers(h.StateDir)
+		if e != nil {
+			refuse(w, http.StatusServiceUnavailable, "not-ready")
+			return
+		}
+		if _, known := peers[req.Peer.IntroducedBy]; !known || !h.AcceptIntroductions {
+			refuse(w, http.StatusConflict, "introductions-off")
+			return
+		}
+		already, err = files.AddIntroduced(req.Peer)
+	} else {
+		err = files.Add(req.Peer)
+	}
+	switch {
+	case errors.Is(err, federation.ErrEnrolled):
+		refuse(w, http.StatusConflict, "enrolled")
+		return
+	case errors.Is(err, federation.ErrPeerLimit):
+		refuse(w, http.StatusConflict, "limit")
+		return
+	case err != nil:
+		refuse(w, http.StatusInternalServerError, "failed")
+		return
+	}
+	if err := h.SyncMirror(); err != nil {
+		refuse(w, http.StatusInternalServerError, "failed")
+		return
+	}
+	reply(w, map[string]bool{"already": already})
+}
+
+func (h *Helper) registryRemoveIntroduced(w http.ResponseWriter, r *http.Request) {
+	raw, ok := body(w, r, maxSmallBody)
+	if !ok {
+		return
+	}
+	var req struct {
+		Pin  string `json:"pin"`
+		Node string `json:"node"`
+		By   string `json:"by"`
+	}
+	if !strict(raw, &req) || req.By == "" ||
+		!federation.ValidPeer(federation.Peer{NodeID: req.Node, Fingerprint: req.Pin, IntroducedBy: req.By, Endpoint: "10.0.0.1:1"}) {
+		refuse(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	removed, err := federation.FileRegistry{Dir: h.StateDir}.RemoveIntroduced(req.Pin, req.Node, req.By)
+	if err == nil {
+		err = h.SyncMirror()
+	}
+	if err != nil {
+		refuse(w, http.StatusInternalServerError, "failed")
+		return
+	}
+	reply(w, map[string]bool{"removed": removed})
+}
+
+func (h *Helper) savePairing(w http.ResponseWriter, r *http.Request) {
+	raw, ok := body(w, r, maxPairingFile)
+	if !ok {
+		return
+	}
+	if !json.Valid(raw) {
+		refuse(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err := writeAtomic(h.StateDir, federation.PairingFile, raw, nil); err != nil {
+		refuse(w, http.StatusInternalServerError, "failed")
+		return
+	}
+	reply(w, true)
+}
+
+func (h *Helper) saveAddress(w http.ResponseWriter, r *http.Request) {
+	raw, ok := body(w, r, 64)
+	if !ok {
+		return
+	}
+	addr := string(raw)
+	if federation.LANEndpoint(addr) != nil {
+		refuse(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	// As in a single process: once paired, the address is not changed here.
+	if peers, err := federation.Peers(h.StateDir); err != nil || len(peers) != 0 {
+		if _, e := os.Lstat(filepath.Join(h.StateDir, federation.AddressFile)); e == nil || err != nil {
+			refuse(w, http.StatusConflict, "paired")
+			return
+		}
+	}
+	err := federation.SaveAddress(h.StateDir, addr)
+	if err == nil {
+		err = h.SyncMirror()
+	}
+	if err != nil {
+		refuse(w, http.StatusInternalServerError, "failed")
+		return
+	}
+	reply(w, true)
+}
+
+// printable keeps letters, digits, spaces and ordinary punctuation.
+func printable(s string, limit int) string {
+	out := make([]rune, 0, len(s))
+	for _, c := range s {
+		if len(out) == limit {
+			break
+		}
+		if c >= ' ' && c != 0x7f && c != '<' && c != '>' {
+			out = append(out, c)
+		}
+	}
+	return string(out)
+}
+
+func (h *Helper) notify(w http.ResponseWriter, r *http.Request) {
+	raw, ok := body(w, r, maxSmallBody)
+	if !ok {
+		return
+	}
+	var req struct {
+		Title   string `json:"title"`
+		Message string `json:"message"`
+	}
+	if !strict(raw, &req) || req.Title == "" {
+		refuse(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	if h.Notify != nil {
+		h.Notify(printable(req.Title, maxTitle), printable(req.Message, maxMessage))
+	}
+	reply(w, true)
+}
+
+// control hands a relayed request from an enrolled server to the same code
+// that served /v1/control/ in a single process. The caller's node ID comes
+// from the network process, so it is checked against the registry here.
+func (h *Helper) control(w http.ResponseWriter, r *http.Request) {
+	actor := r.Header.Get(CallerHeader)
+	peers, err := federation.Peers(h.StateDir)
+	enrolled := false
+	if err == nil && len(actor) == 36 {
+		for _, p := range peers {
+			enrolled = enrolled || p.NodeID == actor
+		}
+	}
+	if !enrolled || h.Control == nil {
+		refuse(w, http.StatusForbidden, "peer authorization failed")
+		return
+	}
+	rest := strings.TrimPrefix(r.URL.Path, "/control/")
+	if rest == "" || strings.Contains(rest, "..") || strings.Contains(rest, "//") {
+		http.NotFound(w, r)
+		return
+	}
+	inner := r.Clone(r.Context())
+	inner.Header.Del(CallerHeader)
+	inner.URL.Path = "/v1/control/" + rest
+	inner.RequestURI = ""
+	h.Control(actor, w, inner)
+}
+
+// Server returns an HTTP server for the helper with conservative limits.
+// Responses may be long (an archive being relayed), so only reading the
+// request is bounded in time.
+func (h *Helper) Server() *http.Server {
+	return &http.Server{Handler: h.Handler(), ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 16 << 10}
+}

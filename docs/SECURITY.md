@@ -77,14 +77,17 @@ A lock protects the server it is set on. A cluster is fully closed when every me
 - **Introductions spread, removal does not.** A cluster member can introduce a newly paired server to the others, so one approval joins a new server to the whole cluster. Removing a link affects only the two servers involved; otherwise one compromised server could cut every other server off. Set `acceptIntroductions` to `false` on a server where every link should need its own approval.
 - **A paired server is trusted.** A paired server that is taken over can introduce another server to the members that accept introductions, and can use whatever controls you enabled for the cluster. Pair only servers you administer.
 
+## The part that talks to the network is not root
+
+Built after 0.9.14; not yet run on a MOS server. The agent runs as two processes. Everything that listens on the LAN, reads packets from it or connects to another server runs as an unprivileged user with no access to the node's private key, the state files, the pools or the workloads. The root process keeps those and answers a short, fixed list of requests from the network process, checking each one as if an attacker had written it. A mistake in the network code is therefore no longer a root compromise of the server. With pairing locked, even a taken-over network process cannot add a server. Details, including what such a takeover would still allow, are in [PRIVSEP.md](PRIVSEP.md).
+
 ## What is not done yet
 
 In the order we plan to do it:
 
-1. **Privilege separation.** The network listener runs in the same root process as the workload operations.
-2. **Address changes.** A paired server whose LAN address changes must be removed and paired again.
-3. **Audit entries for pairing.** Who approved which server, and when (planned as part of F-04 in [FUTURE-FEATURES.md](FUTURE-FEATURES.md)).
-4. **A longer code** as an option for less trusted networks.
+1. **Address changes.** A paired server whose LAN address changes must be removed and paired again.
+2. **Audit entries for pairing.** Who approved which server, and when (planned as part of F-04 in [FUTURE-FEATURES.md](FUTURE-FEATURES.md)).
+3. **A longer code** as an option for less trusted networks.
 
 ## Reporting a problem
 

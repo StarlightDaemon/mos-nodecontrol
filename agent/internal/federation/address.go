@@ -28,6 +28,16 @@ type NetInterface struct {
 type Network struct {
 	Interfaces func() ([]NetInterface, error)
 	RoutePath  string
+	// Save stores the chosen cluster address; nil writes the file in the
+	// state directory. The network process asks the main process instead.
+	Save func(dir, addr string) error
+}
+
+func (n Network) save(dir, addr string) error {
+	if n.Save != nil {
+		return n.Save(dir, addr)
+	}
+	return writeAddress(dir, addr)
 }
 
 // System is the real host network.
@@ -239,7 +249,7 @@ func (n Network) AutoSelect(dir, configured string) (string, error) {
 	if err != nil || addr == "" {
 		return "", err
 	}
-	return addr, writeAddress(dir, addr)
+	return addr, n.save(dir, addr)
 }
 
 func SelectAddress(dir, addr, configured string) error {
@@ -264,7 +274,7 @@ func (n Network) SelectAddress(dir, addr, configured string) error {
 	}
 	for _, option := range options {
 		if addr == option {
-			return writeAddress(dir, addr)
+			return n.save(dir, addr)
 		}
 	}
 	return errors.New("select an assigned private LAN address")

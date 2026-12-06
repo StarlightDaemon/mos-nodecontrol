@@ -19,8 +19,11 @@ import (
 // Built-in defaults. See docs/mos-platform-notes.md for why the state
 // directory is not inside the plugin's own folder.
 const (
-	DefaultStateDir       = "/boot/optional/mos-nodecontrol"
-	DefaultRunDir         = "/run/mos-nodecontrol"
+	DefaultStateDir = "/boot/optional/mos-nodecontrol"
+	DefaultRunDir   = "/run/mos-nodecontrol"
+	// DefaultPrivsepUser is the numeric user and group of the network
+	// process. It has no account: see docs/PRIVSEP.md.
+	DefaultPrivsepUser    = 60931
 	DefaultSettingsPath   = "/boot/optional/plugins/nodecontrol/settings.json"
 	DefaultLogDir         = "/var/log"
 	DefaultMOSReleasePath = "/etc/mos-release.json"
@@ -74,6 +77,11 @@ type Settings struct {
 	// true, and both are optional: MOS does not copy new keys on update.
 	Discovery           *bool `json:"discovery,omitempty"`
 	AcceptIntroductions *bool `json:"acceptIntroductions,omitempty"`
+	// Privsep false runs everything in one root process, as 0.9.14 did
+	// (diagnosis only). PrivsepUser replaces the network process's numeric
+	// user and group. Both are optional (docs/PRIVSEP.md).
+	Privsep     *bool   `json:"privsep,omitempty"`
+	PrivsepUser *uint32 `json:"privsepUser,omitempty"`
 	// StateDir overrides where the node identity is kept.
 	StateDir string `json:"stateDir"`
 	// LogPool is the name of the pool whose mount should receive log files.
@@ -93,14 +101,18 @@ type Config struct {
 	// Discovery and AcceptIntroductions default to true.
 	Discovery           bool
 	AcceptIntroductions bool
-	SettingsPath        string
-	StateDir            string
-	RunDir              string
-	LogPool             string
-	FallbackLogDir      string
-	MOSReleasePath      string
-	MountInfoPath       string
-	PoolsRoot           string
+	// Privsep is true unless the settings switch it off; PrivsepUser is the
+	// network process's numeric user and group.
+	Privsep        bool
+	PrivsepUser    uint32
+	SettingsPath   string
+	StateDir       string
+	RunDir         string
+	LogPool        string
+	FallbackLogDir string
+	MOSReleasePath string
+	MountInfoPath  string
+	PoolsRoot      string
 
 	// Warnings are non-fatal findings made while loading.
 	Warnings []string
@@ -114,6 +126,8 @@ func Defaults() *Config {
 		LAN:                 true,
 		Discovery:           true,
 		AcceptIntroductions: true,
+		Privsep:             true,
+		PrivsepUser:         DefaultPrivsepUser,
 		StateDir:            DefaultStateDir,
 		RunDir:              DefaultRunDir,
 		FallbackLogDir:      DefaultLogDir,
@@ -153,6 +167,15 @@ func Load(getenv func(string) string) (*Config, error) {
 		}
 		if s.AcceptIntroductions != nil {
 			c.AcceptIntroductions = *s.AcceptIntroductions
+		}
+		if s.Privsep != nil {
+			c.Privsep = *s.Privsep
+		}
+		if s.PrivsepUser != nil {
+			if *s.PrivsepUser == 0 || *s.PrivsepUser == 1<<32-1 {
+				return nil, fmt.Errorf("settings file %s: privsepUser must be between 1 and 4294967294", c.SettingsPath)
+			}
+			c.PrivsepUser = *s.PrivsepUser
 		}
 		if s.MOSAPIBase != "" {
 			c.MOSAPIBase = s.MOSAPIBase
@@ -232,6 +255,10 @@ func (c *Config) validate() error {
 func (c *Config) SocketPath() string { return filepath.Join(c.RunDir, SocketName) }
 
 // LockPath is the single-instance lock file.
+// NetDir is the network process's private working folder, beside RunDir
+// (which that process cannot enter).
+func (c *Config) NetDir() string { return filepath.Clean(c.RunDir) + "-net" }
+
 func (c *Config) LockPath() string { return filepath.Join(c.RunDir, LockName) }
 
 // PoolMountPath is where the configured log pool is expected to be mounted,

@@ -49,8 +49,11 @@ type Discovery struct {
 
 // Report is the JSON document served at GET /health.
 type Report struct {
-	ClusterAddress       string         `json:"cluster_address"`
-	Discovery            *Discovery     `json:"discovery,omitempty"`
+	ClusterAddress string     `json:"cluster_address"`
+	Discovery      *Discovery `json:"discovery,omitempty"`
+	// NetworkProcess describes the unprivileged network process; empty when
+	// the agent was not asked to run one (docs/PRIVSEP.md).
+	NetworkProcess       string         `json:"network_process,omitempty"`
 	NeedsPoolSetup       bool           `json:"needs_pool_setup,omitempty"`
 	Hostname             string         `json:"hostname,omitempty"`
 	Resources            mos.Resources  `json:"resources"`

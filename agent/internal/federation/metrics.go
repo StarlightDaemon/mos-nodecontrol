@@ -114,6 +114,9 @@ func (o *Overview) PrimaryInterface() string {
 // localMetrics builds this server's answer. since and epoch select a delta;
 // a different epoch (the asker last saw an earlier run) returns everything.
 func (o *Overview) localMetrics(res string, since uint64, epoch string, static, series bool) NodeMetrics {
+	if o.MetricsFrom != nil {
+		return o.MetricsFrom(res, since, epoch, static, series)
+	}
 	r := o.report()
 	n := NodeMetrics{Hostname: r.Hostname, Status: r.Status, PluginVersion: r.PluginVersion, MOSVersion: r.MOSVersion}
 	if r.NodeID != nil {
@@ -170,7 +173,7 @@ func (o *Overview) handleMetrics(w http.ResponseWriter, r *http.Request) {
 var errNoMetrics = errors.New("peer has no metrics route")
 
 func (o *Overview) fetchMetrics(ctx context.Context, p Peer, res string, since uint64, epoch string, static bool) (*NodeMetrics, error) {
-	c, err := NewTLS(o.dir, p.Fingerprint)
+	c, err := o.tls(p.Fingerprint)
 	if err != nil {
 		return nil, err
 	}
@@ -381,12 +384,19 @@ func (o *Overview) Cluster(parent context.Context, res, cursor, only string, cur
 		key = "-"
 	}
 	if only == "" || only == local.NodeID {
-		if o.Metrics != nil && !current {
+		if o.hasMetrics() && !current {
 			since := uint64(0)
 			if c, ok := seen[key]; ok && c.Epoch == local.Epoch {
 				since = c.Seq
 			}
-			local.Series = o.Metrics.Series(res).Since(since)
+			if o.MetricsFrom != nil {
+				local.Series = o.MetricsFrom(res, since, local.Epoch, false, true).Series
+				if local.Series == nil {
+					local.Series = &metrics.Series{}
+				}
+			} else {
+				local.Series = o.Metrics.Series(res).Since(since)
+			}
 			next[key] = cursorEntry{local.Epoch, max(local.Series.Last(), since)}
 			if local.Series.Len() > 0 {
 				next[key] = cursorEntry{local.Epoch, local.Series.Last()}
@@ -482,3 +492,5 @@ func (o *Overview) ServeMetrics(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
 }
+
+func (o *Overview) hasMetrics() bool { return o.Metrics != nil || o.MetricsFrom != nil }

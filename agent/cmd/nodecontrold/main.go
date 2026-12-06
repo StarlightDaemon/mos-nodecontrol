@@ -22,6 +22,17 @@ import (
 func main() { os.Exit(run()) }
 
 func run() int {
+	if len(os.Args) == 2 && os.Args[1] == "network" {
+		// The unprivileged network process, started by the agent itself
+		// (docs/PRIVSEP.md).
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		if err := agent.NetworkMain(ctx); err != nil {
+			fmt.Fprintln(os.Stderr, "nodecontrold network:", err)
+			return 1
+		}
+		return 0
+	}
 	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
 		if err := adminCommand(os.Args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, "nodecontrold:", err)
@@ -68,7 +79,7 @@ func run() int {
 	}()
 
 	for {
-		err = agent.Run(ctx, cfg, agent.Options{ReopenLog: reopen})
+		err = agent.Run(ctx, cfg, agent.Options{ReopenLog: reopen, Split: cfg.Privsep})
 		if !errors.Is(err, agent.ErrReconfigure) || ctx.Err() != nil {
 			break
 		}
