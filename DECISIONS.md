@@ -177,3 +177,28 @@ Made during the build; each keeps the plan's intent.
 5. **Peer answers are reused for 2 seconds and a failed peer is not retried for 15 seconds**, so two open pages and a Dashboard card do not multiply requests, and a dead peer does not cost 3 seconds on every refresh.
 6. **Hardware facts are sent to the page with every answer.** They are small, and the alternative (a second request and a cache in the page) added more code than it saved.
 7. **The first sample is taken 1 second after start**, so a freshly started agent shows CPU use at once instead of after 10 seconds.
+
+## D-024 No controller node; healing in layers; three voters for automatic failover
+
+Decided with the maintainer on 2026-12-05. This records what NodeControl is and is not, so the question is not reopened by accident.
+
+**1. There is no controller or orchestrator node, and none will be required.** Every server stays a complete, independently administered MOS server. A required central machine would be the one thing every other server depends on, which breaks the promise in `docs/DESIGN.md` that an unreachable server never blocks another. It would also hold power over every server, and the design deliberately avoids shared administrator tokens and a central certificate authority. The cluster dashboard and migrations already work server to server, and any server can show the cluster view.
+
+**2. "Healing" is built in layers. Only the first is in scope today.**
+
+| Layer | What it does | Status |
+|---|---|---|
+| 1. Awareness | Any two or more servers can see that another is missing, with its last-seen time. Membership corrects itself, for example enrolled peers passing on a changed address (OL-026). | Mostly built (pairing, cluster dashboard). |
+| 2. Operator-approved recovery | A person starts a cold migration or recovery from a surviving server. | Planned (ROADMAP, ARCHITECTURE). |
+| 3. Automatic failover | Surviving servers decide a server is gone and restart its workloads elsewhere. | **Not planned.** Long-horizon; needs MOS support not yet verified. |
+
+**3. Automatic failover needs a majority of voters, so at least three.** With two voters, the survivor cannot tell a crashed server from a cut cable. If it restarts the other's workloads and that server is still running them, two copies write the same data (split brain). A majority needs three voters. Failures tolerated: 3 voters survive 1 loss, 4 survive 1, 5 survive 2, 7 survive 3. An even count adds cost without tolerating more failures. Automatic failover also needs (a) fencing, forcibly stopping a lost server so it cannot return and interfere, and (b) the workload's data present on the surviving server through replication or shared storage. Proxmox solves the first with Corosync votes and watchdog fencing; NodeControl has neither.
+
+**4. What this means by cluster size.**
+- **1 server:** NodeControl has little to offer; not a target.
+- **2 servers:** federation, awareness, dashboard and operator-approved migration all work. No automatic failover. An optional witness (section 5) can make two servers a three-voter group.
+- **3 or more servers:** meets the voter minimum, if automatic failover is ever built.
+
+**5. Optional witness (later, not required).** A small always-on machine, such as a Raspberry Pi, could join as an ordinary peer or as a vote-only member, like a Proxmox QDevice. It would supply the third vote for a two-server group and be a stable place to open the cluster dashboard. It gets no extra authority, and servers keep working without it. Open design question: whether it runs the full plugin (a MOS node) or a smaller vote-only agent. Not scheduled.
+
+**Not decided here:** whether MOS exposes what automatic failover needs (workload start and stop hooks, fencing, storage replication). That must be checked in MOS before layer 3 is considered. It is not a reason to rewrite MOS.
