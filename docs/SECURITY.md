@@ -83,7 +83,7 @@ In the order we plan to do it:
 
 1. **Privilege separation.** The network listener runs in the same root process as the workload operations.
 2. **Address changes.** A paired server whose LAN address changes must be removed and paired again.
-3. **Audit entries for pairing.** Who approved which server, and when.
+3. **Audit entries for pairing.** Who approved which server, and when (planned as part of F-04 in [FUTURE-FEATURES.md](FUTURE-FEATURES.md)).
 4. **A longer code** as an option for less trusted networks.
 
 ## Reporting a problem

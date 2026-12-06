@@ -60,6 +60,33 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 | OL-039 | CPU "busy" is everything except idle and iowait, so steal time counts as busy. On a virtual machine with a contended host this can overstate load. Decide whether to show steal separately. |
 | OL-040 | The agent tests need a short temporary directory because of the Unix socket path limit; in a working tree with a long path `make test` fails until `NC_TEST_TMP` is set to a shorter folder. Make the default robust (a short folder chosen by the Makefile) or say so in `docs/TESTING.md`. |
 
+## Planned after 1.0
+
+Features the maintainer chose to plan on 2026-12-05. Plans, decisions needed, risks and tests are in [FUTURE-FEATURES.md](FUTURE-FEATURES.md). None is built, and none starts before 1.0 unless the maintainer decides otherwise.
+
+| ID | Feature | Conservative choice now |
+|---|---|---|
+| OL-041 | F-01 Alerts when nobody is watching: MOS notifications for a paired server going offline or returning, limits on local readings, task outcomes. Needs an exception to D-021 for a light background liveness check, and a rule so only one server sends each cluster notice. | Not built. Only task notifications exist (`notifyTasks`). |
+| OL-042 | F-02 Standby copies and "Recover here": scheduled, fenced copies of chosen workloads on a second server; recovery started and confirmed by an administrator when the original is lost (D-024 layer 2). Needs a decision on a permanent boot-time start check so a returning server can't start a recovered workload. Gated on the never-two-copies rule. | Not built. Recovery needs the source server running. |
+| OL-043 | F-03 Version and update coordinator: MOS and plugin versions of every server, support warnings before a MOS update (see OL-038), and a guided one-server-at-a-time update with optional evacuation. Remote self-update and any internet release check need their own decisions. | Not built. Versions are visible per server only. |
+| OL-044 | F-04 Cluster activity timeline and audit: tasks and security events (pairing, removal, lock, workload controls, profiles) from every server, merged on any page; adds the pairing audit of OL-031. Decide whether MOS user names may travel to paired servers. | Not built. Task history is per server. |
+| OL-045 | F-05 Saved history and metrics export: chart history on the selected pool so it survives restarts and reaches 7 to 90 days (see OL-036); a Prometheus text file for outside monitoring, with no new port. An HTTP endpoint would need its own decision. | Not built. History is in memory for 24 hours. |
+| OL-046 | F-06 Storage health across the cluster: SMART results, SnapRAID last sync and scrub, pool-full forecast. First find out on a real server where MOS keeps its SMART and SnapRAID results; choose between reading MOS's results, the kernel, or running `smartctl` in a separate slow collector. Never wake a sleeping disk; never send serial numbers. | Not built. |
+
+## Ideas on hold
+
+Considered on 2026-12-05 and not planned now, by the maintainer's choice. Short records are in [FUTURE-FEATURES.md](FUTURE-FEATURES.md#ideas-on-hold).
+
+| ID | Idea | Status |
+|---|---|---|
+| OL-047 | F-08 Wake-on-LAN and power actions (wake a peer; clean shutdown or restart after checking for running work). | On hold. |
+| OL-048 | F-09 Placement tags and rules for evacuation and move targets. A blocked move must always be reported, never silent. | On hold. |
+| OL-049 | F-10 Per-workload usage and destination suggestions. | On hold. |
+| OL-050 | F-11 Witness device for a two-server group (D-024 §5). | On hold; matters only if automatic failover is ever built. |
+| OL-051 | F-12 Deploy one Compose stack to several servers. | On hold; leans towards orchestration. |
+
+F-07 (self-repairing membership) stays under its existing loops OL-026 and OL-027.
+
 ## Closed
 
 | ID | Closed | Outcome |

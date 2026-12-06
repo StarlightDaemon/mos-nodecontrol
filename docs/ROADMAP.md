@@ -37,18 +37,30 @@ Goal: install from GitHub and test every feature on real MOS 0.6.3-stable server
 
 Stable for everyday use on MOS 0.6.3-stable, amd64: all of the above, two identical builds from the same commit, and final release notes.
 
-## After 1.0 (ideas, not commitments)
+## After 1.0 (plans and ideas, not commitments)
+
+**Planned** (chosen 2026-12-05; plans in [FUTURE-FEATURES.md](FUTURE-FEATURES.md)), in the suggested order:
+
+| ID | Feature |
+|---|---|
+| F-04 | Cluster activity timeline and audit, including who approved which pairing |
+| F-01 | Alerts when nobody is watching: a server offline or back, limits on readings, task outcomes, through MOS notifications |
+| F-05 | Saved metrics history on the selected pool, and export to outside monitoring |
+| F-06 | Storage health across the cluster: SMART, SnapRAID parity state, pool-full forecast |
+| F-03 | Version and update coordinator: versions of every server, MOS support warnings, guided rolling updates |
+| F-02 | Standby copies of chosen workloads and "Recover here" when a server is lost |
+
+**Other ideas:**
 
 - arm64 packages
 - Newer MOS releases, each validated before it is accepted
 - VM moves
-- Faster incremental moves on btrfs or ZFS
+- Faster incremental moves on btrfs or ZFS (shared with F-02's later snapshot copies)
 - Listing in the MOS Hub's known-repositories list, so no repository URL is needed
 - A NodeControl entry in the MOS sidebar (needs a change in MOS itself)
-- Metrics history that survives a restart, on the selected pool
-- More to watch: per-disk activity, disk temperatures and SMART health, GPU and fan readings, per-workload CPU and memory
-- Alerts and notifications for thresholds or a server going offline
-- Longer history and export to an outside monitoring system
+- GPU and fan readings, per-disk activity
+
+**On hold** (not now): Wake-on-LAN and power actions, placement tags and rules, per-workload usage, a witness device, deploying one stack to several servers. See [FUTURE-FEATURES.md](FUTURE-FEATURES.md#ideas-on-hold).
 
 **Out of scope for the 1.x series:** automatic failover, consensus clustering, live migration and hardware passthrough.
 

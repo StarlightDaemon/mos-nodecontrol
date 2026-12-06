@@ -126,3 +126,8 @@ Not yet tried on real servers: comparing the pairing codes on both sides, a lock
 
 Resume checkpoint: OL-038 if the test servers move to a newer MOS; otherwise the workload phases of the lab plan.
 
+### 2026-12-05 · Plans for after 1.0
+
+Docs only. Six features are planned for after 1.0 in `docs/FUTURE-FEATURES.md` (F-01 alerts, F-02 standby copies and recovery, F-03 update coordinator, F-04 activity timeline and audit, F-05 saved history and export, F-06 storage health), each with a design sketch, decisions needed, risks and tests. Five more ideas are on hold, and the research behind both is recorded there with sources. Open loops OL-041 to OL-051; roadmap "After 1.0" rewritten. Nothing is built; 1.0 comes first.
+
+Resume checkpoint: unchanged (lab round on 0.9.14).
