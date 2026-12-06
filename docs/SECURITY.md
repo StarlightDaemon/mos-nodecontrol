@@ -65,6 +65,8 @@ From 0.9.12 every paired server can read these about every other, over the same 
 
 Only paired servers can ask (`GET /v1/metrics`, enrolled keys only; everyone else gets a refusal), the request cannot change anything, and no new port is opened. A server asks the others only while someone has the page or the MOS Dashboard open. The history behind the charts is kept in memory and never written to disk. A server that receives numbers treats them as untrusted: sizes are capped and text is cleaned before it is shown.
 
+The history behind the charts is saved on each server's own pool since 2026-12-05 (readable by root only) and is never sent anywhere except as chart points to paired servers. An optional file with the server's own readings for outside monitoring is off by default and opens no port; see [CLUSTER-DASHBOARD.md](CLUSTER-DASHBOARD.md).
+
 If you turn on the offline notice (Manage → Notifications, off by default), the server also asks each paired server once a minute whether it is there. The answer holds the node ID and whether that server sends offline notices, nothing else. See [ALERTS.md](ALERTS.md).
 
 Anyone who can open the MOS WebUI page of one server sees these numbers for all paired servers. Whether a MOS user who is not an administrator can read them through MOS's plugin query interface has not been tested on a real server (as with the existing status and server list).

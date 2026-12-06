@@ -37,7 +37,7 @@ What the states mean:
 | **Offline · last seen …** | It did not answer. The card is dimmed and shows what it last reported. Its line in the chart stops where it went quiet. |
 | **Update needed** | It runs a version before 0.9.12. Memory, load and its selected pool are shown; update MOS NodeControl there for the rest. |
 
-Numbers refresh every 5 seconds while the page is in front, and not at all while the tab is hidden. History is kept in each server's memory: one hour in 10-second steps and 24 hours in 1-minute steps. It starts again when MOS NodeControl or the server restarts; a note under the chart says since when. A server without a readable CPU sensor shows a dash for temperature. Network numbers are for the connection the server uses to reach the others, plus a total over its physical ports.
+Numbers refresh every 5 seconds while the page is in front, and not at all while the tab is hidden. Each server keeps its own history: one hour in 10-second steps, 24 hours in 1-minute steps, 7 days in 5-minute steps and 90 days in hourly steps. It is saved to the server's selected pool every 10 minutes, so it continues after a restart, with a gap for the time the server was off (a server without a pool starts again from nothing). A server on an older version offers the 1-hour and 24-hour ranges only. Saving keeps the pool's disks awake; [CLUSTER-DASHBOARD.md](CLUSTER-DASHBOARD.md) says how to save less often. A server without a readable CPU sensor shows a dash for temperature. Network numbers are for the connection the server uses to reach the others, plus a total over its physical ports.
 
 There is no NodeControl entry in the MOS sidebar: MOS does not let plugins add one. Use the Dashboard card or **Plugins → MOS NodeControl**.
 

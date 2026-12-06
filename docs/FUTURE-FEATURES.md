@@ -173,6 +173,8 @@ It can be filtered by server, workload, kind and time, and exported with the clu
 
 ## F-05 Saved history and metrics export
 
+**Status: brought forward and built on 2026-12-05, before 1.0** (D-031), except the optional HTTP endpoint, which stays an idea. What was built is in [CLUSTER-DASHBOARD.md](CLUSTER-DASHBOARD.md); the plan below is kept as written. Differences from the plan: the file is about 360 KB, not 1 to 2 MB; there is no "write only when the pool is awake" option because that cannot be detected reliably.
+
 **What it does.**
 - **Saved history.** Chart history survives a plugin restart or reboot, and can reach further back (for example 7 days at 5-minute points and 90 days at 1-hour points). It is stored on the selected pool.
 - **Export.** Numbers can be fed into monitoring the administrator already runs (Prometheus or Grafana, Home Assistant and similar).

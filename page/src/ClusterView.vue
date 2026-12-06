@@ -20,13 +20,14 @@
           <button v-for="(m, key) in METRICS" :key="key" type="button" :aria-pressed="metric === key" @click="metric = key">{{ m.label }}</button>
         </span>
         <span class="nc-switch" role="group" aria-label="Time range">
-          <button v-for="(r, key) in RANGES" :key="key" type="button" :aria-pressed="range === key" @click="$emit('range', key)">{{ r.label }}</button>
+          <button v-for="key in offered" :key="key" type="button" :aria-pressed="shown === key" @click="$emit('range', key)">{{ RANGES[key].label }}</button>
         </span>
       </v-card-title>
       <v-card-text>
-        <LineChart :series="chart" :seconds="RANGES[range].seconds" :end="end" :max="METRICS[metric].max || 0" :gap="range === '24h' ? 150 : 35"
+        <LineChart :series="chart" :seconds="RANGES[shown].seconds" :end="end" :max="METRICS[metric].max || 0" :gap="RANGES[shown].gap"
                    :format="METRICS[metric].format" :label="METRICS[metric].label + ' history for every server'"
-                   :empty="range === '24h' ? 'The 24-hour history fills in one point a minute.' : 'History appears within a few seconds.'" />
+                   :empty="RANGES[shown].empty" />
+        <p v-if="missingText" class="nc-hint">{{ missingText }}</p>
         <p class="nc-hint">{{ sinceText }}</p>
       </v-card-text>
     </v-card>
@@ -67,7 +68,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import LineChart from './LineChart.vue';
-import { METRICS, RANGES, clock, column, dash, duration, facts, load, name, pct, rate, state, summary, temp, usage, ago } from './metrics.js';
+import { METRICS, RANGES, clock, column, dateTime, offeredRanges, shownRange, dash, duration, facts, load, name, pct, rate, state, summary, temp, usage, ago } from './metrics.js';
 
 const props = defineProps({
   nodes: { type: Array, default: () => [] },
@@ -81,18 +82,31 @@ const props = defineProps({
 defineEmits(['open', 'range', 'manage']);
 
 const metric = ref('cpu');
+const offered = computed(() => offeredRanges(props.nodes));
+const shown = computed(() => shownRange(props.range, props.nodes));
 const sum = computed(() => summary(props.nodes));
 const f = node => facts(node);
 const chart = computed(() => props.nodes.filter(node => !node.legacy).map(node => ({
-  name: name(node), color: node.color, dashed: node.dashed, points: column(node, RANGES[props.range].res, METRICS[metric.value].pick),
+  name: name(node), color: node.color, dashed: node.dashed, points: column(node, RANGES[shown.value].res, METRICS[metric.value].pick),
 })));
 const spark = node => [{ name: name(node), color: node.color, points: column(node, 'fine', 'cpu') }];
 const bar = value => ({ width: Math.min(100, Math.max(0, value || 0)) + '%', background: value >= 90 ? 'rgb(var(--v-theme-error))' : value >= 75 ? 'rgb(var(--v-theme-warning))' : 'rgb(var(--v-theme-primary))' });
 const chip = node => ({ online: 'Online', update: 'Update needed', offline: 'Offline · last seen ' + ago(node.lastSeen, props.end || undefined) })[state(node)];
-// History lives in the agent's memory, so it starts when the agent last started.
+// A server on the older version keeps its history in memory only, so it
+// starts when that server's agent starts. Newer servers keep it on the pool.
 const sinceText = computed(() => {
-  const started = props.nodes.filter(node => node.historySince && node.reachable).map(node => `${name(node)} since ${clock(node.historySince)}`);
-  return started.length ? 'History is kept in memory and starts when MOS NodeControl starts: ' + started.join(', ') + '.' : '';
+  const known = props.nodes.filter(node => node.historySince && node.reachable);
+  const old = known.filter(node => !node.history.length).map(node => `${name(node)} since ${clock(node.historySince)}`);
+  const kept = known.filter(node => node.history.length).map(node => `${name(node)} since ${dateTime(node.historySince)}`);
+  return [old.length ? 'History is kept in memory and starts when MOS NodeControl starts: ' + old.join(', ') + '.' : '',
+    kept.length ? 'History starts: ' + kept.join(', ') + '.' : ''].filter(Boolean).join(' ');
+});
+// A long range is drawn only from servers that keep it.
+const missingText = computed(() => {
+  const res = RANGES[shown.value].res;
+  if (res === 'fine' || res === 'coarse') return '';
+  const missing = props.nodes.filter(node => !node.history.includes(res)).map(name);
+  return missing.length ? `No ${RANGES[shown.value].span} history from: ${missing.join(', ')} (update MOS NodeControl on that server).` : '';
 });
 </script>
 
@@ -101,8 +115,8 @@ const sinceText = computed(() => {
 .nc-stat { flex: 1 1 9rem; padding: .6rem .8rem; border-radius: 6px; border: 1px solid rgba(var(--v-theme-on-surface), .16); }
 .nc-stat small, .nc-facts small { display: block; opacity: .7; font-size: .75rem; }
 .nc-stat strong { font-size: 1.05rem; }
-.nc-switch { display: inline-flex; margin: .2rem 0 .2rem .6rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; overflow: hidden; font-size: .85rem; }
-.nc-switch button { padding: .25rem .7rem; }
+.nc-switch { display: inline-flex; flex-wrap: wrap; margin: .2rem 0 .2rem .6rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; overflow: hidden; font-size: .85rem; }
+.nc-switch button { padding: .25rem .7rem; min-height: 44px; min-width: 44px; }
 .nc-switch button[aria-pressed=true] { background: rgba(var(--v-theme-primary), .2); font-weight: 600; }
 .nc-switch button:focus-visible, .nc-open:focus-visible, .nc-link:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .nc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 1rem; }

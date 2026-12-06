@@ -32,7 +32,35 @@ Each agent samples its own server from `/proc` and `/sys` (package `agent/intern
 
 **Schedule.** One sample every 10 seconds (the first after 1 second). Disks, pools, interfaces and sensors are looked up again once a minute, so a pool mounted later appears within a minute.
 
-**History is kept in memory only.** Two rings per server: 360 points at 10 seconds (1 hour) and 1440 points at 1 minute (24 hours; each is the average of six samples, plus the highest CPU sample as `cpu_max`). Nothing is written to the boot disk or a pool. History starts again when the agent restarts; the page says since when.
+**History.** Four rings per server: 360 points at 10 seconds (1 hour), 1440 points at 1 minute (24 hours; each is the average of six samples, plus the highest CPU sample as `cpu_max`), 2016 points at 5 minutes (7 days) and 2160 points at 1 hour (90 days). The two longer rings are filled from the one-minute ring the same way. The page says since when each server has history.
+
+**Saved history (D-031).** The 1-minute, 5-minute and hourly rings are saved to `metrics-history.bin` in the agent's state folder on the selected pool: every 10 minutes and once more when the agent stops, through a temporary file that is then renamed. At start the file is read back, so charts continue after a restart or reboot with a gap for the time the server was off. The 10-second ring is not saved.
+
+- Nothing is ever written to the boot disk. Saving happens only when the state folder is on a pool and that pool is mounted; a server without a pool keeps history in memory only, as before.
+- A file that is damaged (cut short, changed, not this format) is removed with a warning in the log, and history starts from now. Points older than their ring holds, or dated after the current time, are left out.
+- The file is at most 360 KB. A full save took 2 ms on the development machine.
+- **Saving keeps the pool's disks awake.** If your disks should spin down, save less often or not at all:
+
+| Key in the plugin's `settings.json` | Default | Meaning |
+|---|---|---|
+| `saveHistory` | `true` | `false`: history in memory only. |
+| `historySaveMinutes` | `10` | Minutes between two saves, 1 to 1440. With 60, a power cut loses up to an hour of the 24-hour chart. |
+| `metricsExportFile` | none | See below. |
+
+Settings are read when the agent starts.
+
+**Export file (D-031, off by default).** For monitoring you already run. Set `metricsExportFile` to a full path that ends in `.prom`, in a folder on a pool, for example:
+
+```json
+{ "metricsExportFile": "/mnt/tank/monitoring/nodecontrol.prom" }
+```
+
+Once a minute the agent writes this server's own current readings to that file in the Prometheus text format: CPU (total, per core, steal), load, memory, swap, network rates, CPU temperature, pool sizes and free space, uptime, and the plugin and MOS versions. Every name starts with `mos_nodecontrol_`. node_exporter's textfile collector, or any tool that reads such files, can pick it up. There is no network port and no connection to anything; other servers' numbers are not in the file (each server writes its own).
+
+- The folder must already exist, belong to root and be writable only by root, and no part of the path may be a link. Otherwise nothing is written and the agent's log says why. The file itself is readable by everyone.
+- It is written only while that pool is mounted, and through a temporary file, so a reader never sees half a file.
+- A write a minute keeps that pool's disks awake.
+- The file holds no addresses, interface names or paths. Pool names are in it.
 
 **Cost, measured** (development machine, Intel i7-8650U, Go 1.24.4): one sample takes 54 µs and allocates nothing (the files stay open and are re-read in place); the once-a-minute refresh takes 145 µs. A 10-minute run used 17.65 ms of CPU time, 0.0029 % of one core, and the process grew by 540 kB. Targets were under 0.1 % and under 2 MB. Reproduce with `go test -bench . ./internal/metrics` and `NC_SOAK=10m go test -run TestSoak -timeout 15m ./internal/metrics`.
 
@@ -110,6 +138,6 @@ The answer has `observed_at`, `ready` (false before setup), `res`, `cursor` and 
 ## Limits and what is open
 
 - Not run on MOS: whether the frontend in 0.6.3-stable shows plugin Dashboard cards at all (OL-034), and what a non-admin MOS user can read through the plugin query API (OL-035).
-- History is lost on agent restart (OL-036).
+- History is saved to the pool since 2026-12-05 (D-031); a server without a pool still loses it on restart. Not yet seen surviving a reboot on a real server (OL-045).
 - Temperature covers the CPU only. Disk temperatures, SMART, per-disk I/O, GPU and fan readings are not collected ([ROADMAP](ROADMAP.md)).
 - Pool detection reads mounts, not MOS's pool list; an unusual layout could show a non-pool mount under `/mnt/` or miss a pool mounted elsewhere.

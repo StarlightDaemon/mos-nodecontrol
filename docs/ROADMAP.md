@@ -45,7 +45,7 @@ Stable for everyday use on MOS 0.6.3-stable, amd64: all of the above, two identi
 |---|---|
 | F-04 | Cluster activity timeline and audit, including who approved which pairing. **Brought forward and built on 2026-12-05** (D-027); waits for a check on real servers. |
 | F-01 | Alerts when nobody is watching: a server offline or back, limits on readings, through MOS notifications. **Brought forward and built on 2026-12-05** (D-030, [ALERTS.md](ALERTS.md)); waits for a check on real servers. |
-| F-05 | Saved metrics history on the selected pool, and export to outside monitoring |
+| F-05 | Saved metrics history on the selected pool, and export to outside monitoring. **Brought forward and built on 2026-12-05** (D-031: 7 and 90 days, a file export without a port); waits for a check on real servers. |
 | F-06 | Storage health across the cluster: SMART, SnapRAID parity state, pool-full forecast |
 | F-03 | Version and update coordinator: versions of every server, MOS support warnings, guided rolling updates |
 | F-02 | Standby copies of chosen workloads and "Recover here" when a server is lost |

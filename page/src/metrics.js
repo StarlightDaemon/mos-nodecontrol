@@ -24,10 +24,28 @@ export async function query(...args) {
 // do not read on both light and dark themes. Names always accompany colours.
 export const PALETTE = ['#0072B2', '#E69F00', '#009E73', '#CC79A7', '#56B4E9', '#D55E00', '#7F7F7F', '#8C6BB1'];
 
-export const LIMITS = { fine: 360, coarse: 1440 };
-export const RANGES = { '1h': { res: 'fine', seconds: 3600, label: '1 hour' }, '24h': { res: 'coarse', seconds: 86400, label: '24 hours' } };
+export const LIMITS = { fine: 360, coarse: 1440, '5m': 2016, '1h': 2160 };
+// Per range: the ring it reads, the window, the longest time between two
+// points that is still drawn as a line (`gap`), the name of the dashed CPU
+// peak line (none for 1 hour, which has no peaks), and the empty-chart text.
+export const RANGES = {
+  '1h': { res: 'fine', seconds: 3600, label: '1 hour', span: '1-hour', gap: 35, peak: '', empty: 'History appears within a few seconds.' },
+  '24h': { res: 'coarse', seconds: 86400, label: '24 hours', span: '24-hour', gap: 150, peak: 'CPU peak in each minute', empty: 'The 24-hour history fills in one point a minute.' },
+  '7d': { res: '5m', seconds: 604800, label: '7 days', span: '7-day', gap: 750, peak: 'CPU peak in each 5 minutes', empty: 'The 7-day history fills in one point every 5 minutes.' },
+  '90d': { res: '1h', seconds: 7776000, label: '90 days', span: '90-day', gap: 9000, peak: 'CPU peak in each hour', empty: 'The 90-day history fills in one point an hour.' },
+};
+
+// Which ranges the switch offers: 1 hour and 24 hours always; a long range
+// only when at least one server (this one included) keeps that history.
+export const offeredRanges = nodes => Object.keys(RANGES).filter(key => {
+  const res = RANGES[key].res;
+  return res === 'fine' || res === 'coarse' || nodes.some(node => node.history?.includes(res));
+});
+// The range to show: the remembered one if offered, else 24 hours.
+export const shownRange = (range, nodes) => offeredRanges(nodes).includes(range) ? range : '24h';
 
 const emptySeries = () => ({ first: 0, t: [], cols: {} });
+const emptyRings = () => ({ fine: emptySeries(), coarse: emptySeries(), '5m': emptySeries(), '1h': emptySeries() });
 
 // merge adds a history answer to what is already held. It returns false when
 // the answer does not continue the held points, so the caller asks again
@@ -61,7 +79,7 @@ export function merge(held, incoming, limit) {
 export function createStore() {
   const store = {
     nodes: new Map(), // node ID -> node
-    cursors: { fine: '', coarse: '' },
+    cursors: { fine: '', coarse: '', '5m': '', '1h': '' },
     colors: new Map(),
     ready: true,
     observedAt: 0,
@@ -77,17 +95,18 @@ export function createStore() {
         let node = store.nodes.get(id);
         // A server that had no identity yet is the same server once it has one.
         if (!node && row.local && store.nodes.has('local')) { node = store.nodes.get('local'); store.nodes.delete('local'); }
-        if (!node) node = { fine: emptySeries(), coarse: emptySeries() };
+        if (!node) node = emptyRings();
         Object.assign(node, {
           id, local: !!row.local, reachable: !!row.reachable, lastSeen: row.last_seen || 0, legacy: !!row.legacy,
           hostname: row.hostname || node.hostname || '', status: row.status || '', pluginVersion: row.plugin_version || '',
-          mosVersion: row.mos_version || '', historySince: row.history_since || 0, epoch: row.epoch || '',
+          mosVersion: row.mos_version || '', historySince: row.history_since || 0,
+          history: Array.isArray(row.history) ? row.history.filter(r => typeof r === 'string') : [], epoch: row.epoch || '',
           resources: row.resources || null, pool: row.pool || null, color: PALETTE[store.colors.get(id) % PALETTE.length],
           dashed: store.colors.get(id) >= PALETTE.length,
         });
         if (row.static) node.static = row.static;
         if (row.current) node.current = row.current;
-        if (row.legacy) { node.static = null; node.current = null; node.fine = emptySeries(); node.coarse = emptySeries(); }
+        if (row.legacy) { node.static = null; node.current = null; Object.assign(node, emptyRings()); }
         if (row.series && !merge(node[res], row.series, LIMITS[res])) continuous = false;
         store.nodes.set(id, node);
       }
@@ -101,7 +120,7 @@ export function createStore() {
     list() {
       return [...store.nodes.values()].sort((a, b) => (b.local - a.local) || name(a).localeCompare(name(b)) || a.id.localeCompare(b.id));
     },
-    reset() { store.nodes.clear(); store.cursors.fine = ''; store.cursors.coarse = ''; },
+    reset() { store.nodes.clear(); for (const key of Object.keys(store.cursors)) store.cursors[key] = ''; },
   };
   return store;
 }

@@ -21,16 +21,20 @@ import (
 // load: an allowlist, like Node. It carries no addresses, interface names,
 // mount paths, process names or error text.
 type NodeMetrics struct {
-	NodeID        string           `json:"node_id"`
-	Hostname      string           `json:"hostname,omitempty"`
-	Status        string           `json:"status,omitempty"`
-	PluginVersion string           `json:"plugin_version,omitempty"`
-	MOSVersion    *string          `json:"mos_version"`
-	Epoch         string           `json:"epoch,omitempty"`
-	HistorySince  int64            `json:"history_since,omitempty"`
-	Static        *metrics.Static  `json:"static,omitempty"`
-	Current       *metrics.Current `json:"current,omitempty"`
-	Series        *metrics.Series  `json:"series,omitempty"`
+	NodeID        string  `json:"node_id"`
+	Hostname      string  `json:"hostname,omitempty"`
+	Status        string  `json:"status,omitempty"`
+	PluginVersion string  `json:"plugin_version,omitempty"`
+	MOSVersion    *string `json:"mos_version"`
+	Epoch         string  `json:"epoch,omitempty"`
+	HistorySince  int64   `json:"history_since,omitempty"`
+	// History lists the resolutions this server offers beyond "fine" and
+	// "coarse" ("5m", "1h"). A server on 0.9.14 or older sends none and is
+	// never asked for them.
+	History []string         `json:"history,omitempty"`
+	Static  *metrics.Static  `json:"static,omitempty"`
+	Current *metrics.Current `json:"current,omitempty"`
+	Series  *metrics.Series  `json:"series,omitempty"`
 }
 
 // ClusterNode is one row of the cluster view the page asks for.
@@ -126,6 +130,7 @@ func (o *Overview) localMetrics(res string, since uint64, epoch string, static, 
 		return n
 	}
 	n.Epoch, n.HistorySince, n.Current = o.Metrics.Epoch(), o.Metrics.Since(), o.Metrics.Current()
+	n.History = metrics.LongHistory
 	if static {
 		st := o.Metrics.Static()
 		n.Static = &st
@@ -140,13 +145,10 @@ func (o *Overview) localMetrics(res string, since uint64, epoch string, static, 
 }
 
 func resolution(value string) (string, bool) {
-	switch value {
-	case "", metrics.Fine:
+	if value == "" {
 		return metrics.Fine, true
-	case metrics.Coarse:
-		return metrics.Coarse, true
 	}
-	return "", false
+	return value, metrics.Limit(value) != 0
 }
 
 // handleMetrics answers GET /v1/metrics for an enrolled peer.
@@ -213,6 +215,13 @@ func (o *Overview) fetchMetrics(ctx context.Context, p Peer, res string, since u
 		v := short(*n.MOSVersion, 32)
 		n.MOSVersion = &v
 	}
+	var history []string
+	for _, known := range metrics.LongHistory {
+		if offers(n.History, known) {
+			history = append(history, known)
+		}
+	}
+	n.History = history
 	if n.Static != nil {
 		n.Static.Clean()
 	}
@@ -271,6 +280,14 @@ func (o *Overview) refreshPeer(ctx context.Context, p Peer, res string) {
 		return
 	}
 	st.busy = true
+	// A longer range is asked for only from a server that said it has it; an
+	// older server would refuse the request. It is asked for the one-minute
+	// history instead, which keeps its card current, and has no line on the
+	// longer chart.
+	want := res
+	if (res == metrics.Long || res == metrics.Hour) && !offers(st.node.History, res) {
+		res = metrics.Coarse
+	}
 	var since uint64
 	if s := st.series[res]; s != nil {
 		since = s.Last()
@@ -301,6 +318,9 @@ func (o *Overview) refreshPeer(ctx context.Context, p Peer, res string) {
 	}
 	st.reachable, st.lastSeen, st.retryAt = true, now, time.Time{}
 	st.fetched[res] = now
+	if want != res && (old != nil || !offers(n.History, want)) {
+		st.fetched[want] = now // nothing more to ask this server for
+	}
 	if old != nil {
 		if !legacy {
 			st.legacyAt = now // /v1/metrics was just tried
@@ -331,10 +351,7 @@ func (o *Overview) refreshPeer(ctx context.Context, p Peer, res string) {
 	}
 	st.node = *n
 	if series != nil {
-		limit := metrics.FineLen
-		if res == metrics.Coarse {
-			limit = metrics.CoarseLen
-		}
+		limit := metrics.Limit(res)
 		if st.series[res] == nil {
 			st.series[res] = &metrics.Series{}
 		}
@@ -363,7 +380,7 @@ func encodeCursor(c map[string]cursorEntry) string {
 func copySeries(s *metrics.Series) *metrics.Series {
 	out := &metrics.Series{}
 	full := s.Full
-	out.Append(s, metrics.CoarseLen)
+	out.Append(s, metrics.HourLen) // the longest ring: a copy drops nothing
 	out.Full = full
 	return out
 }
@@ -423,6 +440,12 @@ func (o *Overview) Cluster(parent context.Context, res, cursor, only string, cur
 		go func() {
 			defer wg.Done()
 			o.refreshPeer(ctx, p, res)
+			if res == metrics.Long || res == metrics.Hour {
+				// The first answer says whether this server has the longer
+				// history; if it does, ask for it now. Otherwise this does
+				// nothing.
+				o.refreshPeer(ctx, p, res)
+			}
 		}()
 	}
 	wg.Wait()
@@ -469,7 +492,7 @@ func (o *Overview) ServeMetrics(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	res, ok := resolution(q.Get("res"))
 	if !ok {
-		http.Error(w, "res must be fine or coarse", http.StatusBadRequest)
+		http.Error(w, "res must be fine, coarse, 5m or 1h", http.StatusBadRequest)
 		return
 	}
 	var out any
@@ -494,3 +517,12 @@ func (o *Overview) ServeMetrics(w http.ResponseWriter, r *http.Request) {
 }
 
 func (o *Overview) hasMetrics() bool { return o.Metrics != nil || o.MetricsFrom != nil }
+
+func offers(history []string, res string) bool {
+	for _, h := range history {
+		if h == res {
+			return true
+		}
+	}
+	return false
+}

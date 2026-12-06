@@ -74,6 +74,13 @@ type Options struct {
 	// between two rounds of alert checks (tests; defaults apply when empty).
 	NotifySocket  string
 	AlertInterval time.Duration
+	// HistoryEvery and ExportEvery replace the pause between two history
+	// saves and two metrics export files (tests).
+	HistoryEvery time.Duration
+	ExportEvery  time.Duration
+	// plainPools says the pools are plain folders, not mounted filesystems
+	// (tests).
+	plainPools bool
 	// launch replaces how the network process is started (tests).
 	launch launcher
 }
@@ -403,6 +410,21 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 			watch.Tick(reading, peers)
 		}
 	}()
+	// Saved chart history and the optional metrics export file (D-031).
+	// Both write only to a mounted pool, never to the boot disk.
+	stateReady := make(chan struct{})
+	keeperDone := make(chan struct{})
+	go func() {
+		defer close(keeperDone)
+		keepHistory(runCtx, cfg, sampler, log, opts, stateReady, func() metrics.ExportInfo {
+			r := collector.Report()
+			info := metrics.ExportInfo{PluginVersion: r.PluginVersion}
+			if r.MOSVersion != nil {
+				info.MOSVersion = *r.MOSVersion
+			}
+			return info
+		})
+	}()
 	initDone := make(chan struct{})
 	go func() {
 		defer close(initDone)
@@ -413,6 +435,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		if initCtx.Err() != nil || collector.Report().NodeID == nil {
 			return
 		}
+		close(stateReady)
 		nw.Start(initCtx)
 	}()
 
@@ -453,6 +476,7 @@ loop:
 	<-jobsDone
 	<-samplerDone
 	<-alertsDone
+	<-keeperDone
 	nw.Stop()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -588,4 +612,88 @@ func alertReading(report health.Report, now *metrics.Current) *alerts.Reading {
 		r.Memory, r.MemoryKnown = 100*float64(now.MemoryTotal-now.MemoryAvail)/float64(now.MemoryTotal), true
 	}
 	return r
+}
+
+// keepHistory restores the saved chart history once the state folder is
+// usable, then saves it at the configured interval and once more when the
+// agent stops, and writes the metrics export file if one is configured. It
+// never writes when the pool in question is not mounted: the path would then
+// be on the RAM-backed root filesystem or the boot disk.
+func keepHistory(ctx context.Context, cfg *config.Config, sampler *metrics.Sampler, log *slog.Logger, opts Options, ready <-chan struct{}, info func() metrics.ExportInfo) {
+	mounted := func(root string) bool {
+		if root == "" {
+			return false
+		}
+		ok, err := mos.IsMountPoint(cfg.MountInfoPath, root)
+		return err == nil && ok
+	}
+	every := func(d, fallback time.Duration) time.Duration {
+		if d > 0 {
+			return d
+		}
+		return fallback
+	}
+	var save, export <-chan time.Time
+	if cfg.MetricsExportFile != "" {
+		t := time.NewTicker(every(opts.ExportEvery, time.Minute))
+		defer t.Stop()
+		export = t.C
+	}
+	saving := false
+	var lastSave, lastExport string
+	say := func(last *string, what string, err error) {
+		msg := ""
+		if err != nil {
+			msg = err.Error()
+		}
+		if msg != *last {
+			if err != nil {
+				log.Warn(what+" failed", "err", err)
+			} else if *last != "" {
+				log.Info(what + " works again")
+			}
+			*last = msg
+		}
+	}
+	store := func() {
+		if !saving || !mounted(cfg.StatePoolRoot()) {
+			return
+		}
+		_, err := sampler.SaveHistory(cfg.StateDir)
+		say(&lastSave, "saving the metrics history", err)
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			store()
+			return
+		case <-ready:
+			ready = nil
+			if !cfg.SaveHistory || !mounted(cfg.StatePoolRoot()) {
+				continue
+			}
+			n, err := sampler.LoadHistory(cfg.StateDir)
+			switch {
+			case errors.Is(err, metrics.ErrDamaged):
+				log.Warn("the saved metrics history was damaged and has been discarded; the charts start again from now")
+			case err != nil:
+				log.Warn("the saved metrics history could not be read", "err", err)
+			case n > 0:
+				log.Info("metrics history restored", "points", n)
+			}
+			saving = true
+			t := time.NewTicker(every(opts.HistoryEvery, cfg.HistorySaveEvery))
+			defer t.Stop()
+			save = t.C
+		case <-save:
+			store()
+		case <-export:
+			data := sampler.Export(info())
+			if data == nil || !mounted(cfg.ExportPoolRoot()) {
+				continue
+			}
+			target := metrics.ExportTarget{PoolRoot: cfg.ExportPoolRoot(), Path: cfg.MetricsExportFile, AnyDevice: opts.plainPools}
+			say(&lastExport, "writing the metrics export file", metrics.WriteExport(target, data))
+		}
+	}
 }

@@ -173,7 +173,7 @@ func metricsEndpoint(args []string) (string, bool) {
 		switch {
 		case rest[i] == "--current" && args[0] != "local":
 			q.Set("current", "1")
-		case rest[i] == "--res" && i+1 < len(rest) && (rest[i+1] == "fine" || rest[i+1] == "coarse"):
+		case rest[i] == "--res" && i+1 < len(rest) && (rest[i+1] == "fine" || rest[i+1] == "coarse" || rest[i+1] == "5m" || rest[i+1] == "1h"):
 			i++
 			q.Set("res", rest[i])
 		case rest[i] == "--since" && i+1 < len(rest) && args[0] != "local" && plain(rest[i+1], 16<<10):

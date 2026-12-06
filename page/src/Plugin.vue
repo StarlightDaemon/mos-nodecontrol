@@ -19,9 +19,9 @@
       <button v-for="tab in TABS" :key="tab.id" type="button" role="tab" :aria-selected="view === tab.id" @click="chooseView(tab.id)">{{ tab.label }}</button>
     </div>
 
-    <ClusterView v-if="view === 'cluster'" :nodes="nodes" :range="range" :workloads="workloadCounts" :end="observedAt" :ready="metricsReady" :error="metricsError"
+    <ClusterView v-if="view === 'cluster'" :nodes="nodes" :range="shown" :workloads="workloadCounts" :end="observedAt" :ready="metricsReady" :error="metricsError"
                  @open="openNode" @range="chooseRange" @manage="chooseView('manage')" />
-    <NodeView v-else-if="view === 'node'" :nodes="nodes" :selected="nodeChoice" :range="range" :inventories="inventoryByNode" :end="observedAt" :error="metricsError"
+    <NodeView v-else-if="view === 'node'" :nodes="nodes" :selected="nodeChoice" :range="shown" :inventories="inventoryByNode" :end="observedAt" :error="metricsError"
               @select="openNode" @range="chooseRange" @manage="chooseView('manage')" />
 
     <ActivityView v-else-if="view === 'activity'" :servers="activityServers" :rows="activityRows" :names="serverNames" :server="activityServer" :group="activityGroup"
@@ -339,7 +339,7 @@ import AlertsCard from './AlertsCard.vue';
 import { createActivityStore } from './activity.js';
 import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
-import { RANGES, createPoller, createStore, query } from './metrics.js';
+import { RANGES, createPoller, createStore, query, shownRange } from './metrics.js';
 
 const POLL_INTERVAL = 10000;
 const dash = '—';
@@ -405,13 +405,16 @@ const view = computed(() => {
   return viewChoice.value || 'cluster';
 });
 const range = ref(recall('range', v => v in RANGES) || '1h');
+// What is remembered stays as chosen; what is shown falls back to 24 hours
+// while no server offers it.
+const shown = computed(() => shownRange(range.value, nodes.value));
 const nodeChoice = ref(recall('node', v => /^[A-Za-z0-9-]{1,64}$/.test(v)));
 const store = createStore();
 const nodes = shallowRef([]);
 const observedAt = ref(0);
 const metricsReady = ref(true);
 const metricsError = ref('');
-let coarseAt = 0;
+const askedAt = {}; // resolution -> when it was last asked (long rings only)
 const askMetrics = async res => {
   const cursor = store.cursors[res];
   nodes.value = store.apply(await query('metrics', 'cluster', '--res', res, ...(cursor ? ['--since', cursor] : [])), res);
@@ -419,11 +422,18 @@ const askMetrics = async res => {
   metricsReady.value = store.ready;
 };
 // Every 5 seconds while the page is visible and a dashboard view is open.
-// The 24-hour ring gains one point a minute, so it is asked once a minute.
+// The slower rings (1 minute, 5 minutes, 1 hour) change slowly, so the one
+// the shown range needs is asked at most once a minute; the others not at all.
+const askSlow = async () => {
+  const res = RANGES[shown.value].res;
+  if (res !== 'fine' && Date.now() - (askedAt[res] || 0) >= 60000) { await askMetrics(res); askedAt[res] = Date.now(); }
+};
 const poller = createPoller(async () => {
   try {
-    if (range.value === '24h' && Date.now() - coarseAt >= 60000) { await askMetrics('coarse'); coarseAt = Date.now(); }
+    await askSlow();
     await askMetrics('fine');
+    // The first answers can reveal that a longer range is offered.
+    await askSlow();
     metricsError.value = '';
   } catch (e) { metricsError.value = e.message; throw e; }
 });
@@ -461,7 +471,7 @@ const chooseView = id => {
   syncPoller();
   if (id === 'manage') refresh();
 };
-const chooseRange = key => { range.value = key; remember('range', key); coarseAt = 0; poller.now(); };
+const chooseRange = key => { range.value = key; remember('range', key); for (const res of Object.keys(askedAt)) askedAt[res] = 0; poller.now(); };
 const openNode = id => { nodeChoice.value = id; remember('node', id); chooseView('node'); };
 const inventoryByNode = computed(() => Object.fromEntries(inventories.value.map(source => [source.id, source.data])));
 const workloadCounts = computed(() => Object.fromEntries(inventories.value.filter(source => source.data.status === 'ok' || source.data.items.length).map(source => [source.id, source.data.items.length])));

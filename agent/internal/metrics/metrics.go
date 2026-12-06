@@ -30,7 +30,52 @@ const (
 
 	Fine   = "fine"
 	Coarse = "coarse"
+
+	// Two longer rings are filled from the one-minute ring: LongPer one-minute
+	// points make one five-minute point (LongLen cover 7 days), HourPer make
+	// one hourly point (HourLen cover 90 days).
+	Long    = "5m"
+	LongPer = 5
+	LongLen = 2016
+	Hour    = "1h"
+	HourPer = 60
+	HourLen = 2160
 )
+
+// Resolutions lists every history resolution, shortest step first.
+var Resolutions = []string{Fine, Coarse, Long, Hour}
+
+// LongHistory is what a server offers beyond the two rings 0.9.14 knows.
+var LongHistory = []string{Long, Hour}
+
+// Limit is the number of points the ring of a resolution holds, or 0 for an
+// unknown resolution.
+func Limit(res string) int {
+	switch res {
+	case Fine:
+		return FineLen
+	case Coarse:
+		return CoarseLen
+	case Long:
+		return LongLen
+	case Hour:
+		return HourLen
+	}
+	return 0
+}
+
+// Step is the time between two points of a resolution.
+func Step(res string) time.Duration {
+	switch res {
+	case Coarse:
+		return CoarsePer * FineStep
+	case Long:
+		return LongPer * CoarsePer * FineStep
+	case Hour:
+		return HourPer * CoarsePer * FineStep
+	}
+	return FineStep
+}
 
 // Static holds facts that rarely change. It carries no addresses, interface
 // names or paths.
@@ -183,10 +228,8 @@ func (s *Series) Since(seq uint64) *Series {
 // shape: known columns only, every column as long as the time column, and no
 // more points than a ring holds. Unknown columns are dropped.
 func (s *Series) Valid() bool {
-	limit := FineLen
-	if s.Res == Coarse {
-		limit = CoarseLen
-	} else if s.Res != Fine {
+	limit := Limit(s.Res)
+	if limit == 0 {
 		return false
 	}
 	if len(s.T) > limit || (len(s.T) > 0 && s.First == 0) {
@@ -273,7 +316,7 @@ func (r *ring) series(res string, step time.Duration) *Series {
 		s.Cols["mem_used"][i], s.Cols["mem_cached"][i], s.Cols["mem_avail"][i], s.Cols["swap_used"][i] = p.memUsed, p.memCached, p.memAvail, p.swap
 		s.Cols["rx"][i], s.Cols["tx"][i], s.Cols["rx_all"][i], s.Cols["tx_all"][i] = p.rx, p.tx, p.rxAll, p.txAll
 		s.Cols["temp"][i] = p.temp
-		if res == Coarse {
+		if res != Fine {
 			s.Cols["cpu_max"][i] = p.cpuMax
 		}
 	}
@@ -314,6 +357,8 @@ type Sampler struct {
 	static  Static
 	fine    ring
 	coarse  ring
+	long    ring
+	hour    ring
 	current Current
 	have    bool
 
@@ -337,15 +382,24 @@ func New(opts Options) *Sampler {
 	now := opts.Now()
 	s := &Sampler{opts: opts, epoch: strconv.FormatInt(now.UnixNano(), 36), since: now.Unix()}
 	s.fine.points, s.coarse.points = make([]point, FineLen), make([]point, CoarseLen)
+	s.long.points, s.hour.points = make([]point, LongLen), make([]point, HourLen)
 	s.r.init(opts)
 	return s
 }
 
 // Epoch identifies this run of the sampler. Sequence numbers restart with it.
-func (s *Sampler) Epoch() string { return s.epoch }
+func (s *Sampler) Epoch() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.epoch
+}
 
 // Since is when this run's history starts (Unix seconds).
-func (s *Sampler) Since() int64 { return s.since }
+func (s *Sampler) Since() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.since
+}
 
 // Run samples until ctx ends. It reads the static facts, takes a first
 // sample after a second (CPU and network need two readings), then one every
@@ -409,6 +463,12 @@ func (s *Sampler) Sample() {
 	s.fine.add(raw.point)
 	if s.fine.next%CoarsePer == 0 {
 		s.coarse.add(s.average())
+		if s.coarse.next%LongPer == 0 {
+			s.long.add(s.coarse.fold(LongPer, CoarsePer*FineStep))
+		}
+		if s.coarse.next%HourPer == 0 {
+			s.hour.add(s.coarse.fold(HourPer, CoarsePer*FineStep))
+		}
 	}
 	c := &s.current
 	c.Time, c.CPU, c.CPUSteal, c.Load = raw.t, raw.cpu, s.r.steal, raw.load
@@ -456,6 +516,53 @@ func (s *Sampler) average() point {
 	return out
 }
 
+// fold averages the newest n points of a one-minute ring into one point of a
+// longer ring. cpuMax stays the highest ten-second reading of the span.
+// Points older than the span are left out: after a restart the ring holds
+// points from before it (restored from the pool), and an average across the
+// time the server was off would describe neither side.
+func (r *ring) fold(n int, step time.Duration) point {
+	var out point
+	have := int(min(r.next, uint64(len(r.points))))
+	count, temps := 0, 0
+	for i := 0; i < n && i < have; i++ {
+		p := &r.points[(r.next-1-uint64(i))%uint64(len(r.points))]
+		if i == 0 {
+			out.t = p.t
+		} else if out.t-p.t > int64(n)*int64(step/time.Second)+int64(step/time.Second)/2 {
+			break
+		}
+		count++
+		out.cpu += p.cpu
+		out.cpuMax = max(out.cpuMax, p.cpuMax)
+		for j := range out.load {
+			out.load[j] += p.load[j]
+		}
+		out.memUsed, out.memCached, out.memAvail, out.swap = out.memUsed+p.memUsed, out.memCached+p.memCached, out.memAvail+p.memAvail, out.swap+p.swap
+		out.rx, out.tx, out.rxAll, out.txAll = out.rx+p.rx, out.tx+p.tx, out.rxAll+p.rxAll, out.txAll+p.txAll
+		if p.temp == p.temp { // not NaN
+			out.temp += p.temp
+			temps++
+		}
+	}
+	if count == 0 {
+		out.temp = float32(math.NaN())
+		return out
+	}
+	c := float32(count)
+	out.cpu, out.memUsed, out.memCached, out.memAvail, out.swap = round1(out.cpu/c), round0(out.memUsed/c), round0(out.memCached/c), round0(out.memAvail/c), round0(out.swap/c)
+	out.rx, out.tx, out.rxAll, out.txAll = round0(out.rx/c), round0(out.tx/c), round0(out.rxAll/c), round0(out.txAll/c)
+	for j := range out.load {
+		out.load[j] = round2(out.load[j] / c)
+	}
+	if temps > 0 {
+		out.temp = round1(out.temp / float32(temps))
+	} else {
+		out.temp = float32(math.NaN())
+	}
+	return out
+}
+
 // Static returns the static facts.
 func (s *Sampler) Static() Static {
 	s.mu.Lock()
@@ -488,8 +595,13 @@ func (s *Sampler) Current() *Current {
 func (s *Sampler) Series(res string) *Series {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if res == Coarse {
-		return s.coarse.series(Coarse, CoarsePer*FineStep)
+	switch res {
+	case Coarse:
+		return s.coarse.series(Coarse, Step(Coarse))
+	case Long:
+		return s.long.series(Long, Step(Long))
+	case Hour:
+		return s.hour.series(Hour, Step(Hour))
 	}
 	return s.fine.series(Fine, FineStep)
 }

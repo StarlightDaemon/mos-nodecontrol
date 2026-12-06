@@ -5,7 +5,7 @@
         <span class="dot" :style="{ background: n.color }"></span>{{ name(n) }}<small v-if="n.local"> · this server</small><small v-if="!n.reachable"> · offline</small>
       </button>
       <span class="nc-switch" role="group" aria-label="Time range">
-        <button v-for="(r, key) in RANGES" :key="key" type="button" :aria-pressed="range === key" @click="$emit('range', key)">{{ r.label }}</button>
+        <button v-for="key in offered" :key="key" type="button" :aria-pressed="shown === key" @click="$emit('range', key)">{{ RANGES[key].label }}</button>
       </span>
     </div>
     <p v-if="error" class="nc-note" role="status">Metrics are not updating: {{ error }}</p>
@@ -53,10 +53,11 @@
         <v-card class="wide">
           <v-card-title>Load history</v-card-title>
           <v-card-text>
-            <LineChart :series="[line('CPU busy', node.color, 'cpu'), ...(range === '24h' ? [line('CPU peak in each minute', '#7F7F7F', 'cpu_max', true)] : [])]"
-                       v-bind="win" :max="100" :format="pct" label="CPU busy history" />
+            <LineChart :series="[line('CPU busy', node.color, 'cpu'), ...(RANGES[shown].peak ? [line(RANGES[shown].peak, '#7F7F7F', 'cpu_max', true)] : [])]"
+                       v-bind="win" :max="100" :format="pct" label="CPU busy history" :empty="longEmpty" />
             <LineChart class="mt-4" :series="[line('Load 1 min', PALETTE[0], 'load1'), line('Load 5 min', PALETTE[1], 'load5'), line('Load 15 min', PALETTE[2], 'load15')]"
                        v-bind="win" :format="v => v.toFixed(2)" :height="120" label="Load average history" />
+            <p v-if="missingText" class="nc-hint">{{ missingText }}</p>
             <p class="nc-hint">Load now: {{ load(f.load) }}. {{ sinceText }}</p>
           </v-card-text>
         </v-card>
@@ -132,7 +133,7 @@
 <script setup>
 import { computed } from 'vue';
 import LineChart from './LineChart.vue';
-import { PALETTE, RANGES, bytes, clock, column, dash, dateTime, duration, facts, load, name, pct, rate, temp, usage } from './metrics.js';
+import { PALETTE, RANGES, bytes, offeredRanges, shownRange, clock, column, dash, dateTime, duration, facts, load, name, pct, rate, temp, usage } from './metrics.js';
 
 const props = defineProps({
   nodes: { type: Array, default: () => [] },
@@ -148,8 +149,14 @@ defineEmits(['select', 'range', 'manage']);
 const node = computed(() => props.nodes.find(n => n.id === props.selected) || props.nodes[0] || null);
 const f = computed(() => node.value ? facts(node.value) : { pools: [] });
 const inventory = computed(() => props.inventories[node.value?.id]);
-const res = computed(() => RANGES[props.range].res);
-const win = computed(() => ({ seconds: RANGES[props.range].seconds, end: props.end, gap: props.range === '24h' ? 150 : 35, legend: true }));
+const offered = computed(() => offeredRanges(props.nodes));
+const shown = computed(() => shownRange(props.range, props.nodes));
+const res = computed(() => RANGES[shown.value].res);
+const isLong = computed(() => res.value !== 'fine' && res.value !== 'coarse');
+const longEmpty = computed(() => isLong.value ? RANGES[shown.value].empty : undefined);
+const missingText = computed(() => isLong.value && node.value && !node.value.history.includes(res.value)
+  ? `No ${RANGES[shown.value].span} history from this server (update MOS NodeControl on it).` : '');
+const win = computed(() => ({ seconds: RANGES[shown.value].seconds, end: props.end, gap: RANGES[shown.value].gap, legend: true }));
 const line = (label, color, col, dashed = false) => ({ name: label, color, dashed, points: column(node.value, res.value, col) });
 const memTop = computed(() => (f.value.memTotal || 0) / 2 ** 20);
 const mib = v => bytes(v * 2 ** 20);
@@ -157,7 +164,13 @@ const kinds = { hdd: 'Hard disk', ssd: 'SSD', nvme: 'NVMe' };
 // Disks are sold in decimal units; show them that way, as on the label.
 const size = v => !v ? dash : v >= 1e12 ? (v / 1e12).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' TB' : Math.round(v / 1e9) + ' GB';
 const poolPct = pool => pool.total_bytes ? Math.min(100, 100 * (pool.total_bytes - pool.available_bytes) / pool.total_bytes) : 0;
-const sinceText = computed(() => node.value?.historySince ? `History is kept in memory: since ${clock(node.value.historySince)}, when MOS NodeControl last started on this server.` : '');
+// A server on the older version keeps history in memory only; a newer one keeps it on the pool.
+const sinceText = computed(() => {
+  const since = node.value?.historySince;
+  if (!since) return '';
+  return node.value.history.length ? `History on this server starts ${dateTime(since)}.`
+    : `History is kept in memory: since ${clock(since)}, when MOS NodeControl last started on this server.`;
+});
 </script>
 
 <style scoped>
@@ -165,8 +178,8 @@ const sinceText = computed(() => node.value?.historySince ? `History is kept in 
 .nc-picker > button { padding: .3rem .8rem; border-radius: 999px; border: 1px solid rgba(var(--v-theme-on-surface), .3); }
 .nc-picker > button[aria-pressed=true] { background: rgba(var(--v-theme-primary), .2); font-weight: 600; }
 .nc-picker small { opacity: .7; }
-.nc-switch { display: inline-flex; margin-inline-start: auto; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; overflow: hidden; font-size: .85rem; }
-.nc-switch button { padding: .25rem .7rem; }
+.nc-switch { display: inline-flex; flex-wrap: wrap; margin-inline-start: auto; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; overflow: hidden; font-size: .85rem; }
+.nc-switch button { padding: .25rem .7rem; min-height: 44px; min-width: 44px; }
 .nc-switch button[aria-pressed=true] { background: rgba(var(--v-theme-primary), .2); font-weight: 600; }
 button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .dot { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; margin-inline-end: .4rem; }

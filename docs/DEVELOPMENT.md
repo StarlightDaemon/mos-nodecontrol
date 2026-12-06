@@ -232,3 +232,21 @@ Verified locally, offline: the tests listed in `docs/TESTING.md`, all gates. Not
 Known limits, recorded in D-030: settings changes are not in the activity record; a taken-over network process can fake liveness; a split network gives a notice per side.
 
 Resume checkpoint: M7 saved history and export (F-05).
+
+### 2026-12-06: saved chart history and export file (long run M7, F-05 brought forward)
+
+History that survives a restart and reaches 7 and 90 days, and an optional Prometheus text file (D-031).
+
+- **`agent/internal/metrics/metrics.go`**: rings `5m` (2016 points) and `1h` (2160), filled from the one-minute ring by `fold`; `Limit`, `Step`, `Resolutions`.
+- **`agent/internal/metrics/history.go`** (new): the file format (magic line, time written, three rings of 64-byte points, CRC-32), `Snapshot`, `Restore`, `SaveHistory`, `LoadHistory`. A restore puts saved points before the run's own and gives the sampler a new epoch so every asker fetches the rings again.
+- **`agent/internal/metrics/export.go`** (new): `Export` (the text format) and `WriteExport`, which opens the pool's mount point and walks down with `openat` and `O_NOFOLLOW` so the write cannot leave the checked folder.
+- **`agent/internal/config`**: `saveHistory`, `historySaveMinutes`, `metricsExportFile`.
+- **`agent/internal/agent`**: `keepHistory`, one goroutine: restore once the state folder is usable, save on a ticker and at shutdown, export on a ticker. It checks the mount table before every write.
+- **`agent/internal/federation/metrics.go`**: the `history` list in `/v1/metrics`; a peer that does not list a longer resolution is asked for the one-minute history instead.
+- **Page**: 7-day and 90-day ranges, offered when a server has them; dates on the time axis for those.
+
+**Cost, measured** (development machine): a save with every ring full writes 359,464 bytes in about 2 ms including the flush to disk, and a load takes about 1 ms (`TestSaveCost`). That is once every 10 minutes. The ten-second sample still allocates nothing (`TestSampleDoesNotAllocate`); the two extra rings add about 270 KB of memory. With no export file configured the export ticker does not exist.
+
+Verified locally, offline: the tests listed in `docs/TESTING.md`, all gates. Not verified: a reboot on a real server; disk spin-down with the default interval; a real collector reading the export file.
+
+Resume checkpoint: M8 version table (F-03 phase 1).

@@ -22,7 +22,7 @@
       </template>
     </div>
     <template v-if="!spark">
-      <div class="x-axis"><span v-for="tick in ticks" :key="tick">{{ tick }}</span></div>
+      <div class="x-axis"><span v-for="(tick, i) in ticks" :key="i">{{ tick }}</span></div>
       <ul v-if="legend" class="legend">
         <li v-for="line in series" :key="line.name"><span class="dot" :style="{ background: line.color }"></span>{{ line.name }}<small v-if="!line.points.length"> · no data</small></li>
       </ul>
@@ -81,7 +81,14 @@ const lines = computed(() => props.series.map(s => {
 }).filter(line => line.d));
 
 const grid = computed(() => [1, 0.5, 0].map(part => ({ y: y(top.value * part), text: props.format(top.value * part) })));
+// Over a few days clock times repeat, so long windows are labelled by date.
+const long = computed(() => props.seconds > 2 * 86400);
 const ticks = computed(() => {
+  if (long.value) {
+    const day = props.seconds > 14 * 86400
+      ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', hour: 'numeric' };
+    return [0, 0.25, 0.5, 0.75, 1].map(part => new Date((start.value + part * props.seconds) * 1000).toLocaleString([], day));
+  }
   const time = seconds => new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   return [0, 0.25, 0.5, 0.75, 1].map(part => time(start.value + part * props.seconds));
 });
@@ -107,7 +114,7 @@ const cursor = computed(() => {
     }
   }
   if (!rows.length) return null;
-  return { x: x(shown), time: new Date(shown * 1000).toLocaleTimeString(), rows };
+  return { x: x(shown), time: long.value ? new Date(shown * 1000).toLocaleString() : new Date(shown * 1000).toLocaleTimeString(), rows };
 });
 defineExpose({ hover, cursor });
 </script>
@@ -119,7 +126,7 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .grid { stroke: rgba(var(--v-theme-on-surface), .16); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .cursor { stroke: rgba(var(--v-theme-on-surface), .55); stroke-width: 1; }
 .y-label { position: absolute; right: 100%; transform: translateY(-50%); padding-inline-end: .4rem; font-size: .72rem; white-space: nowrap; opacity: .75; }
-.x-axis { display: flex; justify-content: space-between; margin-inline-start: 3.4rem; font-size: .72rem; opacity: .75; }
+.x-axis { display: flex; justify-content: space-between; gap: .25rem; text-align: center; margin-inline-start: 3.4rem; font-size: .72rem; opacity: .75; }
 .legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; list-style: none; padding: 0; margin: .5rem 0 0; font-size: .85rem; }
 .dot { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; margin-inline-end: .35rem; }
 .tip { position: absolute; top: 0; z-index: 2; margin-inline-start: .5rem; padding: .35rem .55rem; border-radius: 4px; font-size: .8rem; white-space: nowrap; pointer-events: none;

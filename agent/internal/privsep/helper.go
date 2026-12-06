@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/metrics"
 	"io"
 	"net/http"
 	"os"
@@ -236,7 +237,7 @@ func (h *Helper) node(w http.ResponseWriter, r *http.Request) {
 func (h *Helper) metrics(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	res := q.Get("res")
-	if res != "fine" && res != "coarse" {
+	if metrics.Limit(res) == 0 {
 		refuse(w, http.StatusBadRequest, "rejected")
 		return
 	}

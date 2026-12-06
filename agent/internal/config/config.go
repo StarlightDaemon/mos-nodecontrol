@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Built-in defaults. See docs/mos-platform-notes.md for why the state
@@ -85,6 +86,15 @@ type Settings struct {
 	// user and group. Both are optional (docs/PRIVSEP.md).
 	Privsep     *bool   `json:"privsep,omitempty"`
 	PrivsepUser *uint32 `json:"privsepUser,omitempty"`
+	// SaveHistory false keeps the chart history in memory only. With it on
+	// (the default) the history is written to the state directory on the
+	// selected pool every HistorySaveMinutes (default 10, 1 to 1440).
+	SaveHistory        *bool `json:"saveHistory,omitempty"`
+	HistorySaveMinutes int   `json:"historySaveMinutes,omitempty"`
+	// MetricsExportFile is a file on a pool that receives this server's
+	// readings in the Prometheus text format once a minute. Empty (the
+	// default) writes nothing (D-031).
+	MetricsExportFile string `json:"metricsExportFile,omitempty"`
 	// StateDir overrides where the node identity is kept.
 	StateDir string `json:"stateDir"`
 	// LogPool is the name of the pool whose mount should receive log files.
@@ -106,6 +116,11 @@ type Config struct {
 	AcceptIntroductions bool
 	// LongPairingCode asks for the 10-digit pairing code (default off).
 	LongPairingCode bool
+	// SaveHistory and HistorySaveEvery: chart history on the pool (default
+	// on, every 10 minutes). MetricsExportFile: "" for no export.
+	SaveHistory       bool
+	HistorySaveEvery  time.Duration
+	MetricsExportFile string
 	// Privsep is true unless the settings switch it off; PrivsepUser is the
 	// network process's numeric user and group.
 	Privsep        bool
@@ -132,6 +147,8 @@ func Defaults() *Config {
 		Discovery:           true,
 		AcceptIntroductions: true,
 		Privsep:             true,
+		SaveHistory:         true,
+		HistorySaveEvery:    10 * time.Minute,
 		PrivsepUser:         DefaultPrivsepUser,
 		StateDir:            DefaultStateDir,
 		RunDir:              DefaultRunDir,
@@ -174,6 +191,16 @@ func Load(getenv func(string) string) (*Config, error) {
 			c.AcceptIntroductions = *s.AcceptIntroductions
 		}
 		c.LongPairingCode = s.LongPairingCode
+		if s.SaveHistory != nil {
+			c.SaveHistory = *s.SaveHistory
+		}
+		if s.HistorySaveMinutes != 0 {
+			if s.HistorySaveMinutes < 1 || s.HistorySaveMinutes > 1440 {
+				return nil, fmt.Errorf("settings file %s: historySaveMinutes must be between 1 and 1440", c.SettingsPath)
+			}
+			c.HistorySaveEvery = time.Duration(s.HistorySaveMinutes) * time.Minute
+		}
+		c.MetricsExportFile = s.MetricsExportFile
 		if s.Privsep != nil {
 			c.Privsep = *s.Privsep
 		}
@@ -251,6 +278,19 @@ func (c *Config) validate() error {
 			"; MOS deletes the plugin's folder on uninstall, which would delete the node identity")
 	}
 
+	if c.MetricsExportFile != "" {
+		p := c.MetricsExportFile
+		rel, err := filepath.Rel(c.PoolsRoot, p)
+		switch {
+		case !filepath.IsAbs(p) || filepath.Clean(p) != p || !strings.HasSuffix(p, ".prom"):
+			return fmt.Errorf("metricsExportFile %q must be a full path without \"..\" that ends in .prom", p)
+		case err != nil || !isUnder(p, c.PoolsRoot) || strings.Count(rel, string(filepath.Separator)) < 1:
+			return fmt.Errorf("metricsExportFile %q must be in a folder on a pool (under %s)", p, c.PoolsRoot)
+		case isUnder(p, c.StateDir):
+			return fmt.Errorf("metricsExportFile %q must not be inside the agent's own state folder", p)
+		}
+	}
+
 	if c.LogPool != "" && !poolNameRE.MatchString(c.LogPool) {
 		return fmt.Errorf("logPool %q is not a valid pool name", c.LogPool)
 	}
@@ -290,6 +330,19 @@ func (c *Config) StatePoolRoot() string {
 	}
 	first := strings.SplitN(rel, string(filepath.Separator), 2)[0]
 	return filepath.Join(c.PoolsRoot, first)
+}
+
+// ExportPoolRoot is the mount point of the pool the metrics export file is
+// on, or "" when no export is configured.
+func (c *Config) ExportPoolRoot() string {
+	if c.MetricsExportFile == "" {
+		return ""
+	}
+	rel, err := filepath.Rel(c.PoolsRoot, c.MetricsExportFile)
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(c.PoolsRoot, strings.SplitN(rel, string(filepath.Separator), 2)[0])
 }
 
 func isUnder(path, base string) bool {
