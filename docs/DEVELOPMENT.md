@@ -302,3 +302,17 @@ Everything merged since 0.9.14 (long run M0 to M9 and the review fixes) is relea
 - **Not verified: anything on a MOS server.** No feature of this release has run on one, including the two-process start under MOS's boot and an update from 0.9.14 in place.
 
 Resume checkpoint: the lab rounds, first the open ones on 0.9.14, then the update to 0.9.15 with one server left on 0.9.14 for a while, then one round per new feature.
+
+### 2026-12-06 · First results of 0.9.14 and 0.9.15 on real MOS servers
+
+Run by the maintainer on three test servers with MOS 0.6.4-stable; the agent only read what he reported. Short rounds, cut down at his request to what could break a server or a cluster.
+
+- **0.9.14 on MOS 0.6.4:** fresh install with the one-command installer, setup, discovery, pairing with the six-digit codes compared on both sides (they matched; first time compared), an automatic link through the third server, link removal on both sides and pairing again, a locked server refusing a request (unlocking does not approve the old request), and a rebooting server shown offline and back on two other servers' Cluster views.
+- **Update in place to 0.9.15** on all three: node ID, fingerprint and pairings kept; the older staged version removed; healthy afterwards.
+- **0.9.15:** two processes with the network part unprivileged (OL-029), a reboot with two processes, 0.9.15 and 0.9.14 servers working together, the Versions section with the mixed-versions note and without it, the Activity view showing another server's entries, a test notification delivered by MOS (OL-025), the Dashboard card (OL-034).
+- **Seen, not a fault:** for the first seconds after a boot a server's card shows no pool value; MOS's own pool card and the plugin's pool percentage differ (probably the filesystem's reserved space).
+- **Not run, by the maintainer's decision (beta):** the 10-digit code, address changes, offline and recovery notices, a late pool mount, saved history across a reboot, the export file, a real phone (OL-053), the one-process fallback, a non-admin user (OL-035).
+- **Not run and still the important gap:** everything that changes a workload (remote start and stop, moves, recovery, evacuation). Nothing of it has run on a real server. Workload controls stay locked by default.
+
+New open loops from the maintainer's use of the page: OL-054 to OL-058, and OL-033 asked for again.
+
