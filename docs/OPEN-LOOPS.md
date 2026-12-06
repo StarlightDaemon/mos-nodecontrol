@@ -37,6 +37,7 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 
 | ID | Item |
 |---|---|
+| OL-054 | Asked for by the maintainer on 2026-12-06 while pairing on real servers: in **Manage → Servers on this network**, put a **Remove** button after the State column on the row of a paired server, so a link can be removed where the server is listed (today it is only under **Paired nodes** as **Remove link**). Same action, same confirmation and same administrator requirement as **Remove link**; nothing new on the wire. Also use the free width of that table for more columns where the data is already there and useful in the long run: candidates to check are the server's MOS version, the short key fingerprint, when it was last seen and when it was paired. Keep the stacked phone layout (D-034) working. Not started. |
 | OL-016 | The operator supplied the 0.0.2 page on MOS. The 0.9.0 page rendered in local Firefox with a simulated MOS host. Pairing and migration on the current MOS build still require guest evidence. |
 | OL-018 | MOS's source-tarball limit is 10 MB. Keep the repository small; check `git archive` size before each release. |
 | OL-019 | `settings.json` is not copied on update, so settings added later never reach existing nodes. Every key must stay optional. |
