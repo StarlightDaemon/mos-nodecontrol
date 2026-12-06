@@ -152,7 +152,7 @@ A paired server whose LAN address changes does not need to be removed and paired
 
 ## Settings
 
-Both keys are optional in the plugin's `settings.json` and are read when the agent starts.
+Both keys are optional in the plugin's `settings.json` and are read when the agent starts. Every key of that file is listed in [SETTINGS.md](SETTINGS.md).
 
 | Key | Default | Effect when `false` |
 |---|---|---|

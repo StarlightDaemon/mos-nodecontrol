@@ -41,6 +41,14 @@ It ends with `MOS NodeControl <version> is running and staged for boot.` Then do
   /usr/bin/plugins/nodecontrol-ctl status
   ```
 
+## Going back to an older version
+
+**Before you install 0.9.8 or an earlier release on a server that is paired, remove its links first** (**Manage → Setup and pairing → Remove** on each paired server's row, or **Remove link** under Paired nodes), and pair again afterwards. Releases since 0.9.9 keep the list of paired servers in a newer form that 0.9.8 and earlier cannot read. Going back to 0.9.9 or later needs nothing.
+
+## Settings file
+
+Most servers never edit it. Every key, its default and the rules are in [SETTINGS.md](SETTINGS.md).
+
 ## Release assets
 
 Each [GitHub release](https://github.com/StarlightDaemon/mos-nodecontrol/releases) carries the `.deb` and `.md5` that MOS installs, `install.sh`, the side-load archive and `SHA256SUMS`.

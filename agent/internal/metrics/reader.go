@@ -27,6 +27,18 @@ func statfs(path string) (total, available uint64, err error) {
 	return st.Blocks * size, st.Bavail * size, nil
 }
 
+// statfsReserved returns the free space only root may use.
+func statfsReserved(path string) (uint64, error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(path, &st); err != nil {
+		return 0, err
+	}
+	if st.Bfree < st.Bavail {
+		return 0, nil
+	}
+	return (st.Bfree - st.Bavail) * uint64(st.Bsize), nil
+}
+
 // source is one kernel file kept open and re-read from its start. /proc and
 // /sys files produce fresh content on every read at offset zero, so the
 // ten-second sample needs no open, no close and no allocation.
@@ -492,8 +504,16 @@ func (r *reader) pools() []Pool {
 		if err != nil || total == 0 {
 			return
 		}
+		var reserved uint64
+		if r.opts.Reserved != nil {
+			// A failed or senseless reading counts as no reserve: the pool is
+			// then shown a little fuller than it is, never emptier.
+			if v, err := r.opts.Reserved(path); err == nil && v <= total && avail <= total-v {
+				reserved = v
+			}
+		}
 		seen[name] = true
-		out = append(out, Pool{Name: clean(name, 64), Total: total, Available: avail})
+		out = append(out, Pool{Name: clean(name, 64), Total: total, Available: avail, Reserved: reserved})
 	}
 	known := ""
 	if r.opts.KnownPool != nil {
@@ -686,6 +706,11 @@ func (c *Current) Clean() {
 	}
 	for i := range c.Pools {
 		c.Pools[i].Name = clean(c.Pools[i].Name, 64)
+		// A reserve that does not fit beside the available space is dropped,
+		// as the local reader does: the pool then reads fuller, never emptier.
+		if p := c.Pools[i]; p.Reserved > p.Total || p.Available > p.Total-p.Reserved {
+			c.Pools[i].Reserved = 0
+		}
 	}
 }
 

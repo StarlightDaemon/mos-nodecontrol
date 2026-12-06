@@ -601,10 +601,13 @@ func alertReading(report health.Report, now *metrics.Current) *alerts.Reading {
 		return r
 	}
 	for _, p := range now.Pools {
-		if p.Total == 0 || p.Available > p.Total {
+		// How full a pool is, as the page and `df` show it: without the
+		// space its filesystem keeps back for root (D-038).
+		used, ok := p.UsedPercent()
+		if !ok {
 			continue
 		}
-		if used := 100 * float64(p.Total-p.Available) / float64(p.Total); !r.PoolKnown || used > r.PoolPercent {
+		if !r.PoolKnown || used > r.PoolPercent {
 			r.PoolName, r.PoolPercent, r.PoolKnown = p.Name, used, true
 		}
 	}

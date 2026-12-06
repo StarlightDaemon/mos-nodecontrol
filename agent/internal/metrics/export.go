@@ -80,6 +80,18 @@ func (s *Sampler) Export(info ExportInfo) []byte {
 		for _, p := range c.Pools {
 			value("pool_available_bytes", `{pool="`+label(p.Name)+`"}`, float64(p.Available))
 		}
+		// Only where a filesystem keeps space back for root, so a file from a
+		// server without such a filesystem reads as it did before.
+		reserved := false
+		for _, p := range c.Pools {
+			reserved = reserved || p.Reserved > 0
+		}
+		if reserved {
+			family("pool_reserved_bytes", "Free space of a pool that only root may use. In use = size - available - reserved.")
+			for _, p := range c.Pools {
+				value("pool_reserved_bytes", `{pool="`+label(p.Name)+`"}`, float64(p.Reserved))
+			}
+		}
 	}
 	return b.Bytes()
 }

@@ -26,11 +26,13 @@ Each agent samples its own server from `/proc` and `/sys` (package `agent/intern
 | Memory | `/proc/meminfo` | Used = total − available. Cache = `Cached` + `Buffers` + `SReclaimable`. Swap used = total − free. |
 | Network in / out | `/proc/net/dev` | Bytes per second. "Primary" is the interface that holds the cluster address; "all" sums physical interfaces (those with a `/sys/class/net/<name>/device` link), so bridges, veth pairs and container interfaces are not counted twice. |
 | CPU temperature | `/sys/class/hwmon`, `/sys/class/thermal` | `k10temp` (Tdie, else Tctl), `zenpower`, `coretemp` package sensor, else the `x86_pkg_temp` thermal zone. No sensor → no value; the page shows a dash. |
-| Pools | mount table + `statfs` | Filesystems mounted exactly one level under `/mnt/`, plus the selected pool. tmpfs, overlay and network filesystems are skipped. Name, size and free space only. |
+| Pools | mount table + `statfs` | Filesystems mounted exactly one level under `/mnt/`, plus the selected pool. tmpfs, overlay and network filesystems are skipped. Name, size, free space and the part of the free space only root may use (the filesystem's reserve). |
 | Disks | `/sys/block` | Name, size, kind (NVMe, SSD or hard disk) and model. Loop, RAM, device-mapper, md, nbd, optical and floppy devices are skipped. No serial numbers. |
 | System | `/proc/sys/kernel/osrelease`, `/proc/cpuinfo`, `/proc/uptime` | Kernel, architecture, CPU model, sockets, cores, threads, boot time. |
 
-**Schedule.** One sample every 10 seconds (the first after 1 second). Disks, pools, interfaces and sensors are looked up again once a minute, so a pool mounted later appears within a minute.
+**Schedule.** One sample every 10 seconds (the first after 1 second). Disks, pools, interfaces and sensors are looked up again once a minute, so a pool mounted later appears within a minute. For the first five minutes after the agent starts, while it finds no pool or its own pool is not mounted yet, it looks for pools at every sample instead and marks its answer `pools_pending`: after a boot MOS mounts the pools a little later than it starts plugins. The page then shows **not read yet** for that server, and the cluster's pool total says how many servers it leaves out. A server that really has no pool says so after those five minutes.
+
+**Pool percentage (D-038).** Space in use out of the space that can be used: `(size − free) / (size − reserve)`, which is what `df` prints and what MOS shows. Up to 0.9.15 the reserve was counted as used. A server that does not send `reserved_bytes` (0.9.15 or earlier) is shown with the old figure.
 
 **History.** Four rings per server: 360 points at 10 seconds (1 hour), 1440 points at 1 minute (24 hours; each is the average of six samples, plus the highest CPU sample as `cpu_max`), 2016 points at 5 minutes (7 days) and 2160 points at 1 hour (90 days). The two longer rings are filled from the one-minute ring the same way. The page says since when each server has history.
 
@@ -48,6 +50,8 @@ Each agent samples its own server from `/proc` and `/sys` (package `agent/intern
 | `saveHistory` | `true` | `false`: history in memory only. |
 | `historySaveMinutes` | `10` | Minutes between two saves, 1 to 1440. With 60, a power cut loses up to an hour of the 24-hour chart. |
 | `metricsExportFile` | none | See below. |
+
+Every key of the settings file is listed in [SETTINGS.md](SETTINGS.md).
 
 Settings are read when the agent starts.
 
@@ -99,7 +103,7 @@ browser page ──MOS plugin query──▶ nodecontrol-ctl metrics … ──U
                "memory_total_bytes": 0, "memory_used_bytes": 0, "memory_cached_bytes": 0, "memory_available_bytes": 0,
                "swap_total_bytes": 0, "swap_used_bytes": 0,
                "rx_primary": 0, "tx_primary": 0, "rx_all": 0, "tx_all": 0, "temp_c": 45,
-               "pools": [{ "name": "tank", "total_bytes": 0, "available_bytes": 0 }] },
+               "pools": [{ "name": "tank", "total_bytes": 0, "available_bytes": 0, "reserved_bytes": 0 }] },
   "series": { "res": "fine", "step": 10, "first_seq": 1200, "full": false,
               "t": [1796500000], "cols": { "cpu": [38.2], "temp": [null] } }
 }

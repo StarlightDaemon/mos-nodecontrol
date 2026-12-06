@@ -25,6 +25,7 @@ New here? Start with [INSTALL.md](INSTALL.md), then [OPERATOR.md](OPERATOR.md). 
 | [THREAT-MODEL.md](THREAT-MODEL.md) | Trust boundaries and verification. |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | Supported configurations and evidence gaps. |
 | [INSTALL.md](INSTALL.md) | Install from the MOS Hub or with one command, and verify. |
+| [SETTINGS.md](SETTINGS.md) | Every key of the optional settings file, with its default. |
 | [USAGE.md](USAGE.md) | Local health and read-only peer enrollment. |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Diagnose status, discovery and pairing problems. |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | Build and verification requirements. |

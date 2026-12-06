@@ -351,3 +351,14 @@ Chosen by the build agent on 2026-12-06; revisit after lab results.
 - **Charts in words.** Each full chart carries a hidden sentence with the newest, lowest and highest value per line, read by screen readers and copied. The small line drawings on server cards are left out; the value is next to them.
 - **No clipboard, no failure.** Where the browser refuses the clipboard (plain HTTP), the report is shown in a read-only text box. The old `document.execCommand('copy')` is not used.
 - **Where the button is.** One quiet text button under the page title, the same on every view.
+
+## D-038 Pool percentage: in use out of usable, as `df` and MOS show it
+
+Chosen by the build agent on 2026-12-06; revisit after lab results.
+
+- **The cause.** The agent computed "used" as size minus the space available to ordinary users. A filesystem's root-only reserve (5 % of an ext4 filesystem by default) is neither available nor in use, so it was counted as used: 7 % where MOS showed 2 %.
+- **The figure now:** `(size − free) / (size − reserve)`, the "Use%" of `df`. It was preferred to "in use out of the raw size" because it reaches 100 % exactly when the pool refuses the next write, which is what a pool-full limit is for; the two differ by at most the reserve's share. The saved MOS sources do not include the code of MOS's own Pools card, so "matches MOS" rests on the lab observation (2 %) and on this arithmetic, not on reading MOS's formula.
+- **Sizes shown** stay the raw size ("20 GiB of 1,000 GiB"), with the percentage and the reserve beside them in the Node view, as `df` shows size, used and percentage side by side.
+- **On the wire:** one new optional number per pool, `reserved_bytes`, left out when zero. Servers on 0.9.15 or earlier ignore it and do not send it; they are shown with the old figure until updated. A reserve that cannot be right (larger than the size, or not fitting beside the available space) is dropped, so a pool can read fuller than it is but never emptier.
+- **The pool-full limit uses the same figure.** A limit set under 0.9.15 on a filesystem with a reserve is now reached slightly later: the available space at that moment is smaller by the limit's remainder of the reserve (5 % reserve, limit 90 %: 9.5 % of the size still available instead of 10 %). The limits and their range (50 to 99) are unchanged; no saved setting is rewritten.
+- **"Not read yet".** For five minutes after its start the agent says `pools_pending` while it finds no pool, or while the pool it uses is not mounted, and looks again at every 10-second sample. The page says "not read yet" for that server and counts it beside the cluster total. Five minutes was chosen as clearly longer than a MOS boot needs to mount pools; a server with no pool at all says "not read yet" for that long after each start, then "No pools reported".

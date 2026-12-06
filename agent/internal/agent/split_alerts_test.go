@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -102,30 +103,115 @@ func TestSplitNoLivenessChecksByDefault(t *testing.T) {
 
 // Three servers, all watching, one goes away: the server with the lower
 // node ID of the two that are left sends the notice, the other stays quiet.
-// Each learns through its network half that the other one sends notices.
+//
+// The test waits for the state it needs instead of trusting that things are
+// quick (it used to fail now and then on a busy machine):
+//
+//   - Which server goes away. Node IDs are random. The one with the highest
+//     ID is taken offline, the lowest of the three is the sender and the
+//     middle one must stay quiet. The middle server answers "I would not
+//     send" only once it has reached the lowest one and learned that it sends
+//     notices, which is exactly what keeps it quiet later. With another
+//     server taken away, that answer could be owed to that server alone.
+//   - Notices from the pairing itself. These agents check each other every
+//     50 ms, not every minute. A server that has just approved a pairing can
+//     therefore miss the other one three times before that one has finished
+//     the pairing, and correctly says "not answering" and then "answering
+//     again". Two things follow. A second notice about the same server
+//     within the hour is held back by the cool-down, so the sender must not
+//     have said anything about the server that will go away: the sender is
+//     therefore the one that asks for both pairings, which makes it the last
+//     to enrol and never the one that misses. And such notices from the
+//     other two are about the pairing, not about this test: the test waits
+//     until nothing is raised any more and counts what is sent from then on.
 func TestSplitOnlyOneServerSendsTheNotice(t *testing.T) {
 	lan := newMemLAN()
-	a, b, c := startSplit(t, lan, 5, watching(t)), startSplit(t, lan, 6, watching(t)), startSplit(t, lan, 7, watching(t))
-	pairSplit(t, a, b)
-	pairSplit(t, a, c)
+	nodes := []*splitNode{startSplit(t, lan, 5, watching(t)), startSplit(t, lan, 6, watching(t)), startSplit(t, lan, 7, watching(t))}
+	all := append([]*splitNode{}, nodes...)
+	waitFor(t, "every server to have its identity", func() bool {
+		for _, n := range all {
+			if _, err := identity.Existing(n.cfg.StateDir); err != nil {
+				return false
+			}
+		}
+		return true
+	})
+	sort.Slice(nodes, func(i, j int) bool { return nodeID(t, nodes[i].cfg) < nodeID(t, nodes[j].cfg) })
+	sender, quiet, gone := nodes[0], nodes[1], nodes[2]
+	pairSplit(t, sender, quiet)
+	pairSplit(t, sender, gone)
+	// Every server has both others in its registry and checks them, so from
+	// here on every check between any two is answered.
 	waitFor(t, "all three to be linked and watched", func() bool {
-		return alertsView(t, a.cfg).Watching == 2 && alertsView(t, b.cfg).Watching == 2 && alertsView(t, c.cfg).Watching == 2
+		return alertsView(t, sender.cfg).Watching == 2 && alertsView(t, quiet.cfg).Watching == 2 && alertsView(t, gone.cfg).Watching == 2
 	})
-	sender, quiet := a, b
-	if nodeID(t, b.cfg) < nodeID(t, a.cfg) {
-		sender, quiet = b, a
+	waitFor(t, "the two that stay to agree who would send", func() bool {
+		return alertsView(t, sender.cfg).Sender && !alertsView(t, quiet.cfg).Sender
+	})
+	goneID, err := identity.Existing(gone.cfg.StateDir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	waitFor(t, "the two to agree who would send", func() bool {
-		return alertsView(t, sender.cfg).Sender && !alertsView(t, quiet.cfg).Sender || nodeID(t, c.cfg) < nodeID(t, sender.cfg)
+	// What a server sent and recorded so far: its notices about a server
+	// answering or not, and its recorded alerts about the one that will go.
+	type sent struct{ notices, raised int }
+	count := func(n *splitNode) sent {
+		_, notices := n.noticed("answering")
+		raised := 0
+		for _, e := range clusterActivity(t, n.cfg, "local").Nodes[0].Entries {
+			if e.Kind == "alert-raised" && e.Subject == goneID.Fingerprint {
+				raised++
+			}
+		}
+		return sent{notices, raised}
+	}
+	// Settled: nothing is raised on any of the three (a server that was
+	// called offline during the pairing has been called back), and the
+	// counts stay the same over several looks, so a notice that was on its
+	// way to this test's stand-in for MOS has arrived.
+	before := map[*splitNode]sent{}
+	same := 0
+	waitFor(t, "the notices from the pairing to end", func() bool {
+		for _, n := range all {
+			if len(alertsView(t, n.cfg).Active) != 0 {
+				same = 0
+				return false
+			}
+		}
+		now := map[*splitNode]sent{sender: count(sender), quiet: count(quiet)}
+		if now[sender] == before[sender] && now[quiet] == before[quiet] {
+			same++
+		} else {
+			before, same = now, 0
+		}
+		return same >= 5
 	})
-	lan.block(c.endpoint(), true)
-	waitFor(t, "the offline notice", func() bool { ok, _ := sender.noticed("is not answering"); return ok })
+
+	if before[sender].raised != 0 {
+		t.Fatalf("the sender already recorded %d alerts about the server that will go away, so the cool-down would hold its notice back; the pairing order should have prevented that", before[sender].raised)
+	}
+
+	lan.block(gone.endpoint(), true)
+	waitFor(t, "the offline notice", func() bool { return count(sender).notices > before[sender].notices })
 	waitFor(t, "the other server to see it offline too", func() bool { return len(alertsView(t, quiet.cfg).Active) == 1 })
 	time.Sleep(300 * time.Millisecond)
-	if _, n := quiet.noticed("answering"); n != 0 {
-		t.Fatal("both servers sent a notice")
+	report := func() {
+		role := map[*splitNode]string{sender: "sender", quiet: "quiet", gone: "gone"}
+		for i, n := range all {
+			n.mu.Lock()
+			t.Logf("server %d by address (%s) sent %q", i+1, role[n], n.notices)
+			n.mu.Unlock()
+		}
 	}
-	if _, n := sender.noticed("answering"); n != 1 {
-		t.Fatalf("the sender sent %d notices", n)
+	if got := count(quiet); got != before[quiet] {
+		report()
+		t.Fatalf("both servers sent a notice: the quiet one sent %d and recorded %d", got.notices-before[quiet].notices, got.raised-before[quiet].raised)
+	}
+	if got := count(sender); got.notices-before[sender].notices != 1 || got.raised-before[sender].raised != 1 {
+		report()
+		t.Fatalf("the sender sent %d notices and recorded %d alerts", got.notices-before[sender].notices, got.raised-before[sender].raised)
+	}
+	if ok, _ := sender.noticed("is not answering"); !ok {
+		t.Fatal("the sender's notice is not the offline notice")
 	}
 }

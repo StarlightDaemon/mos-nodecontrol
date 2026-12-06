@@ -8,7 +8,7 @@
       <div class="nc-stat"><small>CPU threads</small><strong>{{ sum.threads || dash }}</strong></div>
       <div class="nc-stat"><small>Cluster CPU</small><strong>{{ pct(sum.cpu) }}</strong></div>
       <div class="nc-stat"><small>Memory</small><strong>{{ usage(sum.memUsed, sum.memTotal) }}</strong></div>
-      <div class="nc-stat"><small>Pool space</small><strong>{{ usage(sum.poolUsed, sum.poolTotal) }}</strong></div>
+      <div class="nc-stat"><small>Pool space</small><strong>{{ usage(sum.poolUsed, sum.poolTotal) }}</strong><small v-if="sum.poolsPending" class="nc-pending">without {{ sum.poolsPending }} server{{ sum.poolsPending === 1 ? '' : 's' }} not read yet</small></div>
       <div class="nc-stat"><small>Network in / out</small><strong>{{ sum.net ? rate(sum.rx) + ' / ' + rate(sum.tx) : dash }}</strong></div>
     </div>
 
@@ -46,7 +46,7 @@
           </template>
           <span class="nc-row"><span>CPU</span><span class="nc-spark"><LineChart spark :series="spark(node)" :seconds="3600" :end="end" :max="100" :height="26" /></span><b>{{ pct(f(node).cpu) }}</b></span>
           <span class="nc-row"><span>Memory</span><span class="nc-bar"><i :style="bar(f(node).memPct)"></i></span><b>{{ pct(f(node).memPct) }}</b></span>
-          <span class="nc-row"><span>Pools</span><span class="nc-bar"><i :style="bar(f(node).poolPct)"></i></span><b>{{ pct(f(node).poolPct) }}</b></span>
+          <span class="nc-row" :title="poolHint"><span>Pools</span><span class="nc-bar"><i :style="bar(f(node).poolPct)"></i></span><b v-if="f(node).poolsPending && f(node).poolPct == null" class="nc-pending">not read yet</b><b v-else>{{ pct(f(node).poolPct) }}</b></span>
           <span class="nc-facts">
             <span><small>Load 1 · 5 · 15 min</small>{{ load(f(node).load) }}</span>
             <span><small>CPU temperature</small>{{ temp(f(node).temp) }}</span>
@@ -70,7 +70,9 @@
 import { computed, ref } from 'vue';
 import LineChart from './LineChart.vue';
 import VersionsCard from './VersionsCard.vue';
-import { METRICS, RANGES, clock, column, dateTime, offeredRanges, shownRange, dash, duration, facts, load, name, pct, rate, state, summary, temp, usage, ago } from './metrics.js';
+import { METRICS, RANGES, clock, column, dateTime, offeredRanges, shownRange, dash, duration, facts, load, name, pct, rate, state, summary, temp, usage, ago, POOL_HINT } from './metrics.js';
+
+const poolHint = POOL_HINT;
 
 const props = defineProps({
   nodes: { type: Array, default: () => [] },
@@ -144,6 +146,8 @@ const missingText = computed(() => {
 .nc-facts span { display: block; overflow-wrap: anywhere; }
 .nc-note { display: block; margin: .2rem 0 .5rem; font-size: .85rem; color: rgb(var(--v-theme-warning)); }
 .nc-hint { font-size: .82rem; opacity: .75; margin: .5rem 0 0; }
+.nc-pending { font-style: italic; font-weight: 500; }
+.nc-stat small.nc-pending { display: block; }
 .nc-link { text-decoration: underline; }
 .stale .nc-row, .stale .nc-facts { opacity: .5; }
 @container (min-width: 30rem) {

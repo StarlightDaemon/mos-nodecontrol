@@ -9,10 +9,12 @@ A server can send a MOS notification when a paired server stops answering or ans
 | What | Setting | Notice when | Ends when |
 |---|---|---|---|
 | A paired server stops answering | "Tell me when a paired server stops answering or answers again" | 3 checks in a row got no answer (about 3 minutes) | 2 checks in a row got an answer |
-| The selected pool fills up | a limit from 50 to 99 % | at or over the limit for 5 minutes | 2 checks in a row under the limit |
+| A pool fills up | a limit from 50 to 99 % | the fullest pool is at or over the limit for 5 minutes | 2 checks in a row under the limit |
 | The CPU runs hot | a limit from 40 to 110 °C | at or over the limit for 5 minutes | 2 checks in a row under the limit |
 | Memory is nearly used up | a limit from 50 to 99 % | at or over the limit for 10 minutes | 2 checks in a row under the limit |
 | The selected pool is not mounted | on or off | missing for 2 minutes | 2 checks in a row with the pool mounted |
+
+**What "full" means for a pool.** The same percentage the page shows: space in use out of the space that can be used, as `df` prints it. Space the filesystem keeps back for the system (5 % on ext4 by default) counts on neither side, so 100 % is the point where the next write fails. Up to 0.9.15 that reserve was counted as used; on such a filesystem a limit set then is now reached slightly later (with a 5 % reserve and a limit of 90 %: when 9.5 % of the pool's size is still available instead of 10 %), and means "this share of the usable space is gone" (D-038). While the pools are not read yet just after a boot there is no figure, and nothing is raised or ended.
 
 A reading that cannot be taken (for example a machine without a temperature sensor) raises nothing. The time windows are fixed; only the limits are settings.
 

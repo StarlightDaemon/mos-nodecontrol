@@ -136,6 +136,20 @@ export const name = node => node.hostname || (node.id === 'local' ? 'This server
 // MOS NodeControl that cannot send full metrics).
 export const state = node => !node.reachable ? 'offline' : node.legacy ? 'update' : 'online';
 
+// Said where a pool percentage is shown.
+export const POOL_HINT = 'Pool percent: space in use out of the space that can be used, as the df command shows it. Space a filesystem keeps back for the system is not counted.';
+
+// One pool in numbers. `reserved_bytes` is free space only root may use (the
+// 5 % an ext4 filesystem keeps back); servers up to 0.9.15 do not send it.
+// In use is what holds data. The percentage is the one `df` prints: in use
+// out of in use plus available, so the reserve counts on neither side.
+export function poolFacts(pool) {
+  const total = pool?.total_bytes || 0, available = pool?.available_bytes || 0;
+  const reserved = Math.min(Math.max(pool?.reserved_bytes || 0, 0), Math.max(total - available, 0));
+  const used = Math.max(total - available - reserved, 0), usable = total - reserved;
+  return { total, available, reserved, used, usable, pct: total ? (usable ? Math.min(100, 100 * used / usable) : 100) : null };
+}
+
 // The plain numbers the cards and the summary show, whichever kind of
 // answer the server gave.
 export function facts(node) {
@@ -153,18 +167,22 @@ export function facts(node) {
     rx: c?.rx_primary ?? null, tx: c?.tx_primary ?? null, rxAll: c?.rx_all ?? null, txAll: c?.tx_all ?? null,
     temp: c?.temp_c ?? null, uptime: c?.uptime_seconds ?? null,
     pools,
-    poolTotal: pools.reduce((sum, p) => sum + p.total_bytes, 0),
-    poolUsed: pools.reduce((sum, p) => sum + (p.total_bytes - p.available_bytes), 0),
+    // The server started a moment ago and has not found its pools yet: an
+    // empty list then means "not known", not "none".
+    poolsPending: c?.pools_pending === true,
+    poolTotal: pools.reduce((sum, p) => sum + poolFacts(p).total, 0),
+    poolUsed: pools.reduce((sum, p) => sum + poolFacts(p).used, 0),
+    poolUsable: pools.reduce((sum, p) => sum + poolFacts(p).usable, 0),
   };
   out.memPct = out.memTotal ? 100 * out.memUsed / out.memTotal : null;
-  out.poolPct = out.poolTotal ? 100 * out.poolUsed / out.poolTotal : null;
+  out.poolPct = out.poolTotal ? (out.poolUsable ? Math.min(100, 100 * out.poolUsed / out.poolUsable) : 100) : null;
   return out;
 }
 
 // summary adds up the servers that are online. Cluster CPU is weighted by
 // each server's thread count.
 export function summary(nodes) {
-  const out = { total: nodes.length, online: 0, threads: 0, cpu: null, memUsed: 0, memTotal: 0, poolUsed: 0, poolTotal: 0, rx: 0, tx: 0, net: false };
+  const out = { total: nodes.length, online: 0, threads: 0, cpu: null, memUsed: 0, memTotal: 0, poolUsed: 0, poolTotal: 0, poolsPending: 0, rx: 0, tx: 0, net: false };
   let busy = 0, weighed = 0;
   for (const node of nodes) {
     if (!node.reachable) continue;
@@ -174,6 +192,8 @@ export function summary(nodes) {
     if (f.cpu != null && f.threads) { busy += f.cpu * f.threads; weighed += f.threads; }
     if (f.memTotal != null && f.memUsed != null) { out.memTotal += f.memTotal; out.memUsed += f.memUsed; }
     out.poolTotal += f.poolTotal; out.poolUsed += f.poolUsed;
+    // Servers whose pools are not read yet are missing from the two sums.
+    if (f.poolsPending) out.poolsPending++;
     if (f.rx != null) { out.rx += f.rx; out.tx += f.tx; out.net = true; }
   }
   if (weighed) out.cpu = busy / weighed;

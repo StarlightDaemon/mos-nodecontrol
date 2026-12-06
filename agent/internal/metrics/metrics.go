@@ -105,6 +105,36 @@ type Pool struct {
 	Name      string `json:"name"`
 	Total     uint64 `json:"total_bytes"`
 	Available uint64 `json:"available_bytes"`
+	// Reserved is free space that only root may use (the 5 % an ext4
+	// filesystem keeps back, for example). It is part of neither Available
+	// nor the space in use. Left out when zero, and by releases up to 0.9.15.
+	Reserved uint64 `json:"reserved_bytes,omitempty"`
+}
+
+// Used is the space that holds data: the size without what is free.
+func (p Pool) Used() uint64 {
+	free := p.Available + p.Reserved
+	if free < p.Available || free > p.Total {
+		return 0
+	}
+	return p.Total - free
+}
+
+// UsedPercent is how full the pool is, the way `df` counts it: the space in
+// use out of the space that can be used (in use plus available). Reserved
+// space counts on neither side, so an empty pool is at 0 % and a pool that
+// refuses the next write is at 100 %. ok is false when the figures make no
+// sense.
+func (p Pool) UsedPercent() (percent float64, ok bool) {
+	free := p.Available + p.Reserved
+	if p.Total == 0 || free < p.Available || free > p.Total {
+		return 0, false
+	}
+	usable := p.Total - p.Reserved
+	if usable == 0 {
+		return 100, true
+	}
+	return 100 * float64(p.Total-free) / float64(usable), true
 }
 
 // Current is the latest sample, with the per-core detail history leaves out.
@@ -129,6 +159,11 @@ type Current struct {
 	TxAll       uint64     `json:"tx_all"`
 	Temp        *float32   `json:"temp_c"`
 	Pools       []Pool     `json:"pools"`
+	// PoolsPending says the pools have not been read yet: the agent started
+	// less than PoolsGrace ago and either found no pool or its own pool is
+	// not mounted (after a boot MOS mounts pools a little later than it
+	// starts plugins). An empty Pools then means "not known", not "none".
+	PoolsPending bool `json:"pools_pending,omitempty"`
 }
 
 // Column is one history series. An unknown value (no temperature sensor) is
@@ -344,7 +379,10 @@ type Options struct {
 	KnownPool func() (name, path string)
 	// Statfs replaces the filesystem capacity call in tests.
 	Statfs func(path string) (total, available uint64, err error)
-	Now    func() time.Time
+	// Reserved replaces the call for a filesystem's root-only free space in
+	// tests. When Statfs is replaced and this is not, pools have none.
+	Reserved func(path string) (uint64, error)
+	Now      func() time.Time
 }
 
 // Sampler owns the rings. Create one with New and start it with Run.
@@ -352,6 +390,9 @@ type Sampler struct {
 	opts  Options
 	epoch string
 	since int64
+	// started is when this Sampler was made. since moves back when saved
+	// history is restored; this does not.
+	started int64
 
 	mu      sync.Mutex
 	static  Static
@@ -378,9 +419,12 @@ func New(opts Options) *Sampler {
 	}
 	if opts.Statfs == nil {
 		opts.Statfs = statfs
+		if opts.Reserved == nil {
+			opts.Reserved = statfsReserved
+		}
 	}
 	now := opts.Now()
-	s := &Sampler{opts: opts, epoch: strconv.FormatInt(now.UnixNano(), 36), since: now.Unix()}
+	s := &Sampler{opts: opts, epoch: strconv.FormatInt(now.UnixNano(), 36), since: now.Unix(), started: now.Unix()}
 	s.fine.points, s.coarse.points = make([]point, FineLen), make([]point, CoarseLen)
 	s.long.points, s.hour.points = make([]point, LongLen), make([]point, HourLen)
 	s.r.init(opts)
@@ -426,6 +470,8 @@ func (s *Sampler) Run(ctx context.Context) {
 		}
 		if n%CoarsePer == 0 {
 			s.Refresh()
+		} else if s.poolsPending() {
+			s.refreshPools() // every ten seconds until the pools are there
 		}
 		s.Sample()
 	}
@@ -436,7 +482,7 @@ func (s *Sampler) Run(ctx context.Context) {
 // minute; unlike Sample it may allocate.
 func (s *Sampler) Refresh() {
 	s.r.slow++
-	pools := s.r.pools()
+	pools, pending := s.readPools()
 	s.r.interfaces()
 	s.r.findTemp()
 	var st *Static
@@ -445,10 +491,49 @@ func (s *Sampler) Refresh() {
 		st = &v
 	}
 	s.mu.Lock()
-	s.current.Pools = pools
+	s.current.Pools, s.current.PoolsPending = pools, pending
 	if st != nil {
 		s.static = *st
 	}
+	s.mu.Unlock()
+}
+
+// PoolsGrace is how long after its start the agent says "not read yet"
+// instead of "no pools" while it finds none, or while its own pool is not
+// mounted.
+const PoolsGrace = 5 * time.Minute
+
+// readPools lists the pools and says whether the list is still expected to
+// change because the agent has only just started.
+func (s *Sampler) readPools() ([]Pool, bool) {
+	pools := s.r.pools()
+	if s.opts.Now().Unix()-s.started >= int64(PoolsGrace/time.Second) {
+		return pools, false
+	}
+	if len(pools) == 0 {
+		return pools, true
+	}
+	if s.opts.KnownPool != nil {
+		if name, path := s.opts.KnownPool(); name != "" && path != "" && !mounted(s.opts.MountInfo, path) {
+			return pools, true
+		}
+	}
+	return pools, false
+}
+
+func (s *Sampler) poolsPending() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.current.PoolsPending
+}
+
+// refreshPools re-reads only the pools. Run calls it between two Refresh
+// calls while the pools are pending, so a pool that is mounted a few seconds
+// after the agent started is shown within ten seconds, not a minute.
+func (s *Sampler) refreshPools() {
+	pools, pending := s.readPools()
+	s.mu.Lock()
+	s.current.Pools, s.current.PoolsPending = pools, pending
 	s.mu.Unlock()
 }
 

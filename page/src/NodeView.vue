@@ -106,11 +106,13 @@
         <v-card>
           <v-card-title>Pools</v-card-title>
           <v-card-text>
-            <p v-if="!f.pools.length" class="nc-hint">No pools reported.</p>
+            <p v-if="f.poolsPending" class="nc-hint nc-pending">{{ f.pools.length ? 'Not every pool is read yet' : 'Pools not read yet' }}: MOS NodeControl on this server started a moment ago. It looks again every 10 seconds.</p>
+            <p v-else-if="!f.pools.length" class="nc-hint">No pools reported.</p>
             <div v-for="pool in f.pools" :key="pool.name" class="nc-pool">
-              <span><strong>{{ pool.name }}</strong> · {{ usage(pool.total_bytes - pool.available_bytes, pool.total_bytes) }}</span>
+              <span><strong>{{ pool.name }}</strong> · {{ usage(poolFacts(pool).used, pool.total_bytes) }} · {{ pct(poolFacts(pool).pct) }} used<template v-if="poolFacts(pool).reserved"> · {{ bytes(poolFacts(pool).reserved) }} reserved</template></span>
               <span class="nc-bar"><i :style="{ width: poolPct(pool) + '%' }" :class="{ high: poolPct(pool) >= 90 }"></i></span>
             </div>
+            <p v-if="f.pools.length" class="nc-hint">{{ poolHint }}</p>
           </v-card-text>
         </v-card>
 
@@ -135,7 +137,9 @@
 <script setup>
 import { computed } from 'vue';
 import LineChart from './LineChart.vue';
-import { PALETTE, RANGES, bytes, offeredRanges, shownRange, clock, column, dash, dateTime, duration, facts, load, name, pct, rate, temp, usage } from './metrics.js';
+import { PALETTE, RANGES, bytes, offeredRanges, shownRange, clock, column, dash, dateTime, duration, facts, load, name, pct, poolFacts, rate, temp, usage, POOL_HINT } from './metrics.js';
+
+const poolHint = POOL_HINT;
 
 const props = defineProps({
   nodes: { type: Array, default: () => [] },
@@ -165,7 +169,7 @@ const mib = v => bytes(v * 2 ** 20);
 const kinds = { hdd: 'Hard disk', ssd: 'SSD', nvme: 'NVMe' };
 // Disks are sold in decimal units; show them that way, as on the label.
 const size = v => !v ? dash : v >= 1e12 ? (v / 1e12).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' TB' : Math.round(v / 1e9) + ' GB';
-const poolPct = pool => pool.total_bytes ? Math.min(100, 100 * (pool.total_bytes - pool.available_bytes) / pool.total_bytes) : 0;
+const poolPct = pool => poolFacts(pool).pct ?? 0;
 // A server on the older version keeps history in memory only; a newer one keeps it on the pool.
 const sinceText = computed(() => {
   const since = node.value?.historySince;
@@ -205,6 +209,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .nc-bar i.high { background: rgb(var(--v-theme-error)); }
 .nc-note { margin: 0 0 .8rem; color: rgb(var(--v-theme-warning)); }
 .nc-hint { font-size: .82rem; opacity: .75; margin: .5rem 0 0; }
+.nc-pending { font-style: italic; }
 .nc-first { margin: 0 0 .6rem; }
 .nc-link { text-decoration: underline; min-height: 44px; }
 @container (min-width: 20rem) {
