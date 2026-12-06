@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 )
@@ -19,12 +20,14 @@ type Service struct {
 	Notify     func(context.Context, string, string, string)
 	CanExecute func() bool
 	Execute    func(context.Context, Task, string, func(int, string) error) error
-	cfg        *config.Config
-	refresh    func(context.Context) (string, error)
-	wake       chan struct{}
-	mu         sync.RWMutex
-	db         *Store
-	anchor     *mos.PoolDir
+	// Audit, when set, is moved onto the pool while the task store is open.
+	Audit   *audit.Log
+	cfg     *config.Config
+	refresh func(context.Context) (string, error)
+	wake    chan struct{}
+	mu      sync.RWMutex
+	db      *Store
+	anchor  *mos.PoolDir
 }
 
 func NewService(cfg *config.Config, refresh func(context.Context) (string, error)) *Service {
@@ -49,7 +52,13 @@ func (s *Service) Run(ctx context.Context) {
 				s.mu.Lock()
 				s.db, s.anchor = store, anchor
 				s.mu.Unlock()
+				if s.Audit != nil {
+					s.Audit.Attach(store)
+				}
 				s.work(ctx, store, anchor)
+				if s.Audit != nil {
+					s.Audit.Detach()
+				}
 				s.mu.Lock()
 				s.db, s.anchor = nil, nil
 				s.mu.Unlock()

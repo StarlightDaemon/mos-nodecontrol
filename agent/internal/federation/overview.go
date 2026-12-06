@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/health"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
@@ -57,6 +58,11 @@ type Overview struct {
 	// Local replaces the /v1/node answer; MetricsFrom the /v1/metrics one.
 	Local       func(context.Context) (Node, bool)
 	MetricsFrom func(res string, since uint64, epoch string, static, series bool) NodeMetrics
+	// Activity returns this server's activity record after a cursor; nil
+	// means the listener has no /v1/activity route, like an older version.
+	// Audit adds one entry to it (kind, actor, subject, detail: package audit).
+	Activity func(epoch string, since uint64) audit.Answer
+	Audit    func(kind, actor, subject, detail string)
 	// Saved is told the new content of pairing.json after each change.
 	Saved func(name string, content []byte)
 	// Net reads the host's interfaces; Address returns the cluster address.
@@ -112,6 +118,9 @@ func (o *Overview) PeerHandler() http.Handler {
 	})
 	if o.hasMetrics() {
 		enrolled.HandleFunc("GET /v1/metrics", o.handleMetrics)
+	}
+	if o.Activity != nil {
+		enrolled.HandleFunc("GET /v1/activity", o.handleActivity)
 	}
 	if o.Control != nil {
 		enrolled.HandleFunc("/v1/control/", func(w http.ResponseWriter, r *http.Request) {

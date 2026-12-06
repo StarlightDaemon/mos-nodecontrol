@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 )
 
 func inside(path, dir string) bool {
@@ -62,7 +64,11 @@ func (s *Service) RegisterProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
-	write(w, p.ID, s.addProfile(p))
+	err := s.addProfile(p)
+	if err == nil {
+		s.audit(audit.ProfileApproved, audit.Console, p.ID, "")
+	}
+	write(w, p.ID, err)
 }
 
 // The caller holds runtimeMu. Identical registrations are safe to retry.
@@ -185,9 +191,17 @@ func (s *Service) addPlacement(p Profile, source bool) error {
 			return errors.New("the local owner must approve this additional destination")
 		}
 		ps[i].Peers = append(old.Peers, wanted)
-		return s.saveProfiles(ps)
+		err := s.saveProfiles(ps)
+		if err == nil {
+			s.audit(audit.ProfileApproved, audit.Administrator, p.ID, "destination added")
+		}
+		return err
 	}
-	return s.addProfile(p)
+	err := s.addProfile(p)
+	if err == nil {
+		s.audit(audit.ProfileApproved, audit.Administrator, p.ID, "")
+	}
+	return err
 }
 func (s *Service) placementProof(w http.ResponseWriter, r *http.Request, peer string) {
 	var q struct{ ID, Name, Kind string }

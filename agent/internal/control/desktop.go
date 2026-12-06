@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 )
@@ -175,8 +176,12 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		} else {
 			err = s.Write.UseSession(req.Token)
 		}
+		if err == nil {
+			s.audit(audit.ControlsEnabled, audit.Administrator, "", "")
+		}
 	case "lock":
 		s.Write.Forget()
+		s.audit(audit.ControlsDisabled, audit.Administrator, "", "")
 	case "command":
 		b, _ := json.Marshal(req.Command)
 		sub, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, "/control", bytes.NewReader(b))
@@ -201,6 +206,9 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 			cancel()
 		}
 		err = federation.Revoke(s.Config.StateDir, req.Pin)
+		if err == nil {
+			s.audit(audit.PeerRemoved, audit.Administrator, req.Pin, "here")
+		}
 		if err == nil && s.ReloadPeers != nil {
 			s.ReloadPeers()
 		}
@@ -209,8 +217,11 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 	default:
 		err = errors.New("unknown plugin action")
 	}
-	if err == nil && req.Action == "accept" && s.ReloadPeers != nil {
-		s.ReloadPeers()
+	if err == nil && req.Action == "accept" {
+		s.audit(audit.PeerAdded, audit.Administrator, req.Pin, "invitation")
+		if s.ReloadPeers != nil {
+			s.ReloadPeers()
+		}
 	}
 	write(w, err == nil, err)
 }

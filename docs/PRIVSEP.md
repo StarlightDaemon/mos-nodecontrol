@@ -48,6 +48,8 @@ The main process treats every helper request as if an attacker had written it. U
 | `POST /registry/remove-introduced` | fingerprint, node ID, introducer | Removes a peer only if it was added by that introducer (taking back a refused introduction). |
 | `PUT /state/pairing` | the waiting-requests file, at most 1 MiB of JSON | Stores it, so requests survive a restart. It is data for the network process only; the main process never acts on it. |
 | `PUT /state/address` | one private `address:port` | Saves the cluster address after checking it is a private LAN address. |
+| `GET /activity` | an epoch and a sequence number | Returns this server's activity entries after that point, at most 500. |
+| `POST /audit` | a kind, an actor word, a fingerprint and a few fixed words | Records one activity entry, only of the kinds that happen inside the network process (pairing requested, approved, declined, cancelled; introduction refused), at a limited rate. Server added or removed, the lock, controls, profiles and tasks cannot be reported this way. |
 | `POST /notify` | title and message, bounded printable text | Passes a pairing notice to MOS's notification socket, best effort. |
 | `…/control/…` | the node ID of the enrolled caller, plus the existing typed request | Checks the caller against the main process's own registry, then handles it exactly as the single process did. Nothing new can be asked this way: the same locks, profiles, fences and refusals apply. |
 

@@ -22,7 +22,11 @@ import (
 	"syscall"
 	"time"
 
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/control"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
@@ -131,6 +135,11 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	samplerDone := make(chan struct{})
 	go func() { defer close(samplerDone); sampler.Run(runCtx) }()
 	say := func(msg string, args ...any) { log.Info(msg, args...) }
+	// The activity record: in memory until the task store on the pool opens.
+	var runID [8]byte
+	_, _ = rand.Read(runID[:])
+	activity := audit.New(hex.EncodeToString(runID[:]))
+	answer := func(epoch string, since uint64) audit.Answer { return activity.Since(epoch, since, audit.MaxAnswer) }
 	notify := func(title, message string) {
 		go func() { // best effort: MOS may have no notification socket
 			_ = mos.NotifyMessage(runCtx, "/var/run/mos-notify.sock", title, message, "normal")
@@ -143,9 +152,13 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	var split *splitNetwork
 	if opts.Split {
 		split = newSplitNetwork(cfg, opts, log, collector, overview, notify)
+		split.helper.Activity, split.helper.Audit = answer, activity.Add
+		split.audit = activity.Add
 		nw = split
 	} else {
 		overview.UseDialer(opts.Dial)
+		overview.Activity, overview.Audit = answer, activity.Add
+		overview.Registry = auditedRegistry{federation.FileRegistry{Dir: cfg.StateDir}, activity.Add}
 		nw = newNetSide(ctx, runCtx, overview, netOptions{
 			Dir: cfg.StateDir, PeerListen: cfg.PeerListen, LAN: cfg.LAN, Discovery: cfg.Discovery,
 			AcceptIntroductions: cfg.AcceptIntroductions, OpenDiscovery: opts.OpenDiscovery,
@@ -181,6 +194,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		}
 		return *r.NodeID
 	}}
+	ops.Audit, jobs.Audit = activity.Add, activity
 	reconfigure := make(chan struct{}, 1)
 	ops.ReloadConfig = func() {
 		select {
@@ -246,9 +260,14 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 				http.Error(w, err.Error(), 400)
 				return
 			}
+			activity.Add(audit.ControlsEnabled, audit.Console, "", "")
 			w.WriteHeader(200)
 		})
-		m.HandleFunc("POST /write/forget", func(w http.ResponseWriter, r *http.Request) { ops.Write.Forget(); w.WriteHeader(200) })
+		m.HandleFunc("POST /write/forget", func(w http.ResponseWriter, r *http.Request) {
+			ops.Write.Forget()
+			activity.Add(audit.ControlsDisabled, audit.Console, "", "")
+			w.WriteHeader(200)
+		})
 		m.HandleFunc("GET /workloads", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(overview.Inventory.Read(r.Context()))

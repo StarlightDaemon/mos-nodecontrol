@@ -3,6 +3,7 @@ package federation
 import (
 	"context"
 	"errors"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"os"
 	"path/filepath"
 	"time"
@@ -38,6 +39,7 @@ func (p *Pairing) SetLocked(ctx context.Context, locked bool) error {
 		p.event("unlocked", "Pairing is unlocked. This server accepts pairing requests again.")
 		p.mu.Unlock()
 		p.Log("pairing unlocked")
+		p.o.audit(audit.PairingUnlocked, audit.Administrator, "", "")
 		return nil
 	}
 	f, err := os.OpenFile(p.lockPath(), os.O_WRONLY|os.O_CREATE, 0o600)
@@ -73,6 +75,7 @@ func (p *Pairing) SetLocked(ctx context.Context, locked bool) error {
 		_ = p.Cancel(one, id)
 		cancel()
 	}
+	p.o.audit(audit.PairingLocked, audit.Administrator, "", "")
 	p.Log("pairing locked")
 	return nil
 }

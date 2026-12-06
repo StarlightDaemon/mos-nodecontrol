@@ -8,6 +8,7 @@
 //	nodecontrol-ctl metrics local       this server's system metrics and one hour of history (read-only)
 //	nodecontrol-ctl metrics cluster [--since CURSOR] [--res fine|coarse] [--current]
 //	nodecontrol-ctl metrics node ID [--since CURSOR] [--res fine|coarse]
+//	nodecontrol-ctl activity [local|cluster] [--since CURSOR]   the activity record (read-only)
 //
 // The query API discards stdout when a command exits non-zero, so "status"
 // exits 0 even when the agent is not running and prints a JSON document with
@@ -97,6 +98,20 @@ func run(args []string) int {
 			return usage()
 		}
 		return query(endpoint, true)
+	case "activity":
+		// The record of this server, or of every paired server (the default).
+		path, rest := "/activity/cluster", args[1:]
+		if len(rest) > 0 && (rest[0] == "local" || rest[0] == "cluster") {
+			path, rest = "/activity/"+rest[0], rest[1:]
+		}
+		switch {
+		case len(rest) == 0:
+		case len(rest) == 2 && rest[0] == "--since" && plain(rest[1], 16<<10):
+			path += "?" + url.Values{"since": {rest[1]}}.Encode()
+		default:
+			return usage()
+		}
+		return query(path, true)
 	case "pairing":
 		if len(args) != 1 {
 			return usage()
@@ -124,7 +139,7 @@ func run(args []string) int {
 }
 
 func usage() int {
-	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | version")
+	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | activity [local|cluster] [--since CURSOR] | version")
 	return 2
 }
 

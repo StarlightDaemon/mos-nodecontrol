@@ -88,6 +88,7 @@ test-page:
 	cd page && node tests/metrics.mjs
 	cd page && node tests/views.mjs
 	cd page && node tests/widget.mjs
+	cd page && node tests/activity.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp

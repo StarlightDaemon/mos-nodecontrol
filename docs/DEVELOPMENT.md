@@ -168,3 +168,21 @@ Idle cost measured on the development machine (LAN off, 120 s): one process 13.0
 Verified locally, offline: every earlier test unchanged, plus the new tests listed in `docs/TESTING.md`; all gates. Not verified: anything as root or on a MOS server (OL-029). New open loop: OL-052.
 
 Resume checkpoint: M3 activity timeline (`docs/FUTURE-FEATURES.md` F-04).
+
+### 2026-12-05: activity timeline and audit (long run M3, F-04 brought forward)
+
+Each server keeps a record of security events and tasks, and any page shows all servers' records merged (D-027).
+
+- **`agent/internal/audit`** is new: the closed list of kinds and actor words, the cleaning of every field, and `Log`, which keeps entries in memory until a store is attached and hands out answers by epoch and sequence number.
+- **`agent/internal/tasks`**: an `audit` table in the task database (same schema number); task submissions and state changes write an entry in the same transaction.
+- **`agent/internal/federation/activity.go`**: the enrolled-only route `GET /v1/activity`, the cleaning of other servers' answers, and the merged answer for the local socket. Pairing, lock and introduction code report through one optional hook.
+- **`agent/internal/control`** records removed links, workload-control changes, console invitations and approved profiles.
+- **`agent/internal/privsep`**: helper verbs `GET /activity` and `POST /audit` (pairing kinds only, rate-limited); the root process records everything else itself.
+- **`nodecontrol-ctl activity [local|cluster] [--since CURSOR]`**.
+- **Page**: `page/src/activity.js` (merge, wording, gap notes) and `ActivityView.vue`, a fourth tab. It asks every 20 seconds, only while the view is open, with the previous cursor. Laid out for a 320 px screen first, with 44 px controls.
+
+Compatibility: a 0.9.14 server answers 404 on the new route and is shown as "no activity record"; 0.9.14 can open a task database that has the new table. No background work was added: other servers are asked only while a page or the console asks.
+
+Verified locally, offline: all gates, with the new tests listed in `docs/TESTING.md`. Earlier tests are unchanged except one helper: `serveFake` in `federation/metrics_test.go` opened its listener inside a goroutine, so `TestPeerMetricsAreScrubbed` failed about once in 100 runs (also on the commit before this work); the listener is now opened before the helper returns. No assertion changed. Not verified: on real servers (OL-044).
+
+Resume checkpoint: M4 address changes between paired servers (OL-026).

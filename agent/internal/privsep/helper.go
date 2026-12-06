@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 
 	"context"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
 )
@@ -62,7 +64,11 @@ type Helper struct {
 	// Control handles a relayed /v1/control/ request for an enrolled caller.
 	Control func(actor string, w http.ResponseWriter, r *http.Request)
 	Notify  func(title, message string)
-	Now     func() time.Time
+	// Activity reads this server's activity record; Audit adds to it.
+	Activity func(epoch string, since uint64) audit.Answer
+	Audit    func(kind, actor, subject, detail string)
+	Now      func() time.Time
+	reported limiter
 
 	mu sync.Mutex // state changes run one at a time
 }
@@ -120,6 +126,8 @@ func (h *Helper) Handler() http.Handler {
 	m.HandleFunc("PUT /state/pairing", h.savePairing)
 	m.HandleFunc("PUT /state/address", h.saveAddress)
 	m.HandleFunc("POST /notify", h.notify)
+	m.HandleFunc("GET /activity", h.activity)
+	m.HandleFunc("POST /audit", h.report)
 	m.HandleFunc("/control/", h.control)
 	return m
 }
@@ -298,6 +306,13 @@ func (h *Helper) registryAdd(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusInternalServerError, "failed")
 		return
 	}
+	if !already && h.Audit != nil {
+		how := "paired"
+		if req.Introduced {
+			how = "introduced"
+		}
+		h.Audit(audit.PeerAdded, audit.Server, req.Peer.Fingerprint, how)
+	}
 	reply(w, map[string]bool{"already": already})
 }
 
@@ -409,6 +424,84 @@ func (h *Helper) notify(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, true)
 }
+
+func (h *Helper) activity(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	since, err := strconv.ParseUint(q.Get("since"), 10, 64)
+	if err != nil || len(q.Get("epoch")) > 64 || h.Activity == nil {
+		refuse(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	reply(w, h.Activity(q.Get("epoch"), since))
+}
+
+// reportable lists the activity entries the network process may write, and
+// who they are attributed to. They describe what happened inside the pairing
+// exchange, which only that process sees. Everything the main process does
+// itself (adding and removing servers, the lock, workload controls,
+// profiles, tasks) it records itself, and is not accepted here.
+var reportable = map[string]string{
+	audit.PairingRequested:    audit.Administrator,
+	audit.PairingApproved:     audit.Administrator,
+	audit.PairingDeclined:     audit.Administrator,
+	audit.PairingCancelled:    audit.Administrator,
+	audit.IntroductionRefused: audit.Peer,
+}
+
+// limiter allows a burst of entries and then one every two seconds, so a
+// network process that has been taken over cannot flush the record quickly.
+type limiter struct {
+	mu     sync.Mutex
+	tokens float64
+	last   time.Time
+}
+
+func (l *limiter) allow(now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	const burst = 40
+	if l.last.IsZero() {
+		l.tokens = burst
+	} else {
+		l.tokens = min(burst, l.tokens+now.Sub(l.last).Seconds()/2)
+	}
+	l.last = now
+	if l.tokens < 1 {
+		return false
+	}
+	l.tokens--
+	return true
+}
+
+func (h *Helper) report(w http.ResponseWriter, r *http.Request) {
+	raw, ok := body(w, r, maxSmallBody)
+	if !ok {
+		return
+	}
+	var req struct {
+		Kind    string `json:"kind"`
+		Subject string `json:"subject"`
+		Detail  string `json:"detail"`
+	}
+	actor, known := "", false
+	if strict(raw, &req) {
+		actor, known = reportable[req.Kind]
+	}
+	if !known || !fingerprintPattern.MatchString(req.Subject) || (req.Detail != "" && req.Detail != "pairing locked" && req.Detail != "introductions off") {
+		refuse(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	if !h.reported.allow(h.now()) {
+		refuse(w, http.StatusTooManyRequests, "slow-down")
+		return
+	}
+	if h.Audit != nil {
+		h.Audit(req.Kind, actor, req.Subject, req.Detail)
+	}
+	reply(w, true)
+}
+
+var fingerprintPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // control hands a relayed request from an enrolled server to the same code
 // that served /v1/control/ in a single process. The caller's node ID comes

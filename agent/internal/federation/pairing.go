@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"io"
 	"net/http"
 	"net/netip"
@@ -631,6 +632,7 @@ func (p *Pairing) Approve(id string) error {
 		rec.State = "approved"
 		p.save()
 		p.Log("pairing approved", "node_id", peer.NodeID, "fingerprint", peer.Fingerprint)
+		p.o.audit(audit.PairingApproved, audit.Administrator, peer.Fingerprint, "")
 		if p.Reload != nil {
 			p.Reload()
 		}
@@ -650,6 +652,7 @@ func (p *Pairing) Decline(id string) error {
 			p.drop(rec)
 			p.close(id, "declined")
 			p.event("declined", "You declined the pairing request from %s. Nothing was changed.", rec.Hostname)
+			p.o.audit(audit.PairingDeclined, audit.Administrator, rec.From.Fingerprint, "")
 			p.save()
 			return nil
 		}
@@ -835,6 +838,7 @@ func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (O
 	p.save()
 	p.kick()
 	p.Log("pairing requested", "fingerprint", pin)
+	p.o.audit(audit.PairingRequested, audit.Administrator, pin, "")
 	return p.outgoing(rec, self.Fingerprint), nil
 }
 
@@ -857,6 +861,7 @@ func (p *Pairing) Cancel(ctx context.Context, id string) error {
 			rec = r
 			p.out = append(p.out[:i], p.out[i+1:]...)
 			p.event("cancelled", "You cancelled the pairing request to %s. Nothing was changed.", r.Hostname)
+			p.o.audit(audit.PairingCancelled, audit.Administrator, r.Fingerprint, "")
 			p.save()
 			break
 		}

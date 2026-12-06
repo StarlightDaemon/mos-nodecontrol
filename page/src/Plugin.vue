@@ -24,6 +24,9 @@
     <NodeView v-else-if="view === 'node'" :nodes="nodes" :selected="nodeChoice" :range="range" :inventories="inventoryByNode" :end="observedAt" :error="metricsError"
               @select="openNode" @range="chooseRange" @manage="chooseView('manage')" />
 
+    <ActivityView v-else-if="view === 'activity'" :servers="activityServers" :rows="activityRows" :names="serverNames" :server="activityServer" :group="activityGroup"
+                  :ready="activityReady" :error="activityError" @server="activityServer = $event" @group="activityGroup = $event" />
+
     <div v-else-if="view === 'manage'" class="nc-manage">
     <v-card v-if="report.node_id || report.needs_pool_setup" class="mb-4">
       <v-card-title>Cluster</v-card-title>
@@ -326,6 +329,8 @@
 <script setup>
 import { administer, taskSubmitter } from './operator.js';
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import ActivityView from './ActivityView.vue';
+import { createActivityStore } from './activity.js';
 import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
 import { RANGES, createPoller, createStore, query } from './metrics.js';
@@ -377,7 +382,7 @@ let timer = null;
 
 // Views. The choice lives in this component and in localStorage; the host's
 // router and address bar are never touched.
-const TABS = [{ id: 'cluster', label: 'Cluster' }, { id: 'node', label: 'Node' }, { id: 'manage', label: 'Manage' }];
+const TABS = [{ id: 'cluster', label: 'Cluster' }, { id: 'node', label: 'Node' }, { id: 'activity', label: 'Activity' }, { id: 'manage', label: 'Manage' }];
 const remember = (key, value) => { try { globalThis.localStorage?.setItem?.('nodecontrol.' + key, value); } catch { /* storage unavailable */ } };
 const recall = (key, allowed) => {
   let value = '';
@@ -416,7 +421,35 @@ const poller = createPoller(async () => {
     metricsError.value = '';
   } catch (e) { metricsError.value = e.message; throw e; }
 });
-const syncPoller = () => { if (view.value === 'cluster' || view.value === 'node') poller.start(); else poller.stop(); };
+// The activity timeline: asked only while its view is open, every 20
+// seconds, with the cursor of the previous answer so only new entries travel.
+const activity = createActivityStore();
+const activityServers = shallowRef([]);
+const activityTick = ref(0);
+const activityServer = ref('');
+const activityGroup = ref('all');
+const activityReady = ref(false);
+const activityError = ref('');
+const activityRows = computed(() => (activityTick.value, activity.rows({ server: activityServer.value, group: activityGroup.value })));
+const activityPoller = createPoller(async () => {
+  try {
+    activityServers.value = activity.apply(await query('activity', 'cluster', ...(activity.cursor ? ['--since', activity.cursor] : [])));
+    activityTick.value++;
+    activityReady.value = true;
+    activityError.value = '';
+  } catch (e) { activityError.value = e.message; throw e; }
+}, { interval: 20000, slow: 60000 });
+// Names for key fingerprints, from what this page already knows.
+const serverNames = computed(() => {
+  const names = {};
+  if (report.value.public_key_fingerprint) names[report.value.public_key_fingerprint] = report.value.hostname || 'this server';
+  for (const row of peers.value) if (row.peer?.fingerprint && row.node?.hostname) names[row.peer.fingerprint] = row.node.hostname;
+  return names;
+});
+const syncPoller = () => {
+  if (view.value === 'cluster' || view.value === 'node') poller.start(); else poller.stop();
+  if (view.value === 'activity') activityPoller.start(); else activityPoller.stop();
+};
 const chooseView = id => {
   viewChoice.value = id; viewClicked.value = true; remember('view', id);
   syncPoller();
@@ -770,7 +803,7 @@ onMounted(() => {
 });
 const onShown = () => { if (!hidden()) refresh(); };
 onBeforeUnmount(() => {
-  clearInterval(timer); clearTimeout(networkTimer); poller.stop();
+  clearInterval(timer); clearTimeout(networkTimer); poller.stop(); activityPoller.stop();
   globalThis.document?.removeEventListener?.('visibilitychange', onShown);
 });
 

@@ -1,0 +1,109 @@
+// The activity timeline: what each server's record says, merged by time.
+// Every entry keeps the server that reported it, because a server can only
+// speak for itself. Pure functions and a small store; no Vue in here.
+
+const TITLES = {
+  'pairing-requested': 'Asked to pair with',
+  'pairing-approved': 'Approved pairing with',
+  'pairing-declined': 'Declined pairing with',
+  'pairing-cancelled': 'Cancelled the pairing request to',
+  'peer-added': 'Server added:',
+  'peer-removed': 'Link removed:',
+  'pairing-locked': 'Pairing locked',
+  'pairing-unlocked': 'Pairing unlocked',
+  'introduction-refused': 'Refused an automatic link with',
+  'controls-enabled': 'Workload controls enabled',
+  'controls-disabled': 'Workload controls locked',
+  'profile-approved': 'Move profile approved for workload',
+  'address-changed': 'Address changed:',
+  'alert-raised': 'Alert:',
+  'alert-cleared': 'Alert ended:',
+};
+const DETAILS = {
+  paired: 'paired with a code', introduced: 'added by a paired server', invitation: 'added from the console',
+  here: 'removed on this server', 'by the other server': 'removed by the other server',
+  'pairing locked': 'pairing is locked', 'introductions off': 'automatic links are turned off',
+  'destination added': 'another destination',
+};
+const WHO = { administrator: 'Administrator', console: 'Console', server: 'This server', peer: 'A paired server' };
+export const GROUPS = { all: 'Everything', security: 'Pairing and controls', tasks: 'Tasks' };
+
+const fingerprint = /^[0-9a-f]{64}$/;
+// A fingerprint is shown as the server's name when this page knows it, else
+// shortened: the full value is on the Manage view.
+export const subjectName = (subject, names = {}) => {
+  if (!subject) return '';
+  if (names[subject]) return names[subject];
+  return fingerprint.test(subject) ? `key ${subject.slice(0, 8)}…${subject.slice(-4)}` : subject;
+};
+
+// describe turns one entry into the two lines the list shows.
+export function describe(entry, names = {}) {
+  if (entry.kind === 'task') {
+    const words = String(entry.detail || '').split(' ');
+    const state = words.pop() || '';
+    return { title: `Task ${words.join(' ')}`.trim() + (state ? `: ${state}` : ''), note: '' };
+  }
+  const title = TITLES[entry.kind] || entry.kind;
+  const about = subjectName(entry.subject, names);
+  return { title: about ? `${title} ${about}` : title, note: DETAILS[entry.detail] || entry.detail || '' };
+}
+
+export const actor = (entry, server) => {
+  const who = WHO[entry.actor] || 'Unknown';
+  return entry.actor === 'server' ? server : `${who} on ${server}`;
+};
+
+export function createActivityStore(limit = 1000) {
+  const byNode = new Map();
+  const store = {
+    cursor: '',
+    observedAt: 0,
+    apply(answer) {
+      const seen = new Set();
+      for (const node of answer?.nodes || []) {
+        const id = node.node_id || '-';
+        seen.add(id);
+        const old = byNode.get(id);
+        const fresh = Array.isArray(node.entries) ? node.entries : [];
+        // A full answer replaces what was shown; otherwise it continues it.
+        // A server that did not answer keeps what it said before.
+        const entries = node.reachable && node.supported && node.full ? fresh : [...(old?.entries || []), ...fresh];
+        byNode.set(id, {
+          id, hostname: node.hostname || old?.hostname || id, local: !!node.local, reachable: !!node.reachable,
+          supported: !!node.supported, persistent: !!node.persistent, entries: entries.slice(-limit),
+        });
+      }
+      for (const id of [...byNode.keys()]) if (!seen.has(id)) byNode.delete(id);
+      store.cursor = answer?.cursor || '';
+      store.observedAt = answer?.observed_at || 0;
+      return store.servers();
+    },
+    servers: () => [...byNode.values()].sort((a, b) => (b.local - a.local) || a.hostname.localeCompare(b.hostname)),
+    // rows: newest first; entries of the same second keep each server's order.
+    rows({ server = '', group = 'all' } = {}) {
+      const out = [];
+      for (const node of byNode.values()) {
+        if (server && node.id !== server) continue;
+        for (const entry of node.entries) {
+          const task = entry.kind === 'task';
+          if ((group === 'tasks' && !task) || (group === 'security' && task)) continue;
+          out.push({ ...entry, node: node.id, server: node.hostname });
+        }
+      }
+      return out.sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : a.node === b.node ? b.seq - a.seq : a.server.localeCompare(b.server)));
+    },
+  };
+  return store;
+}
+
+// notes: what the reader must know about gaps before trusting the list.
+export function notes(servers) {
+  const out = [];
+  for (const s of servers) {
+    if (!s.reachable) out.push(`${s.hostname} is not answering. Its entries are missing from this list; that does not mean nothing happened there.`);
+    else if (!s.supported) out.push(`${s.hostname} runs a version of MOS NodeControl without an activity record. Update it to see its entries.`);
+    else if (!s.persistent) out.push(`${s.hostname} keeps its record in memory only, because no pool is selected there. It is lost when the agent restarts.`);
+  }
+  return out;
+}

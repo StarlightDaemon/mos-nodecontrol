@@ -21,7 +21,7 @@ To turn announcements off on a server, set `discovery` to `false` in its plugin 
 
 ## Watch the cluster
 
-The page has three views, chosen at the top: **Cluster**, **Node** and **Manage**. It opens on **Cluster** once setup is done, and remembers the view you used last. Everything described in the other sections of this guide is under **Manage**.
+The page has four views, chosen at the top: **Cluster**, **Node**, **Activity** and **Manage**. **Activity** lists what happened on every paired server (pairing, lock and control changes, tasks), newest first, each line marked with the server that reported it; it names a server that isn't answering instead of leaving its lines out silently. It opens on **Cluster** once setup is done, and remembers the view you used last. Everything described in the other sections of this guide is under **Manage**.
 
 - **Cluster** shows a summary of all servers that are online, one history chart with a line per server (choose CPU, Memory or Network, and 1 hour or 24 hours), and a card per server with its state, CPU, memory, pool use, load, CPU temperature, network rate, uptime, versions and number of workloads. Choose a card to open that server.
 - **Node** shows one server: system and processor facts with a bar per core, history for CPU, load, memory and network, its disks, its pools and its workloads. Choose another server from the row of names at the top.

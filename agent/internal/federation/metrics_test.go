@@ -126,7 +126,8 @@ func serveFake(t *testing.T, l *fakeLAN, n *lanNode, h http.HandlerFunc) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, l.listen(n.endpoint), c, h) }()
+	ln := l.listen(n.endpoint) // before returning, so the first request finds it
+	go func() { done <- serve(ctx, ln, c, h) }()
 	t.Cleanup(func() { cancel(); <-done })
 }
 

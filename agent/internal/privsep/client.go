@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/health"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
@@ -299,4 +300,28 @@ func (c *Client) Control(actor string, w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	proxy.ServeHTTP(w, r)
+}
+
+// Audit is federation.Overview.Audit: report one entry of the pairing
+// exchange for the activity record. The actor is decided by the main
+// process, so the argument is not sent.
+func (c *Client) Audit(kind, _, subject, detail string) {
+	raw, _ := json.Marshal(map[string]string{"kind": kind, "subject": subject, "detail": detail})
+	go func() {
+		ctx, cancel := short(context.Background())
+		defer cancel()
+		_, _ = c.call(ctx, http.MethodPost, "/audit", raw, 64)
+	}()
+}
+
+// Activity is federation.Overview.Activity.
+func (c *Client) Activity(epoch string, since uint64) audit.Answer {
+	q := url.Values{"epoch": {epoch}, "since": {strconv.FormatUint(since, 10)}}
+	ctx, cancel := short(context.Background())
+	defer cancel()
+	out := audit.Answer{Entries: []audit.Entry{}}
+	if raw, err := c.call(ctx, http.MethodGet, "/activity?"+q.Encode(), nil, 1<<20); err == nil {
+		_ = json.Unmarshal(raw, &out)
+	}
+	return out
 }

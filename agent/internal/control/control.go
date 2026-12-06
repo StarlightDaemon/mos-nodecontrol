@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
@@ -55,6 +56,8 @@ type Service struct {
 	desktop      challenges
 	ReloadPeers  func()
 	ReloadConfig func()
+	// Audit, when set, adds an entry to the activity record (package audit).
+	Audit func(kind, actor, subject, detail string)
 	// Network, when set, does what needs the LAN in the unprivileged network
 	// process: reaching another server and the pairing actions
 	// (docs/PRIVSEP.md). Nil means this process does both itself.
@@ -200,6 +203,9 @@ func (s *Service) Peer(actor string, w http.ResponseWriter, r *http.Request) {
 			if peer.NodeID == actor {
 				err = federation.Revoke(s.Config.StateDir, pin)
 				write(w, err == nil, err)
+				if err == nil {
+					s.audit(audit.PeerRemoved, audit.Peer, pin, "by the other server")
+				}
 				if err == nil && s.ReloadPeers != nil {
 					_ = http.NewResponseController(w).Flush()
 					s.ReloadPeers()
@@ -483,4 +489,10 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 		return err
 	}
 	return s.Federation.Inventory.Confirm(ctx, q.Kind, q.Name, q.Operation)
+}
+
+func (s *Service) audit(kind, actor, subject, detail string) {
+	if s.Audit != nil {
+		s.Audit(kind, actor, subject, detail)
+	}
 }

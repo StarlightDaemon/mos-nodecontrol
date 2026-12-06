@@ -3,13 +3,16 @@ package tasks
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"github.com/google/uuid"
 	_ "modernc.org/sqlite"
 )
@@ -48,6 +51,10 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_by_task ON events(task,seq);
 CREATE INDEX IF NOT EXISTS tasks_by_state ON tasks(state,created);
 CREATE TABLE IF NOT EXISTS inputs(task TEXT PRIMARY KEY REFERENCES tasks(id), payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audit (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, kind TEXT NOT NULL,
+ actor TEXT NOT NULL, subject TEXT NOT NULL, detail TEXT NOT NULL
+);
 PRAGMA user_version=2;
 `
 const columns = "id,request_id,actor,operation,state,progress,created,updated"
@@ -165,6 +172,9 @@ func (s *Store) submit(actor, request, operation, payload string) (Task, error) 
 	if _, err := tx.Exec("INSERT INTO inputs VALUES(?,?)", t.ID, payload); err != nil {
 		return Task{}, err
 	}
+	if err := auditTask(tx, t.ID, t.State, actor); err != nil {
+		return Task{}, err
+	}
 	return t, tx.Commit()
 }
 
@@ -188,6 +198,11 @@ func (s *Store) change(id, from, to string, progress int, msg string) error {
 	}
 	if _, err := tx.Exec("INSERT INTO events(task,at,state,detail) VALUES(?,?,?,?)", id, now, to, msg); err != nil {
 		return err
+	}
+	if from != to {
+		if err := auditTask(tx, id, to, ""); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -265,4 +280,90 @@ func (s *Store) recover() error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// The activity record (package audit) shares the task database, so it is on
+// the pool, survives restarts and is written in the same transaction as the
+// task change it describes. The table is created beside the others; a
+// version that does not know it ignores it.
+
+// auditTask writes one activity entry for a task that entered state. Only
+// the operation, the workload reference and the state are recorded, never
+// the free-text detail of the task's own journal.
+func auditTask(tx *sql.Tx, id, state, submitter string) error {
+	var operation, payload string
+	if err := tx.QueryRow("SELECT operation,COALESCE((SELECT payload FROM inputs WHERE task=tasks.id),'') FROM tasks WHERE id=?", id).Scan(&operation, &payload); err != nil {
+		return err
+	}
+	if operation == "inventory-refresh" {
+		return nil // housekeeping, not activity
+	}
+	var input struct {
+		Kind string `json:"kind"`
+		Name string `json:"name"`
+	}
+	_ = json.Unmarshal([]byte(payload), &input)
+	detail := operation + " " + state
+	if input.Kind != "" && input.Name != "" {
+		detail = operation + " " + input.Kind + "/" + input.Name + " " + state
+	}
+	actor := audit.Server
+	switch {
+	case submitter == "local-console":
+		actor = audit.Console
+	case strings.HasPrefix(submitter, "peer:"):
+		actor = audit.Peer
+	case submitter != "":
+		actor = audit.Administrator
+	}
+	e, ok := audit.Clean(audit.Entry{Kind: audit.Task, Actor: actor, Subject: id, Detail: detail})
+	if ok && e.Detail == "" {
+		e.Detail = operation + " " + state // the workload name had unusual characters
+		e, ok = audit.Clean(e)
+	}
+	if !ok {
+		return nil
+	}
+	_, err := tx.Exec("INSERT INTO audit(at,kind,actor,subject,detail) VALUES(?,?,?,?,?)", time.Now().UTC().Format(time.RFC3339), e.Kind, e.Actor, e.Subject, e.Detail)
+	return err
+}
+
+// AppendAudit implements audit.Backend.
+func (s *Store) AppendAudit(e audit.Entry) error {
+	_, err := s.db.Exec("INSERT INTO audit(at,kind,actor,subject,detail) VALUES(?,?,?,?,?)", e.Time, e.Kind, e.Actor, e.Subject, e.Detail)
+	return err
+}
+
+func (s *Store) auditRows(query string, args ...any) ([]audit.Entry, error) {
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []audit.Entry{}
+	for rows.Next() {
+		var e audit.Entry
+		if err := rows.Scan(&e.Seq, &e.Time, &e.Kind, &e.Actor, &e.Subject, &e.Detail); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// AuditSince implements audit.Backend.
+func (s *Store) AuditSince(seq uint64, limit int) ([]audit.Entry, error) {
+	return s.auditRows("SELECT seq,at,kind,actor,subject,detail FROM audit WHERE seq>? ORDER BY seq LIMIT ?", seq, limit)
+}
+
+// AuditTail implements audit.Backend.
+func (s *Store) AuditTail(limit int) ([]audit.Entry, error) {
+	return s.auditRows("SELECT seq,at,kind,actor,subject,detail FROM (SELECT * FROM audit ORDER BY seq DESC LIMIT ?) ORDER BY seq", limit)
+}
+
+// PruneAudit implements audit.Backend: entries older than before go, and
+// all but the newest keep.
+func (s *Store) PruneAudit(before time.Time, keep int) error {
+	_, err := s.db.Exec("DELETE FROM audit WHERE at<? OR seq<=(SELECT COALESCE(MAX(seq),0) FROM audit)-?", before.UTC().Format(time.RFC3339), keep)
+	return err
 }

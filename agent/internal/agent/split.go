@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/health"
@@ -91,6 +92,7 @@ type splitNetwork struct {
 	owner  *privsep.Owner
 	launch launcher
 	note   string // why the user was not changed, or ""
+	audit  func(kind, actor, subject, detail string)
 
 	mu      sync.Mutex
 	client  *http.Client // nil while no network process is running
@@ -351,7 +353,7 @@ func (s *splitNetwork) proxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *splitNetwork) Routes(m *http.ServeMux, ready func() error) {
-	for _, route := range []string{"GET /federation", "GET /metrics/{scope}", "GET /metrics/{scope}/{id}", "GET /discovery", "POST /discovery/query", "GET /pairing"} {
+	for _, route := range []string{"GET /federation", "GET /metrics/{scope}", "GET /metrics/{scope}/{id}", "GET /discovery", "POST /discovery/query", "GET /pairing", "GET /activity/{scope}"} {
 		m.HandleFunc(route, s.proxy)
 	}
 	m.HandleFunc("POST /pair", func(w http.ResponseWriter, r *http.Request) {
@@ -389,6 +391,7 @@ func (s *splitNetwork) Pair(ctx context.Context, action, id, address, pin, endpo
 		if err := s.helper.SetLock(true); err != nil {
 			return nil, errors.New("Pairing could not be locked: this server's storage is not writable.")
 		}
+		s.record(audit.PairingLocked)
 		if out, err := forward(); err == nil || !errors.Is(err, errNetworkDown) {
 			return out, err
 		}
@@ -400,6 +403,7 @@ func (s *splitNetwork) Pair(ctx context.Context, action, id, address, pin, endpo
 		if err := s.helper.SetLock(false); err != nil {
 			return nil, errors.New("Pairing could not be unlocked: the lock marker cannot be removed from this server's storage.")
 		}
+		s.record(audit.PairingUnlocked)
 		return true, nil
 	case "request", "all", "approve", "decline", "cancel", "scan":
 		return forward()
@@ -424,4 +428,12 @@ func (s *splitNetwork) Client(node string) (*http.Client, string, error) {
 		}
 	}
 	return nil, "", errors.New("node is not enrolled")
+}
+
+// record writes a lock change to the activity record. The main process
+// keeps the lock, so it also keeps the record of it.
+func (s *splitNetwork) record(kind string) {
+	if s.audit != nil {
+		s.audit(kind, audit.Administrator, "", "")
+	}
 }

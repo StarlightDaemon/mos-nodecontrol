@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/version"
 )
@@ -185,6 +186,7 @@ func (n *netSide) Routes(m *http.ServeMux, ready func() error) {
 	m.Handle("GET /federation", n.overview)
 	m.HandleFunc("GET /metrics/{scope}", n.overview.ServeMetrics)
 	m.HandleFunc("GET /metrics/{scope}/{id}", n.overview.ServeMetrics)
+	m.HandleFunc("GET /activity/{scope}", n.overview.ServeActivity)
 	// Read-only discovery and pairing state for the page: public LAN data.
 	state := func(w http.ResponseWriter, _ *http.Request) {
 		if n.opts.Identified() {
@@ -223,4 +225,27 @@ func (n *netSide) Routes(m *http.ServeMux, ready func() error) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(out)
 	})
+}
+
+// auditedRegistry records every server added to the registry in the
+// activity record. With privilege separation the helper does the same.
+type auditedRegistry struct {
+	federation.FileRegistry
+	add func(kind, actor, subject, detail string)
+}
+
+func (r auditedRegistry) Add(peer federation.Peer) error {
+	err := r.FileRegistry.Add(peer)
+	if err == nil {
+		r.add(audit.PeerAdded, audit.Server, peer.Fingerprint, "paired")
+	}
+	return err
+}
+
+func (r auditedRegistry) AddIntroduced(peer federation.Peer) (bool, error) {
+	already, err := r.FileRegistry.AddIntroduced(peer)
+	if err == nil && !already {
+		r.add(audit.PeerAdded, audit.Server, peer.Fingerprint, "introduced")
+	}
+	return already, err
 }

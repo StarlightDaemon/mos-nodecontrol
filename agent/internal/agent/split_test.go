@@ -251,6 +251,12 @@ func startSplit(t *testing.T, lan *memLAN, last byte, prepare ...func(*config.Co
 		r, err := query(t, cfg)
 		return err == nil && r.ClusterAddress == n.endpoint() && strings.HasPrefix(r.NetworkProcess, "running")
 	})
+	// The address is saved just before the listener opens; pairing needs both.
+	waitFor(t, "the peer listener", func() bool {
+		lan.mu.Lock()
+		defer lan.mu.Unlock()
+		return lan.listeners[n.endpoint()] != nil
+	})
 	return n
 }
 
