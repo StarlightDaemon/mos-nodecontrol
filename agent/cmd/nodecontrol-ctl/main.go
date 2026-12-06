@@ -29,6 +29,7 @@ import (
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/health"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/version"
 )
 
@@ -197,6 +198,25 @@ func post(endpoint string) int {
 	return 0
 }
 
+// stoppedReport is what "status" prints when the agent does not answer. It
+// reads the MOS release file itself, because the usual reason on an otherwise
+// healthy server is a MOS version this plugin version does not support: the
+// hooks then refuse to start the agent, and the page can only say why if this
+// command tells it (OL-038).
+func stoppedReport(cfg *config.Config, cause error) []byte {
+	out := map[string]any{
+		"status":         "stopped",
+		"plugin_version": version.Version,
+		"error":          "agent not reachable: " + cause.Error(),
+		"mos_supported":  mos.SupportedList(),
+	}
+	if have, err := mos.ReadRelease(cfg.MOSReleasePath); err == nil && len(have) <= 64 {
+		out["mos_version"], out["mos_compatible"] = have, mos.Compatible(have)
+	}
+	b, _ := json.Marshal(out)
+	return b
+}
+
 func query(endpoint string, strict bool) int {
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
@@ -217,12 +237,7 @@ func query(endpoint string, strict bool) int {
 		return 1
 	}
 
-	stopped, _ := json.Marshal(map[string]any{
-		"status":         "stopped",
-		"plugin_version": version.Version,
-		"error":          "agent not reachable: " + err.Error(),
-	})
-	fmt.Println(string(stopped))
+	fmt.Println(string(stoppedReport(cfg, err)))
 	if strict {
 		return 1
 	}

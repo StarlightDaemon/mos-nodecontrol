@@ -64,9 +64,12 @@ type Pool struct {
 
 // Current is the latest sample, with the per-core detail history leaves out.
 type Current struct {
-	Time        int64      `json:"t"`
-	Uptime      int64      `json:"uptime_seconds"`
-	CPU         float32    `json:"cpu"`
+	Time   int64   `json:"t"`
+	Uptime int64   `json:"uptime_seconds"`
+	CPU    float32 `json:"cpu"`
+	// CPUSteal is the part of CPU that the host took from this virtual
+	// machine. It is included in CPU and left out when zero.
+	CPUSteal    float32    `json:"cpu_steal,omitempty"`
 	PerCore     []float32  `json:"per_core"`
 	Load        [3]float32 `json:"load"`
 	MemoryTotal uint64     `json:"memory_total_bytes"`
@@ -408,7 +411,7 @@ func (s *Sampler) Sample() {
 		s.coarse.add(s.average())
 	}
 	c := &s.current
-	c.Time, c.CPU, c.Load = raw.t, raw.cpu, raw.load
+	c.Time, c.CPU, c.CPUSteal, c.Load = raw.t, raw.cpu, s.r.steal, raw.load
 	c.PerCore = append(c.PerCore[:0], s.r.perCore...)
 	c.MemoryTotal, c.MemoryUsed, c.MemoryCache, c.MemoryAvail = raw.memTotal, raw.memUsedB, raw.memCachedB, raw.memAvailB
 	c.SwapTotal, c.SwapUsed = raw.swapTotal, raw.swapUsedB

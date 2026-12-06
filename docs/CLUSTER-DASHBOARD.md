@@ -21,7 +21,7 @@ Each agent samples its own server from `/proc` and `/sys` (package `agent/intern
 
 | Number | Source | Notes |
 |---|---|---|
-| CPU busy %, per core | `/proc/stat` | Difference between two samples; idle and iowait count as not busy. |
+| CPU busy %, per core | `/proc/stat` | Difference between two samples; idle and iowait count as not busy. Steal time (a virtual machine waiting for its host) counts as busy and is also reported on its own as `cpu_steal`, current value only, left out when zero (D-025). The Node view shows it as **Taken by the host (steal)** when it is above zero. |
 | Load 1, 5, 15 min | `/proc/loadavg` | |
 | Memory | `/proc/meminfo` | Used = total − available. Cache = `Cached` + `Buffers` + `SReclaimable`. Swap used = total − free. |
 | Network in / out | `/proc/net/dev` | Bytes per second. "Primary" is the interface that holds the cluster address; "all" sums physical interfaces (those with a `/sys/class/net/<name>/device` link), so bridges, veth pairs and container interfaces are not counted twice. |

@@ -144,3 +144,12 @@ Start of a series of milestones merged to `main` without a release (`VERSION` st
 Verified locally, offline: `make test`, `test-race` (five runs), `test-page`, `test-artifact`, `package`, `test-package`, `installer`, arm64 agent build.
 
 Resume checkpoint: M1 (CPU steal time, a clear page message on an unsupported MOS version).
+
+### 2026-12-05 · Long run, M1: steal time and the unsupported-MOS message
+
+- **OL-039:** the sampler keeps the steal column of `/proc/stat` and reports `cpu_steal` with the current values (additive, omitted when zero, bounded when received from a peer). "Busy" still includes steal (D-025). The Node view shows it when above zero.
+- **OL-038:** `nodecontrol-ctl status` with the agent stopped now reads the MOS release file and adds `mos_version`, `mos_compatible` and `mos_supported`. The page turns that into a plain message. This route works while the agent is stopped because the command, not the agent, answers. Hooks and the refusal are unchanged.
+
+Verified locally, offline: all gates in `docs/TESTING.md`. Not verified on a MOS server.
+
+Resume checkpoint: M2 privilege separation (`docs/PRIVSEP.md` first).

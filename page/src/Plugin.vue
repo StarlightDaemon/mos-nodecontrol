@@ -5,6 +5,14 @@
       <p class="text-body-2 text-medium-emphasis">{{ $t('plugin_nodecontrol.description') }}</p>
     </div>
 
+    <!-- The agent is stopped because this MOS version is not on the plugin's
+         supported list (the hooks refuse to start it). Say so plainly. -->
+    <v-alert v-if="unsupportedMos" type="warning" class="mb-4 nc-unsupported">
+      <strong>This MOS version ({{ report.mos_version }}) isn't supported by MOS NodeControl {{ report.plugin_version || '' }} yet.</strong>
+      <span v-if="report.mos_supported?.length"> Supported: {{ report.mos_supported.join(', ') }}.</span>
+      Your node identity and pairings are kept; update the plugin when a release adds {{ report.mos_version }}.
+    </v-alert>
+
     <!-- Three views: every server at a glance, one server in detail, and
          setup, pairing and workload control. -->
     <div class="nc-tabs" role="tablist" aria-label="MOS NodeControl views">
@@ -767,6 +775,7 @@ onBeforeUnmount(() => {
 });
 
 const statusKey = computed(() => report.value.status || 'unreachable');
+const unsupportedMos = computed(() => report.value.status === 'stopped' && report.value.mos_compatible === false && !!report.value.mos_version);
 const statusText = computed(() => t('plugin_nodecontrol.status_' + statusKey.value));
 const statusColor = computed(
   () => ({ ok: 'success', starting: 'info', degraded: 'warning' })[statusKey.value] || 'error',

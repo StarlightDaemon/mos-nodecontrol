@@ -21,6 +21,9 @@ var supportedVersions = []string{"0.6.3-stable", "0.6.4-stable"}
 // Supported returns the supported MOS versions, separated by spaces.
 func Supported() string { return strings.Join(supportedVersions, " ") }
 
+// SupportedList returns a copy of the supported MOS versions.
+func SupportedList() []string { return slices.Clone(supportedVersions) }
+
 // ErrNoVersion means the release file had no usable version.
 var ErrNoVersion = errors.New("no version in MOS release file")
 

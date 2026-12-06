@@ -6,6 +6,8 @@ Versions are plain `X.Y.Z`.
 
 On `main`, not in any release yet.
 
+- **Clear message when MOS is newer than the plugin supports.** After a MOS update to a version this plugin version doesn't list, the agent doesn't start (unchanged), and the page used to show only "Agent not running". It now says which MOS version the server runs, which versions are supported, and that the node identity and pairings are kept until a plugin release adds that version.
+- **CPU steal time shown separately.** On a virtual machine whose host is busy, part of "CPU busy" is time taken by the host. The Node view now shows that part as "Taken by the host (steal)" when it is above zero. "Busy" itself is unchanged.
 - **Fixed: a rare data race when the agent stops** while a paired server is still talking to it (background pairing work could be started while shutdown was waiting for it to end). Found by the race detector.
 - Development: `make test` stops at once with a clear message when the test folder's path is too long for Unix sockets (OL-040); the GitHub Actions used by CI and the release build are pinned to commit hashes (OL-017).
 

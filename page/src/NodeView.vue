@@ -39,6 +39,7 @@
               <dt>Model</dt><dd>{{ node.static?.cpu_model || dash }}</dd>
               <dt>Cores / threads</dt><dd>{{ node.static?.cores || dash }} / {{ f.threads || dash }}<template v-if="node.static?.sockets > 1"> · {{ node.static.sockets }} sockets</template></dd>
               <dt>Busy</dt><dd>{{ pct(f.cpu) }}</dd>
+              <template v-if="f.steal != null"><dt title="Time this virtual machine waited for its host. It is part of Busy.">Taken by the host (steal)</dt><dd>{{ pct(f.steal) }}</dd></template>
               <dt>Temperature</dt><dd>{{ temp(f.temp) }}</dd>
             </dl>
             <div v-if="node.current?.per_core?.length" class="nc-cores" aria-label="Busy per thread">

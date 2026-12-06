@@ -74,7 +74,7 @@ func (s *source) close() {
 	}
 }
 
-type cpuTimes struct{ busy, total uint64 }
+type cpuTimes struct{ busy, steal, total uint64 }
 
 // sample is one reading: the ring point plus the byte values the current
 // view shows.
@@ -93,6 +93,7 @@ type reader struct {
 	prevAll   cpuTimes
 	prevCore  []cpuTimes
 	perCore   []float32
+	steal     float32 // share of the last interval stolen by the host, in percent
 	prevTime  time.Time
 	primed    bool
 	primary   string
@@ -162,8 +163,19 @@ func percent(now, before cpuTimes) float32 {
 	return round1(float32(100 * float64(now.busy-before.busy) / float64(now.total-before.total)))
 }
 
+// stolen is the share of the interval a virtual machine spent waiting for its
+// host. It is part of busy as well (see cpuLine).
+func stolen(now, before cpuTimes) float32 {
+	if now.total <= before.total || now.steal < before.steal {
+		return 0
+	}
+	return round1(float32(100 * float64(now.steal-before.steal) / float64(now.total-before.total)))
+}
+
 // cpuLine parses "cpu[N] user nice system idle iowait irq softirq steal ...".
 // Busy is everything but idle and iowait; guest time is already inside user.
+// Steal stays inside busy, as it always was, so charts and older servers keep
+// meaning the same thing; it is also kept on its own (OL-039).
 func cpuLine(rest []byte) (cpuTimes, bool) {
 	var t cpuTimes
 	var word []byte
@@ -179,6 +191,9 @@ func cpuLine(rest []byte) (cpuTimes, bool) {
 		t.total += n
 		if i != 3 && i != 4 {
 			t.busy += n
+		}
+		if i == 7 {
+			t.steal = n
 		}
 	}
 	return t, true
@@ -209,6 +224,7 @@ func (r *reader) cpu() (float32, bool) {
 		}
 		if len(name) == 3 {
 			all, found = percent(t, r.prevAll), true
+			r.steal = stolen(t, r.prevAll)
 			r.prevAll = t
 			continue
 		}
@@ -657,6 +673,11 @@ func (st *Static) Clean() {
 
 // Clean does the same for a current sample.
 func (c *Current) Clean() {
+	if f := float64(c.CPUSteal); math.IsNaN(f) || f < 0 {
+		c.CPUSteal = 0
+	} else if f > 100 {
+		c.CPUSteal = 100
+	}
 	if len(c.PerCore) > 1024 {
 		c.PerCore = c.PerCore[:1024]
 	}

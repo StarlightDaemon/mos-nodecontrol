@@ -2,6 +2,7 @@
 
 | Observation | What to check |
 |---|---|
+| The page says "This MOS version (…) isn't supported … yet" | MOS was updated to a version this plugin version doesn't list. The plugin refuses to start rather than run untested; the node identity, pairings and state are kept. Update MOS NodeControl when a release names that MOS version, then the agent starts again by itself at the next plugin start or boot. |
 | Agent stopped after boot | Check the reported MOS release, version folder name, package architecture and boot hook output. Use the strict local status command to distinguish an unreachable socket from a degraded agent. |
 | Local console works but the page cannot reach the agent | Check the MOS query response and runner identity. The Unix socket is restricted. Preserve the error message without session headers or cookies. |
 | Pool unavailable | Compare the configured pool name to the actual mount point. A directory under /mnt alone cannot establish that a pool is mounted. |

@@ -577,3 +577,45 @@ func TestEmptySeriesEncodesAnEmptyList(t *testing.T) {
 		}
 	}
 }
+
+// Steal time (a virtual machine waiting for its host) is counted in "busy",
+// as before, and also reported on its own.
+func TestCPUStealIsReportedSeparately(t *testing.T) {
+	h := newHost(t)
+	stat := func(user, idle, steal uint64) {
+		h.write("proc/stat", fmt.Sprintf("cpu  %d 0 0 %d 0 0 0 %d 0 0\ncpu0 %d 0 0 %d 0 0 0 %d 0 0\nbtime 1700000000\n", user, idle, steal, user, idle, steal))
+	}
+	stat(100, 900, 0)
+	s := h.sampler(Options{})
+	s.Refresh()
+	s.r.prime()
+	// 1000 more jiffies: 200 user, 550 idle, 250 stolen.
+	stat(300, 1450, 250)
+	h.step(s)
+	c := s.Current()
+	if c == nil || c.CPU != 45 || c.CPUSteal != 25 {
+		t.Fatalf("busy and steal = %+v", c)
+	}
+	raw, _ := json.Marshal(c)
+	if !strings.Contains(string(raw), `"cpu_steal":25`) {
+		t.Fatal("steal missing from the answer:", string(raw))
+	}
+	// No steal: the field is left out, so nothing changes for a physical server.
+	stat(400, 2350, 250)
+	h.step(s)
+	raw, _ = json.Marshal(s.Current())
+	if strings.Contains(string(raw), "cpu_steal") {
+		t.Fatal("zero steal should be omitted:", string(raw))
+	}
+	// A peer cannot send a nonsense value.
+	bad := Current{CPUSteal: 5000}
+	bad.Clean()
+	if bad.CPUSteal != 100 {
+		t.Fatal("steal not bounded:", bad.CPUSteal)
+	}
+	nan := Current{CPUSteal: float32(math.NaN())}
+	nan.Clean()
+	if nan.CPUSteal != 0 {
+		t.Fatal("NaN steal kept")
+	}
+}

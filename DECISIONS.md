@@ -202,3 +202,11 @@ Decided with the maintainer on 2026-12-05. This records what NodeControl is and 
 **5. Optional witness (later, not required).** A small always-on machine, such as a Raspberry Pi, could join as an ordinary peer or as a vote-only member, like a Proxmox QDevice. It would supply the third vote for a two-server group and be a stable place to open the cluster dashboard. It gets no extra authority, and servers keep working without it. Open design question: whether it runs the full plugin (a MOS node) or a smaller vote-only agent. Not scheduled.
 
 **Not decided here:** whether MOS exposes what automatic failover needs (workload start and stop hooks, fencing, storage replication). That must be checked in MOS before layer 3 is considered. It is not a reason to rewrite MOS.
+
+## D-025 CPU steal: shown on its own, still part of "busy"
+
+Decided during the 2026-12-05 long run (OL-039).
+
+- **"Busy" keeps including steal time.** Steal is time a virtual machine wanted to run but its host gave to something else. Taking it out of "busy" would change what every existing chart, the 24-hour `cpu_max` column and older paired servers mean, and a server that is being starved by its host would look idle. From inside the machine, that time was not available for work, which is what "busy" is for.
+- **Steal is also reported separately:** `cpu_steal` in the current values of `/v1/metrics` (percent of the last 10 seconds, whole machine). It is left out when zero, so physical servers and older pages see no change, and it is bounded like every other value from a paired server. It is not in the history rings: one more column in two rings on every server for a number that is zero on real hardware was not worth it.
+- **The Node view shows it only when above zero**, worded as "Taken by the host (steal)".

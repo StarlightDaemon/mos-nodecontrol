@@ -120,6 +120,7 @@ export function facts(node) {
   const out = {
     threads: node.static?.threads || r?.logical_cpus || 0,
     cpu: c ? c.cpu : null,
+    steal: c?.cpu_steal > 0 ? c.cpu_steal : null,
     load: c ? c.load : r?.load_1m != null ? [r.load_1m, null, null] : null,
     memTotal: c?.memory_total_bytes ?? r?.memory_total_bytes ?? null,
     memUsed: c ? c.memory_used_bytes : (r?.memory_total_bytes != null && r?.memory_available_bytes != null ? r.memory_total_bytes - r.memory_available_bytes : null),

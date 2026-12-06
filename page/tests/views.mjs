@@ -155,7 +155,7 @@ try {
   assert.equal(selected(root).trim(), 'Node');
   assert.deepEqual([stored.get('nodecontrol.view'), stored.get('nodecontrol.node')], ['node', ids.b]);
   for (const shown of ['nas-b is not answering. Showing what it last reported', 'System', 'Kernel 6.12.0-example', 'Architecture amd64', 'Processor', 'Model Example CPU 9000',
-    'Cores / threads 4 / 8', 'Temperature 45 °C', 'Load history', 'Memory', 'Used 4 GiB of 16 GiB · 25 %', 'Cache and buffers 2 GiB', 'Swap none', 'Network',
+    'Cores / threads 4 / 8', 'Taken by the host (steal) 7.5 %', 'Temperature 45 °C', 'Load history', 'Memory', 'Used 4 GiB of 16 GiB · 25 %', 'Cache and buffers 2 GiB', 'Swap none', 'Network',
     'Primary interface in / out 1 MB/s / 250 kB/s', 'All physical ports in / out 1.1 MB/s / 260 kB/s', 'Disks', 'sda Hard disk 4 TB Example HDD', 'nvme0n1 NVMe 500 GB Example NVMe',
     'Pools', 'tank · 750 GiB of 1,000 GiB', 'media · 500 GiB of 1.95 TiB', 'Workloads', 'lxc web stopped', 'docker cache running', 'Node ID bbbbbbbb', 'History is kept in memory: since']) {
     assert.ok(page().includes(shown), 'missing on the Node view: ' + shown);
@@ -245,5 +245,27 @@ second = mount(Page, { messages });
 try {
   await settle();
   assert.ok(text(second.root).includes('Agent not running'));
+} finally { second.app.unmount(); }
+
+// Stopped because MOS is newer than this plugin supports: the page says so,
+// names the supported versions and that nothing is lost.
+stored.clear(); waiting = [];
+replies.status = { status: 'stopped', plugin_version: '0.9.14', mos_version: '0.7.0-stable', mos_compatible: false, mos_supported: ['0.6.3-stable', '0.6.4-stable'] };
+second = mount(Page, { messages });
+try {
+  await settle();
+  const shown = text(second.root).replace(/\s+/g, ' ');
+  for (const part of ["This MOS version (0.7.0-stable) isn't supported by MOS NodeControl 0.9.14 yet.", 'Supported: 0.6.3-stable, 0.6.4-stable.',
+    'Your node identity and pairings are kept; update the plugin when a release adds 0.7.0-stable.', 'Agent not running']) {
+    assert.ok(shown.includes(part), 'unsupported MOS: ' + part + ' in: ' + shown.slice(0, 400));
+  }
+} finally { second.app.unmount(); }
+// Stopped on a supported MOS: no such message.
+stored.clear(); waiting = [];
+replies.status = { status: 'stopped', plugin_version: '0.9.14', mos_version: '0.6.4-stable', mos_compatible: true, mos_supported: ['0.6.3-stable', '0.6.4-stable'] };
+second = mount(Page, { messages });
+try {
+  await settle();
+  assert.ok(!text(second.root).includes("isn't supported"));
 } finally { second.app.unmount(); }
 console.log('PASS Cluster, Node and Manage views, card to Node view, offline and update-needed states, 1 h / 24 h, polling pause, backoff and single flight');

@@ -1,6 +1,48 @@
 package main
 
-import "testing"
+import (
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"testing"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
+)
+
+// With the agent stopped, "status" still says which MOS version the server
+// runs and which ones this plugin version supports, so the page can explain
+// an unsupported MOS instead of only "Agent not running".
+func TestStoppedStatusExplainsAnUnsupportedMOS(t *testing.T) {
+	dir := testutil.TempDir(t)
+	cfg := config.Defaults()
+	cfg.MOSReleasePath = filepath.Join(dir, "mos-release.json")
+	read := func() map[string]any {
+		var out map[string]any
+		if err := json.Unmarshal(stoppedReport(cfg, errors.New("no socket")), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	testutil.WriteFile(t, cfg.MOSReleasePath, `{"mos":{"version":"0.7.0","channel":"stable"}}`)
+	out := read()
+	if out["status"] != "stopped" || out["mos_version"] != "0.7.0-stable" || out["mos_compatible"] != false {
+		t.Fatalf("unsupported MOS: %v", out)
+	}
+	if list, _ := out["mos_supported"].([]any); len(list) < 2 || list[0] != "0.6.3-stable" {
+		t.Fatalf("supported list: %v", out["mos_supported"])
+	}
+	testutil.WriteFile(t, cfg.MOSReleasePath, `{"mos":{"version":"0.6.4","channel":"stable"}}`)
+	if out = read(); out["mos_compatible"] != true {
+		t.Fatalf("supported MOS: %v", out)
+	}
+	// An unreadable release file: no version claimed, the list still given.
+	cfg.MOSReleasePath = filepath.Join(dir, "missing.json")
+	out = read()
+	if _, has := out["mos_version"]; has || out["mos_supported"] == nil {
+		t.Fatalf("missing release file: %v", out)
+	}
+}
 
 func TestMetricsArguments(t *testing.T) {
 	for args, want := range map[string]string{

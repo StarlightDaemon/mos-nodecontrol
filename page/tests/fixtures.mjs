@@ -27,7 +27,7 @@ export function node(id, hostname, extra = {}) {
 
 export const local = () => node('aaaaaaaa-0000-4000-8000-000000000001', 'nas-a', { local: true });
 // Offline: the agent still sends what the server last reported.
-export const offline = () => node('bbbbbbbb-0000-4000-8000-000000000002', 'nas-b', { reachable: false, last_seen: T0 - 1200 });
+export const offline = () => { const n = node('bbbbbbbb-0000-4000-8000-000000000002', 'nas-b', { reachable: false, last_seen: T0 - 1200 }); n.current.cpu_steal = 7.5; return n; };
 // An older MOS NodeControl: only the /v1/node figures.
 export const legacy = () => ({ node_id: 'cccccccc-0000-4000-8000-000000000003', hostname: 'nas-c', status: 'ok', plugin_version: '0.9.10', mos_version: '0.6.3-stable',
   local: false, reachable: true, last_seen: T0, legacy: true, resources: { logical_cpus: 4, load_1m: 1.5, memory_total_bytes: 8 * 2 ** 30, memory_available_bytes: 6 * 2 ** 30 },
