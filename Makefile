@@ -94,6 +94,7 @@ test-page:
 	cd page && node tests/longrange.mjs
 	cd page && node tests/versions.mjs
 	cd page && node tests/mobile.mjs
+	cd page && node tests/servers.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp
@@ -120,6 +121,7 @@ check-version:
 
 hygiene:
 	bash tests/hygiene.sh
+	bash tests/archive_size_test.sh
 
 package: build
 	ARCH=$(ARCH) VERSION=$(VERSION) bash packaging/build-release.sh

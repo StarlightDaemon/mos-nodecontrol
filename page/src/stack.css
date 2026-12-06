@@ -8,7 +8,7 @@
    sits above its value.
 
    The table's own box is the container, so a table in a half-width card
-   decides by its own width. Add nc-many to a table with many columns: it
+   decides by its own width. Add nc-many (or nc-servers) to a table with many columns: it
    becomes a table only from 50rem. Browsers without container queries keep the
    narrow form, which works at every width. Vuetify's own cell rules are more
    specific than a scoped rule, hence the few !important marks. */
@@ -28,26 +28,26 @@
 .v-table.nc-stack code, .v-table.nc-pairs code { overflow-wrap: anywhere; word-break: break-all; }
 
 @container nc-table (min-width: 34rem) {
-  .v-table.nc-stack:not(.nc-many) :deep(table), .v-table.nc-pairs :deep(table) { display: table; }
-  .v-table.nc-stack:not(.nc-many) thead { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
-  .v-table.nc-stack:not(.nc-many) tbody, .v-table.nc-pairs tbody { display: table-row-group; }
-  .v-table.nc-stack:not(.nc-many) tr, .v-table.nc-pairs tr { display: table-row; padding: 0; border: 0; }
-  .v-table.nc-stack:not(.nc-many) td, .v-table.nc-pairs td { display: table-cell; height: var(--v-table-row-height) !important; padding: .35rem 16px !important;
+  .v-table.nc-stack:not(.nc-many, .nc-servers) :deep(table), .v-table.nc-pairs :deep(table) { display: table; }
+  .v-table.nc-stack:not(.nc-many, .nc-servers) thead { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+  .v-table.nc-stack:not(.nc-many, .nc-servers) tbody, .v-table.nc-pairs tbody { display: table-row-group; }
+  .v-table.nc-stack:not(.nc-many, .nc-servers) tr, .v-table.nc-pairs tr { display: table-row; padding: 0; border: 0; }
+  .v-table.nc-stack:not(.nc-many, .nc-servers) td, .v-table.nc-pairs td { display: table-cell; height: var(--v-table-row-height) !important; padding: .35rem 16px !important;
     border-bottom: thin solid rgba(var(--v-theme-on-surface), .12) !important; vertical-align: middle; overflow-wrap: normal; }
-  .v-table.nc-stack:not(.nc-many) tr:last-child td, .v-table.nc-pairs tr:last-child td { border-bottom: 0 !important; }
-  .v-table.nc-stack:not(.nc-many) td[data-label]::before { content: none; }
-  .v-table.nc-stack:not(.nc-many) td.nc-lead { font-weight: inherit; }
+  .v-table.nc-stack:not(.nc-many, .nc-servers) tr:last-child td, .v-table.nc-pairs tr:last-child td { border-bottom: 0 !important; }
+  .v-table.nc-stack:not(.nc-many, .nc-servers) td[data-label]::before { content: none; }
+  .v-table.nc-stack:not(.nc-many, .nc-servers) td.nc-lead { font-weight: inherit; }
   .v-table.nc-pairs td:first-child { font-size: inherit; opacity: .8; white-space: nowrap; }
 }
-/* A table with many columns (Paired nodes) needs more room before it is a table. */
+/* A table with many columns (Paired nodes, Servers on this network) needs more room before it is a table. */
 @container nc-table (min-width: 50rem) {
-  .v-table.nc-stack.nc-many :deep(table) { display: table; }
-  .v-table.nc-stack.nc-many thead { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
-  .v-table.nc-stack.nc-many tbody { display: table-row-group; }
-  .v-table.nc-stack.nc-many tr { display: table-row; padding: 0; border: 0; }
-  .v-table.nc-stack.nc-many td { display: table-cell; height: var(--v-table-row-height) !important; padding: .35rem 16px !important;
+  .v-table.nc-stack:is(.nc-many, .nc-servers) :deep(table) { display: table; }
+  .v-table.nc-stack:is(.nc-many, .nc-servers) thead { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+  .v-table.nc-stack:is(.nc-many, .nc-servers) tbody { display: table-row-group; }
+  .v-table.nc-stack:is(.nc-many, .nc-servers) tr { display: table-row; padding: 0; border: 0; }
+  .v-table.nc-stack:is(.nc-many, .nc-servers) td { display: table-cell; height: var(--v-table-row-height) !important; padding: .35rem 16px !important;
     border-bottom: thin solid rgba(var(--v-theme-on-surface), .12) !important; vertical-align: middle; overflow-wrap: normal; }
-  .v-table.nc-stack.nc-many tr:last-child td { border-bottom: 0 !important; }
-  .v-table.nc-stack.nc-many td[data-label]::before { content: none; }
-  .v-table.nc-stack.nc-many td.nc-lead { font-weight: inherit; }
+  .v-table.nc-stack:is(.nc-many, .nc-servers) tr:last-child td { border-bottom: 0 !important; }
+  .v-table.nc-stack:is(.nc-many, .nc-servers) td[data-label]::before { content: none; }
+  .v-table.nc-stack:is(.nc-many, .nc-servers) td.nc-lead { font-weight: inherit; }
 }

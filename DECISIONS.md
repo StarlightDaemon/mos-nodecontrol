@@ -322,3 +322,10 @@ Decided during the 2026-12-05 long run (M9). Default chosen 2026-12-05 by Heath;
 - **Touch.** At least 44 px for every control, 16 px field text, chart values by tap (second tap or tap elsewhere closes), nothing shown only on hover. Confirmations stay the browser's own dialog.
 - **Behaviour unchanged.** Same buttons, requests and polling, and the existing texts; the only new texts replace hover titles (the card's percentages and "offline" or "update needed", the Node view's busiest and least busy thread, what steal means). The existing page tests pass unchanged.
 - **Open:** how MOS's WebUI frames the plugin on a phone has not been seen (OL-053); the local check used stand-ins for MOS's Vuetify components.
+
+## D-035 Small defaults chosen during the 2026-12-06 open-loops run
+
+Chosen by the build agent on 2026-12-06 where an open loop needed a default and the maintainer had asked not to be consulted. Each is small; revisit after lab results.
+
+- **Servers on this network: which columns (OL-054).** Added: Key (the short form the Activity view uses, first 8 and last 4 characters), Last heard, Paired since. Left out: the MOS version. A server's LAN announcement does not carry it, so the column would be empty for every server that is not paired, and for paired servers Paired nodes and the Versions section already show it. With seven columns the table is a table from 50rem of its own width and stacked rows below that, like Paired nodes (D-034).
+- **Release size limit (OL-018).** `make hygiene` fails when the files that are or would be committed pass 5 MiB packed with tar and gzip, the form of the source archive MOS downloads. MOS refuses 10 MB; half leaves room for the difference between local gzip and GitHub's archive and for one careless commit, and is nine times today's size. `NC_ARCHIVE_LIMIT` overrides it for a test.

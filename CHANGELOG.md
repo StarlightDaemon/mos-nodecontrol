@@ -4,6 +4,9 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Remove a link where the server is listed.** In **Manage → Servers on this network**, the row of a paired server now has a **Remove** button after its state. It does exactly what **Remove link** under Paired nodes does: the same question, the same administrator requirement, the same messages. The table also shows each server's key in short form, when it was last heard, and since when it is paired. On a phone the rows stay stacked; it becomes a table once it has room for seven columns.
+- Development: `make hygiene` now fails when the source archive MOS downloads for a release would pass 5 MiB packed, half of MOS's 10 MB limit (OL-018; it is 0.6 MB today).
+
 ## 0.9.15 (public test release)
 
 - **Usable from a phone.** The plugin page and the Dashboard card are now laid out for a phone first: from 320 px up there is one column and no sideways scrolling, wide tables turn into stacked rows (label above value), and every button, switch and field is at least 44 px high with 16 px text so phones don't zoom in. Pairing on a phone gets large pairing codes, each request in its own box and a full-width Approve button. A chart's values open with a tap and close with a second tap or a tap elsewhere. The card now writes out each server's CPU and memory percentages and says "offline" or "update needed" in words. The layout follows the room the plugin gets inside MOS (CSS container queries; Chrome or Edge 105, Safari 16, Firefox 110 or later; older browsers get the phone layout at every width) and never styles MOS's own page. Checked by rendering every view locally; not yet seen on a phone inside MOS (OL-053). Details: `docs/CLUSTER-DASHBOARD.md`, "Layout".

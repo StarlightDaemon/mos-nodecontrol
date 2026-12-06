@@ -316,3 +316,12 @@ Run by the maintainer on three test servers with MOS 0.6.4-stable; the agent onl
 
 New open loops from the maintainer's use of the page: OL-054 to OL-058, and OL-033 asked for again.
 
+
+### 2026-12-06 · Open-loops run, milestone 1: servers table and release size
+
+First milestone of a run through the open loops the maintainer had rated (26 items, best score first). Nothing is released: `VERSION` stays 0.9.15 and the work sits under "Unreleased".
+
+- **OL-054:** **Remove** on a paired server's row in **Servers on this network**, running what **Remove link** runs, and three more columns (Key, Last heard, Paired since). `page/tests/servers.mjs`; a small shared host double for whole-page tests, `page/tests/pagehost.mjs`.
+- **OL-018:** `make hygiene` checks the size of the source archive (`tests/archive_size_test.sh`, limit 5 MiB).
+- Decisions: D-035.
+- Verified locally, offline: the eight gates. Not run on a MOS server.

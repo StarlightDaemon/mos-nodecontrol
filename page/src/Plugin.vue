@@ -61,15 +61,19 @@
           <p v-if="net.long_code">This server asks for 10-digit pairing codes (the setting "longPairingCode" is on). A server on 0.9.14 or older cannot pair with it.</p>
           <h4 class="mt-4">Servers on this network</h4>
           <p v-if="discoveryNote">{{ discoveryNote }}</p>
-          <v-table v-if="net.servers.length" density="compact" class="nc-stack">
-            <thead><tr><th>Server</th><th>Address</th><th>Version</th><th>State</th></tr></thead>
+          <v-table v-if="net.servers.length" density="compact" class="nc-stack nc-servers">
+            <thead><tr><th>Server</th><th>Address</th><th>Version</th><th>Key</th><th>Last heard</th><th>Paired since</th><th>State</th></tr></thead>
             <tbody><tr v-for="row in net.servers" :key="row.fingerprint">
               <td class="nc-wide nc-lead">{{ row.hostname }}<small v-if="row.scan"> · found by scan</small></td>
               <td data-label="Address">{{ row.endpoint }}</td>
               <td data-label="Version">{{ row.plugin_version }}</td>
+              <td data-label="Key">{{ shortKey(row.fingerprint) }}</td>
+              <td data-label="Last heard">{{ clock(row.heard) }}</td>
+              <td data-label="Paired since">{{ pairedSince(row) }}</td>
               <td data-label="State" class="nc-wide">
                 <template v-if="row.state==='not_paired'">Not paired <v-btn v-if="!httpsLink && !net.pairing_locked" size="small" :disabled="busy" @click="pairWith(row)">Pair</v-btn></template>
                 <template v-else>{{ serverState(row) }}</template>
+                <v-btn v-if="row.state==='paired' && !httpsLink" size="small" variant="text" :disabled="busy" :aria-label="'Remove the link with ' + row.hostname" @click="removeNode(linkOf(row))">Remove</v-btn>
               </td>
             </tr></tbody>
           </v-table>
@@ -623,6 +627,16 @@ const viaLabel = pin => {
   const via = peers.value.find(p => p.peer.fingerprint === pin);
   return via ? nodeLabel(via.peer.node_id) : 'a server that is no longer paired';
 };
+// "Servers on this network": the registry entry behind a paired row (Remove
+// runs exactly what Remove link runs), and the columns filled from data the
+// page already has.
+const linkOf = row => peers.value.find(p => p.peer.fingerprint === row.fingerprint)?.peer || { fingerprint: row.fingerprint, endpoint: row.endpoint };
+const shortKey = pin => /^[0-9a-f]{64}$/.test(pin || '') ? `${pin.slice(0, 8)}…${pin.slice(-4)}` : dash;
+const clock = value => {
+  const time = new Date(typeof value === 'number' ? value * 1000 : value || NaN);
+  return Number.isNaN(time.getTime()) || time.getTime() <= 0 ? dash : time.toLocaleString();
+};
+const pairedSince = row => row.state === 'paired' ? clock(peers.value.find(p => p.peer.fingerprint === row.fingerprint)?.peer.added) : dash;
 const toggleWrite = () => setup(async () => {
   const lock = controls.value.unlocked;
   if (!lock && !globalThis.confirm('Allow enrolled peers and administrators to control workloads on this node using your current MOS session?')) return;
