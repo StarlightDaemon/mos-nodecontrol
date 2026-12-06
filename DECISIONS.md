@@ -340,3 +340,14 @@ Chosen by the build agent on 2026-12-06; revisit after lab results.
 - **Remembered like the view** (`localStorage` key `nodecontrol.manage`), never in the host's address or router (D-020).
 - **Nothing switches by itself.** A new pairing request raises a count on the tab and a notice above the sections with a button; the administrator chooses when to look. Outcome messages moved above the sections so they are seen from any of them.
 - **A section without content has no tab.** An unfinished setup opens on Setup and pairing regardless of what was remembered, until a section is chosen by hand.
+
+## D-037 A page as text: read what is drawn, nothing else (OL-055)
+
+Chosen by the build agent on 2026-12-06; revisit after lab results.
+
+- **The report is made from the page as drawn, not from the data behind it.** One small walker (`page/src/copytext.js`) turns the plugin's own elements into text. A report can therefore never hold something the page does not show, and a new card or column is in the report without more code. A second, hand-written text for each view was considered and dropped: it would drift from the page and could leak a field the page hides.
+- **Never read:** browser storage, the MOS session, password and hidden fields, text areas, hidden sections, closed "details" blocks, icons. Key fingerprints of 64 hex characters are shortened to the 8…4 form the tables show, wherever they appear.
+- **Select-all is fixed with style, selections with a copy handler.** Button labels are made selectable inside the plugin only. A `copy` handler on the plugin's own root element rewrites a selection that lies inside the plugin; a selection that reaches outside it (select-all on the MOS page) is left to the browser, because the plugin must not change how the host's page is copied (D-020).
+- **Charts in words.** Each full chart carries a hidden sentence with the newest, lowest and highest value per line, read by screen readers and copied. The small line drawings on server cards are left out; the value is next to them.
+- **No clipboard, no failure.** Where the browser refuses the clipboard (plain HTTP), the report is shown in a read-only text box. The old `document.execCommand('copy')` is not used.
+- **Where the button is.** One quiet text button under the page title, the same on every view.

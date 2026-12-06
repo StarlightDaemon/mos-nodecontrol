@@ -1,8 +1,15 @@
 <template>
-  <div class="pa-4 nc-page">
+  <div ref="pageRoot" class="pa-4 nc-page" @copy="copySelection">
     <div class="mb-6">
       <h2 class="text-h5 font-weight-bold mb-2">{{ $t('plugin_nodecontrol.title') }}</h2>
       <p class="text-body-2 text-medium-emphasis">{{ $t('plugin_nodecontrol.description') }}</p>
+    </div>
+    <!-- Copy report: what the view below shows, as plain text. This block is
+         not part of the report itself. -->
+    <div class="nc-reportbar" data-nc-nocopy>
+      <v-btn size="small" variant="text" @click="copyReport">Copy report</v-btn>
+      <span v-if="copyNote" role="status">{{ copyNote }}</span>
+      <textarea v-if="reportShown" readonly rows="8" aria-label="Report text" :value="reportShown" @focus="$event.target.select?.()"></textarea>
     </div>
 
     <!-- The agent is stopped because this MOS version is not on the plugin's
@@ -354,6 +361,7 @@ import { createActivityStore } from './activity.js';
 import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
 import { RANGES, createPoller, createStore, query, shownRange } from './metrics.js';
+import { reportText, selectionPart, textOf } from './copytext.js';
 
 const POLL_INTERVAL = 10000;
 const dash = '—';
@@ -534,6 +542,37 @@ const pairingNotice = computed(() => {
   if (!asking.length) return '';
   return asking.length === 1 ? `${asking[0]} wants to pair with this server.` : `${asking.length} servers want to pair with this server: ${asking.join(', ')}.`;
 });
+
+// The page as text (copytext.js). Copy report puts the view now on the
+// screen on the clipboard; where the browser does not allow that (a page
+// opened over plain HTTP), the text is shown in a box to copy by hand.
+const pageRoot = shallowRef(null);
+const copyNote = ref('');
+const reportShown = ref('');
+const copyReport = async () => {
+  const tab = TABS.find(item => item.id === view.value);
+  const section = view.value === 'manage' && subTabs.value.length > 1 ? SUBS.find(item => item.id === sub.value)?.label : '';
+  const text = reportText(pageRoot.value, { view: [tab?.label, section].filter(Boolean).join(' · '),
+    server: report.value.hostname || globalThis.location?.hostname, plugin: report.value.plugin_version, mos: report.value.mos_version });
+  reportShown.value = '';
+  try {
+    await globalThis.navigator.clipboard.writeText(text);
+    copyNote.value = `Report copied (${text.split('\n').length} lines). Paste it where you need it.`;
+  } catch {
+    reportShown.value = text;
+    copyNote.value = 'This browser did not allow copying here. Select the text below and copy it.';
+  }
+};
+// Copying a selection made inside the plugin gives the same text form, so
+// button names and states are in it whatever the browser does with buttons.
+const copySelection = event => {
+  const part = pageRoot.value && event?.clipboardData && selectionPart(pageRoot.value, globalThis.getSelection?.());
+  if (!part) return;
+  const text = textOf(pageRoot.value, part);
+  if (!text) return;
+  event.clipboardData.setData('text/plain', text);
+  event.preventDefault();
+};
 
 const selected = ref('local');
 const controls = ref(null);
@@ -955,6 +994,12 @@ summary { cursor: pointer; padding-block: .625rem; line-height: 1.5rem; }
 .nc-pairbox { margin: .5rem 0; padding: .6rem .75rem; border: 1px solid rgba(var(--v-theme-on-surface), .2); border-radius: 8px; }
 .nc-workload { display: flex; flex-wrap: wrap; align-items: center; }
 .nc-workload strong { flex: 1 0 100%; }
+/* Everything on the page can be selected and copied, button names included:
+   Vuetify's buttons and chips are not selectable by default. Only inside the plugin. */
+.nc-page :deep(.v-btn), .nc-page :deep(.v-btn__content), .nc-page :deep(.v-chip), .nc-page :deep(button), .nc-page :deep(summary) { -webkit-user-select: text; user-select: text; }
+.nc-reportbar { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; margin: -1rem 0 1rem; }
+.nc-reportbar :deep(.v-btn) { min-height: 44px; }
+.nc-reportbar textarea { flex: 1 0 100%; max-width: 100%; padding: .5rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; font: .8rem/1.4 monospace; background: transparent; color: inherit; }
 /* The sections of Manage: the same pills the Node view uses to choose a server. */
 .nc-subtabs { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
 .nc-subtabs button { min-height: 44px; padding: .3rem .9rem; border-radius: 999px; border: 1px solid rgba(var(--v-theme-on-surface), .3); }

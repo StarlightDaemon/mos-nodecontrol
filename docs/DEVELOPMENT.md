@@ -331,3 +331,10 @@ First milestone of a run through the open loops the maintainer had rated (26 ite
 - Manage shows one section at a time, chosen with a row of buttons; D-036 records the choices. The sections not chosen are hidden with the `hidden` attribute and stay mounted, so behaviour and polling are unchanged and all twelve earlier page tests pass without any change (the handoff allowed changing how they open a section; it was not needed).
 - Outcome messages (`setupMessage`, the task message) moved from inside two cards to above the sections.
 - New test `page/tests/subtabs.mjs`. Rendered locally in headless Firefox at 320 and 1280 px with the workspace tool from the mobile pass: nothing sticks out sideways and every control is at least 44 px high. Not seen inside MOS.
+
+### 2026-12-06 · Open-loops run, milestone 3: a page as text (OL-055)
+
+- New `page/src/copytext.js`: `textOf` (an element tree as text), `reportText` (the Copy report text), `selectionPart` (a browser selection as a filter for `textOf`), `shortenKeys`. `Plugin.vue` has the **Copy report** bar and a `copy` handler on its root; `LineChart.vue` writes each full chart in words. D-037 records the choices.
+- The page tests use a stand-in for the browser's element tree, so the walker reads either shape. `page/tests/pagehost.mjs` (new in milestone 1) now gives its elements tag names and renders the host's buttons and tables as real `button` and `table` elements.
+- New test `page/tests/copytext.mjs`; the thirteen earlier page tests pass unchanged.
+- Checked once in a real engine: headless Firefox from local files, with the workspace render tool pressing **Copy report**. The clipboard is refused there (no user gesture), so the text box path is what was seen. Not seen inside MOS; the clipboard path and select-all in other browsers are for the test servers.

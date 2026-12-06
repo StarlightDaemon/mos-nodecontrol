@@ -65,4 +65,6 @@ Use **Enter maintenance** to prevent new starts managed by the plugin. Choose a 
 
 ## Check a test installation
 
+To send what a page shows as text instead of a screenshot, use **Copy report** at the top of any view ([what it holds](CLUSTER-DASHBOARD.md#copying-a-page-as-text)).
+
 Open the plugin on each paired node and choose **Download cluster report**. The filename identifies the reporting node and time. The JSON records node health, reachability, inventory status and task summaries seen by that browser. It stays in Downloads until you choose to share it. For reboot testing, compare the node ID before and after reboot, then reconnect its MOS session. For migration testing, check application data on the destination and source start refusal after cutover.

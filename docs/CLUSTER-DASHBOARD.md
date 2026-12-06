@@ -167,6 +167,16 @@ Since 2026-12-06 (D-034) the page and the Dashboard card are laid out for a phon
 - Temperature covers the CPU only. Disk temperatures, SMART, per-disk I/O, GPU and fan readings are not collected ([ROADMAP](ROADMAP.md)).
 - Pool detection reads mounts, not MOS's pool list; an unusual layout could show a non-pool mount under `/mnt/` or miss a pool mounted elsewhere.
 
+## Copying a page as text
+
+**Copy report**, at the top of every view, puts the view on the clipboard as plain text, to send instead of a screenshot.
+
+- It starts with five lines: the title, the view (and the Manage section), the server, the MOS NodeControl and MOS versions, and the time. The rest is the view from top to bottom.
+- A button is written in square brackets (`[Pair]`), the chosen tab or range as `[Cluster: selected]`, a button that cannot be pressed as `[Pair: not available]`. A table row is written as `name: value` pairs. A chart is written in words: the newest, lowest and highest value of each line. A tick box is `[x]` or `[ ]`.
+- It holds only what the view shows at that moment. It is made from the page as drawn and reads nothing else: not the browser's storage, not the MOS session, not password fields, not sections that are hidden or folded shut. Key fingerprints are shortened to the form the tables use. A pairing code that is on the screen is in the report, like any other text on it; codes expire in ten minutes.
+- Browsers allow a page to write to the clipboard only over HTTPS. Over plain HTTP the report appears in a text box under the button instead: select it and copy.
+- Selecting part of the plugin's page and copying gives the same text form for the selected part. Select-all on the whole MOS page includes the plugin's button labels, which the host's button style left out before.
+
 ## Manage sections
 
 Manage shows one section at a time: **Setup and pairing**, **This node**, **Paired nodes**, **Workloads**, **Node controls**, **Notifications** and **Tasks**. They are chosen with a row of buttons in the style of the Node view's server choice (MOS's own second-level tabs were not available to copy the look from; the saved MOS frontend files show none).

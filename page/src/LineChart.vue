@@ -21,6 +21,9 @@
         <p v-if="!lines.length" class="empty">{{ empty }}</p>
       </template>
     </div>
+    <!-- The chart in words, for screen readers and for a copy of the page:
+         a drawing cannot be read or copied. -->
+    <p v-if="!spark && summary" class="nc-words">{{ summary }}</p>
     <template v-if="!spark">
       <div class="x-axis"><span v-for="(tick, i) in ticks" :key="i">{{ tick }}</span></div>
       <ul v-if="legend" class="legend">
@@ -82,6 +85,17 @@ const lines = computed(() => props.series.map(s => {
   return { name: s.name, color: s.color, dashed: s.dashed, d };
 }).filter(line => line.d));
 
+// The chart in words: for each line its newest value and the range it
+// covered in the window shown.
+const summary = computed(() => {
+  const parts = [];
+  for (const s of props.series) {
+    const values = s.points.filter(p => p.t >= start.value && Number.isFinite(p.v)).map(p => p.v);
+    if (!values.length) continue;
+    parts.push(`${s.name}: newest ${props.format(values.at(-1))}, lowest ${props.format(Math.min(...values))}, highest ${props.format(Math.max(...values))}`);
+  }
+  return parts.length ? `${props.label}. ${parts.join('; ')}.` : '';
+});
 const grid = computed(() => [1, 0.5, 0].map(part => ({ y: y(top.value * part), text: props.format(top.value * part) })));
 // Over a few days clock times repeat, so long windows are labelled by date.
 const long = computed(() => props.seconds > 2 * 86400);
@@ -153,6 +167,8 @@ defineExpose({ hover, tap, close, cursor, pinned });
 svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .grid { stroke: rgba(var(--v-theme-on-surface), .16); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .cursor { stroke: rgba(var(--v-theme-on-surface), .55); stroke-width: 1; }
+/* Read and copied, not seen: the drawing above shows the same. */
+.nc-words { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .y-label { position: absolute; right: 100%; transform: translateY(-50%); padding-inline-end: .4rem; font-size: .72rem; white-space: nowrap; opacity: .75; }
 .x-axis { display: flex; justify-content: space-between; gap: .25rem; text-align: center; margin-inline-start: 3.4rem; font-size: .72rem; opacity: .75; }
 .legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; list-style: none; padding: 0; margin: .5rem 0 .4rem; font-size: .85rem; }
