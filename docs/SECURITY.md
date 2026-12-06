@@ -23,6 +23,8 @@ When you choose **Pair** or **Pair all**, each pair of servers shows a six-digit
 
 The lasting protection is the keys. The code only protects the moment two servers first meet.
 
+**A 10-digit code** is available for networks you trust less (not in a release yet): set `"longPairingCode": true` in the plugin settings of a server and every pairing with it shows ten digits, so a swapped key matches by luck once in ten billion attempts. Both pages say "10-digit code". A server on 0.9.14 or older cannot pair with a server that has this setting; the page says which server to update.
+
 ## What someone on your LAN can and cannot do
 
 **Cannot:**
@@ -87,7 +89,7 @@ In the order we plan to do it:
 
 1. **Address changes.** Done on 2026-12-05 (not yet released): a paired server whose LAN address changes tells the others, and each of them records the new address only after connecting to it and finding the same key there ([PAIRING.md](PAIRING.md), "Address changes"; D-028). A link with a 0.9.14 server still has to be removed and paired again.
 2. **Audit entries for pairing.** Done on 2026-12-05 (not yet released): each server records pairing requests, approvals, declines, added and removed servers, lock changes, workload-control changes, approved profiles and tasks, and the Activity view shows every server's record with its source. Entries name a role ("Administrator on server X"), never a MOS user (D-027).
-3. **A longer code** as an option for less trusted networks.
+3. **A longer code** as an option for less trusted networks. Done on 2026-12-05 (not yet released): `"longPairingCode": true` makes every pairing with that server use a 10-digit code, never shortened for an older server ([PAIRING.md](PAIRING.md), "Longer code"; D-029).
 
 ## Reporting a problem
 

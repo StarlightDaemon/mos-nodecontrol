@@ -35,6 +35,10 @@ const (
 	maxOutbound   = maxPeers // Pair all may ask every server on the LAN
 	maxEvents     = 16
 	requestsPerIP = 5
+	// The code both administrators compare has 6 digits, or 10 when either
+	// server asks for the long code (D-029).
+	shortCode = 6
+	longCode  = 10
 )
 
 type pairMessage struct {
@@ -50,6 +54,11 @@ type pairMessage struct {
 	NonceA     []byte `json:"nonce_a,omitempty"`
 	NonceB     []byte `json:"nonce_b,omitempty"`
 	Issued     int64  `json:"issued"`
+	// CodeDigits is the code length: in a request, what the asking server
+	// wants at least; in a challenge, what will be used. Absent in versions
+	// up to 0.9.14, which always use 6. It is inside the signed body, so it
+	// cannot be removed or changed on the way.
+	CodeDigits int `json:"code_digits,omitempty"`
 }
 
 // openSigned verifies an envelope with a key the caller already trusts.
@@ -82,6 +91,34 @@ func PairCode(pinA, pinB string, nonceA, nonceB []byte) string {
 	return fmt.Sprintf("%03d %03d", n/1000, n%1000)
 }
 
+// PairCodeLong is the 10-digit code. It uses its own label, so a short and a
+// long code for the same exchange are unrelated numbers.
+func PairCodeLong(pinA, pinB string, nonceA, nonceB []byte) string {
+	h := sha256.New()
+	h.Write([]byte("mos-nodecontrol/pair-code/2"))
+	h.Write([]byte(pinA))
+	h.Write([]byte(pinB))
+	h.Write(nonceA)
+	h.Write(nonceB)
+	n := binary.BigEndian.Uint64(h.Sum(nil)[:8]) % 10_000_000_000
+	return fmt.Sprintf("%03d %03d %04d", n/10_000_000, n/10_000%1000, n%10_000)
+}
+
+func pairCode(digits int, pinA, pinB string, nonceA, nonceB []byte) string {
+	if digits == longCode {
+		return PairCodeLong(pinA, pinB, nonceA, nonceB)
+	}
+	return PairCode(pinA, pinB, nonceA, nonceB)
+}
+
+// codeNote is the activity detail for a pairing that used the long code.
+func codeNote(digits int) string {
+	if digits == longCode {
+		return "10-digit code"
+	}
+	return ""
+}
+
 // inbound is a request another server made to this one.
 type inbound struct {
 	ID         string `json:"id"`
@@ -92,7 +129,8 @@ type inbound struct {
 	NonceB     []byte `json:"nonce_b"`
 	Created    int64  `json:"created"`
 	Expires    int64  `json:"expires"`
-	State      string `json:"state"` // new (code not fixed yet) | pending | approved
+	State      string `json:"state"`                 // new (code not fixed yet) | pending | approved
+	Digits     int    `json:"code_digits,omitempty"` // 10 for the long code; absent means 6
 }
 
 // outbound is a request this server made to another one.
@@ -104,6 +142,7 @@ type outbound struct {
 	NonceA      []byte `json:"nonce_a"`
 	NonceB      []byte `json:"nonce_b"`
 	Expires     int64  `json:"expires"`
+	Digits      int    `json:"code_digits,omitempty"` // 10 for the long code; absent means 6
 	unreachable bool
 }
 
@@ -122,6 +161,7 @@ type RequestView struct {
 	Code        string `json:"code"`
 	State       string `json:"state"` // pending | approved | one-sided
 	SecondsLeft int64  `json:"seconds_left"`
+	CodeDigits  int    `json:"code_digits"`
 }
 
 // OutgoingView is a request this server is waiting on.
@@ -133,6 +173,7 @@ type OutgoingView struct {
 	Code        string `json:"code"`
 	State       string `json:"state"` // waiting | unreachable
 	SecondsLeft int64  `json:"seconds_left"`
+	CodeDigits  int    `json:"code_digits"`
 }
 
 // Event is a recent outcome the page shows. Message says what to do next.
@@ -146,6 +187,9 @@ type Event struct {
 type Pairing struct {
 	// AcceptIntroductions lets enrolled peers add other cluster members here.
 	AcceptIntroductions bool
+	// LongCode asks for the 10-digit code in every pairing with this
+	// server, whichever side starts it. Off by default.
+	LongCode bool
 	// Notify sends a best-effort MOS notification. Reload tells the agent the
 	// registry changed. Both may be nil.
 	Notify func(title, message string)
@@ -415,9 +459,20 @@ func (p *Pairing) handleRequest(w http.ResponseWriter, r *http.Request) {
 	if m.Proto != pairProtocol || m.Type != "request" || m.From == nil || m.To != self.Fingerprint ||
 		!bytes.Equal(m.PublicKey, key) || m.From.Fingerprint != pin || m.From.NodeID != name || !nodePattern.MatchString(name) ||
 		pin == self.Fingerprint || name == self.NodeID || LANEndpoint(m.From.Endpoint) != nil || from.Addr() != src.Addr().Unmap() ||
-		len(m.Commitment) != sha256.Size || !cleanHostname(m.Hostname) {
+		len(m.Commitment) != sha256.Size || !cleanHostname(m.Hostname) || (m.CodeDigits != 0 && m.CodeDigits != shortCode && m.CodeDigits != longCode) {
 		pairFail(w, http.StatusBadRequest, "rejected")
 		return
+	}
+	// The longer of what the two servers ask for is used. A request without
+	// the field comes from a version that only knows the short code: when
+	// this server asks for the long one, it is refused, never shortened.
+	digits := max(m.CodeDigits, shortCode)
+	if p.LongCode {
+		if m.CodeDigits == 0 {
+			pairFail(w, http.StatusConflict, "long-code")
+			return
+		}
+		digits = longCode
 	}
 	now := p.Now()
 	if skew := now.Sub(time.Unix(m.Issued, 0)); skew > clockWindow || skew < -clockWindow {
@@ -442,8 +497,11 @@ func (p *Pairing) handleRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	rec := &inbound{ID: uuid.NewString(), From: Peer{NodeID: name, Fingerprint: pin, Endpoint: m.From.Endpoint}, Hostname: m.Hostname,
 		Commitment: m.Commitment, NonceB: nonce, Created: now.Unix(), Expires: now.Add(pairLifetime).Unix(), State: "new"}
+	if digits == longCode {
+		rec.Digits = longCode
+	}
 	reply, err := sealWith(p.o.keys(), pairMessage{Proto: pairProtocol, Type: "challenge", ID: rec.ID, NonceB: nonce, To: pin,
-		Hostname: displayHostname(p.o.report().Hostname), Issued: now.Unix()})
+		Hostname: displayHostname(p.o.report().Hostname), Issued: now.Unix(), CodeDigits: digits})
 	if err != nil {
 		pairFail(w, http.StatusServiceUnavailable, "not-ready")
 		return
@@ -539,7 +597,7 @@ func (p *Pairing) handleReveal(w http.ResponseWriter, r *http.Request) {
 	}
 	rec.NonceA, rec.State = body.NonceA, "pending"
 	p.save()
-	code, host := PairCode(rec.From.Fingerprint, self.Fingerprint, rec.NonceA, rec.NonceB), rec.Hostname
+	code, host := pairCode(rec.Digits, rec.From.Fingerprint, self.Fingerprint, rec.NonceA, rec.NonceB), rec.Hostname
 	p.mu.Unlock()
 	p.Log("pairing request received", "node_id", rec.From.NodeID, "fingerprint", rec.From.Fingerprint)
 	if p.Notify != nil {
@@ -632,7 +690,7 @@ func (p *Pairing) Approve(id string) error {
 		rec.State = "approved"
 		p.save()
 		p.Log("pairing approved", "node_id", peer.NodeID, "fingerprint", peer.Fingerprint)
-		p.o.audit(audit.PairingApproved, audit.Administrator, peer.Fingerprint, "")
+		p.o.audit(audit.PairingApproved, audit.Administrator, peer.Fingerprint, codeNote(rec.Digits))
 		if p.Reload != nil {
 			p.Reload()
 		}
@@ -772,9 +830,13 @@ func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (O
 		return none, err
 	}
 	now := p.Now()
+	want := shortCode
+	if p.LongCode {
+		want = longCode
+	}
 	body, err := sealWith(p.o.keys(), pairMessage{Proto: pairProtocol, Type: "request",
 		From: &Peer{NodeID: self.NodeID, Fingerprint: self.Fingerprint, Endpoint: local}, Hostname: displayHostname(p.o.report().Hostname),
-		PublicKey: self.PublicKey, To: pin, Commitment: commitment(nonce), Issued: now.Unix()})
+		PublicKey: self.PublicKey, To: pin, Commitment: commitment(nonce), Issued: now.Unix(), CodeDigits: want})
 	if err != nil {
 		return none, err
 	}
@@ -799,6 +861,8 @@ func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (O
 			return none, fmt.Errorf("%s has too many pairing requests waiting. Approve or decline them there, wait a minute, then choose Pair again.", host)
 		case "clock":
 			return none, fmt.Errorf("Clock differs from %s. Set the date and time on both servers, then choose Pair again.", host)
+		case "long-code":
+			return none, fmt.Errorf("%s asks for the 10-digit pairing code, which this server's version does not have. Update MOS NodeControl on this server, then choose Pair again.", host)
 		case "not-ready":
 			return none, fmt.Errorf("%s is not ready to pair. Open MOS NodeControl on it and finish its setup, then choose Pair again.", host)
 		}
@@ -813,6 +877,17 @@ func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (O
 	if cleanHostname(challenge.Hostname) {
 		host = challenge.Hostname
 	}
+	// The other server answers with the length that will be used. A version
+	// up to 0.9.14 says nothing and means 6. If this server asked for the
+	// long code and would get the short one, it stops here, before its
+	// number is revealed: the other server never shows a request.
+	digits := max(challenge.CodeDigits, shortCode)
+	if (challenge.CodeDigits != 0 && digits != shortCode && digits != longCode) || digits < want {
+		if challenge.CodeDigits == 0 {
+			return none, fmt.Errorf("%s runs a version of MOS NodeControl without the 10-digit pairing code that this server asks for. Update MOS NodeControl on %s to a version after 0.9.14, then choose Pair again.", host, host)
+		}
+		return none, fmt.Errorf("%s sent an invalid reply. Update MOS NodeControl on both servers, then choose Pair again.", host)
+	}
 	reveal, _ := json.Marshal(map[string][]byte{"nonce_a": nonce})
 	status, _, _, err = exchange(ctx, client, http.MethodPost, base+"reveal/"+challenge.ID, reveal)
 	if err != nil || status != http.StatusOK {
@@ -820,6 +895,9 @@ func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (O
 	}
 	rec := &outbound{ID: challenge.ID, Fingerprint: pin, Endpoint: endpoint, Hostname: host, NonceA: nonce, NonceB: challenge.NonceB,
 		Expires: now.Add(pairLifetime).Unix()}
+	if digits == longCode {
+		rec.Digits = longCode
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.load()
@@ -838,7 +916,7 @@ func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (O
 	p.save()
 	p.kick()
 	p.Log("pairing requested", "fingerprint", pin)
-	p.o.audit(audit.PairingRequested, audit.Administrator, pin, "")
+	p.o.audit(audit.PairingRequested, audit.Administrator, pin, codeNote(rec.Digits))
 	return p.outgoing(rec, self.Fingerprint), nil
 }
 
@@ -847,8 +925,8 @@ func (p *Pairing) outgoing(rec *outbound, self string) OutgoingView {
 	if rec.unreachable {
 		state = "unreachable"
 	}
-	return OutgoingView{rec.ID, rec.Hostname, rec.Endpoint, rec.Fingerprint, PairCode(self, rec.Fingerprint, rec.NonceA, rec.NonceB),
-		state, max(0, rec.Expires-p.Now().Unix())}
+	return OutgoingView{rec.ID, rec.Hostname, rec.Endpoint, rec.Fingerprint, pairCode(rec.Digits, self, rec.Fingerprint, rec.NonceA, rec.NonceB),
+		state, max(0, rec.Expires-p.Now().Unix()), max(rec.Digits, shortCode)}
 }
 
 // Cancel withdraws a request this server made.
@@ -1051,7 +1129,7 @@ func (p *Pairing) View() ([]RequestView, []OutgoingView, []Event) {
 			state = "one-sided"
 		}
 		in = append(in, RequestView{rec.ID, rec.Hostname, rec.From.Endpoint, rec.From.Fingerprint,
-			PairCode(rec.From.Fingerprint, self.Fingerprint, rec.NonceA, rec.NonceB), state, max(0, rec.Expires-now)})
+			pairCode(rec.Digits, rec.From.Fingerprint, self.Fingerprint, rec.NonceA, rec.NonceB), state, max(0, rec.Expires-now), max(rec.Digits, shortCode)})
 	}
 	p.in = keep
 	if changed {

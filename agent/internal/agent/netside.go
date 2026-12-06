@@ -45,6 +45,7 @@ type netOptions struct {
 	LAN                 bool
 	Discovery           bool
 	AcceptIntroductions bool
+	LongCode            bool // ask for the 10-digit pairing code
 	// Compatible and Identified say whether this server may be on the LAN.
 	Compatible func() bool
 	Identified func() bool
@@ -88,6 +89,7 @@ func newNetSide(base, run context.Context, overview *federation.Overview, opts n
 	}
 	n.pairing = federation.NewPairing(overview)
 	n.pairing.Log, n.pairing.AcceptIntroductions = opts.Log, opts.AcceptIntroductions
+	n.pairing.LongCode = opts.LongCode
 	n.pairing.Notify = opts.Notify
 	n.pairing.Reload = n.Reload
 	overview.Pair, overview.Discovery = n.pairing, n.discovery

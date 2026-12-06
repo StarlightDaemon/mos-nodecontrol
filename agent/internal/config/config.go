@@ -77,6 +77,9 @@ type Settings struct {
 	// true, and both are optional: MOS does not copy new keys on update.
 	Discovery           *bool `json:"discovery,omitempty"`
 	AcceptIntroductions *bool `json:"acceptIntroductions,omitempty"`
+	// LongPairingCode asks for a 10-digit pairing code instead of 6 digits
+	// in every pairing with this server. Optional; off when absent.
+	LongPairingCode bool `json:"longPairingCode,omitempty"`
 	// Privsep false runs everything in one root process, as 0.9.14 did
 	// (diagnosis only). PrivsepUser replaces the network process's numeric
 	// user and group. Both are optional (docs/PRIVSEP.md).
@@ -101,6 +104,8 @@ type Config struct {
 	// Discovery and AcceptIntroductions default to true.
 	Discovery           bool
 	AcceptIntroductions bool
+	// LongPairingCode asks for the 10-digit pairing code (default off).
+	LongPairingCode bool
 	// Privsep is true unless the settings switch it off; PrivsepUser is the
 	// network process's numeric user and group.
 	Privsep        bool
@@ -168,6 +173,7 @@ func Load(getenv func(string) string) (*Config, error) {
 		if s.AcceptIntroductions != nil {
 			c.AcceptIntroductions = *s.AcceptIntroductions
 		}
+		c.LongPairingCode = s.LongPairingCode
 		if s.Privsep != nil {
 			c.Privsep = *s.Privsep
 		}

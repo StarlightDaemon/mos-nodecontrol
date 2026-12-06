@@ -33,6 +33,7 @@ type networkSpec struct {
 	LAN                 bool   `json:"lan"`
 	Discovery           bool   `json:"discovery"`
 	AcceptIntroductions bool   `json:"accept_introductions"`
+	LongCode            bool   `json:"long_code,omitempty"`
 }
 
 // netProcess is a started network process.
@@ -205,7 +206,7 @@ func (s *splitNetwork) once(ctx context.Context) error {
 		return err
 	}
 	defer netLink.Close()
-	spec := networkSpec{Dir: s.helper.MirrorDir, PeerListen: s.cfg.PeerListen, LAN: s.cfg.LAN, Discovery: s.cfg.Discovery, AcceptIntroductions: s.cfg.AcceptIntroductions}
+	spec := networkSpec{Dir: s.helper.MirrorDir, PeerListen: s.cfg.PeerListen, LAN: s.cfg.LAN, Discovery: s.cfg.Discovery, AcceptIntroductions: s.cfg.AcceptIntroductions, LongCode: s.cfg.LongPairingCode}
 	proc, err := s.launch(ctx, spec, s.owner, helperDial, netAccept, func(line string) { s.log.Info("network process: " + line) })
 	if err != nil {
 		return fmt.Errorf("start: %w", err)

@@ -330,6 +330,8 @@ type State struct {
 	AcceptIntroductions bool            `json:"accept_introductions"`
 	// PairingLocked: this server refuses pairing requests and introductions.
 	PairingLocked bool `json:"pairing_locked"`
+	// LongCode: this server asks for the 10-digit pairing code.
+	LongCode bool `json:"long_code"`
 }
 
 func major(v string) string { m, _, _ := strings.Cut(v, "."); return m }
@@ -348,6 +350,7 @@ func (o *Overview) State(pluginVersion string) State {
 	if o.Pair != nil {
 		s.Requests, s.Outgoing, s.Events = o.Pair.View()
 		s.AcceptIntroductions = o.Pair.AcceptIntroductions
+		s.LongCode = o.Pair.LongCode
 		s.PairingLocked = o.Pair.Locked()
 	}
 	if o.Discovery == nil {

@@ -201,3 +201,16 @@ Idle cost: one interface listing and one small file read per minute; no network 
 Verified locally, offline: the new tests listed in `docs/TESTING.md`, and all gates. Not verified: on real servers (OL-026 lists the lab check).
 
 Resume checkpoint: M5 optional 10-digit pairing code.
+
+### 2026-12-05: optional 10-digit pairing code (long run M5)
+
+`"longPairingCode": true` makes every pairing with a server use a 10-digit code (D-029).
+
+- **`agent/internal/federation/pairing.go`**: `code_digits` in the signed request (what the asking server wants) and challenge (what is used: the longer wish); `PairCodeLong` with its own label; the asking server stops before the reveal when it would get fewer digits than it wants; a request without the field is refused by a long-code server (`long-code`). Waiting requests keep their length; the views carry `code_digits`.
+- **`agent/internal/config`**: the setting. **`agent/internal/agent`**: carried to the pairing code in one process and, through the start settings, to the network process.
+- **Page**: "10-digit code" next to the code on both lists, a line when this server asks for long codes, and the code in larger, evenly spaced digits that do not wrap.
+- **Activity**: the note "10-digit code" on "asked to pair" and "approved pairing".
+
+No background work was added. Verified locally, offline: the new tests listed in `docs/TESTING.md`, the earlier pairing tests unchanged, all gates. Not verified: on real servers (two servers with the setting on show the same ten digits; a 0.9.14 server is refused with a clear message).
+
+Resume checkpoint: M6 alerts (F-01).

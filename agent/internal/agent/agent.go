@@ -165,6 +165,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		nw = newNetSide(ctx, runCtx, overview, netOptions{
 			Dir: cfg.StateDir, PeerListen: cfg.PeerListen, LAN: cfg.LAN, Discovery: cfg.Discovery,
 			AcceptIntroductions: cfg.AcceptIntroductions, OpenDiscovery: opts.OpenDiscovery, AddressCheck: opts.AddressCheck,
+			LongCode: cfg.LongPairingCode,
 			Compatible: func() bool {
 				version, err := mos.ReadRelease(cfg.MOSReleasePath)
 				return err == nil && mos.Compatible(version)

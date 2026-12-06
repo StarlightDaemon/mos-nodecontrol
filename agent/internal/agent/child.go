@@ -75,6 +75,7 @@ func RunNetwork(ctx context.Context, spec networkSpec, helper, serve *privsep.Li
 	side := newNetSide(ctx, ctx, overview, netOptions{
 		Dir: spec.Dir, PeerListen: spec.PeerListen, LAN: spec.LAN, Discovery: spec.Discovery,
 		AcceptIntroductions: spec.AcceptIntroductions, OpenDiscovery: opts.OpenDiscovery, AddressCheck: opts.AddressCheck,
+		LongCode: spec.LongCode,
 		Compatible: func() bool {
 			f := client.Facts()
 			return f.MOSVersion != nil && mos.Compatible(*f.MOSVersion)

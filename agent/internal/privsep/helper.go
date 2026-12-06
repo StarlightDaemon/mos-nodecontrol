@@ -553,7 +553,7 @@ func (h *Helper) report(w http.ResponseWriter, r *http.Request) {
 	if strict(raw, &req) {
 		actor, known = reportable[req.Kind]
 	}
-	if !known || !fingerprintPattern.MatchString(req.Subject) || (req.Detail != "" && req.Detail != "pairing locked" && req.Detail != "introductions off") {
+	if !known || !fingerprintPattern.MatchString(req.Subject) || (req.Detail != "" && req.Detail != "pairing locked" && req.Detail != "introductions off" && req.Detail != "10-digit code") {
 		refuse(w, http.StatusBadRequest, "rejected")
 		return
 	}

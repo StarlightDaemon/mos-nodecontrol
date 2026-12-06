@@ -82,6 +82,15 @@ A is the server where the operator clicks **Pair**; B is the server that approve
 
 **Errors** returned on pair routes are fixed strings; input is never echoed. Logs carry node IDs and fingerprints, never nonces.
 
+## Longer code
+
+On a network you trust less (a shared LAN, many unknown devices), a server can ask for a 10-digit code: `"longPairingCode": true` in its `settings.json` (D-029; not in a release yet). A swapped key then matches by luck once in ten billion attempts instead of once in a million.
+
+- The request carries `code_digits` (6 or 10): what the asking server wants at least. The challenge carries the length that will be used: the longer of the request and the approving server's own setting. Both fields are inside the signed messages.
+- The long code is `SHA-256("mos-nodecontrol/pair-code/2" ‖ pin_A ‖ pin_B ‖ nonce_a ‖ nonce_b)`, first 8 bytes as a number, modulo 10^10, shown as `123 456 7890`. Both pages say "10-digit code" next to it.
+- It is never shortened. If the other server is on 0.9.14 or older, pairing is refused with a message that says which server to update. Two servers with the setting off pair as before, also with 0.9.14.
+- **Pair all** uses the right length for each server. Introductions carry no code and do not change.
+
 ## Pair all
 
 **Pair all** sends the pairing request above to every discovered server whose state is "Not paired", all at once, each over its own TLS connection. Servers shown as key changed, clock differs or incompatible are skipped, and so is any server that already has a request waiting in either direction. Nothing about the exchange differs from a single **Pair**: each server gets its own random values, its own code and its own approval. At most 32 requests can wait on the requesting server.
@@ -149,5 +158,11 @@ Both keys are optional in the plugin's `settings.json` and are read when the age
 | `discovery` | `true` | No announcements are sent or listened for. **Scan network** and **Pair by address** still work. |
 | `privsep` | `true` | `false` runs the network code in the root process again, as up to 0.9.14. For diagnosis only ([PRIVSEP.md](PRIVSEP.md)). |
 | `acceptIntroductions` | `true` | Introductions from cluster members are refused; every link needs its own pairing. |
+
+One key is off by default:
+
+| Key | Default | Effect when `true` |
+|---|---|---|
+| `longPairingCode` | `false` | Every pairing with this server uses a 10-digit code instead of 6 digits ([Longer code](#longer-code)). Servers on 0.9.14 or older cannot pair with it. |
 
 `privsepUser` (default `60931`) is the numeric user and group of the network process; change it only if another account on the server already uses that number.

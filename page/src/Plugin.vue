@@ -58,6 +58,7 @@
             <template v-else>Pairing is unlocked: other servers can ask to pair. Lock it when your cluster is complete.</template>
             <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="setLock(!net.pairing_locked)">{{ net.pairing_locked ? 'Unlock pairing' : 'Lock pairing' }}</v-btn>
           </p>
+          <p v-if="net.long_code">This server asks for 10-digit pairing codes (the setting "longPairingCode" is on). A server on 0.9.14 or older cannot pair with it.</p>
           <h4 class="mt-4">Servers on this network</h4>
           <p v-if="discoveryNote">{{ discoveryNote }}</p>
           <v-table v-if="net.servers.length" density="compact">
@@ -80,7 +81,7 @@
             <h4>Waiting for approval</h4>
             <p>Open MOS NodeControl on each server below, check that it shows the same code as here, then choose Approve there. Each server has its own code.</p>
             <p v-for="item in net.outgoing" :key="item.id">
-              <strong>{{ item.hostname }}</strong> · code <strong>{{ item.code }}</strong> ·
+              <strong>{{ item.hostname }}</strong> · code <strong class="nc-code">{{ item.code }}</strong> ·<template v-if="item.code_digits===10"> 10-digit code ·</template>
               <span v-if="item.state==='unreachable'"> not answering right now, still trying · </span>
               {{ timeLeft(item.seconds_left) }}
               <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="answer('pair-cancel',item)">Cancel</v-btn>
@@ -90,7 +91,7 @@
             <h4>Pairing requests</h4>
             <div v-for="item in net.requests" :key="item.id" class="mb-2">
               <template v-if="item.state==='pending'">
-                <strong>{{ item.hostname }}</strong> ({{ item.endpoint }}) wants to pair · code <strong>{{ item.code }}</strong> · {{ timeLeft(item.seconds_left) }}
+                <strong>{{ item.hostname }}</strong> ({{ item.endpoint }}) wants to pair · code <strong class="nc-code">{{ item.code }}</strong> ·<template v-if="item.code_digits===10"> 10-digit code ·</template> {{ timeLeft(item.seconds_left) }}
                 <p>Approve only if the page on {{ item.hostname }} shows the same code.</p>
                 <template v-if="!httpsLink">
                   <v-btn size="small" :disabled="busy" @click="answer('pair-approve',item)">Approve</v-btn>
@@ -846,6 +847,8 @@ input, select { border: 1px solid currentColor; border-radius: 4px; padding: .35
 label { display: inline-block; }
 h4 { font-size: 1rem; margin-bottom: .35rem; }
 summary { cursor: pointer; }
+/* The pairing code is compared by eye, often on a phone: large, evenly spaced digits that never break across lines. */
+.nc-code { font-size: 1.35em; font-variant-numeric: tabular-nums; letter-spacing: .04em; white-space: nowrap; }
 .nc-tabs { display: inline-flex; margin-bottom: 1.25rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 8px; overflow: hidden; }
 .nc-tabs button { padding: .45rem 1.3rem; font-weight: 500; }
 .nc-tabs button[aria-selected=true] { background: rgba(var(--v-theme-primary), .2); font-weight: 700; }

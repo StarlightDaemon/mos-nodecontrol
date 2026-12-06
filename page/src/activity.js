@@ -23,7 +23,7 @@ const DETAILS = {
   paired: 'paired with a code', introduced: 'added by a paired server', invitation: 'added from the console',
   here: 'removed on this server', 'by the other server': 'removed by the other server',
   'pairing locked': 'pairing is locked', 'introductions off': 'automatic links are turned off',
-  'destination added': 'another destination',
+  'destination added': 'another destination', '10-digit code': 'with a 10-digit code',
 };
 const WHO = { administrator: 'Administrator', console: 'Console', server: 'This server', peer: 'A paired server' };
 export const GROUPS = { all: 'Everything', security: 'Pairing and controls', tasks: 'Tasks' };
