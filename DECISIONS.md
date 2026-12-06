@@ -329,3 +329,14 @@ Chosen by the build agent on 2026-12-06 where an open loop needed a default and 
 
 - **Servers on this network: which columns (OL-054).** Added: Key (the short form the Activity view uses, first 8 and last 4 characters), Last heard, Paired since. Left out: the MOS version. A server's LAN announcement does not carry it, so the column would be empty for every server that is not paired, and for paired servers Paired nodes and the Versions section already show it. With seven columns the table is a table from 50rem of its own width and stacked rows below that, like Paired nodes (D-034).
 - **Release size limit (OL-018).** `make hygiene` fails when the files that are or would be committed pass 5 MiB packed with tar and gzip, the form of the source archive MOS downloads. MOS refuses 10 MB; half leaves room for the difference between local gzip and GitHub's archive and for one careless commit, and is nine times today's size. `NC_ARCHIVE_LIMIT` overrides it for a test.
+
+## D-036 Manage sub-tabs: hidden, not removed; counts, not jumps (OL-058)
+
+Chosen by the build agent on 2026-12-06; revisit after lab results.
+
+- **Seven sections, in the order the page had them.** Setup and pairing, This node, Paired nodes, Workloads, Node controls, Notifications, Tasks. Fewer, merged tabs were considered; the maintainer listed these seven, and on a phone the row wraps.
+- **Style.** The plugin's own: the pill buttons the Node view uses to choose a server, as a labelled group of toggle buttons. The MOS frontend files saved for reference (tag `0.1.350`) contain no second-level tabs to match.
+- **Sections are hidden, not unloaded.** Every section stays in the page and only the chosen one is displayed. A pairing in progress, a typed address, a task being watched and the page's polling are exactly as before, and the page asks the agent nothing more and nothing less. The cost is a slightly larger page in memory.
+- **Remembered like the view** (`localStorage` key `nodecontrol.manage`), never in the host's address or router (D-020).
+- **Nothing switches by itself.** A new pairing request raises a count on the tab and a notice above the sections with a button; the administrator chooses when to look. Outcome messages moved above the sections so they are seen from any of them.
+- **A section without content has no tab.** An unfinished setup opens on Setup and pairing regardless of what was remembered, until a section is chosen by hand.

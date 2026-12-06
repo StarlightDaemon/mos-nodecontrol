@@ -28,7 +28,17 @@
                   :ready="activityReady" :error="activityError" @server="activityServer = $event" @group="activityGroup = $event" />
 
     <div v-else-if="view === 'manage'" class="nc-manage">
-    <v-card v-if="report.node_id || report.needs_pool_setup" class="mb-4">
+    <!-- One section at a time. Every section stays in the page (so nothing
+         it is doing is interrupted); the ones not chosen are hidden. -->
+    <div v-if="subTabs.length > 1" class="nc-subtabs" role="group" aria-label="Manage sections">
+      <button v-for="tab in subTabs" :key="tab.id" type="button" :aria-pressed="sub === tab.id" @click="chooseSub(tab.id)">{{ tab.label }}<span
+        v-if="tab.count" class="nc-count"> {{ tab.count }}<span class="nc-sr"> {{ tab.note }}</span></span><span v-else-if="tab.mark" class="nc-dot"><span class="nc-sr"> {{ tab.note }}</span></span></button>
+    </div>
+    <p v-if="pairingNotice && sub !== 'pairing'" class="nc-notice" role="status">{{ pairingNotice }}
+      <v-btn size="small" variant="text" @click="chooseSub('pairing')">Show pairing requests</v-btn></p>
+    <p v-if="setupMessage" role="status">{{ setupMessage }}</p>
+    <p v-if="message" role="status">{{ message }}</p>
+    <v-card v-if="report.node_id || report.needs_pool_setup" :hidden="sub !== 'pairing'" class="mb-4">
       <v-card-title>Cluster</v-card-title>
       <v-card-text>
         <p v-if="httpsLink">Open the secure MOS page to pair servers and manage workloads. <a :href="httpsLink">Open over HTTPS</a></p>
@@ -120,11 +130,10 @@
         </template>
         <v-btn v-if="report.node_id" variant="text" :disabled="loading" @click="downloadReport">Download cluster report</v-btn>
         <p v-if="syncSummary" aria-live="polite">{{ syncSummary }}</p>
-        <p v-if="setupMessage" role="status">{{ setupMessage }}</p>
       </v-card-text>
     </v-card>
 
-    <v-card elevation="2">
+    <v-card elevation="2" :hidden="sub !== 'node'">
       <v-card-title class="d-flex align-center flex-wrap">
         <span>{{ $t('plugin_nodecontrol.this_node') }}</span>
         <v-chip class="ml-3" :color="statusColor" size="small" label>{{ statusText }}</v-chip>
@@ -194,7 +203,7 @@
       </v-card-text>
     </v-card>
 
-    <v-card v-if="peers.length || peersError" class="mt-4">
+    <v-card v-if="peers.length || peersError" :hidden="sub !== 'peers'" class="mt-4">
       <v-card-title>{{ $t('plugin_nodecontrol.paired_nodes') }}</v-card-title>
       <v-card-text>
         <v-alert v-if="peersError" type="warning">{{ peersError }}</v-alert>
@@ -220,7 +229,7 @@
         </v-table>
       </v-card-text>
     </v-card>
-    <v-card id="nc-workloads" v-if="inventories.length" class="mt-4">
+    <v-card id="nc-workloads" v-if="inventories.length" :hidden="sub !== 'workloads'" class="mt-4">
       <v-card-title>{{ $t('plugin_nodecontrol.workloads') }}</v-card-title>
       <label class="pa-4 nc-filter">Filter workloads <input type="search" v-model="filter" placeholder="Name, node, kind or state" /></label>
       <v-card-text>
@@ -238,7 +247,7 @@
         </div>
       </v-card-text>
     </v-card>
-    <v-card id="nc-controls" v-if="report.node_id" class="mt-4">
+    <v-card id="nc-controls" v-if="report.node_id" :hidden="sub !== 'controls'" class="mt-4">
       <v-card-title>Node controls · {{ nodeLabel(currentID) }}</v-card-title>
       <v-card-text>
         <label>Node <select :value="selected" @change="selectNode($event.target.value)">
@@ -309,14 +318,13 @@
             </template>
           </template>
         </template>
-        <p v-if="message" role="status">{{ message }}</p>
       </v-card-text>
     </v-card>
-    <v-card v-if="report.node_id && report.resources" class="mt-4">
+    <v-card v-if="report.node_id && report.resources" :hidden="sub !== 'alerts'" class="mt-4">
       <v-card-title>Notifications</v-card-title>
       <v-card-text><AlertsCard :query="query" :admin="admin" /></v-card-text>
     </v-card>
-    <v-card v-if="showTasks" class="mt-4">
+    <v-card v-if="showTasks" :hidden="sub !== 'tasks'" class="mt-4">
       <v-card-title>{{ $t('plugin_nodecontrol.tasks') }}</v-card-title>
       <v-card-text>
         <p v-if="taskError">{{ taskError }}</p>
@@ -482,6 +490,50 @@ const openNode = id => { nodeChoice.value = id; remember('node', id); chooseView
 const inventoryByNode = computed(() => Object.fromEntries(inventories.value.map(source => [source.id, source.data])));
 const workloadCounts = computed(() => Object.fromEntries(inventories.value.filter(source => source.data.status === 'ok' || source.data.items.length).map(source => [source.id, source.data.items.length])));
 const hidden = () => globalThis.document?.visibilityState === 'hidden';
+
+// Manage shows one section at a time. Like the view, the choice lives in
+// this component and in localStorage, never in the host's address or router.
+// A section is offered only while it has something to show.
+const SUBS = [
+  { id: 'pairing', label: 'Setup and pairing', has: () => report.value.node_id || report.value.needs_pool_setup },
+  { id: 'node', label: 'This node', has: () => true },
+  { id: 'peers', label: 'Paired nodes', has: () => peers.value.length || peersError.value },
+  { id: 'workloads', label: 'Workloads', has: () => inventories.value.length },
+  { id: 'controls', label: 'Node controls', has: () => report.value.node_id },
+  { id: 'alerts', label: 'Notifications', has: () => report.value.node_id && report.value.resources },
+  { id: 'tasks', label: 'Tasks', has: () => showTasks.value },
+];
+const subChoice = ref(recall('manage', v => SUBS.some(tab => tab.id === v)));
+const subClicked = ref(false);
+const chooseSub = id => { subChoice.value = id; subClicked.value = true; remember('manage', id); };
+// What is waiting in a section is counted on its tab, so it is noticed from
+// any other section: pairing requests in either direction, moves to finish,
+// tasks under way, warnings; a dot where a section holds an error.
+const waiting = computed(() => {
+  const requests = (net.value?.requests || []).filter(r => r.state === 'pending').length + (net.value?.outgoing || []).length;
+  const moves = (controls.value?.profiles || []).filter(p => p.destination && !p.owner && !['transferred', 'cleaned'].includes(p.phase)).length;
+  const running = tasks.value.filter(job => ['queued', 'running'].includes(job.state)).length;
+  const plural = (n, one, many) => n === 1 ? one : many;
+  return {
+    pairing: { count: requests, note: plural(requests, 'pairing request waiting', 'pairing requests waiting') },
+    node: { count: warnings.value.length, mark: !!report.value.error, note: warnings.value.length ? plural(warnings.value.length, 'warning', 'warnings') : 'has a message' },
+    peers: { mark: !!peersError.value, note: 'has a message' },
+    controls: { count: moves, mark: !!controlError.value, note: moves ? plural(moves, 'move to finish', 'moves to finish') : 'has a message' },
+    tasks: { count: running, mark: !!taskError.value || !!detailError.value, note: running ? plural(running, 'task under way', 'tasks under way') : 'has a message' },
+  };
+});
+const subTabs = computed(() => SUBS.filter(tab => tab.has()).map(tab => ({ id: tab.id, label: tab.label, count: 0, mark: false, note: '', ...waiting.value[tab.id] })));
+// Setup happens in the first section, so an unfinished setup opens there
+// whatever was remembered, until a section is chosen by hand.
+const sub = computed(() => {
+  if (report.value.needs_pool_setup && !subClicked.value) return 'pairing';
+  return subTabs.value.some(tab => tab.id === subChoice.value) ? subChoice.value : subTabs.value[0]?.id || 'node';
+});
+const pairingNotice = computed(() => {
+  const asking = (net.value?.requests || []).filter(r => r.state === 'pending').map(r => r.hostname);
+  if (!asking.length) return '';
+  return asking.length === 1 ? `${asking[0]} wants to pair with this server.` : `${asking.length} servers want to pair with this server: ${asking.join(', ')}.`;
+});
 
 const selected = ref('local');
 const controls = ref(null);
@@ -903,6 +955,18 @@ summary { cursor: pointer; padding-block: .625rem; line-height: 1.5rem; }
 .nc-pairbox { margin: .5rem 0; padding: .6rem .75rem; border: 1px solid rgba(var(--v-theme-on-surface), .2); border-radius: 8px; }
 .nc-workload { display: flex; flex-wrap: wrap; align-items: center; }
 .nc-workload strong { flex: 1 0 100%; }
+/* The sections of Manage: the same pills the Node view uses to choose a server. */
+.nc-subtabs { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+.nc-subtabs button { min-height: 44px; padding: .3rem .9rem; border-radius: 999px; border: 1px solid rgba(var(--v-theme-on-surface), .3); }
+.nc-subtabs button[aria-pressed=true] { background: rgba(var(--v-theme-primary), .2); font-weight: 600; }
+.nc-subtabs button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.nc-count { display: inline-block; min-width: 1.4em; margin-inline-start: .4rem; padding: 0 .35em; border-radius: 999px; font-size: .8rem; font-weight: 700; line-height: 1.4rem; text-align: center;
+  background: rgba(var(--v-theme-warning), .35); }
+.nc-dot { display: inline-block; width: .55rem; height: .55rem; margin-inline-start: .4rem; border-radius: 50%; background: rgb(var(--v-theme-warning)); }
+.nc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.nc-notice { margin: 0 0 1rem; padding: .5rem .75rem; border: 1px solid rgba(var(--v-theme-warning), .6); border-radius: 8px; }
+/* Vuetify gives a card its own display, which would beat the hidden attribute. */
+.nc-manage > [hidden] { display: none !important; }
 .nc-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 1.25rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 8px; overflow: hidden; }
 .nc-tabs button { min-height: 44px; padding: .25rem .2rem; font-size: .875rem; font-weight: 500; }
 .nc-tabs button[aria-selected=true] { background: rgba(var(--v-theme-primary), .2); font-weight: 700; }

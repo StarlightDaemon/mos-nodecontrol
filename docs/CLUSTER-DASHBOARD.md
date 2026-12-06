@@ -9,7 +9,7 @@ What 0.9.12 adds, as built: live numbers and short history for every paired serv
 | MOS **Dashboard** | A card titled **MOS NodeControl**: "3 of 4 servers online", one line per server with a state dot and CPU and memory bars (up to 8, then "+N more"), and the link **Open NodeControl**. Before setup it says **Finish setup in NodeControl.** |
 | Plugin page, **Cluster** | A summary strip (servers online, CPU threads, cluster CPU, memory, pool space, network), one chart with a line per server (CPU, memory or network; 1 hour or 24 hours), and a card per server. Choosing a card opens that server in the Node view. |
 | Plugin page, **Node** | One server: system facts, processor with per-core bars, CPU and load history, memory, network, disks, pools and its workloads. |
-| Plugin page, **Manage** | Everything the page had before 0.9.12: setup, pairing, paired nodes, workloads, node controls and tasks. Moved, not rewritten. |
+| Plugin page, **Manage** | Everything the page had before 0.9.12: setup, pairing, paired nodes, workloads, node controls and tasks, plus notifications. One section at a time, chosen with sub-tabs (see "Manage sections" below). |
 
 The page opens on **Cluster** once the server has its identity and on **Manage** while setup is unfinished. The chosen view, time range and server are remembered in the browser (`localStorage` keys `nodecontrol.view`, `nodecontrol.range`, `nodecontrol.node`). The page does not touch MOS's address bar or router.
 
@@ -166,3 +166,15 @@ Since 2026-12-06 (D-034) the page and the Dashboard card are laid out for a phon
 - History is saved to the pool since 2026-12-05 (D-031); a server without a pool still loses it on restart. Not yet seen surviving a reboot on a real server (OL-045).
 - Temperature covers the CPU only. Disk temperatures, SMART, per-disk I/O, GPU and fan readings are not collected ([ROADMAP](ROADMAP.md)).
 - Pool detection reads mounts, not MOS's pool list; an unusual layout could show a non-pool mount under `/mnt/` or miss a pool mounted elsewhere.
+
+## Manage sections
+
+Manage shows one section at a time: **Setup and pairing**, **This node**, **Paired nodes**, **Workloads**, **Node controls**, **Notifications** and **Tasks**. They are chosen with a row of buttons in the style of the Node view's server choice (MOS's own second-level tabs were not available to copy the look from; the saved MOS frontend files show none).
+
+- The chosen section is remembered in the browser (`localStorage` key `nodecontrol.manage`), like the view. The host's address and router are never used (D-020).
+- A section is offered only while it has something to show (no **Paired nodes** before the first pairing). If the remembered section is not there, the first one is shown, and the remembered one opens again when it returns.
+- While setup is unfinished the page opens on **Setup and pairing**, whatever was remembered.
+- Every section stays loaded while another is shown; it is only hidden. Nothing a section is doing is interrupted by looking at another, and the page asks the agent exactly what it asked before.
+- What waits is counted on its tab: pairing requests in either direction, moves to finish, tasks queued or running, warnings. A dot marks a section that holds an error message. Each count has words for screen readers.
+- A pairing request from another server is also announced above the sections ("nas-b wants to pair with this server.") with a button that opens **Setup and pairing**. The page never switches section by itself.
+- The outcome of an action ("Both nodes removed this link.", "Task recorded") is shown above the sections, so it is seen from whichever section the action was in.

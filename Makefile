@@ -95,6 +95,7 @@ test-page:
 	cd page && node tests/versions.mjs
 	cd page && node tests/mobile.mjs
 	cd page && node tests/servers.mjs
+	cd page && node tests/subtabs.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp

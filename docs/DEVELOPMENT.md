@@ -325,3 +325,9 @@ First milestone of a run through the open loops the maintainer had rated (26 ite
 - **OL-018:** `make hygiene` checks the size of the source archive (`tests/archive_size_test.sh`, limit 5 MiB).
 - Decisions: D-035.
 - Verified locally, offline: the eight gates. Not run on a MOS server.
+
+### 2026-12-06 · Open-loops run, milestone 2: sub-tabs under Manage (OL-058)
+
+- Manage shows one section at a time, chosen with a row of buttons; D-036 records the choices. The sections not chosen are hidden with the `hidden` attribute and stay mounted, so behaviour and polling are unchanged and all twelve earlier page tests pass without any change (the handoff allowed changing how they open a section; it was not needed).
+- Outcome messages (`setupMessage`, the task message) moved from inside two cards to above the sections.
+- New test `page/tests/subtabs.mjs`. Rendered locally in headless Firefox at 320 and 1280 px with the workspace tool from the mobile pass: nothing sticks out sideways and every control is at least 44 px high. Not seen inside MOS.
