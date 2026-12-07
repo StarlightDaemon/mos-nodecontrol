@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -64,6 +65,34 @@ type Settings struct {
 	CPUTemp       int  `json:"cpu_temp_c"`     // the CPU is at least this warm
 	MemoryPercent int  `json:"memory_percent"` // memory in use is at least this
 	PoolMissing   bool `json:"pool_missing"`   // the selected pool is not mounted
+	// Tasks: notify when a task (a move, an evacuation, a restart) finishes
+	// or fails. Left out when off, so a file without it reads and writes as
+	// it did up to 0.9.15. The older notifyTasks key of the settings file
+	// asks for the same and still works.
+	Tasks bool `json:"tasks,omitempty"`
+}
+
+// Words describes the settings for the activity record, in fixed words and
+// numbers only.
+func (s Settings) Words() string {
+	onOff := func(on bool) string {
+		if on {
+			return "on"
+		}
+		return "off"
+	}
+	limit := func(v int) string {
+		if v == 0 {
+			return "off"
+		}
+		return strconv.Itoa(v)
+	}
+	send := s.Send
+	if send == "" {
+		send = SendAuto
+	}
+	return "servers " + onOff(s.Peers) + ", sender " + send + ", pool " + limit(s.PoolPercent) + ", cpu " + limit(s.CPUTemp) +
+		", memory " + limit(s.MemoryPercent) + ", pool missing " + onOff(s.PoolMissing) + ", tasks " + onOff(s.Tasks)
 }
 
 // Normal returns s with defaults filled in, or an error that says which

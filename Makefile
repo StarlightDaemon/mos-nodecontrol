@@ -98,6 +98,7 @@ test-page:
 	cd page && node tests/subtabs.mjs
 	cd page && node tests/copytext.mjs
 	cd page && node tests/pools.mjs
+	cd page && node tests/autolock.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp

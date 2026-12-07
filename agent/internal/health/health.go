@@ -70,6 +70,26 @@ type Report struct {
 	Identity             IdentityStatus `json:"identity"`
 	Log                  LogStatus      `json:"log"`
 	Warnings             []string       `json:"warnings"`
+	// PairingAutoLock is set while the automatic pairing lock is on, or
+	// while a lock it made is in force (D-039). Absent: off.
+	PairingAutoLock *PairingAutoLock `json:"pairing_auto_lock,omitempty"`
+}
+
+// PairingAutoLock is what the status report says about the automatic
+// pairing lock.
+type PairingAutoLock struct {
+	// Minutes is the chosen period; 0 when the setting is off.
+	Minutes int `json:"minutes"`
+	// At is when the lock will happen (RFC 3339), while the setting is on
+	// and pairing is unlocked.
+	At string `json:"at,omitempty"`
+	// LockedAt and LockedAfter describe the last automatic lock while it is
+	// still in force.
+	LockedAt    string `json:"locked_at,omitempty"`
+	LockedAfter int    `json:"locked_after,omitempty"`
+	// Problem is set when the setting's file cannot be read. The automatic
+	// lock is then off; a lock that is already on stays on.
+	Problem string `json:"problem,omitempty"`
 }
 
 // Collector assembles reports from live state. It is safe for concurrent use.

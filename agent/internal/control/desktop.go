@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -74,6 +75,8 @@ type desktopRequest struct {
 	Invite   string
 	Command  Command
 	Alerts   *alerts.Settings
+	// Minutes is the period of the automatic pairing lock (pair-autolock).
+	Minutes *int
 }
 
 func (c *challenges) open(packet sealed) (desktopRequest, error) {
@@ -194,6 +197,18 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		packet, err := federation.Invite(s.Config.StateDir, federation.ListenAddress(s.Config.StateDir, s.Config.PeerListen), req.Pin, time.Now())
 		write(w, packet, err)
 		return
+	case "pair-autolock":
+		// The automatic pairing lock (D-039): this process's own setting,
+		// never the network process's.
+		if req.Minutes == nil {
+			err = errors.New("the period of the automatic pairing lock is missing from the request")
+		} else if err = federation.SetAutoLock(s.Config.StateDir, *req.Minutes, time.Now()); err == nil {
+			detail := "off"
+			if *req.Minutes != 0 {
+				detail = strconv.Itoa(*req.Minutes) + " minutes"
+			}
+			s.audit(audit.PairingAutoLock, audit.Administrator, "", detail)
+		}
 	case "alerts-save":
 		if req.Alerts == nil || s.SaveAlerts == nil {
 			err = errors.New("the notification settings are missing from the request")

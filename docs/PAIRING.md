@@ -115,6 +115,17 @@ While locked, a server:
 
 Locking closes every waiting request: requests from other servers get the status `locked`, and the server's own requests are cancelled where they wait. Requests this server had already approved are left to finish. Enrolled routes are not affected.
 
+### Automatic lock (optional)
+
+A server can lock pairing by itself, so that a forgotten **Lock pairing** does not leave it open. It is **off until you turn it on**, per server: under the lock on the page, **Lock pairing by itself** offers Never, 15 minutes, 1 hour, 4 hours and 24 hours (D-039).
+
+- **When.** The chosen time after the latest of: the last server that was added to this server's registry, the moment the period was chosen, and the moment pairing was last unlocked. So a new pairing moves the time, and unlocking to add a server gives the full period again. The agent looks every 30 seconds.
+- **What the page says.** While it counts: "Pairing will lock itself at …". After it happened: "This server locked pairing by itself at …, 1 hour after the last pairing", until pairing is unlocked.
+- **What it does** is exactly what **Lock pairing** does, including closing waiting requests. It never unlocks, and it does nothing while pairing is already locked.
+- **The record.** The Activity view shows the lock as done by the server ("Pairing locked", "by itself, after the chosen time without a new pairing") and each change of the period as done by the administrator.
+- **The setting** is `pairing-autolock.json` in the state folder: the period in minutes (5 to 10080, or 0 for off) and three times. It is changed only by the administrator action `pair-autolock`. If the file is damaged, the automatic lock is off, the page says so, and a lock that is on stays on. Without a selected pool there is no state folder and nothing to choose.
+- **Limits.** It is a convenience, not a guard: until the time comes the server is as open as before. A request that is waiting for approval when the time comes is closed. The clock is the server's own; a clock set back delays the lock by that much. An "added" time that lies in the future is not counted, so it cannot put the lock off.
+
 ## Introductions
 
 After a pairing completes, each of the two servers does the following for every *other* peer X it already has, with N the server it just paired with:

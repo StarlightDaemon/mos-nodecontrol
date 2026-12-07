@@ -22,7 +22,7 @@ Most servers never need to edit it. Everything an administrator normally changes
 | `logPool` | text | none | Name of a mounted pool for the task journal and log files. Empty: no pool chosen. |
 | `peerListen` | text | chosen automatically | Address and port the agent listens on for paired servers, for a server with more than one network. See [CONSOLE-REFERENCE.md](CONSOLE-REFERENCE.md). |
 | `mosAPIBase` | text | `http://127.0.0.1/api/v1` | Where the agent reaches the local MOS API. An empty text counts as absent. |
-| `notifyTasks` | true/false | `false` | `true`: a MOS notification when a task (a move, a restart) finishes or fails. See [ALERTS.md](ALERTS.md). |
+| `notifyTasks` | true/false | `false` | `true`: a MOS notification when a task (a move, a restart) finishes or fails. The same can be turned on in **Manage → Notifications**; either is enough. See [ALERTS.md](ALERTS.md). |
 | `discovery` | true/false | `true` | `false`: no announcements are sent or listened for on the local network; **Scan network** and **Pair by address** still work. See [PAIRING.md](PAIRING.md#settings). |
 | `acceptIntroductions` | true/false | `true` | `false`: paired servers cannot introduce other members of their cluster to this server. See [PAIRING.md](PAIRING.md#settings). |
 | `longPairingCode` | true/false | `false` | `true`: every pairing with this server uses a 10-digit code instead of 6 digits. See [PAIRING.md](PAIRING.md). |

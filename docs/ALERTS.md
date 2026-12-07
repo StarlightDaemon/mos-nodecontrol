@@ -18,7 +18,7 @@ A server can send a MOS notification when a paired server stops answering or ans
 
 A reading that cannot be taken (for example a machine without a temperature sensor) raises nothing. The time windows are fixed; only the limits are settings.
 
-Task results (a move, an evacuation or a recovery finished or failed) are the older `notifyTasks` setting and are not part of this.
+**Task results.** "Tell me when a task on this server finishes or fails" sends one notice for every task that ends on this server (a start, stop, restart, move, evacuation or recovery): "succeeded" with normal priority, "failed" with high priority, each with the task's number. It is the same notice the older `notifyTasks` key of the settings file turns on; either one is enough, and the key keeps working. It starts no check between servers and has no cool-down: one task, one notice.
 
 ## Where to set it
 
@@ -54,7 +54,9 @@ The same thing is announced at most once an hour. If a server goes offline, come
 
 ## The record
 
-Every alert that starts or ends is written to the Activity view of the server that sends it ("nas-b is not answering", "Pool space is running low", "Test notification sent"), even when MOS did not take the notification. Changes to the notification settings themselves are not recorded yet.
+Every alert that starts or ends is written to the Activity view of the server that sends it ("nas-b is not answering", "Pool space is running low", "Test notification sent"), even when MOS did not take the notification.
+
+A change of the notification settings is recorded too: "Notification settings changed", by the administrator, with every setting as it is after the change (for example "paired servers on, sender auto, pool limit 90 %, CPU limit off, memory limit off, pool not mounted off, task results on"). Saving without changing anything records nothing. Task notices are not written to this record a second time: every task already has its own entry.
 
 ## Limits to know
 

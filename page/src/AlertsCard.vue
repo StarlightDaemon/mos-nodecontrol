@@ -34,6 +34,11 @@
           <input type="checkbox" :checked="form.pool_missing" @change="form.pool_missing = $event.target.checked">
           <span>The selected pool is not mounted</span>
         </label>
+        <label class="nc-check">
+          <input type="checkbox" :checked="form.tasks" @change="form.tasks = $event.target.checked">
+          <span>Tell me when a task on this server finishes or fails</span>
+        </label>
+        <p class="nc-hint">A task is a start, stop, restart or move of a workload. The notice comes from the server that ran the task.</p>
       </fieldset>
 
       <div class="nc-actions">

@@ -18,12 +18,15 @@ const TITLES = {
   'address-changed': 'Address changed:',
   'alert-raised': 'Alert:',
   'alert-cleared': 'Alert ended:',
+  'alert-settings': 'Notification settings changed',
+  'pairing-autolock': 'Automatic pairing lock',
 };
 const DETAILS = {
   paired: 'paired with a code', introduced: 'added by a paired server', invitation: 'added from the console',
   here: 'removed on this server', 'by the other server': 'removed by the other server',
   'pairing locked': 'pairing is locked', 'introductions off': 'automatic links are turned off',
   'destination added': 'another destination', '10-digit code': 'with a 10-digit code',
+  automatic: 'by itself, after the chosen time without a new pairing',
 };
 // What an alert entry says, when it starts and when it ends.
 const ALERTS = {
@@ -33,6 +36,18 @@ const ALERTS = {
   'pool missing': ['The selected pool is not mounted', 'The selected pool is mounted again'],
   'test notification': ['Test notification sent', 'Test notification sent'],
 };
+// The agent writes the notification settings as short fixed words
+// ("servers on, sender auto, pool 90, …"); the list says them in full.
+const SETTING = { servers: 'paired servers', sender: 'sender', pool: 'pool limit', cpu: 'CPU limit', memory: 'memory limit', 'pool missing': 'pool not mounted', tasks: 'task results' };
+const UNIT = { pool: ' %', cpu: ' °C', memory: ' %' };
+export function settingsWords(detail) {
+  return String(detail || '').split(', ').filter(Boolean).map(part => {
+    const cut = part.lastIndexOf(' ');
+    const key = part.slice(0, cut), value = part.slice(cut + 1);
+    if (cut < 0 || !SETTING[key]) return part;
+    return `${SETTING[key]} ${/^\d+$/.test(value) ? value + (UNIT[key] || '') : value}`;
+  }).join(', ');
+}
 const WHO = { administrator: 'Administrator', console: 'Console', server: 'This server', peer: 'A paired server' };
 export const GROUPS = { all: 'Everything', security: 'Pairing and controls', tasks: 'Tasks' };
 
@@ -61,6 +76,11 @@ export function describe(entry, names = {}) {
     const words = ALERTS[entry.detail];
     if (words) return { title: words[ended ? 1 : 0], note: entry.detail === 'test notification' ? '' : ended ? 'alert ended' : 'alert' };
   }
+  if (entry.kind === 'pairing-autolock') {
+    const off = entry.detail === 'off' || !entry.detail;
+    return { title: off ? 'Automatic pairing lock turned off' : `Automatic pairing lock set to ${entry.detail}`, note: off ? '' : 'after the last pairing' };
+  }
+  if (entry.kind === 'alert-settings') return { title: TITLES[entry.kind], note: settingsWords(entry.detail) };
   const title = TITLES[entry.kind] || entry.kind;
   const about = subjectName(entry.subject, names);
   return { title: about ? `${title} ${about}` : title, note: DETAILS[entry.detail] || entry.detail || '' };

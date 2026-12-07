@@ -8,7 +8,7 @@ export const LIMITS = [
 ];
 
 export function fromSettings(settings = {}) {
-  const form = { peers: !!settings.peers, send: ['always', 'never'].includes(settings.send) ? settings.send : 'auto', pool_missing: !!settings.pool_missing };
+  const form = { peers: !!settings.peers, send: ['always', 'never'].includes(settings.send) ? settings.send : 'auto', pool_missing: !!settings.pool_missing, tasks: !!settings.tasks };
   const on = {}, values = {};
   for (const limit of LIMITS) {
     const value = Number(settings[limit.key]) || 0;
@@ -22,6 +22,8 @@ export function fromSettings(settings = {}) {
 // agent checks them again.
 export function toSettings(form, on, values) {
   const out = { peers: !!form.peers, send: form.send, pool_missing: !!form.pool_missing };
+  // Left out while off, so the settings keep the form a 0.9.15 agent knows.
+  if (form.tasks) out.tasks = true;
   for (const limit of LIMITS) {
     if (!on[limit.key]) { out[limit.key] = 0; continue; }
     const value = Number(values[limit.key]);
@@ -37,7 +39,8 @@ export function toSettings(form, on, values) {
 export function watchState(view = {}) {
   const s = view.settings || {};
   const local = LIMITS.some(limit => s[limit.key] > 0) || s.pool_missing;
-  if (!s.peers && !local) return 'Nothing is being watched.';
+  const tasks = s.tasks ? 'A task that finishes or fails on this server gives a notification.' : '';
+  if (!s.peers && !local) return tasks ? `No server or limit is being watched. ${tasks}` : 'Nothing is being watched.';
   const parts = [];
   if (s.peers) {
     const n = view.watching || 0;
@@ -45,5 +48,6 @@ export function watchState(view = {}) {
       : 'No paired server to watch yet.');
   }
   if (local) parts.push('Limits for this server are checked once a minute.');
+  if (tasks) parts.push(tasks);
   return parts.join(' ');
 }

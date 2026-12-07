@@ -42,13 +42,19 @@ const (
 	AddressChanged      = "address-changed"
 	AlertRaised         = "alert-raised"
 	AlertCleared        = "alert-cleared"
-	Task                = "task"
+	// AlertSettings: the notification settings were saved with a change.
+	// PairingAutoLock: the automatic pairing lock was turned on, changed or
+	// turned off. The lock itself, when it happens, is PairingLocked with the
+	// actor Server.
+	AlertSettings   = "alert-settings"
+	PairingAutoLock = "pairing-autolock"
+	Task            = "task"
 )
 
 var kinds = map[string]bool{PairingRequested: true, PairingApproved: true, PairingDeclined: true, PairingCancelled: true,
 	PeerAdded: true, PeerRemoved: true, PairingLocked: true, PairingUnlocked: true, IntroductionRefused: true,
 	ControlsEnabled: true, ControlsDisabled: true, ProfileApproved: true, AddressChanged: true,
-	AlertRaised: true, AlertCleared: true, Task: true}
+	AlertRaised: true, AlertCleared: true, AlertSettings: true, PairingAutoLock: true, Task: true}
 
 // Actors. An entry never names a MOS user: the record says an administrator
 // acted on this server, not which account (DECISIONS D-027).

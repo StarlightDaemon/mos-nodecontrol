@@ -35,6 +35,10 @@ type network interface {
 	DiscoveryStatus() federation.DiscoveryStatus
 	// Routes registers the local-socket routes that need the network side.
 	Routes(m *http.ServeMux, ready func() error)
+	// AutoLock turns the pairing lock on as this server's own act, when the
+	// automatic lock's period is over (D-039). There is no counterpart that
+	// unlocks.
+	AutoLock(ctx context.Context) error
 	// Describe is a short text for the local status, or "".
 	Describe() (state string, warning string)
 	Stop()
@@ -195,6 +199,8 @@ func (n *netSide) Ping(ctx context.Context) ([]federation.Liveness, error) {
 func (n *netSide) DiscoveryStatus() federation.DiscoveryStatus { return n.discovery.Status() }
 
 func (n *netSide) Describe() (string, string) { return "", "" }
+
+func (n *netSide) AutoLock(ctx context.Context) error { return n.pairing.LockByServer(ctx) }
 
 // pairRequest is one administrator action on pairing or discovery. Pin and
 // Endpoint come from the discovery list; Address is typed by hand.

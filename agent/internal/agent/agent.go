@@ -74,6 +74,9 @@ type Options struct {
 	// between two rounds of alert checks (tests; defaults apply when empty).
 	NotifySocket  string
 	AlertInterval time.Duration
+	// AutoLockEvery replaces the pause between two looks at whether the
+	// automatic pairing lock is due (tests; 30 seconds when empty).
+	AutoLockEvery time.Duration
 	// HistoryEvery and ExportEvery replace the pause between two history
 	// saves and two metrics export files (tests).
 	HistoryEvery time.Duration
@@ -157,6 +160,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	answer := func(epoch string, since uint64) audit.Answer { return activity.Since(epoch, since, audit.MaxAnswer) }
 	if opts.NotifySocket == "" {
 		opts.NotifySocket = "/var/run/mos-notify.sock"
+	}
+	if opts.AutoLockEvery <= 0 {
+		opts.AutoLockEvery = defaultAutoLockEvery
 	}
 	if opts.AlertInterval <= 0 {
 		opts.AlertInterval = alerts.Interval
@@ -247,11 +253,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	}}
 	ops.Audit, jobs.Audit = activity.Add, activity
 	ops.SaveAlerts = func(s alerts.Settings) error {
-		if err := alerts.Save(cfg.StateDir, s); err != nil {
-			return err
-		}
-		loadAlerts()
-		return nil
+		return saveAlerts(cfg.StateDir, s, watch.Settings, loadAlerts, activity.Add)
 	}
 	ops.TestAlert = watch.Test
 	reconfigure := make(chan struct{}, 1)
@@ -269,11 +271,15 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		overview.Control = ops.Peer
 	}
 	jobs.Execute = ops.Execute
-	if cfg.NotifyTasks {
-		jobs.Notify = func(ctx context.Context, id, op, state string) {
-			if err := mos.Notify(ctx, "/var/run/mos-notify.sock", id, op, state); err != nil {
-				log.Warn("MOS notification unavailable", "task", id)
-			}
+	// Task results: asked for in the Notifications section (since 0.9.16) or
+	// with the older notifyTasks key of the settings file. The choice is read
+	// when a task ends, so saving the section needs no restart.
+	jobs.Notify = func(ctx context.Context, id, op, state string) {
+		if !taskNotices(cfg, watch.Settings()) {
+			return
+		}
+		if err := mos.Notify(ctx, opts.NotifySocket, id, op, state); err != nil {
+			log.Warn("MOS notification unavailable", "task", id)
 		}
 	}
 	jobs.CanExecute = func() bool { return ops.Write.Available() && collector.Report().NodeID != nil }
@@ -283,6 +289,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 			report.ClusterAddress = overview.Address()
 			found := nw.DiscoveryStatus()
 			report.Discovery = &health.Discovery{State: found.State, PeersSeen: found.PeersSeen}
+			report.PairingAutoLock = federation.AutoLockStatus(cfg.StateDir)
 		}
 		state, warning := nw.Describe()
 		if split == nil && !cfg.Privsep {
@@ -410,6 +417,39 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 			watch.Tick(reading, peers)
 		}
 	}()
+	// The automatic pairing lock (D-039, off by default): a look every half
+	// minute at whether its period is over. It can only turn the lock on.
+	autoLockDone := make(chan struct{})
+	go func() {
+		defer close(autoLockDone)
+		tick := time.NewTicker(opts.AutoLockEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-tick.C:
+			}
+			if !identified() {
+				continue
+			}
+			due, minutes := federation.AutoLockDue(cfg.StateDir, time.Now())
+			if !due {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(runCtx, 12*time.Second)
+			err := nw.AutoLock(ctx)
+			cancel()
+			if err != nil {
+				log.Warn("automatic pairing lock failed; it is tried again", "err", err)
+				continue
+			}
+			if err := federation.AutoLockDone(cfg.StateDir, minutes, time.Now()); err != nil {
+				log.Warn("automatic pairing lock: the note of it could not be saved", "err", err)
+			}
+			log.Info("pairing locked by this server", "after_minutes", minutes)
+		}
+	}()
 	// Saved chart history and the optional metrics export file (D-031).
 	// Both write only to a mounted pool, never to the boot disk.
 	stateReady := make(chan struct{})
@@ -479,6 +519,7 @@ loop:
 	<-jobsDone
 	<-samplerDone
 	<-alertsDone
+	<-autoLockDone
 	<-keeperDone
 	nw.Stop()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -551,6 +592,32 @@ func tryIdentity(cfg *config.Config) (*identity.Identity, bool, error) {
 	}
 	return identity.LoadOrCreate(cfg.StateDir)
 }
+
+// saveAlerts stores the notification settings an administrator chose, makes
+// them take effect, and writes a change to the activity record. Saving the
+// same settings again records nothing.
+func saveAlerts(dir string, s alerts.Settings, current func() alerts.Settings, reload func(), record func(kind, actor, subject, detail string)) error {
+	before := current()
+	if err := alerts.Save(dir, s); err != nil {
+		return err
+	}
+	reload()
+	if after := current(); after != before {
+		record(audit.AlertSettings, audit.Administrator, "", after.Words())
+	}
+	return nil
+}
+
+// taskNotices says whether a finished or failed task is passed to MOS as a
+// notification: asked for in the Notifications section, or with the older
+// notifyTasks key of the settings file.
+func taskNotices(cfg *config.Config, s alerts.Settings) bool {
+	return cfg.NotifyTasks || s.Tasks
+}
+
+// defaultAutoLockEvery is how often the agent looks whether the automatic
+// pairing lock is due. A variable so tests can shorten it.
+var defaultAutoLockEvery = 30 * time.Second
 
 // lockFile holds the single-instance lock for the life of the process.
 type lockFile struct{ f *os.File }

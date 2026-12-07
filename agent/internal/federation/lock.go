@@ -31,7 +31,25 @@ func (p *Pairing) Locked() bool {
 // locked, and this server's own requests are cancelled on the servers that
 // hold them.
 func (p *Pairing) SetLocked(ctx context.Context, locked bool) error {
+	return p.setLocked(ctx, locked, audit.Administrator, "")
+}
+
+// LockByServer turns the lock on as this server's own act (the automatic
+// lock, D-039): the same lock, recorded as done by the server.
+func (p *Pairing) LockByServer(ctx context.Context) error {
+	return p.setLocked(ctx, true, audit.Server, "automatic")
+}
+
+func (p *Pairing) setLocked(ctx context.Context, locked bool, actor, detail string) error {
 	if !locked {
+		// The automatic lock counts its period from here. This is saved
+		// before the marker goes, so that the look for a due lock never sees
+		// "unlocked" together with the old, finished period. In the network
+		// process this directory is a read-only copy without that setting,
+		// and the call does nothing.
+		if err := AutoLockUnlocked(p.o.dir, time.Now()); err != nil {
+			return errors.New("Pairing could not be unlocked: the automatic pairing lock setting cannot be updated (" + err.Error() + ").")
+		}
 		if err := os.Remove(p.lockPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return errors.New("Pairing could not be unlocked: the lock marker cannot be removed from this server's storage.")
 		}
@@ -39,7 +57,7 @@ func (p *Pairing) SetLocked(ctx context.Context, locked bool) error {
 		p.event("unlocked", "Pairing is unlocked. This server accepts pairing requests again.")
 		p.mu.Unlock()
 		p.Log("pairing unlocked")
-		p.o.audit(audit.PairingUnlocked, audit.Administrator, "", "")
+		p.o.audit(audit.PairingUnlocked, actor, "", "")
 		return nil
 	}
 	f, err := os.OpenFile(p.lockPath(), os.O_WRONLY|os.O_CREATE, 0o600)
@@ -75,7 +93,7 @@ func (p *Pairing) SetLocked(ctx context.Context, locked bool) error {
 		_ = p.Cancel(one, id)
 		cancel()
 	}
-	p.o.audit(audit.PairingLocked, audit.Administrator, "", "")
+	p.o.audit(audit.PairingLocked, actor, "", detail)
 	p.Log("pairing locked")
 	return nil
 }

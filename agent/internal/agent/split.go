@@ -414,6 +414,12 @@ func (s *splitNetwork) Pair(ctx context.Context, action, id, address, pin, endpo
 		if _, err := forward(); err != nil && !errors.Is(err, errNetworkDown) {
 			return nil, err
 		}
+		// The automatic lock counts its period from here. This is saved
+		// before the marker goes, so that the look for a due lock never
+		// sees "unlocked" together with the old, finished period.
+		if err := federation.AutoLockUnlocked(s.cfg.StateDir, time.Now()); err != nil {
+			return nil, errors.New("Pairing could not be unlocked: the automatic pairing lock setting cannot be updated (" + err.Error() + ").")
+		}
 		if err := s.helper.SetLock(false); err != nil {
 			return nil, errors.New("Pairing could not be unlocked: the lock marker cannot be removed from this server's storage.")
 		}
@@ -423,6 +429,23 @@ func (s *splitNetwork) Pair(ctx context.Context, action, id, address, pin, endpo
 		return forward()
 	}
 	return nil, errors.New("unknown pairing action")
+}
+
+// AutoLock implements network: the automatic lock, written by this process
+// like the administrator's and recorded as done by the server. The network
+// process is then told to close its waiting requests, as for any lock.
+func (s *splitNetwork) AutoLock(ctx context.Context) error {
+	if err := s.helper.SetLock(true); err != nil {
+		return err
+	}
+	if s.audit != nil {
+		s.audit(audit.PairingLocked, audit.Server, "", "automatic")
+	}
+	body, _ := json.Marshal(pairRequest{Action: "lock"})
+	if _, err := s.call(ctx, http.MethodPost, "/pair", body, 4<<20); err != nil && !errors.Is(err, errNetworkDown) {
+		return nil // locked here, which is what counts; the network process reads the marker
+	}
+	return nil
 }
 
 // Client implements control.Remote: requests to an enrolled server travel

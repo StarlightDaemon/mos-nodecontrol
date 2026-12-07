@@ -75,6 +75,10 @@
             <template v-else>Pairing is unlocked: other servers can ask to pair. Lock it when your cluster is complete.</template>
             <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="setLock(!net.pairing_locked)">{{ net.pairing_locked ? 'Unlock pairing' : 'Lock pairing' }}</v-btn>
           </p>
+          <p v-for="line in autoLockText" :key="line.text" :class="line.warn ? 'nc-warn' : 'nc-hint'" :role="line.warn ? 'status' : null">{{ line.text }}</p>
+          <label v-if="!httpsLink" class="nc-autolock">Lock pairing by itself
+            <select :key="autoLockDrawn" :value="autoLockMinutes" :disabled="busy" @change="setAutoLock($event.target.value)"><option v-for="c in autoLockOptions" :key="c.minutes" :value="c.minutes">{{ c.label }}</option></select>
+          </label>
           <p v-if="net.long_code">This server asks for 10-digit pairing codes (the setting "longPairingCode" is on). A server on 0.9.14 or older cannot pair with it.</p>
           <h4 class="mt-4">Servers on this network</h4>
           <p v-if="discoveryNote">{{ discoveryNote }}</p>
@@ -362,6 +366,7 @@ import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
 import { RANGES, createPoller, createStore, query, shownRange } from './metrics.js';
 import { reportText, selectionPart, textOf } from './copytext.js';
+import { autoLockChoices, autoLockLines, period } from './autolock.js';
 
 const POLL_INTERVAL = 10000;
 const dash = '—';
@@ -676,6 +681,22 @@ const setLock = on => setup(async () => {
   await admin(on ? 'pair-lock' : 'pair-unlock',{});
   setupMessage.value = '';
   await loadNetwork();
+  await readAutoLock();
+});
+// The automatic pairing lock: the agent reports it in the status answer.
+const autoLockMinutes = computed(() => report.value.pairing_auto_lock?.minutes || 0);
+const autoLockOptions = computed(() => autoLockChoices(report.value.pairing_auto_lock));
+const autoLockText = computed(() => autoLockLines(report.value.pairing_auto_lock, !!net.value?.pairing_locked));
+const readAutoLock = async () => { report.value = { ...report.value, pairing_auto_lock: (await query('status')).pairing_auto_lock }; };
+// The list is drawn again after every try, so that after a refusal it shows
+// the period in force and not the one that was picked.
+const autoLockDrawn = ref(0);
+const setAutoLock = minutes => setup(async () => {
+  try {
+    await admin('pair-autolock',{minutes:Number(minutes)});
+    setupMessage.value = Number(minutes) ? `Pairing will lock itself ${period(Number(minutes))} after the last pairing.` : 'Pairing no longer locks itself.';
+    await readAutoLock();
+  } finally { autoLockDrawn.value++; }
 });
 const pairByAddress = () => setup(async () => {
   await admin('pair',{address:peerHost.value});
@@ -974,6 +995,9 @@ input, select { min-height: 44px; max-width: 100%; margin: .25rem 0; padding: 0 
   font-size: 1rem; background: transparent; color: inherit; }
 label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 .5rem; max-width: 100%; margin-inline-end: .5rem; }
 label input, label select { min-width: 0; }
+.nc-autolock { display: flex; flex-direction: column; align-items: flex-start; font-size: .85rem; margin: .2rem 0 .6rem; }
+.nc-hint { font-size: .85rem; opacity: .8; margin: .2rem 0; }
+.nc-warn { font-size: .85rem; color: rgb(var(--v-theme-warning)); }
 .nc-filter { display: flex; padding-bottom: 0 !important; }
 .nc-filter input { flex: 1 1 12rem; }
 h4 { font-size: 1rem; margin-bottom: .35rem; }
