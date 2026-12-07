@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+## 0.9.18 (public test release)
+
 - **Move a workload in one step (Automatic), or step by step (Advanced).** Under **Manage → Node controls** there is a new **Move a workload** section. In **Automatic**, pick an LXC container or a Compose project and a destination, choose **Plan the move**, read the plan and confirm once. The plan works out the memory to reserve (the workload's own limit, moved unchanged, or measured use plus a margin; never a new limit), the archive and unpacked-data sizes, what is created on each server and when the workload stops, and runs the destination's checks before anything is changed. It lists what ties the workload to this server (networked mounts or volumes, host folders, devices, fixed addresses in the configuration, ports in use on the destination) with what to do about each. A workload with a networked connection is still refused. The move then runs preparation, the placement check and the move as one task and stops at the first refusal, saying where the workload is. Every check of a step-by-step move still runs. **Advanced** is the old three steps, filled in from the plan. Servers that cannot take a move are listed greyed with the reason. Both servers need this version to plan; an older destination is named, and Advanced still works with it (OL-059, D-045, D-046).
 
 ## 0.9.17 (public test release)

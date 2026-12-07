@@ -8,7 +8,7 @@ The private acceptance kit is 0.9.5. It adds local administrative peer credentia
 
 **0.9.9 (2026-12-05):** LAN discovery and pairing with a code are built and tested on an in-memory network of three agents. Nothing in it has run on a real MOS server. The next step is the three-server run in ROADMAP step 2: update all three to 0.9.9, check that each lists the other two (note whether **Scan network** was needed), pair with two Pair and two Approve clicks, and check `nodecontrol-ctl peers` on each. Open items OL-023 to OL-029.
 
-**Now (2026-12-06, after 0.9.17):** the repository is public on GitHub with hosted CI, and 0.9.17 is the latest release (MOS 0.6.3-stable and 0.6.4-stable). The paragraphs above are history. Nothing on `main` is unreleased; later work is listed under `## Unreleased` in `CHANGELOG.md`, and the newest log entries below say where it stands. Still needing real servers: everything new in 0.9.16 (none of it has run on a MOS server), the open checks on 0.9.14 and 0.9.15, and everything that changes a workload (remote start and stop, moves, recovery, evacuation).
+**Now (2026-12-06, after 0.9.18):** the repository is public on GitHub with hosted CI, and 0.9.18 is the latest release (MOS 0.6.3-stable and 0.6.4-stable). The paragraphs above are history. Nothing on `main` is unreleased; later work is listed under `## Unreleased` in `CHANGELOG.md`, and the newest log entries below say where it stands. Still needing real servers: everything new in 0.9.16 (none of it has run on a MOS server), the open checks on 0.9.14 and 0.9.15, and everything that changes a workload (remote start and stop, moves, recovery, evacuation).
 
 ## Log
 
@@ -394,3 +394,10 @@ First milestone of a run through the open loops the maintainer had rated (26 ite
 - 0.9.16 ran on three MOS 0.6.4 servers the same day. Update, pairing, the new page parts and the pool figures passed; the first real move was refused at preparation because MOS's own folder ownership failed the helper's folder rule (OL-061).
 - 0.9.17 holds the fix (D-044): the helper opens every folder by descriptor, checks what it opened and works through it; MOS's folders are not changed. Reviewed before merging; the review added two stated limits to `docs/THREAT-MODEL.md` and the open loops OL-062 and OL-063.
 - Verified locally, offline: the eight gates and `make hygiene`. The fix has not run on a MOS server; the next lab round is the first real move.
+
+### 2026-12-06 · Release 0.9.18
+
+- Holds **Move a workload** with the Automatic and Advanced modes (OL-059, D-045, D-046) on top of the folder check of 0.9.17, so that one update of the test servers covers the first real move and the first automatic move. Released on the maintainer's word.
+- The maintainer stopped all work on the phone layout the same day: the page is rarely opened on a phone. OL-053 is frozen until he approves it again; the layout shipped in 0.9.15 stays as it is.
+- An outside review of the naming proposal (OL-060) arrived: revise before building. Its findings are with the maintainer.
+- Verified locally, offline: the eight gates and `make hygiene`. Neither 0.9.17 nor 0.9.18 has run a move on a MOS server yet.
