@@ -20,6 +20,15 @@ spec.loader.exec_module(rt)
 execute = rt.run
 
 
+def fixture_root(base):
+    """Start the descriptor walk at `base` and treat its direct children as mounted pools."""
+    import contextlib
+    stack = contextlib.ExitStack()
+    stack.enter_context(patch.object(rt, "SYSTEM_ROOT", Path(base)))
+    stack.enter_context(patch.object(rt, "mount_matches", lambda fd, pool: pool.parent == Path(base)))
+    return stack
+
+
 class Moves(unittest.TestCase):
     def setUp(self):
         original_umask = os.umask(0o077)
@@ -69,7 +78,7 @@ class Moves(unittest.TestCase):
         return execute(args, **kw)
 
     def allocate(self, pool, name):
-        path = pool / "volumes" / name / "_data"
+        path = pool / "docker" / "volumes" / name / "_data"
         path.mkdir(parents=True,exist_ok=True)
         self.volume_names[str(pool)][name] = path
         return path
@@ -77,7 +86,7 @@ class Moves(unittest.TestCase):
     def setup_node(self, label, kind, source):
         pool = self.base / label
         self.current = pool
-        state = pool / "private"
+        state = pool / ".mos-nodecontrol" / "identity"
         stage = pool / ".mos-nodecontrol" / "transfers"
         (state / "authority").mkdir(parents=True)
         stage.mkdir(parents=True)
@@ -88,7 +97,7 @@ class Moves(unittest.TestCase):
             data = definition.parent / "rootfs"
             template = f"lxc.rootfs.path = dir:{data}\nlxc.net.0.link = guestnet\nlxc.net.0.hwaddr = 02:00:00:00:00:01\n"
         else:
-            definition = pool / "compose_guest" / "compose.yaml"
+            definition = pool / "appdata" / "compose_guest" / "compose.yaml"
             data = pool / "binddata"
             template = "services: {}\n"  # Compose config is supplied by the daemon double.
             permit = stage / (self.workload + ".permit")
@@ -119,9 +128,11 @@ class Moves(unittest.TestCase):
         return rt.Runtime(req)
 
     def drive(self, kind, interrupt=False):
-        # Project worktrees on the test host have shared writable ancestors.
-        # Test only beneath our private temp directory. Production checks all ancestors.
-        with patch.object(rt, "trusted_parent", lambda path: self.assertTrue(path.is_relative_to(self.base))), patch.object(rt,"run",self.command):
+        # Project worktrees on the test host have shared writable ancestors, and the
+        # fixture pools are folders, not mounts. The folder walk starts at our private
+        # temp directory and accepts the two fixture pools as mounted; every folder on
+        # them is opened and checked by the production rules (tests/folders_test.py).
+        with fixture_root(self.base), patch.object(rt,"run",self.command):
             a = self.setup_node("source",kind,True)
             b = self.setup_node("destination",kind,False)
             self.current = a.pool

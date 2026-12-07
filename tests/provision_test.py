@@ -9,6 +9,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime"))
 import provision as p
+import runtime as rt
 
 
 class Provision(unittest.TestCase):
@@ -19,6 +20,8 @@ class Provision(unittest.TestCase):
         self.prepare_pair("macvlan", "eth0")
 
     def prepare_pair(self, kind, parent):
+        original_umask = os.umask(0o077)
+        self.addCleanup(os.umask, original_umask)
         with tempfile.TemporaryDirectory(dir=os.environ["NC_TEST_TMP"]) as temp:
             root = Path(temp)
             uid, name = str(uuid.uuid4()), "sample"
@@ -34,7 +37,7 @@ class Provision(unittest.TestCase):
             fields = None
             for side in ("source", "destination"):
                 pool = root / side
-                state, base = pool / "state", pool / "lxc"
+                state, base = pool / ".mos-nodecontrol" / "identity", pool / "lxc"
                 state.mkdir(parents=True)
                 base.mkdir()
                 directory = base / name
@@ -49,8 +52,12 @@ class Provision(unittest.TestCase):
                     (directory / "config").write_text(text)
                     (directory / "config").chmod(0o600)
                 q = dict(pool=str(pool), state=str(state), side=side, name=name, id=uid, fields=fields)
-                with patch.object(p, "run", return_value="ext4"), patch.object(p, "pool_base", return_value=base), \
-                     patch.object(p, "check_lxc_network", lambda f: kernel_check(f, interfaces)), patch.object(p, "trusted_parent"):
+                # The folder walk starts at the private temp directory and accepts the
+                # fixture pools as mounted (tests/folders_test.py covers the rules).
+                native = lambda args, **kw: str(base) if args[0] == "lxc-config" else "ext4"
+                with patch.object(p, "run", native), patch.object(p, "pool_base", return_value=base), \
+                     patch.object(rt, "SYSTEM_ROOT", root), patch.object(rt, "mount_matches", lambda fd, pool: pool.parent == root), \
+                     patch.object(p, "check_lxc_network", lambda f: kernel_check(f, interfaces)):
                     result = p.provision(q)
                     self.assertEqual(result, p.provision(q))
                     self.assertTrue(Path(result["template"]).is_file())

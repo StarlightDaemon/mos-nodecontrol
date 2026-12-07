@@ -1,6 +1,7 @@
 """Native operations for the private MOS NodeControl agent. Input is local profile data."""
 import contextlib
 import ctypes
+import errno
 import fcntl
 import hashlib
 import json
@@ -91,11 +92,233 @@ def private_file(path):
     return path.read_bytes()
 
 
-def trusted_parent(path):
-    require(path.is_absolute() and path.resolve(strict=False) == path, "configure canonical absolute paths")
-    for directory in (path.parent, *path.parent.parents):
-        st = directory.stat()
-        require(st.st_uid in (0, os.geteuid()) and not st.st_mode & 0o022, "runtime directory is writable by another identity")
+# Folder trust (OL-061, D-044). A folder is believed only after it has been
+# opened by descriptor, one component at a time from the root, without
+# following links, and the opened object passed the rule for its place.
+# Later work reaches it through the descriptor, not by its name.
+SYSTEM_ROOT = Path("/")
+PRIVATE = ".mos-nodecontrol"
+OPEN_FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+folder_stat = os.fstat  # Tests replace this to model folders owned by another identity.
+
+LINKED = "a link or something other than a folder was found where a folder was expected"
+SYSTEM = "runtime directory is writable by another identity"
+NOT_MOUNTED = "the selected pool is not mounted at its folder"
+MOUNT = "the pool's mount point must belong to root or MOS and not be writable by group or others"
+PRIVATE_FOLDER = "the plugin's folder on the pool must belong to root with mode 700; it was not created by the plugin"
+BASE = "the LXC, Docker or AppData folder on the pool must belong to root"
+WORKLOAD = "a workload folder belongs to another identity or is writable by others"
+CHANGED = "a workload folder changed while in use; the operation stopped"
+
+
+def mos_uid():
+    # MOS makes each pool's mount point owned by its own `mos` account.
+    try:
+        return pwd.getpwnam("mos").pw_uid
+    except KeyError:
+        return None
+
+
+def unescape(value):
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), value)
+
+
+def mount_matches(fd, pool):
+    """True when the open folder is the root of the mount the mount table lists at `pool`."""
+    mid = None
+    for line in Path(f"/proc/self/fdinfo/{fd}").read_text().splitlines():
+        key, _, value = line.partition(":")
+        if key == "mnt_id":
+            mid = value.strip()
+    for line in Path("/proc/self/mountinfo").read_text().splitlines():
+        fields = line.split()
+        if fields[0] == mid and Path(unescape(fields[4])) == pool:
+            return True
+    return False
+
+
+def canonical(path):
+    path = Path(path)
+    require(path.is_absolute() and os.path.normpath(str(path)) == str(path), "configure canonical absolute paths")
+    return path
+
+
+class Folder:
+    """A folder held open. `name` is the path it was checked under; `io` reaches the
+    same folder from this process and from root children without resolving `name`."""
+
+    def __init__(self, fd, name):
+        self.fd, self.name = fd, name
+
+    @property
+    def io(self):
+        return Path(f"/proc/{os.getpid()}/fd/{self.fd}")
+
+    def identity(self):
+        st = os.fstat(self.fd)
+        return st.st_dev, st.st_ino
+
+    def resolves(self, name):
+        """True while `name` still reaches this folder (checked around native tools)."""
+        try:
+            st = os.stat(name)
+        except OSError:
+            return False
+        return (st.st_dev, st.st_ino) == self.identity()
+
+
+def identity_of(path):
+    """(device, inode) of the entry itself; links are not followed."""
+    st = os.lstat(path)
+    return st.st_dev, st.st_ino
+
+
+def same_entry(a, b):
+    """Both names absent, or both present as the same object (links not followed)."""
+    try:
+        x = os.lstat(a)
+    except FileNotFoundError:
+        x = None
+    try:
+        y = os.lstat(b)
+    except FileNotFoundError:
+        y = None
+    return (x is None and y is None) or (x is not None and y is not None and (x.st_dev, x.st_ino) == (y.st_dev, y.st_ino))
+
+
+class Tree:
+    """Opens folders from the root by descriptor and checks each by what was opened.
+
+    Places and their rules:
+    - outside the pool (the boot disk, the folders above the mount point): owned by
+      root, not writable by group or others (the rule before OL-061);
+    - the pool's mount point: the mounted pool's root, owned by root or by MOS's
+      `mos` account, not writable by group or others. Its owner can rename what is
+      directly below it, so nothing there is believed until opened and checked;
+    - `.mos-nodecontrol` and below: owned by root, mode 700. The top folder must be
+      exactly that; a folder below it that only drifted (group or other read or
+      search, never write) is set back to 700;
+    - a declared base (the LXC folder, the Docker folder, the Compose AppData folder):
+      owned by root; group or other write accepted only here, because nothing inside
+      is used without being opened and checked;
+    - everything else on the pool: owned by root, not writable by others, group write
+      only for group 0.
+    """
+
+    def __init__(self, pool, bases=()):
+        self.pool = canonical(pool)
+        require(self.pool != SYSTEM_ROOT, "select a mounted pool")
+        self.bases = set()
+        self.held = {}
+        for base in bases:
+            self.base(base)
+
+    def base(self, path):
+        path = canonical(path)
+        require(path.is_relative_to(self.pool) and path != self.pool and path.relative_to(self.pool).parts[0] != PRIVATE,
+                "LXC and Docker folders must be on the selected pool")
+        # A folder held before it is declared already passed the stricter workload rule.
+        self.bases.add(path)
+
+    def place(self, path):
+        if path == self.pool:
+            return "mount"
+        if not path.is_relative_to(self.pool):
+            return "system"
+        rel = path.relative_to(self.pool).parts
+        if rel[0] == PRIVATE:
+            return "private"
+        return "base" if path in self.bases else "workload"
+
+    def check(self, place, path, fd):
+        st = folder_stat(fd)
+        mode = stat.S_IMODE(st.st_mode)
+        root = st.st_uid in (0, os.geteuid())
+        require(stat.S_ISDIR(st.st_mode), LINKED)
+        if place == "system":
+            require(root and not mode & 0o022, SYSTEM)
+        elif place == "mount":
+            require(mount_matches(fd, self.pool), NOT_MOUNTED)
+            require((root or st.st_uid == mos_uid()) and not mode & 0o022, MOUNT)
+        elif place == "private":
+            require(root and not mode & 0o022, PRIVATE_FOLDER)
+            if mode != 0o700:
+                # Never on the top folder: its parent's owner can rename a stranger's folder in.
+                require(path.parent != self.pool, PRIVATE_FOLDER)
+                os.fchmod(fd, 0o700)
+        elif place == "base":
+            require(root, BASE)
+        else:
+            require(root and not mode & 0o002 and (not mode & 0o020 or st.st_gid == 0), WORKLOAD)
+
+    def open(self, path, create=False):
+        """Hold the folder at `path`. `create` makes a missing plugin folder (mode 700)
+        below an existing `.mos-nodecontrol/<child>`; nothing else is ever created."""
+        path = canonical(path)
+        if path in self.held:
+            return self.held[path]
+        require(path.is_relative_to(SYSTEM_ROOT), "configure canonical absolute paths")
+        place = self.place(path)
+        if path == SYSTEM_ROOT:
+            fd = os.open(str(path), OPEN_FOLDER)
+        else:
+            parent = self.open(path.parent)
+            if create:
+                require(place == "private" and len(path.relative_to(self.pool).parts) > 2, "only plugin folders are created")
+                try:
+                    os.mkdir(path.name, 0o700, dir_fd=parent.fd)
+                except FileExistsError:
+                    pass
+            try:
+                fd = os.open(path.name, OPEN_FOLDER, dir_fd=parent.fd)
+            except OSError as e:
+                if e.errno in (errno.ELOOP, errno.ENOTDIR):
+                    raise Refusal(LINKED) from None
+                raise
+        try:
+            self.check(place, path, fd)
+        except BaseException:
+            os.close(fd)
+            raise
+        folder = self.held[path] = Folder(fd, path)
+        return folder
+
+    def entry(self, path):
+        """The checked parent's descriptor path joined with the last name of `path`."""
+        path = canonical(path)
+        return self.open(path.parent).io / path.name
+
+    @staticmethod
+    def rename(src, dst, identity):
+        """Exclusive rename by descriptor paths, only while `src` is the object with
+        `identity` (device, inode); undone if what arrived is something else."""
+        require(identity is not None and identity_of(src) == identity, CHANGED)
+        move_new(src, dst)
+        if identity_of(dst) != identity:
+            move_new(dst, src)
+            raise Refusal(CHANGED)
+
+
+def lxc_macs(base):
+    """Pinned MAC addresses of the containers in a held LXC folder, without following links."""
+    macs = []
+    for name in os.listdir(base.fd):
+        try:
+            sub = os.open(name, OPEN_FOLDER, dir_fd=base.fd)
+        except OSError:
+            continue
+        try:
+            fd = os.open("config", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=sub)
+        except OSError:
+            continue
+        finally:
+            os.close(sub)
+        with os.fdopen(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                continue
+            text = f.read(1 << 20).decode(errors="replace")
+        macs.extend(re.findall(r"^\s*lxc\.net\.\d+\.hwaddr\s*=\s*(\S+)", text, re.M))
+    return macs
 
 
 def restrict_archive_worker():
@@ -229,43 +452,105 @@ class Runtime:
     def __init__(self, request):
         self.p = p = request["profile"]
         self.g = request["grant"]
-        self.pool = Path(request["pool"]).resolve(strict=True)
-        self.stage = Path(f"/proc/{os.getpid()}/fd/{request['stagefd']}") if "stagefd" in request else Path(request["stage"])
+        # Names (self.pool, self.data, self.definition, self.template, self.state,
+        # self.permit, self.gate_name) are what native tools and configuration see.
+        # Every file operation below goes through a held folder (the *_io paths).
+        self.pool = canonical(request["pool"])
         self.archive_fd = request.get("archivefd")
-        self.state = Path(request["state"]).resolve(strict=True)
-        self.data, self.definition, self.template = (Path(p[k]) for k in ("data", "definition", "template"))
-        for path in (self.data, self.definition, self.template):
-            trusted_parent(path)
-        for path in (self.data, self.definition):
-            require(path.is_relative_to(self.pool) and path != self.pool and
-                    not path.is_relative_to(self.pool / ".mos-nodecontrol") and
-                    path.parent.stat().st_dev == self.stage.stat().st_dev, "workload must be on the selected pool")
-        require(not self.definition.is_relative_to(self.data) and not self.template.is_relative_to(self.data)
-                and self.template != self.definition and not self.state.is_relative_to(self.data)
-                and self.template.is_relative_to(self.state), "overlapping runtime paths")
+        self.state = canonical(request["state"])
+        self.data, self.definition, self.template = (canonical(p[k]) for k in ("data", "definition", "template"))
         self.name = p["name"]
         self.guest = p["guest"]
         self.lxc = p["kind"] == "lxc"
         self.key = request["stagekey"]
-        self.gate = self.state / "authority" / (p["id"] + ".hook")
-        require(re.fullmatch(r"[/a-zA-Z0-9_.-]+", str(self.gate)), "unsupported hook pathname")
-        self.template_bytes = private_file(self.template)
+        for path in (self.data, self.definition):
+            require(path.is_relative_to(self.pool) and path != self.pool and
+                    not path.is_relative_to(self.pool / PRIVATE), "workload must be on the selected pool")
+        require(not self.state.is_relative_to(self.pool) or self.state.is_relative_to(self.pool / PRIVATE),
+                "the state folder on a pool must be inside the plugin's folder")
+        require(not self.definition.is_relative_to(self.data) and not self.template.is_relative_to(self.data)
+                and self.template != self.definition and not self.state.is_relative_to(self.data)
+                and self.template.is_relative_to(self.state), "overlapping runtime paths")
         if self.lxc:
-            require(not os.statvfs(self.state).f_flag & os.ST_NOEXEC, "state filesystem must permit the LXC pre-start hook")
-            base = self.lxc_base()
             require(self.definition.name == "config" and self.definition.parent.name == self.name
-                    and self.definition.parent.parent.samefile(base) and self.data == self.definition.parent / "rootfs",
-                    "profile must map the runtime's directory-backed LXC")
+                    and self.data == self.definition.parent / "rootfs", "profile must map the runtime's directory-backed LXC")
         else:
-            self.permit = self.pool / ".mos-nodecontrol" / "transfers" / (p["id"] + ".permit")
             require(self.definition.parent.name == "compose_" + self.name, "MOS Compose working directory required")
-            self.project = self.definition.parent.name
-            self.compose_bin = ["docker-compose"] if shutil.which("docker-compose") else ["docker", "compose"]
             require(self.definition.name in ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"),
                     "expected the MOS Compose project definition")
+        # The LXC folder, or the Compose AppData folder, is the base the workload folder sits in.
+        self.tree = Tree(self.pool, [self.definition.parent.parent])
+        self.tree.open(self.pool)
+        transfers = self.pool / PRIVATE / "transfers"
+        held = self.tree.open(transfers)
+        if "stagefd" in request:
+            # The agent pinned the transfer folder; it must be the folder checked here.
+            fd = request["stagefd"]
+            st = os.fstat(fd)
+            require((st.st_dev, st.st_ino) == held.identity(), CHANGED)
+            self.stage = Path(f"/proc/{os.getpid()}/fd/{fd}")
+        else:
+            require(canonical(request["stage"]) == transfers, "the transfer folder must be the plugin's folder on the pool")
+            self.stage = held.io
+        self.stage_folder = held
+        state = self.state_folder = self.tree.open(self.state)
+        self.workdir = self.tree.open(self.definition.parent)
+        self.data_parent = self.tree.open(self.data.parent)
+        self.template_io = self.tree.entry(self.template)
+        self.definition_io = self.workdir.io / self.definition.name
+        self.data_io = self.data_parent.io / self.data.name
+        try:
+            st = os.lstat(self.data_io)
+            self.data_identity = (st.st_dev, st.st_ino) if stat.S_ISDIR(st.st_mode) else None
+        except FileNotFoundError:
+            self.data_identity = None
+        for folder in (self.workdir, self.data_parent):
+            require(os.fstat(folder.fd).st_dev == os.fstat(held.fd).st_dev, "workload must be on the selected pool")
+        self.gate_name = self.state / "authority" / (p["id"] + ".hook")
+        require(re.fullmatch(r"[/a-zA-Z0-9_.-]+", str(self.gate_name)), "unsupported hook pathname")
+        self.gate = self.tree.open(self.gate_name.parent, create=self.state.is_relative_to(self.pool)).io / self.gate_name.name
+        self.template_bytes = private_file(self.template_io)
+        if self.lxc:
+            require(not os.statvfs(state.io).f_flag & os.ST_NOEXEC, "state filesystem must permit the LXC pre-start hook")
+            # Bind the checked LXC folder to the one the LXC tools use (a bind mount on MOS).
+            self.native_base = self.lxc_base()
+            require(self.tree.open(self.definition.parent.parent).resolves(self.native_base), "profile must map the runtime's directory-backed LXC")
+        else:
+            self.permit = transfers / (p["id"] + ".permit")
+            self.permit_io = self.stage / self.permit.name
+            self.project = self.definition.parent.name
+            self.compose_bin = ["docker-compose"] if shutil.which("docker-compose") else ["docker", "compose"]
 
     def lxc_base(self):
         return Path(run(["lxc-config", "lxc.lxcpath"], capture=True)).resolve(strict=True)
+
+    def bound(self):
+        """Every name a native tool will be given still reaches the held object."""
+        ok = (self.workdir.resolves(self.definition.parent) and self.stage_folder.resolves(self.stage_folder.name)
+              and self.state_folder.resolves(self.state)
+              and self.data_parent.resolves(self.data.parent) and same_entry(self.data, self.data_io)
+              and same_entry(self.definition, self.definition_io))
+        if self.lxc:
+            ok = ok and self.workdir.resolves(self.native_base / self.name)
+        require(ok, CHANGED)
+
+    def native(self, args, **kw):
+        # Native tools take the workload by name. Check before and after; a change
+        # between the two fails closed and the agent's existing error path applies.
+        self.bound()
+        try:
+            return run(args, **kw)
+        finally:
+            self.bound()
+
+    def volume_dir(self, mountpoint):
+        """Hold `<Docker folder>/volumes/<name>` and return the descriptor path of its `_data`."""
+        path = canonical(mountpoint)
+        require(path.name == "_data" and path.parent.parent.name == "volumes", "Docker volume must use the selected local pool")
+        root = path.parents[2]
+        if root not in self.tree.bases:
+            self.tree.base(root)
+        return self.tree.open(path.parent).io / "_data"
 
     def file(self, suffix):
         return self.stage / (self.key + "." + suffix)
@@ -284,14 +569,14 @@ class Runtime:
                 require(v in ("/usr/share/lxc/config/common.conf", "/usr/share/lxc/config/common.conf.d/"),
                         "nonstandard host configuration include")
             if k.startswith("lxc.hook."):
-                require(k == "lxc.hook.pre-start" and v == str(self.gate), "custom LXC hook refused")
+                require(k == "lxc.hook.pre-start" and v == str(self.gate_name), "custom LXC hook refused")
             require(k not in ("lxc.mount.entry", "lxc.mount.fstab", "lxc.idmap", "lxc.execute.cmd") and
                     not k.startswith(("lxc.cgroup.devices", "lxc.cgroup2.devices", "lxc.net.1.")), "unsupported LXC host dependency")
         values = dict(pairs)
         if "lxc.net.0.type" in values:
             check_lxc_network(values)
         rootfs = Path(values.get("lxc.rootfs.path", "").removeprefix("dir:"))
-        require(rootfs.is_absolute() and rootfs.name == "rootfs" and rootfs.parent.samefile(self.data.parent)
+        require(rootfs.is_absolute() and rootfs.name == "rootfs" and self.data_parent.resolves(rootfs.parent)
                 and not rootfs.is_symlink(), "LXC rootfs mapping differs")
         require(values.get("lxc.net.0.hwaddr", "").lower() == self.guest["mac"].lower() and
                 values.get("lxc.net.0.link") == self.guest["network"], "LXC network or pinned MAC differs")
@@ -305,14 +590,14 @@ class Runtime:
             require(private_file(self.gate) == hook, "existing hook differs")
         else:
             write(self.gate, hook, 0o700)
-        if not re.search(r"^\s*lxc\.hook\.pre-start\s*=\s*" + re.escape(str(self.gate)) + r"\s*$", text, re.M):
-            text += "\nlxc.hook.pre-start = " + str(self.gate) + "\n"
+        if not re.search(r"^\s*lxc\.hook\.pre-start\s*=\s*" + re.escape(str(self.gate_name)) + r"\s*$", text, re.M):
+            text += "\nlxc.hook.pre-start = " + str(self.gate_name) + "\n"
         return text.encode()
 
     def compose(self, *args, definition=None, capture=False):
         override = self.definition.parent / "mos.override.yaml"
-        extras = ["-f", str(override)] if override.is_file() else []
-        return run([*self.compose_bin, "--project-directory", str(self.definition.parent), "-p", self.project,
+        extras = ["-f", str(override)] if (self.workdir.io / override.name).is_file() else []
+        return self.native([*self.compose_bin, "--project-directory", str(self.definition.parent), "-p", self.project,
                     "-f", str(definition or self.definition), *extras, *args], capture=capture)
 
     def compose_check(self, definition, source):
@@ -356,7 +641,7 @@ class Runtime:
                             if spec["name"] in run(["docker", "volume", "ls", "-q"], capture=True).splitlines():
                                 v = self.volume(spec["name"])
                                 require((v.get("Labels") or {}).get("com.docker.compose.project") == self.project and
-                                        not any(Path(v["Mountpoint"]).iterdir()), "destination named volume has data or a different owner")
+                                        not any(self.volume_dir(v["Mountpoint"]).iterdir()), "destination named volume has data or a different owner")
                         continue
                     require(opts.get("type") == "none" and opts.get("o") == "bind", "unsupported local volume driver options")
                     path = Path(opts["device"])
@@ -395,7 +680,6 @@ class Runtime:
         entries = []
         for line in Path("/proc/self/mountinfo").read_text().splitlines():
             fields = line.split()
-            unescape = lambda v: re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), v)
             entries.append((Path(unescape(fields[4])), Path(unescape(fields[3])), fields[2]))
         bind, root, dev = max((e for e in entries if path.is_relative_to(e[0])), key=lambda e: len(e[0].parts))
         for mount, pool_root, device in entries:
@@ -411,7 +695,10 @@ class Runtime:
         path = self.pool_path(Path(v["Mountpoint"]))
         v["Mountpoint"] = str(path)
         require(v["Driver"] == "local" and not v.get("Options") and path.resolve() == path
-                and path.is_relative_to(self.pool) and not path.is_relative_to(self.data) and not self.data.is_relative_to(path) and path.is_dir() and path.stat().st_dev == self.stage.stat().st_dev,
+                and path.is_relative_to(self.pool) and not path.is_relative_to(self.data) and not self.data.is_relative_to(path),
+                "Docker volume must use the selected local pool")
+        held = self.volume_dir(path)
+        require(held.is_dir() and not held.is_symlink() and held.stat().st_dev == self.stage.stat().st_dev,
                 "Docker volume must use the selected local pool")
         return v
 
@@ -441,11 +728,13 @@ class Runtime:
                     "label=com.docker.compose.project=" + self.project], capture=True).splitlines()
 
     def source_check(self):
-        require(self.data.is_dir() and self.data.stat().st_dev == self.stage.stat().st_dev, "workload data missing or on another device")
+        require(self.data_identity is not None and self.data_identity == identity_of(self.data_io)
+                and self.data_identity[0] == self.stage.stat().st_dev, "workload data missing or on another device")
         require(run(["findmnt", "-n", "-o", "FSTYPE", "--mountpoint", str(self.pool)], capture=True) == "ext4",
                 "source requires a mounted ext4 pool")
         roots = [self.data]
-        data = private_file(self.definition)
+        held = [self.data_io]
+        data = private_file(self.definition_io)
         if self.lxc:
             def settings(raw):
                 parsed = {}
@@ -461,17 +750,21 @@ class Runtime:
         else:
             require(data == self.template_bytes, "MOS working and approved Compose definitions differ")
             volumes = self.compose_check(self.definition, True)
-            roots.extend(Path(self.volume(name)["Mountpoint"]) for name in sorted(set(volumes.values())))
+            for name in sorted(set(volumes.values())):
+                path = Path(self.volume(name)["Mountpoint"])
+                roots.append(path)
+                held.append(self.volume_dir(path))
         for line in Path("/proc/self/mountinfo").read_text().splitlines():
             mount = Path(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), line.split()[4]))
             require(not any(mount.is_relative_to(root) for root in roots), "nested or independently mounted data refused")
-        special = run(["find", *map(str, roots), "-xdev", "!", "(", "-type", "f", "-o", "-type", "d", "-o",
+        # The native walkers get descriptor paths, so a renamed folder cannot redirect them.
+        special = run(["find", *map(str, held), "-xdev", "!", "(", "-type", "f", "-o", "-type", "d", "-o",
                        "-type", "l", ")", "-printf", "x", "-quit"], capture=True, timeout=10800)
         require(not special, "the source contains a special file unsupported by the migration archive")
         # Include sparse logical sizes and count shared hard links once, as the
         # staging archive does. The workload may still be writing at this point.
         usage = run(["du", "--bytes", "--summarize", "--total", "--one-file-system", "--",
-                     *map(str, roots)], capture=True, timeout=10800)
+                     *map(str, held)], capture=True, timeout=10800)
         apparent = int(usage.splitlines()[-1].split("\t", 1)[0])
         limit = self.guest["expanded_bytes"]
         require(apparent <= limit, f"source needs at least {(apparent + 1048575) // 1048576} MiB expanded; increase storage limits on both nodes")
@@ -481,45 +774,45 @@ class Runtime:
     def adopt(self):
         self.source_check()
         if self.lxc:
-            data = private_file(self.definition)
+            data = private_file(self.definition_io)
             guarded = self.install_gate(data)
             if guarded != data:
-                write(self.definition, guarded, 0o600, replace=True)
+                write(self.definition_io, guarded, 0o600, replace=True)
 
         else:
-            if not self.permit.exists():
-                write(self.permit, self.p["id"].encode(), 0o400)
-            require(private_file(self.permit) == self.p["id"].encode(), "invalid Compose permission file")
+            if not self.permit_io.exists():
+                write(self.permit_io, self.p["id"].encode(), 0o400)
+            require(private_file(self.permit_io) == self.p["id"].encode(), "invalid Compose permission file")
 
     def quarantine(self):
         held = self.file("definition")
         if not held.exists():
             self.source_check()
             if self.lxc:
-                original = private_file(self.definition)
+                original = private_file(self.definition_io)
                 require(self.install_gate(original) == original, "LXC start gate is missing")
-                state = run(["lxc-info", "-n", self.name, "-sH"], capture=True)
+                state = self.native(["lxc-info", "-n", self.name, "-sH"], capture=True)
                 if state != "STOPPED":
-                    run(["lxc-stop", "-n", self.name, "-t", "60"])
-                require(run(["lxc-info", "-n", self.name, "-sH"], capture=True) == "STOPPED", "source still running")
+                    self.native(["lxc-stop", "-n", self.name, "-t", "60"])
+                require(self.native(["lxc-info", "-n", self.name, "-sH"], capture=True) == "STOPPED", "source still running")
             if not self.lxc:
                 mapping = self.compose_check(self.definition, True)
                 write(self.file("volumes"), json.dumps(mapping).encode(), replace=True)
-                if self.permit.exists():
-                    move_new(self.permit, self.file("spent-permit"))
-                require(not os.path.lexists(self.permit), "Compose permission still present")
+                if self.permit_io.exists():
+                    move_new(self.permit_io, self.file("spent-permit"))
+                require(not os.path.lexists(self.permit_io), "Compose permission still present")
                 write(held, self.template_bytes)
             else:
-                move_new(self.definition, held)
+                move_new(self.definition_io, held)
         if self.lxc:
-            require(not self.definition.exists(), "runtime definition reappeared during quarantine")
+            require(not self.definition_io.exists(), "runtime definition reappeared during quarantine")
         else:
-            require(not os.path.lexists(self.permit), "Compose permission reappeared")
+            require(not os.path.lexists(self.permit_io), "Compose permission reappeared")
             self.compose("down", "--remove-orphans", definition=held)
             require(not self.project_containers(), "Compose containers remain on source")
         if not self.file("data").exists():
-            move_new(self.data, self.file("data"))
-        require(not self.data.exists(), "runtime data reappeared during quarantine")
+            self.tree.rename(self.data_io, self.file("data"), self.data_identity)
+        require(not os.path.lexists(self.data_io), "runtime data reappeared during quarantine")
 
     def export(self):
         target = self.file("archive")
@@ -536,7 +829,7 @@ class Runtime:
             for key, name in json.loads(self.file("volumes").read_text()).items():
                 if (volumes / key).exists():
                     continue
-                path = Path(self.volume(name)["Mountpoint"])
+                path = self.volume_dir(self.volume(name)["Mountpoint"])
                 require(not run(["docker", "ps", "-aq", "--filter", "volume=" + name], capture=True),
                         "retained volume is still attached")
                 slot = self.file("volume-" + key)
@@ -570,11 +863,11 @@ class Runtime:
 
     def target_check(self):
         require(self.guest.get("memory_bytes", 0) > 0, "destination profile requires a memory budget")
-        require(not os.path.lexists(self.data) and (not self.lxc or not os.path.lexists(self.definition)), "destination workload path exists")
+        require(not os.path.lexists(self.data_io) and (not self.lxc or not os.path.lexists(self.definition_io)), "destination workload path exists")
         if self.lxc:
             self.lxc_config(self.template_bytes)
         else:
-            require(not os.path.lexists(self.permit) and private_file(self.definition) == self.template_bytes,
+            require(not os.path.lexists(self.permit_io) and private_file(self.definition_io) == self.template_bytes,
                     "destination requires a registered, gated MOS stack")
             require(not run(["docker", "ps", "-q", "--filter", "label=com.docker.compose.project=" + self.project], capture=True),
                     "destination project is running")
@@ -585,8 +878,7 @@ class Runtime:
                 value = address.read_text().strip()
                 if re.fullmatch(r"[0-9a-f:]{17}", value) and value != "00:00:00:00:00:00" and not int(value[:2], 16) & 1:
                     macs.append(value)
-            for config in self.lxc_base().glob("*/config"):
-                macs.extend(re.findall(r"^\s*lxc\.net\.\d+\.hwaddr\s*=\s*(\S+)", config.read_text(), re.M))
+            macs.extend(lxc_macs(self.tree.open(self.definition.parent.parent)))
         cpu = Path("/proc/cpuinfo").read_text()
         features = re.search(r"^(?:flags|Features)\s*:\s*(.+)$", cpu, re.M)
         mem = re.search(r"^MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text(), re.M)
@@ -609,7 +901,7 @@ class Runtime:
             move_new(output, self.stage / (output.name + ".partial-" + os.urandom(6).hex()))
         output.mkdir(mode=0o700)
         if not self.lxc:
-            require(not self.permit.exists(), "destination permission already exists")
+            require(not self.permit_io.exists(), "destination permission already exists")
             ordinary = self.compose_check(self.template, False)
             write(self.file("expected-volumes"), json.dumps(ordinary).encode(), replace=True)
             self.compose("down", "--remove-orphans")
@@ -639,7 +931,7 @@ class Runtime:
         inert = self.file("inert")
         staged = inert if self.lxc else inert / "bind"
         if staged.exists():
-            move_new(staged, self.data)
+            move_new(staged, self.data_io)
         if not self.lxc:
             for key, (name, inode) in json.loads(self.file("volume-inodes").read_text()).items():
                 run(["docker", "volume", "create", "--label", "org.mos-nodecontrol.transaction=" + self.key,
@@ -647,27 +939,27 @@ class Runtime:
                      "--label", "com.docker.compose.project=" + self.project, "--label", "com.docker.compose.volume=" + key, name])
                 v = self.volume(name)
                 require((v.get("Labels") or {}).get("com.docker.compose.project") == self.project, "volume name collision")
-                path = Path(v["Mountpoint"])
+                path = self.volume_dir(v["Mountpoint"])
                 if path.stat().st_ino != inode:
                     require(not any(path.iterdir()) and not run(["docker", "ps", "-aq", "--filter", "volume=" + name], capture=True),
                             "volume is populated or in use")
                     origin = inert / "volumes" / key
                     require(origin.stat().st_ino == inode, "volume staging inode differs")
                     exchange(origin, path)
-        require(self.data.stat().st_ino == int(self.file("inode").read_text()), "conflicting destination data")
+        require(os.lstat(self.data_io).st_ino == int(self.file("inode").read_text()), "conflicting destination data")
         definition = self.install_gate(self.template_bytes) if self.lxc else self.template_bytes
-        if self.definition.exists():
-            require(private_file(self.definition) == definition, "conflicting destination definition")
+        if self.definition_io.exists():
+            require(private_file(self.definition_io) == definition, "conflicting destination definition")
         else:
-            write(self.definition, definition)
+            write(self.definition_io, definition)
         if self.lxc:
-            if run(["lxc-info", "-n", self.name, "-sH"], capture=True) != "RUNNING":
-                run(["lxc-start", "-n", self.name, "-d"])
-            run(["lxc-wait", "-n", self.name, "-s", "RUNNING", "-t", "60"])
+            if self.native(["lxc-info", "-n", self.name, "-sH"], capture=True) != "RUNNING":
+                self.native(["lxc-start", "-n", self.name, "-d"])
+            self.native(["lxc-wait", "-n", self.name, "-s", "RUNNING", "-t", "60"])
         else:
-            if not self.permit.exists():
-                write(self.permit, self.p["id"].encode(), 0o400)
-            require(private_file(self.permit) == self.p["id"].encode(), "invalid destination permission")
+            if not self.permit_io.exists():
+                write(self.permit_io, self.p["id"].encode(), 0o400)
+            require(private_file(self.permit_io) == self.p["id"].encode(), "invalid destination permission")
             self.compose("up", "-d", "--pull", "never", "--no-build", "--wait", "--wait-timeout", "90")
         write(self.file("activated"), self.g["sha256"].encode())
 

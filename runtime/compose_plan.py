@@ -12,7 +12,7 @@ import shutil
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from runtime import Refusal, private_file, require, run, trusted_parent
+from runtime import CHANGED, PRIVATE, Refusal, Tree, canonical, private_file, require, run
 
 
 def check_keys(obj, keys):
@@ -134,26 +134,35 @@ def deployment(spec, data, permit, inspect_image):
 def plan(q):
     name, uid=identifier(q["name"]),q["id"]
     require(re.fullmatch(r"[a-f0-9-]{36}",uid),"invalid workload")
-    pool=Path(q["pool"])
+    pool=canonical(q["pool"])
     require(run(["findmnt","-n","-o","FSTYPE","--mountpoint",str(pool)],capture=True)=="ext4","mounted ext4 pool required")
-    appdir=Path(q["appdata"])/("compose_"+name)
+    appdata=canonical(q["appdata"])
+    appdir=appdata/("compose_"+name)
     definition=appdir/"compose.yaml"
-    require(appdir.is_relative_to(pool) and appdir.resolve()==appdir,"Docker AppData must be on the selected pool")
-    trusted_parent(appdir)
-    permit=pool/".mos-nodecontrol"/"transfers"/(uid+".permit")
+    require(appdata.is_relative_to(pool) and appdata!=pool and appdir.resolve()==appdir,"Docker AppData must be on the selected pool")
+    # MOS's AppData folder is a base: names inside it are believed only once opened and checked (D-044).
+    tree=Tree(pool,[appdata])
+    held_appdata=tree.open(appdata)
+    try:
+        held_appdir=tree.open(appdir)
+    except FileNotFoundError:
+        # On the destination MOS registers the project folder after this plan.
+        require(q["side"]!="source","the MOS Compose working directory is missing")
+        held_appdir=None
+    permit=pool/PRIVATE/"transfers"/(uid+".permit")
     state=Path(q["state"])
     data=(pool/safe_relative(q["data"])) if q.get("data") else pool/"nodecontrol-apps"/uid
     require(data!=pool and data.resolve()==data and not any(data.is_relative_to(x) or x.is_relative_to(data)
-            for x in (appdir,state,pool/".mos-nodecontrol")), "select a dedicated application data directory")
+            for x in (appdir,state,pool/PRIVATE)), "select a dedicated application data directory")
     ancestor = data
     while not ancestor.parent.exists():
         ancestor = ancestor.parent
-    trusted_parent(ancestor)
-    require(not os.path.lexists(appdir/".env"),"stacks using environment files require separate handling")
+    held_ancestor=tree.open(ancestor.parent)
+    data_io=held_ancestor.io/ancestor.name if ancestor==data else None
+    require(held_appdir is None or not os.path.lexists(held_appdir.io/".env"),"stacks using environment files require separate handling")
     template=state/"templates"/(uid+".yaml")
     if q["side"]=="source":
-        trusted_parent(definition)
-        original=private_file(definition)
+        original=private_file(held_appdir.io/"compose.yaml")
         require(len(original)<=65536 and b"$" not in original and not re.search(
             rb"(?im)^\s*(?:include|extends|env_file|environment|secrets|configs|build)\s*:",original),
             "variable expansion, build inputs and environment settings require separate handling")
@@ -172,15 +181,21 @@ def plan(q):
                 svc["image"]=digests[0]
         binds=[data/m["source"] for s in spec["services"].values() for m in s["volumes"] if m["type"]=="bind"]
         if binds:
-            require(q.get("data") and data.is_dir() and all(
-                any(path==data or path.is_relative_to(entry) for path in binds) for entry in data.iterdir()),
+            require(q.get("data") and data_io is not None and data_io.is_dir() and not data_io.is_symlink() and all(
+                any(path==data or path.is_relative_to(data/entry.name) for path in binds) for entry in data_io.iterdir()),
                 "select a dedicated data root containing only the mapped directories")
         else:
             require(not q.get("data"),"leave the bind directory empty for named-volume-only projects")
     else:
         spec=q["spec"]
-        require(not os.path.lexists(permit) and not os.path.lexists(data),"destination permission or data already exists")
+        try:
+            permit_present=os.path.lexists(tree.entry(permit))
+        except FileNotFoundError:
+            permit_present=False
+        require(not permit_present and (data_io is None or not os.path.lexists(data_io)),
+                "destination permission or data already exists")
     yaml=deployment(spec,data,permit,lambda image: run(["docker","image","inspect",image]))
+    require((held_appdir.resolves(appdir) if held_appdir else held_appdata.resolves(appdata)) and held_ancestor.resolves(ancestor.parent),CHANGED)
     return {"spec":spec,"yaml":yaml,"data":str(data),"definition":str(definition),"template":str(template)}
 
 

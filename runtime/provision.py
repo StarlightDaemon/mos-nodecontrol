@@ -1,11 +1,12 @@
 """Prepare a portable directory-backed LXC definition from typed node-local facts."""
 import json
+import os
 from pathlib import Path
 import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from runtime import Refusal, check_lxc_network, private_file, require, run, trusted_parent, write
+from runtime import CHANGED, Refusal, Tree, canonical, check_lxc_network, private_file, require, run, write
 
 
 # Only these data fields cross nodes. Rebuild paths and the ownership hook locally.
@@ -39,6 +40,8 @@ def validate(fields):
 
 
 def read_fields(definition, name, root, gate):
+    """`definition` is read through the held container folder; `root` is that folder's
+    rootfs entry, so a config naming another container's rootfs is refused."""
     fields = {}
     for line in private_file(definition).decode().splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
@@ -68,37 +71,50 @@ def pool_base(pool):
 
 
 def provision(q):
-    pool, state = Path(q["pool"]), Path(q["state"])
+    pool, state = canonical(q["pool"]), canonical(q["state"])
     require(run(["findmnt", "-n", "-o", "FSTYPE", "--mountpoint", str(pool)], capture=True) == "ext4",
             "migration requires a mounted ext4 pool")
+    native = Path(run(["lxc-config", "lxc.lxcpath"], capture=True)).resolve(strict=True)
     base = pool_base(pool)
     name, uid = q["name"], q["id"]
     require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", name) and re.fullmatch(r"[a-f0-9-]{36}", uid), "invalid workload identity")
+    require(not state.is_relative_to(pool) or state.is_relative_to(pool / ".mos-nodecontrol"),
+            "the state folder on a pool must be inside the plugin's folder")
+    # Every folder is opened by descriptor and checked by what was opened (D-044).
+    tree = Tree(pool, [base])
+    held_base = tree.open(base)
+    require(held_base.resolves(native), "LXC storage is outside the selected pool")
     directory = base / name
-    trusted_parent(directory)
     root, definition = directory / "rootfs", directory / "config"
     template = state / "templates" / (uid + ".conf")
     source = q["side"] == "source"
     if source:
-        trusted_parent(definition)
-        fields = read_fields(definition, name, root, state / "authority" / (uid + ".hook"))
+        container = tree.open(directory)
+        fields = read_fields(container.io / "config", name, container.io / "rootfs", state / "authority" / (uid + ".hook"))
     else:
         fields = validate(q["fields"])
     check_lxc_network(fields)
     if not source:
-        require(not root.exists() and not definition.exists(), "destination name is occupied")
-        directory.mkdir(mode=0o700, exist_ok=True)
-        trusted_parent(definition)
-        require(not any(directory.iterdir()), "destination container directory has existing content")
-    template.parent.mkdir(mode=0o700, exist_ok=True)
-    trusted_parent(template)
+        try:
+            os.mkdir(name, 0o700, dir_fd=held_base.fd)
+        except FileExistsError:
+            pass
+        container = tree.open(directory)
+        require(not os.path.lexists(container.io / "rootfs") and not os.path.lexists(container.io / "config"),
+                "destination name is occupied")
+        require(not os.listdir(container.fd), "destination container directory has existing content")
+    held_templates = tree.open(template.parent, create=state.is_relative_to(pool))
     text = "".join(f"{key} = {value}\n" for key, value in sorted(fields.items()))
     text += f"lxc.rootfs.path = dir:{root}\nlxc.uts.name = {name}\n"
     data = text.encode()
-    if template.exists():
-        require(private_file(template) == data, "existing template differs; inspect the original preparation")
+    held_template = held_templates.io / template.name
+    if held_template.exists():
+        require(private_file(held_template) == data, "existing template differs; inspect the original preparation")
     else:
-        write(template, data)
+        write(held_template, data)
+    # The names returned are the ones the runtime opens again and checks; they must
+    # still reach what was checked here.
+    require(container.resolves(directory) and container.resolves(native / name), CHANGED)
     return {"definition": str(definition), "data": str(root), "template": str(template), "fields": fields}
 
 
