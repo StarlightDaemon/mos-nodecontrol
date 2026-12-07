@@ -61,11 +61,11 @@ func TestLXCTies(t *testing.T) {
 
 func TestComposeTie(t *testing.T) {
 	for reason, class := range map[string]string{
-		"Compose mapping: unmanaged or anonymous volume":                                     "networked",
+		"Compose mapping: unmanaged or anonymous volume":                                       "networked",
 		"Compose mapping: select a dedicated data root containing only the mapped directories": "setting",
-		"Compose mapping: unsupported port mapping":                                          "local",
-		"Compose mapping: unexpected keys: network_mode":                                     "local",
-		"Compose mapping: something new":                                                     "setting",
+		"Compose mapping: unsupported port mapping":                                            "local",
+		"Compose mapping: unexpected keys: network_mode":                                       "local",
+		"Compose mapping: something new":                                                       "setting",
 	} {
 		if tie := composeTie(reason); tie.Class != class || !tie.Refused {
 			t.Fatalf("%q: %+v", reason, tie)
@@ -353,5 +353,88 @@ func TestAutoMoveStopsAtFirstRefusal(t *testing.T) {
 	calls, _, err = run(nil, nil, errors.New("destination did not approve placement"))
 	if len(calls) != 3 || err == nil || !strings.Contains(err.Error(), "the move refused: destination did not approve placement. Nothing was stopped") {
 		t.Fatalf("move refusal: %v %v", calls, err)
+	}
+}
+
+func TestPlanCompose(t *testing.T) {
+	a, b := newPeer(t, 1), newPeer(t, 2)
+	pair(t, a, b)
+	pair(t, b, a)
+	planHost(t, a, "4000000", map[string]string{"br0": "02:00:00:00:00:a1"}, nil, nil)
+	planHost(t, b, "4000000", map[string]string{"lo": "00:00:00:00:00:00", "br0": "02:00:00:00:00:b1"}, nil, nil)
+	cg := a.s.plan.cgroup
+	id := strings.Repeat("b", 64)
+	must(t, os.MkdirAll(filepath.Join(cg, "docker", id), 0700))
+	testutil.WriteFile(t, filepath.Join(cg, "docker", id, "memory.max"), "536870912\n")
+	testutil.WriteFile(t, filepath.Join(cg, "docker", id, "memory.current"), "1048576\n")
+	spec := json.RawMessage(`{"services":{"web":{"image":"x@sha256:1","ports":[{"target":80,"published":"8080"}],"volumes":[]}},"volumes":["data"]}`)
+	var asked json.RawMessage
+	a.s.plan.digest = func(context.Context, string) (string, bool, error) { return "digest", true, nil }
+	a.s.plan.compose = func(_ context.Context, p composePlacement, side, data, digest string) (composeFiles, error) {
+		if side != "source" || digest != "digest" || p.ID != composeID(a.id.NodeID, "app") {
+			t.Fatalf("source mapping %+v %s %s", p, side, digest)
+		}
+		return composeFiles{Spec: spec}, nil
+	}
+	native := a.s.plan.native
+	a.s.plan.native = func(ctx context.Context, args ...string) (string, error) {
+		switch strings.Join(args[:2], " ") {
+		case "docker ps":
+			return id, nil
+		case "docker volume":
+			return "/pool/docker/volumes/compose_app_data/_data", nil
+		}
+		return native(ctx, args...)
+	}
+	destCompose := errors.New("Compose mapping: image x@sha256:1 is not on this server")
+	b.s.plan.compose = func(_ context.Context, p composePlacement, side, _, _ string) (composeFiles, error) {
+		asked = p.Spec
+		return composeFiles{}, destCompose
+	}
+	testutil.WriteFile(t, filepath.Join(b.s.plan.proc, "net", "tcp"), "header\n   0: 00000000:1F90 00000000:0000 0A\n")
+	q := Command{Node: a.id.NodeID, Operation: "plan", Kind: "compose", Name: "app", Destination: b.id.NodeID}
+	p, err := a.s.makePlan(context.Background(), q)
+	must(t, err)
+	if string(asked) != string(spec) {
+		t.Fatalf("destination was not asked with the source's mapping: %s", asked)
+	}
+	if *p.MemoryMiB != 512 || p.MemoryFrom != "limit" || *p.SizeMiB != 200 {
+		t.Fatalf("sizes %+v", p)
+	}
+	if len(p.Ties) != 1 || p.Ties[0].Refused || !strings.Contains(p.Ties[0].What, "tcp/8080") {
+		t.Fatalf("port warning: %+v", p.Ties)
+	}
+	if !checkFailed(p, "The images") || p.Ready {
+		t.Fatalf("destination mapping refusal not shown: %+v", p.Checks)
+	}
+	if !strings.Contains(p.Checks[len(p.Checks)-1].Detail, "is not on this server") {
+		t.Fatalf("detail: %+v", p.Checks[len(p.Checks)-1])
+	}
+
+	// Once this source has prepared the project there, the stopped copy is the
+	// workload itself: its name is not a clash and the mapping is not re-run.
+	prepared := Profile{ID: composeID(a.id.NodeID, "app"), Kind: "compose", Name: "app", Peers: []string{a.id.NodeID},
+		Data: filepath.Join(b.s.Config.PoolMountPath(), "nodecontrol-apps", "x"), Definition: filepath.Join(b.s.Config.PoolMountPath(), "appdata", "compose_app", "compose.yaml"),
+		Template: filepath.Join(b.s.Config.StateDir, "templates", "t.yaml")}
+	raw, _ := json.Marshal([]Profile{prepared})
+	must(t, os.WriteFile(filepath.Join(b.s.Config.StateDir, "profiles.json"), raw, 0600))
+	b.s.plan.inventory = func(context.Context) inventory.Snapshot {
+		return inventory.Snapshot{Status: "ok", Items: []inventory.Workload{{Kind: "compose", Name: "app", State: "stopped"}}}
+	}
+	asked = nil
+	p, err = a.s.makePlan(context.Background(), q)
+	must(t, err)
+	if asked != nil || checkFailed(p, "The name is free") || checkFailed(p, "The images") {
+		t.Fatalf("prepared copy counted as a clash: %+v", p.Checks)
+	}
+
+	// A source mapping refusal becomes a tie, and the plan is not ready.
+	a.s.plan.compose = func(context.Context, composePlacement, string, string, string) (composeFiles, error) {
+		return composeFiles{}, errors.New("Compose mapping: unmanaged or anonymous volume")
+	}
+	p, err = a.s.makePlan(context.Background(), q)
+	must(t, err)
+	if p.Ready || len(p.Ties) == 0 || p.Ties[0].Class != "networked" {
+		t.Fatalf("source refusal: %+v", p.Ties)
 	}
 }
