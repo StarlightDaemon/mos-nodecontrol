@@ -371,3 +371,12 @@ First milestone of a run through the open loops the maintainer had rated (26 ite
 - **MOS version without `jq` (OL-022, D-042).** `nodecontrol_release_fields` in `functions` replaces the two `sed` lines; new `tests/release_fallback_test.sh`.
 - **Records only:** OL-031 was already built and released, and moved to Closed; OL-033 has a proposal with the maintainer and its row says so.
 - Verified locally, offline: the eight gates. Not run on a MOS server.
+
+### 2026-12-06 · Open-loops run, milestone 7: supported MOS versions in one line, the page build file, and what ended as a design note (OL-010, OL-024, OL-038)
+
+- **Supported MOS versions (OL-038, D-043).** New `SUPPORTED_MOS`, `tools/supported-mos.py`, `tests/supported_mos_test.sh`; Makefile targets `check-mos` (part of `make test`) and `supported-mos`. The four files that hold the list were not changed: the tool's output for the present list is exactly what they already had. Steps in `docs/COMPATIBILITY.md`, "Adding a MOS version".
+- **Page build file (OL-010).** `page/vite.config.js` rewritten and `page/build/manifest.js` added, from the documentation in `node_modules` (Vite's configuration types, the federation plugin's README, Rollup's `emitFile`). The hashes of every file in `page/dist` were compared before and after: identical.
+- **Multicast (OL-024).** One new test, `agent/internal/federation/multicast_refusal_test.go`, for the only path in `multicast.go` that runs without a socket. No seam was added below the existing one; the row says why.
+- **Design notes instead of code,** each because building it needed a fact from a real server or a decision that is the maintainer's: read-only queries for administrators only (OL-035), per-workload usage (OL-049), storage health (OL-046), placement tags (OL-048), wake and power actions (OL-047), joining groups and spreading removals (OL-027). The notes are with the maintainer, outside this repository; each row in `docs/OPEN-LOOPS.md` has the short form.
+- No existing test file was changed.
+- Verified locally, offline: the eight gates. Not run on a MOS server.

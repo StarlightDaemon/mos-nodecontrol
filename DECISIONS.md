@@ -414,3 +414,12 @@ Chosen by the build agent on 2026-12-06; revisit after lab results.
 - **Where it differs from `jq` on purpose.** `jq` takes the last of two equal keys and reads escaped text; the reader refuses both. MOS writes neither. Refusing is the conservative side for a start gate.
 - **Not removed.** MOS ships `jq` today, so the reader is a fallback. Removing it would make the plugin depend on `jq` staying in the image, and the existing hook test requires an answer without `jq`.
 - **Tests.** `tests/release_fallback_test.sh` (new, part of `make test-shell`); `tests/functions_test.sh` unchanged and passing.
+
+## D-043 One line for the supported MOS versions; the gate stays as strict as it was (OL-038)
+
+Chosen by the build agent on 2026-12-06; revisit after lab results.
+
+- **Why.** A new MOS version stops the agent until a plugin release names it. That is on purpose (D-003), but adding a version meant editing four files by hand in four notations, and one of them forgotten would have given a plugin that installs and then refuses to start, or the other way round.
+- **What.** The list is the one line in `SUPPORTED_MOS`. `tools/supported-mos.py write` (`make supported-mos`) rewrites exactly one or two lines in each of the four files; `check` (`make check-mos`, part of `make test`) fails when a file differs. The four files keep their own copy, because each runs where the others are not there: the hooks are sourced by MOS, the installer runs before anything is installed, the diagnostic tool is run alone.
+- **Not done, on purpose.** Nothing reads the list at run time from outside the package, nothing fetches it, there is no setting to add a version on a server, and no "start anyway" switch. Each of those would let the agent start on a MOS version nobody checked. If the wait for a plugin release becomes a real problem, the next step is the maintainer's: for example a signed list in the plugin's own repository. That is a design question, not a fix.
+- **The tests that name versions stay hand-written.** They fail when a version is added, and that failure is the reminder to read what changed in MOS first.

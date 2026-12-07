@@ -49,7 +49,7 @@ build-page:
 	cd page && npm ci --no-audit --no-fund
 	cd page && PLUGIN_VERSION=$(VERSION) npm run build
 
-test: check-test-tmp lint check-version hygiene test-go test-shell test-runtime test-operator
+test: check-test-tmp lint check-version check-mos hygiene test-go test-shell test-runtime test-operator
 
 # Unix socket paths are limited to about 108 bytes, and the tests add up to 25
 # bytes below NC_TEST_TMP. Stop at once with advice when the folder's path is
@@ -125,6 +125,16 @@ lint-shell:
 
 check-version:
 	bash tests/pluginconfig_test.sh
+
+# The supported MOS versions are the one line in SUPPORTED_MOS; four files
+# must name the same (OL-038). `make supported-mos` rewrites their lines.
+.PHONY: check-mos supported-mos
+check-mos:
+	python3 -I -B tools/supported-mos.py check
+	bash tests/supported_mos_test.sh
+
+supported-mos:
+	python3 -I -B tools/supported-mos.py write
 
 hygiene:
 	bash tests/hygiene.sh

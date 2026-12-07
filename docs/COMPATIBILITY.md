@@ -13,6 +13,18 @@ A migration eligibility decision must record MOS and agent versions at both ends
 
 The 0.0.2 rough-test package contains both native adapters. Runtime prerequisites include Python 3.9 or later and the system nobody account for archive import, GNU tar with ACL/xattr support, zstd, findmnt, Linux renameat2 and the relevant LXC or Docker Compose commands. Compose requires config JSON output and up --wait support. The agent and CLI remain static Go executables. The full build uses a root-run agent and helper. Validate the actual guest binaries, filesystems and MOS routes during rough testing. Since 0.9.8 the plugin asks MOS to install `zstd` and `acl` itself through its root `packages` list (installed with the plugin and again at every boot), because MOS 0.6.3-stable ships without them.
 
+## Adding a MOS version
+
+The plugin starts only on the MOS versions it names (D-003). When MOS publishes a new version, a plugin release has to add it. The list is one line, in the file `SUPPORTED_MOS` at the repository root, for example `0.6.3-stable 0.6.4-stable`.
+
+1. **Look before you add.** Compare the new MOS version with the last supported one in the places the plugin depends on: the plugin installer and hooks, the release file `/etc/mos-release.json`, the plugin query route, the Docker, LXC and Compose routes the agent calls, and the boot script. Write what you found in `docs/mos-platform-notes.md`. Adding a version says "this was checked", so do not add one unseen.
+2. **Change the one line.** Add the version to `SUPPORTED_MOS` as `<version>-<channel>`, separated from the others by a space. Remove a version the same way.
+3. **Run `make supported-mos`.** It rewrites the version lines in the four files that each need their own copy: `functions` (the hooks), `agent/internal/mos/mos.go` (the agent), `tools/preflight.sh` (the diagnostic tool) and `packaging/windows/install.sh.in` (the side-load installer).
+4. **Run `make test`.** `make check-mos` is part of it and fails when one of the four differs from the line. Some tests name the supported versions on purpose (`agent/internal/mos/mos_test.go`, `tests/installer_test.py`, `tests/functions_test.sh`): they will fail and show you each expectation to extend. That is intended; a version is not added by accident.
+5. **Update the table at the top of this file** and the `CHANGELOG.md`, and release. Servers get the new version with the plugin update; a server that was already updated to the new MOS starts the agent again after it.
+
+What this does not do: it does not let the agent start on a MOS version that is not in the list, and nothing fetches the list from anywhere. A server updated to a newer MOS before the plugin supports it shows the message described in [TROUBLESHOOTING.md](TROUBLESHOOTING.md) and keeps its identity and pairings.
+
 ## Graphical candidate
 
 The Windows kit uses Windows OpenSSH Client with a root login on the guest. Normal plugin operation uses an authenticated HTTPS MOS browser session. The 0.9.4 runtime on MOS and the Windows installer require operator acceptance. The WebUI accepts the current interactive administrator JWT. A real role-change and expiration check are part of the guest tests. NodeControl 0.0.2 observations established successful local LXC and Docker discovery on MOS 0.6.3-stable. For the exact migration profile supported by graphical preparation, see OPERATOR.md.
