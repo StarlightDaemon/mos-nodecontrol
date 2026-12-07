@@ -71,7 +71,7 @@ Assume the worst: a bug lets someone on the LAN run code inside the network proc
 
 ## Signed control messages
 
-Since the version after 0.9.15 (D-041). TLS between two servers ends in the network processes, so TLS alone no longer tells a main process who wrote a control message. The main processes therefore sign for each other, and the network processes only carry the bytes.
+Since 0.9.16 (D-041). TLS between two servers ends in the network processes, so TLS alone no longer tells a main process who wrote a control message. The main processes therefore sign for each other, and the network processes only carry the bytes.
 
 **What is signed.** Every `/v1/control/…` request carries the header `Nodecontrol-Signature`, made by the sending main process with the node's key over: a fixed label, the sender's node ID, the recipient's node ID, the method, the path, a fresh random number, and the SHA-256 of the body. The answering main process signs its answer (`Nodecontrol-Answer-Signature`) over: a second fixed label, both node IDs, the method and path, the request's random number and body hash, the status code, and the SHA-256 of the answer. So an answer fits exactly one request. A streamed archive is not signed as an answer; it is checked, as before, against the digest inside the signed offer that asked for it.
 

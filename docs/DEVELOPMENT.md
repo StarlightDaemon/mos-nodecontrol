@@ -8,7 +8,7 @@ The private acceptance kit is 0.9.5. It adds local administrative peer credentia
 
 **0.9.9 (2026-12-05):** LAN discovery and pairing with a code are built and tested on an in-memory network of three agents. Nothing in it has run on a real MOS server. The next step is the three-server run in ROADMAP step 2: update all three to 0.9.9, check that each lists the other two (note whether **Scan network** was needed), pair with two Pair and two Approve clicks, and check `nodecontrol-ctl peers` on each. Open items OL-023 to OL-029.
 
-**Now (2026-12-06, after 0.9.15):** the repository is public on GitHub with hosted CI, and 0.9.15 is the latest release (MOS 0.6.3-stable and 0.6.4-stable). The paragraphs above are history. Nothing on `main` is unreleased; later work is listed under `## Unreleased` in `CHANGELOG.md`, and the newest log entries below say where it stands. Still needing real servers: everything new in 0.9.15 (none of it has run on a MOS server), the open checks on 0.9.14, and everything that changes a workload (remote start and stop, moves, recovery, evacuation).
+**Now (2026-12-06, after 0.9.16):** the repository is public on GitHub with hosted CI, and 0.9.16 is the latest release (MOS 0.6.3-stable and 0.6.4-stable). The paragraphs above are history. Nothing on `main` is unreleased; later work is listed under `## Unreleased` in `CHANGELOG.md`, and the newest log entries below say where it stands. Still needing real servers: everything new in 0.9.16 (none of it has run on a MOS server), the open checks on 0.9.14 and 0.9.15, and everything that changes a workload (remote start and stop, moves, recovery, evacuation).
 
 ## Log
 
@@ -381,3 +381,10 @@ First milestone of a run through the open loops the maintainer had rated (26 ite
 - No existing test file was changed.
 - Verified locally, offline: the eight gates. Not run on a MOS server.
 - **Follow-up the same day.** The first push of this milestone failed in hosted CI: `make check-mos` ran its test before the test folder existed, which a fresh checkout shows and a used working folder hides. The target now creates the folder first, and the fix was checked on a fresh copy of the source without that folder. Lesson for the local gates: they run in a folder that has been built in before, so a target that needs a folder must make it itself.
+
+### 2026-12-06 · Release 0.9.16
+
+- The maintainer asked for a release so that the test servers can install the work of the open-loops run. `VERSION` and `page/plugin.config.js` are 0.9.16; the "Unreleased" entries in `CHANGELOG.md` became the 0.9.16 section.
+- Contents: signed control messages (OL-052, D-041), the Remove button and columns in the servers table (OL-054), sub-tabs under Manage (OL-058), Copy report (OL-055), pool percentages as `df` shows them, the optional automatic pairing lock (OL-030), task notices (OL-041) and the build checks. The release is amd64 only, as before.
+- Moves between 0.9.16 and 0.9.15 or older are refused: update every server before moving workloads.
+- Verified locally, offline: the eight gates and `make hygiene`. Nothing in 0.9.16 has run on a MOS server.
