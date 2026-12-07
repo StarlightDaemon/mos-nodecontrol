@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+## 0.9.17 (public test release)
+
 - **Moves work on a stock MOS 0.6.4 server (OL-061).** The first real move was refused with "runtime directory is writable by another identity": MOS makes a pool's folder owned by its `mos` account, the `lxc` folder writable by everyone and container folders writable by their group, and the plugin's folder rule refused all three. The plugin now opens every folder it uses one step at a time without following links, checks what it opened, and keeps working through what it opened instead of looking the name up again; each kind of folder has its own rule. MOS's folders stay exactly as MOS made them; the plugin changes nothing on them. Its own folders on the pool must belong to root with mode 700. Around every `lxc-*` and `docker compose` call it checks that the folders it named are still the ones it checked, and stops (workload fenced, nothing moved) when one was swapped. New refusal messages are listed in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md); what remains possible because MOS runs containers from a world-writable folder is in [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) (D-044). Tested locally on a copy of the stock layout; not yet run on a MOS server.
 
 ## 0.9.16 (public test release)
