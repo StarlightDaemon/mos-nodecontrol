@@ -129,8 +129,9 @@ check-version:
 # The supported MOS versions are the one line in SUPPORTED_MOS; four files
 # must name the same (OL-038). `make supported-mos` rewrites their lines.
 .PHONY: check-mos supported-mos
-check-mos:
+check-mos: check-test-tmp
 	python3 -I -B tools/supported-mos.py check
+	mkdir -p $(NC_TEST_TMP)
 	bash tests/supported_mos_test.sh
 
 supported-mos:
