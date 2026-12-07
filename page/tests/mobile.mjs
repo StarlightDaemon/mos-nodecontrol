@@ -132,15 +132,15 @@ const checkTables = (root, where) => {
   const stateCell = findAll(servers, n => n.type === 'td').at(-1);
   assert.ok(cls(stateCell).includes('nc-wide') && text(stateCell).includes('Pair'), 'the state and its Pair button take a whole line on a phone');
   const paired = find(root, n => cls(n).includes('nc-many'));
-  assert.ok(paired && text(paired).includes('nas-b'), 'Paired nodes is marked as a many-column table');
-  assert.ok(find(root, n => cls(n).includes('nc-pairs')), 'This node uses the name-above-value form');
+  assert.ok(paired && text(paired).includes('nas-b'), 'Linked servers is marked as a many-column table');
+  assert.ok(find(root, n => cls(n).includes('nc-pairs')), 'This server uses the name-above-value form');
   // The pairing actions sit in their own row of thumb-sized buttons.
   assert.ok(findAll(root, n => cls(n).includes('nc-actions')).some(n => text(n).includes('Pair all (1)')), 'Pair all is in an action row');
 
   // The Node view's two tables.
-  await find(root, n => n.role === 'tab' && text(n).trim() === 'Node').onClick(); await settle(12);
+  await find(root, n => n.role === 'tab' && text(n).trim() === 'Server').onClick(); await settle(12);
   assert.ok(text(root).includes('Disks'));
-  assert.equal(checkTables(root, 'Node'), 2, 'Disks and Workloads are stacked tables');
+  assert.equal(checkTables(root, 'Server'), 2, 'Disks and Workloads are stacked tables');
   assert.ok(text(root).includes('One bar per thread. Busiest 70 %, least busy 10 %.'), 'per-thread figures are written out, not only in a hover title');
   app.unmount();
 }
@@ -155,7 +155,7 @@ const checkTables = (root, where) => {
   assert.equal(rows.length, 3);
   assert.match(text(rows[0]), /CPU 38 % Mem 25 %/, 'CPU and memory are written next to their bars');
   assert.match(text(rows[1]), /nas-b offline/, 'an offline server says so in words, not only by colour');
-  assert.match(text(rows[2]), /nas-c update needed/);
+  assert.match(text(rows[2]), /nas-c Online · update needed/);
   app.unmount();
 }
 

@@ -34,9 +34,9 @@ for (const limit of LIMITS) {
 // The line that says what is being watched.
 assert.equal(watchState({ settings: off }), 'Nothing is being watched.');
 assert.equal(watchState({}), 'Nothing is being watched.');
-assert.match(watchState({ settings: { ...off, peers: true }, watching: 2, sender: true }), /Watching 2 paired servers\. This server sends/);
-assert.match(watchState({ settings: { ...off, peers: true }, watching: 1, sender: false }), /Watching 1 paired server\. Another server sends/);
-assert.match(watchState({ settings: { ...off, peers: true }, watching: 0 }), /No paired server to watch yet/);
+assert.match(watchState({ settings: { ...off, peers: true }, watching: 2, sender: true }), /Watching 2 linked servers\. This server sends/);
+assert.match(watchState({ settings: { ...off, peers: true }, watching: 1, sender: false }), /Watching 1 linked server\. Another server sends/);
+assert.match(watchState({ settings: { ...off, peers: true }, watching: 0 }), /No linked server to watch yet/);
 assert.match(watchState({ settings: { ...off, cpu_temp_c: 85 } }), /^Limits for this server/);
 
 // The card.
@@ -53,7 +53,7 @@ assert.deepEqual(asked, [['alerts']], 'the card reads the settings once, with a 
 let page = text(root);
 assert.ok(page.includes('Everything here is off until you turn it on.'));
 assert.ok(page.includes('Nothing is being watched.'));
-for (const words of ['Tell me when a paired server stops answering or answers again', 'Which server sends that notice', 'Automatic (one server is chosen)', 'Always this server', 'Never this server', 'The pool is at least this full', 'The CPU is at least this warm', 'Memory in use is at least', 'The selected pool is not mounted', 'Save notification settings', 'Send test notification']) {
+for (const words of ['Tell me when a linked server stops answering or answers again', 'Which server sends that notice', 'Automatic (one server is chosen)', 'Always this server', 'Never this server', 'The pool is at least this full', 'The CPU is at least this warm', 'Memory in use is at least', 'The selected pool is not mounted', 'Save notification settings', 'Send test notification']) {
   assert.ok(page.includes(words), words);
 }
 // Saving the untouched form sends everything off.
@@ -105,7 +105,7 @@ answer = { settings: { ...off, peers: true, pool_percent: 90 }, sender: true, wa
 ({ app, root } = await open());
 page = text(root);
 assert.ok(page.includes('nas-b is not answering.') && page.includes('Pool tank is 93% full.'));
-assert.ok(page.includes('Watching 2 paired servers. This server sends the notice'));
+assert.ok(page.includes('Watching 2 linked servers. This server sends the notice'));
 assert.ok(page.includes('could not be read'));
 const numbers = findAll(root, n => typeof n.onInput === 'function');
 assert.equal(numbers[0].value, 90, 'a saved limit is in its box');

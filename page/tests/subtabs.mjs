@@ -34,12 +34,12 @@ const tab = (root, label) => tabs(root).find(n => text(n).trim().startsWith(labe
 const shownOn = node => { for (let n = node; n; n = n.parent) if (n.hidden === true) return false; return true; };
 // The text a person sees: hidden sections left out.
 const seen = node => node.hidden === true ? '' : [node.text, ...node.children.map(seen)].join(' ').replace(/\s+/g, ' ');
-const ALL = ['Setup and pairing', 'This node', 'Paired nodes', 'Workloads', 'Node controls', 'Notifications', 'Tasks'];
+const ALL = ['Pairing', 'This server', 'Linked servers', 'Workloads', 'Moves', 'Notifications', 'Tasks'];
 // The chosen section, by its name (a tab can also carry a count).
 const chosen = root => { const pressed = tabs(root).filter(n => n['aria-pressed'] === true); assert.equal(pressed.length, 1, 'exactly one section is chosen'); return ALL.find(label => text(pressed[0]).trim().startsWith(label)); };
 // One phrase that only that section shows.
-const MARK = { 'Setup and pairing': 'Servers on this network', 'This node': 'Last updated', 'Paired nodes': 'Remove link', 'Workloads': 'Filter workloads',
-  'Node controls': 'Read-only discovery', 'Notifications': 'Send test notification', 'Tasks': 'No recorded tasks.' };
+const MARK = { 'Pairing': 'Servers on this network', 'This server': 'Last updated', 'Linked servers': 'Last seen', 'Workloads': 'Filter workloads',
+  'Moves': 'Workload controls locked on', 'Notifications': 'Send test notification', 'Tasks': 'No recorded tasks on' };
 
 // --- one section at a time, chosen by its tab, remembered in localStorage only ---
 {
@@ -48,7 +48,7 @@ const MARK = { 'Setup and pairing': 'Servers on this network', 'This node': 'Las
   try {
     const { root } = host;
     assert.deepEqual(labels(root), ALL, 'one tab per section, in the order the page had them');
-    assert.equal(chosen(root), 'Setup and pairing', 'the first visit opens the first section');
+    assert.equal(chosen(root), 'Pairing', 'the first visit opens the first section');
     for (const label of ALL) {
       await tab(root, label).onClick(); await host.refresh();
       assert.equal(chosen(root), label);
@@ -62,10 +62,10 @@ const MARK = { 'Setup and pairing': 'Servers on this network', 'This node': 'Las
     assert.equal(globalThis.location, undefined, 'the host\'s address is not touched');
     // The tab bar is a labelled group of toggle buttons, like the Node view's server choice.
     assert.ok(tabs(root).every(n => typeof n['aria-pressed'] === 'boolean'));
-    assert.deepEqual(findAll(root, n => n.role === 'tab').map(n => text(n).trim()), ['Cluster', 'Node', 'Activity', 'Manage'], 'the four views are unchanged');
+    assert.deepEqual(findAll(root, n => n.role === 'tab').map(n => text(n).trim()), ['Cluster', 'Server', 'Activity', 'Manage'], 'the four views are unchanged');
   } finally { host.close(); }
   // The remembered section is opened next time; a value that is no section is ignored.
-  for (const [saved, opens] of [['tasks', 'Tasks'], ['controls', 'Node controls'], ['../etc', 'Setup and pairing'], ['', 'Setup and pairing']]) {
+  for (const [saved, opens] of [['tasks', 'Tasks'], ['controls', 'Moves'], ['../etc', 'Pairing'], ['', 'Pairing']]) {
     const again = await openPage({ replies: world(), stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': saved } });
     try { assert.equal(chosen(again.root), opens, `saved "${saved}" opens ${opens}`); } finally { again.close(); }
   }
@@ -77,32 +77,32 @@ const MARK = { 'Setup and pairing': 'Servers on this network', 'This node': 'Las
   const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'node' } });
   try {
     const { root } = host;
-    assert.equal(chosen(root), 'This node');
+    assert.equal(chosen(root), 'This server');
     assert.ok(!seen(root).includes('wants to pair'));
-    assert.equal(text(tab(root, 'Setup and pairing')).trim(), 'Setup and pairing', 'no count while nothing waits');
+    assert.equal(text(tab(root, 'Pairing')).trim(), 'Pairing', 'no count while nothing waits');
     w.discovered.requests = [{ id: 'r1', hostname: 'nas-c', endpoint: '10.0.0.7:9443', fingerprint: pin('c'), code: '654 321', state: 'pending', seconds_left: 500 }];
     w.discovered.servers[1].state = 'requested';
     await host.refresh();
-    assert.equal(chosen(root), 'This node', 'the page does not jump to another section by itself');
-    assert.match(text(tab(root, 'Setup and pairing')), /Setup and pairing\s+1\s+pairing request waiting/, 'the tab counts it, with words for a screen reader');
+    assert.equal(chosen(root), 'This server', 'the page does not jump to another section by itself');
+    assert.match(text(tab(root, 'Pairing')), /Pairing\s+1\s+pairing request waiting/, 'the tab counts it, with words for a screen reader');
     const notice = find(root, n => cls(n).includes('nc-notice'));
     assert.ok(notice && shownOn(notice) && notice.role === 'status', 'a notice above the sections says so');
     assert.ok(seen(root).includes('nas-c wants to pair with this server.'));
     assert.ok(!seen(root).includes('654 321'), 'the code itself is in the pairing section');
     await clicks(root, 'Show pairing requests')[0](); await host.refresh();
-    assert.equal(chosen(root), 'Setup and pairing');
+    assert.equal(chosen(root), 'Pairing');
     assert.ok(seen(root).includes('654 321') && clicks(root, 'Approve').length === 1);
     assert.ok(!find(root, n => cls(n).includes('nc-notice')), 'in the pairing section the request itself is the notice');
     // Two requests, and one of ours waiting for approval elsewhere: three things wait.
     w.discovered.requests.push({ id: 'r2', hostname: 'nas-d', endpoint: '10.0.0.8:9443', fingerprint: pin('d'), code: '111 222', state: 'pending', seconds_left: 400 });
     w.discovered.outgoing = [{ id: 'o1', hostname: 'nas-e', endpoint: '10.0.0.9:9443', fingerprint: pin('e'), code: '333 444', state: 'waiting', seconds_left: 300 }];
     await tab(root, 'Workloads').onClick(); await host.refresh();
-    assert.match(text(tab(root, 'Setup and pairing')), /\s3\s+pairing requests waiting/);
+    assert.match(text(tab(root, 'Pairing')), /\s3\s+pairing requests waiting/);
     assert.ok(seen(root).includes('2 servers want to pair with this server: nas-c, nas-d.'));
     // An approved request no longer waits for this administrator.
     w.discovered.requests = [{ ...w.discovered.requests[0], state: 'approved' }]; w.discovered.outgoing = [];
     await host.refresh();
-    assert.equal(text(tab(root, 'Setup and pairing')).trim(), 'Setup and pairing');
+    assert.equal(text(tab(root, 'Pairing')).trim(), 'Pairing');
     assert.ok(!find(root, n => cls(n).includes('nc-notice')));
   } finally { host.close(); }
 }
@@ -113,13 +113,13 @@ const MARK = { 'Setup and pairing': 'Servers on this network', 'This node': 'Las
   const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'peers' }, onAdmin: request => request.action === 'remove' ? { remote: true } : true });
   try {
     const { root } = host;
-    assert.equal(chosen(root), 'Paired nodes');
+    assert.equal(chosen(root), 'Linked servers');
     await clicks(root, 'Remove link')[0](); await host.refresh();
     assert.deepEqual(host.sent, [{ action: 'remove', pin: pin('b') }]);
-    assert.ok(seen(root).includes('Both nodes removed this link.'), 'the outcome of Remove link is visible in Paired nodes');
+    assert.ok(seen(root).includes('nas-a and nas-b both removed their link.'), 'the outcome of Remove link is visible in Linked servers');
     await tab(root, 'Notifications').onClick(); await host.refresh();
-    assert.ok(seen(root).includes('Both nodes removed this link.'), 'and from every other section');
-    assert.equal(findAll(root, n => n.role === 'status' && text(n).includes('Both nodes removed this link.')).length, 1, 'it is on the page once');
+    assert.ok(seen(root).includes('nas-a and nas-b both removed their link.'), 'and from every other section');
+    assert.equal(findAll(root, n => n.role === 'status' && text(n).includes('nas-a and nas-b both removed their link.')).length, 1, 'it is on the page once');
   } finally { host.close(); }
 }
 
@@ -130,12 +130,12 @@ const MARK = { 'Setup and pairing': 'Servers on this network', 'This node': 'Las
   const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'peers' } });
   try {
     const { root } = host;
-    assert.deepEqual(labels(root), ['Setup and pairing', 'This node', 'Workloads', 'Node controls', 'Notifications', 'Tasks'], 'no paired server: no Paired nodes tab');
-    assert.equal(chosen(root), 'Setup and pairing', 'a remembered section that is not there falls back to the first');
+    assert.deepEqual(labels(root), ['Pairing', 'This server', 'Workloads', 'Moves', 'Notifications', 'Tasks'], 'no paired server: no Linked servers tab');
+    assert.equal(chosen(root), 'Pairing', 'a remembered section that is not there falls back to the first');
     w.peers = [peer('nas-b', 6)];
     await host.refresh();
-    assert.ok(labels(root).includes('Paired nodes'));
-    assert.equal(chosen(root), 'Paired nodes', 'and is opened again once it is there: the choice was kept');
+    assert.ok(labels(root).includes('Linked servers'));
+    assert.equal(chosen(root), 'Linked servers', 'and is opened again once it is there: the choice was kept');
     assert.equal(host.store.get('nodecontrol.manage'), 'peers');
   } finally { host.close(); }
 }
@@ -149,13 +149,13 @@ const MARK = { 'Setup and pairing': 'Servers on this network', 'This node': 'Las
   const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage' } });
   try {
     const { root } = host;
-    assert.match(text(tab(root, 'Node controls')), /\s1\s+move to finish/, 'a move that is not finished');
+    assert.match(text(tab(root, 'Moves')), /\s1\s+move to finish/, 'a move that is not finished');
     assert.match(text(tab(root, 'Tasks')), /\s2\s+tasks under way/, 'queued and running tasks');
-    assert.match(text(tab(root, 'This node')), /\s1\s+warning/);
-    assert.equal(text(tab(root, 'Paired nodes')).trim(), 'Paired nodes');
+    assert.match(text(tab(root, 'This server')), /\s1\s+warning/);
+    assert.equal(text(tab(root, 'Linked servers')).trim(), 'Linked servers');
     w.peers = undefined; // the peer list cannot be read
     await host.refresh();
-    const peersTab = tab(root, 'Paired nodes');
+    const peersTab = tab(root, 'Linked servers');
     assert.ok(peersTab, 'the section stays while it has an error to show');
     assert.ok(find(peersTab, n => cls(n).includes('nc-dot')) && text(peersTab).includes('has a message'), 'a dot, with words for a screen reader');
   } finally { host.close(); }
@@ -168,11 +168,11 @@ const MARK = { 'Setup and pairing': 'Servers on this network', 'This node': 'Las
   const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'cluster', 'nodecontrol.manage': 'node' } });
   try {
     const { root } = host;
-    assert.deepEqual(labels(root), ['Setup and pairing', 'This node']);
-    assert.equal(chosen(root), 'Setup and pairing');
+    assert.deepEqual(labels(root), ['Pairing', 'This server']);
+    assert.equal(chosen(root), 'Pairing');
     assert.ok(seen(root).includes('Choose storage'));
-    await tab(root, 'This node').onClick(); await host.refresh();
-    assert.equal(chosen(root), 'This node', 'a section chosen by hand is respected');
+    await tab(root, 'This server').onClick(); await host.refresh();
+    assert.equal(chosen(root), 'This server', 'a section chosen by hand is respected');
   } finally { host.close(); }
   // The agent is not running: one section, so no tab bar at all.
   const down = await openPage({ replies: { status: { status: 'stopped', error: 'the agent is not running' } }, stored: { 'nodecontrol.view': 'manage' } });

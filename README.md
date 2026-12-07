@@ -62,7 +62,7 @@ Full walkthrough: [operator guide](docs/OPERATOR.md).
 | Feature | What you get |
 |---|---|
 | Cluster dashboard | Live CPU, memory, load, network, temperature and pool space for every paired server, with 1-hour and 24-hour history; a card on MOS's Dashboard |
-| Node view | One server in detail: hardware, per-core use, history charts, disks, pools and workloads |
+| Server view | One server in detail: hardware, per-core use, history charts, disks, pools and workloads |
 | Pairing | Servers on your LAN are listed by themselves; one click to ask, one to approve, with a matching code; mutual TLS with pinned identities |
 | Remote control | Start, stop and restart LXC, Docker and Compose workloads, with task history |
 | Move LXC | Offline move of a container to another server; the original stays fenced until you remove it |
@@ -77,7 +77,7 @@ Not planned for 1.0: live migration, automatic failover, VMs.
 <details>
 <summary><b>The cluster dashboard</b></summary>
 
-- **Dashboard card.** MOS's own Dashboard shows a **MOS NodeControl** card: how many servers are online and a CPU and memory bar for each. **Open NodeControl** leads to the page.
+- **Dashboard card.** MOS's own Dashboard shows a **MOS NodeControl** card: how many servers are online and a CPU and memory bar for each. **Open MOS NodeControl** leads to the page.
 - **Cluster.** A summary of the whole group, one chart with a line per server, and a card per server. Choose a card to open that server.
 - **Node.** System and processor facts, history for CPU, load, memory and network, disks, pools and workloads of one server.
 - **Manage.** Setup, pairing, workload controls, moves and task history.
@@ -104,7 +104,7 @@ Read-only, run in the MOS terminal:
 | `/usr/bin/plugins/nodecontrol-ctl metrics cluster --current` | Live numbers for every paired server |
 | `/usr/bin/plugins/nodecontrol-ctl tasks` | Recent tasks and outcomes |
 
-**Cluster report:** choose **Download cluster report** under **Manage** on any server. It contains no secrets, so it's the best thing to attach to a bug report.
+**Cluster report:** choose **Download cluster report (JSON)** under **Manage** on any server. It contains no secrets, so it's the best thing to attach to a bug report.
 
 **Logs:** `nodecontrold.log` in `/var/log`, or in `.mos-nodecontrol/logs` on the selected pool.
 

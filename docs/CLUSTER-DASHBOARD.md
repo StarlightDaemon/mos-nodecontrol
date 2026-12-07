@@ -6,9 +6,9 @@ What 0.9.12 adds, as built: live numbers and short history for every paired serv
 
 | Where | What |
 |---|---|
-| MOS **Dashboard** | A card titled **MOS NodeControl**: "3 of 4 servers online", one line per server with a state dot and CPU and memory bars (up to 8, then "+N more"), and the link **Open NodeControl**. Before setup it says **Finish setup in NodeControl.** |
-| Plugin page, **Cluster** | A summary strip (servers online, CPU threads, cluster CPU, memory, pool space, network), one chart with a line per server (CPU, memory or network; 1 hour or 24 hours), and a card per server. Choosing a card opens that server in the Node view. |
-| Plugin page, **Node** | One server: system facts, processor with per-core bars, CPU and load history, memory, network, disks, pools and its workloads. |
+| MOS **Dashboard** | A card titled **MOS NodeControl**: "3 of 4 servers online", one line per server with a state dot and CPU and memory bars (up to 8, then "+N more"), and the link **Open MOS NodeControl**. A server that answers but runs a version before 0.9.12 is marked "Online · update needed". Before setup it says **Finish setup in MOS NodeControl.** |
+| Plugin page, **Cluster** | A summary strip (servers online, CPU threads, cluster CPU, memory, pool space, network), one chart with a line per server (CPU, memory or network; 1 hour or 24 hours), and a card per server. Choosing a card opens that server in the Server view. |
+| Plugin page, **Server** | One server: system facts, processor with per-core bars, CPU and load history, memory, network, disks, pools and its workloads. |
 | Plugin page, **Manage** | Everything the page had before 0.9.12: setup, pairing, paired nodes, workloads, node controls and tasks, plus notifications. One section at a time, chosen with sub-tabs (see "Manage sections" below). |
 
 The page opens on **Cluster** once the server has its identity and on **Manage** while setup is unfinished. The chosen view, time range and server are remembered in the browser (`localStorage` keys `nodecontrol.view`, `nodecontrol.range`, `nodecontrol.node`). The page does not touch MOS's address bar or router.
@@ -151,15 +151,15 @@ Since 2026-12-06 (D-034) the page and the Dashboard card are laid out for a phon
   | Width | What changes |
   |---|---|
   | below 17.5rem | The four view tabs become two rows of two. |
-  | below 20rem (a card) | Node view facts show the name above the value. |
+  | below 20rem (a card) | Server view facts show the name above the value. |
   | below 22rem (a chart) | The time axis keeps its first, middle and last label. |
   | below 36rem (a chart) | The tooltip sits at the chart's left edge instead of beside the cursor. |
   | 26rem | The Dashboard card shows each server on one line (below: name, then the two meters). |
   | 30rem | Tabs, metric and range switches become one row; pairing buttons stop stretching. |
-  | 34rem | A table becomes a real table (below: each row is a small block of "label above value" pairs, two to a line). Paired nodes, with seven columns, waits until 50rem. |
-  | 44rem | The Node view shows its cards in two columns. |
+  | 34rem | A table becomes a real table (below: each row is a small block of "label above value" pairs, two to a line). Linked servers, with seven columns, waits until 50rem. |
+  | 44rem | The Server view shows its cards in two columns. |
 
-- **Phones.** Every button, switch, select and field is at least 44 px high; field text is 16 px, so phones do not zoom in when a field is touched. Vuetify's 28 and 36 px buttons are raised to 44 px inside the plugin and may wrap a long label. Pairing codes are shown large, in the groups the agent sends (`482 913`, `305 118 7264`), each pairing request in its own box with Approve as a full-width button. Confirmations use the browser's own dialog, which phones show as a touch dialog. No figure is shown only on hover: the card writes out CPU and memory percentages and "offline" or "update needed", and the Node view writes out the busiest and least busy thread.
+- **Phones.** Every button, switch, select and field is at least 44 px high; field text is 16 px, so phones do not zoom in when a field is touched. Vuetify's 28 and 36 px buttons are raised to 44 px inside the plugin and may wrap a long label. Pairing codes are shown large, in the groups the agent sends (`482 913`, `305 118 7264`), each pairing request in its own box with Approve as a full-width button. Confirmations use the browser's own dialog, which phones show as a touch dialog. No figure is shown only on hover: the card writes out CPU and memory percentages and "offline" or "Online · update needed", and the Server view writes out the busiest and least busy thread.
 - **Motion.** The plugin has no animations of its own. With "reduce motion" set on the device, transitions and animations inside the plugin (for example Vuetify's button ripple) are switched off.
 - **Browser versions.** Container queries need Chrome or Edge 105, Safari 16.0 (iOS 16.0) or Firefox 110, or later (all released in 2022 and early 2023). On an older browser the `@container` rules are ignored and the plain rules apply, which are the phone layout: the page still works at any width, just narrower than it could be on a large screen (one column, tables as stacked rows). `min()` in the grid sizes needs Chrome 79, Safari 11.1 or Firefox 75.
 - **Checked locally** by rendering every view from made-up data in headless Firefox at 320, 360, 390, 768 and 1280 px, light and dark, with stand-ins for MOS's Vuetify components (see `docs/TESTING.md`). How MOS's own WebUI frames the plugin on a phone has not been seen yet (OL-053).
@@ -173,7 +173,7 @@ Since 2026-12-06 (D-034) the page and the Dashboard card are laid out for a phon
 
 ## Copying a page as text
 
-**Copy report**, at the top of every view, puts the view on the clipboard as plain text, to send instead of a screenshot.
+**Copy this view**, at the top of every view, puts the view on the clipboard as plain text, to send instead of a screenshot.
 
 - It starts with five lines: the title, the view (and the Manage section), the server, the MOS NodeControl and MOS versions, and the time. The rest is the view from top to bottom.
 - A button is written in square brackets (`[Pair]`), the chosen tab or range as `[Cluster: selected]`, a button that cannot be pressed as `[Pair: not available]`. A table row is written as `name: value` pairs. A chart is written in words: the newest, lowest and highest value of each line. A tick box is `[x]` or `[ ]`.
@@ -183,12 +183,12 @@ Since 2026-12-06 (D-034) the page and the Dashboard card are laid out for a phon
 
 ## Manage sections
 
-Manage shows one section at a time: **Setup and pairing**, **This node**, **Paired nodes**, **Workloads**, **Node controls**, **Notifications** and **Tasks**. They are chosen with a row of buttons in the style of the Node view's server choice (MOS's own second-level tabs were not available to copy the look from; the saved MOS frontend files show none).
+Manage shows one section at a time: **Pairing**, **This server**, **Linked servers**, **Workloads**, **Moves**, **Notifications** and **Tasks**. They are chosen with a row of buttons in the style of the Server view's server choice (MOS's own second-level tabs were not available to copy the look from; the saved MOS frontend files show none).
 
 - The chosen section is remembered in the browser (`localStorage` key `nodecontrol.manage`), like the view. The host's address and router are never used (D-020).
-- A section is offered only while it has something to show (no **Paired nodes** before the first pairing). If the remembered section is not there, the first one is shown, and the remembered one opens again when it returns.
+- A section is offered only while it has something to show (no **Linked servers** before the first link). If the remembered section is not there, the first one is shown, and the remembered one opens again when it returns.
 - While setup is unfinished the page opens on **Setup and pairing**, whatever was remembered.
 - Every section stays loaded while another is shown; it is only hidden. Nothing a section is doing is interrupted by looking at another, and the page asks the agent exactly what it asked before.
 - What waits is counted on its tab: pairing requests in either direction, moves to finish, tasks queued or running, warnings. A dot marks a section that holds an error message. Each count has words for screen readers.
-- A pairing request from another server is also announced above the sections ("nas-b wants to pair with this server.") with a button that opens **Setup and pairing**. The page never switches section by itself.
-- The outcome of an action ("Both nodes removed this link.", "Task recorded") is shown above the sections, so it is seen from whichever section the action was in.
+- A pairing request from another server is also announced above the sections ("nas-b wants to pair with this server.") with a button that opens **Pairing**. The page never switches section by itself.
+- The outcome of an action ("nas-a and nas-b both removed their link.", "Task recorded on nas-a") is shown above the sections, so it is seen from whichever section the action was in.

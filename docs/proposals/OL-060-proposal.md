@@ -243,7 +243,7 @@ Every visible string that changes. "‹…›" is filled in from data. Strings n
 | Watching N paired servers. / No paired server to watch yet. | Watching N linked servers. / No linked server to watch yet. |
 | Task history for selected node | Tasks on ‹server› |
 | No recorded tasks. | No recorded tasks on ‹server›. |
-| Operation words shown raw | Plan move, Automatic move, Prepare LXC container, Prepare Compose project, Check move, Move, Preview evacuation, Evacuate, Permanently delete retained source data, Increase move storage limits, Start, Stop, Restart, Enter maintenance, Leave maintenance, Cancel task; unknown words shown raw |
+| Operation words shown raw | Plan move, Automatic move, Prepare LXC container, Prepare Compose project, Check move, Move, Preview evacuation, Evacuate, Permanent deletion of retained source data, Increase move storage limits, Start, Stop, Restart, Enter maintenance, Leave maintenance, Cancel task; unknown words shown raw |
 | State words shown raw | Queued, Running, Succeeded, Failed, Cancelled, Interrupted; unknown words shown raw |
 | ‹operation› · ‹actor id› (detail) | ‹operation word› · requested by ‹server name, Console or Administrator› |
 

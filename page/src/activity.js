@@ -1,6 +1,7 @@
 // The activity timeline: what each server's record says, merged by time.
 // Every entry keeps the server that reported it, because a server can only
 // speak for itself. Pure functions and a small store; no Vue in here.
+import { operationWord } from './moveplan.js';
 
 const TITLES = {
   'pairing-requested': 'Asked to pair with',
@@ -14,7 +15,7 @@ const TITLES = {
   'introduction-refused': 'Refused an automatic link with',
   'controls-enabled': 'Workload controls enabled',
   'controls-disabled': 'Workload controls locked',
-  'profile-approved': 'Move profile approved for workload',
+  'profile-approved': 'Move preparation approved for workload',
   'address-changed': 'Address changed:',
   'alert-raised': 'Alert:',
   'alert-cleared': 'Alert ended:',
@@ -24,7 +25,7 @@ const TITLES = {
   'control-unsigned': 'Took an unsigned control message from',
 };
 const DETAILS = {
-  paired: 'paired with a code', introduced: 'added by a paired server', invitation: 'added from the console',
+  paired: 'paired with a code', introduced: 'added by a linked server', invitation: 'added from the console',
   here: 'removed on this server', 'by the other server': 'removed by the other server',
   'pairing locked': 'pairing is locked', 'introductions off': 'automatic links are turned off',
   'destination added': 'another destination', '10-digit code': 'with a 10-digit code',
@@ -43,7 +44,7 @@ const ALERTS = {
 };
 // The agent writes the notification settings as short fixed words
 // ("servers on, sender auto, pool 90, …"); the list says them in full.
-const SETTING = { servers: 'paired servers', sender: 'sender', pool: 'pool limit', cpu: 'CPU limit', memory: 'memory limit', 'pool missing': 'pool not mounted', tasks: 'task results' };
+const SETTING = { servers: 'linked servers', sender: 'sender', pool: 'pool limit', cpu: 'CPU limit', memory: 'memory limit', 'pool missing': 'pool not mounted', tasks: 'task results' };
 const UNIT = { pool: ' %', cpu: ' °C', memory: ' %' };
 export function settingsWords(detail) {
   return String(detail || '').split(', ').filter(Boolean).map(part => {
@@ -53,7 +54,7 @@ export function settingsWords(detail) {
     return `${SETTING[key]} ${/^\d+$/.test(value) ? value + (UNIT[key] || '') : value}`;
   }).join(', ');
 }
-const WHO = { administrator: 'Administrator', console: 'Console', server: 'This server', peer: 'A paired server' };
+const WHO = { administrator: 'Administrator', console: 'Console', server: 'This server', peer: 'A linked server' };
 export const GROUPS = { all: 'Everything', security: 'Pairing and controls', tasks: 'Tasks' };
 
 const fingerprint = /^[0-9a-f]{64}$/;
@@ -70,7 +71,8 @@ export function describe(entry, names = {}) {
   if (entry.kind === 'task') {
     const words = String(entry.detail || '').split(' ');
     const state = words.pop() || '';
-    return { title: `Task ${words.join(' ')}`.trim() + (state ? `: ${state}` : ''), note: '' };
+    if (words.length) words[0] = operationWord(words[0]);
+    return { title: (words.length ? `Task · ${words.join(' ')}` : 'Task') + (state ? `: ${state}` : ''), note: '' };
   }
   if (entry.kind === 'alert-raised' || entry.kind === 'alert-cleared') {
     const ended = entry.kind === 'alert-cleared';
@@ -88,9 +90,9 @@ export function describe(entry, names = {}) {
   if (entry.kind === 'alert-settings') return { title: TITLES[entry.kind], note: settingsWords(entry.detail) };
   if (entry.kind === 'control-unsigned') {
     const from = subjectName(entry.subject, names);
-    return { title: from ? `${TITLES[entry.kind]} ${from}` : 'Took an unsigned control message from a paired server', note: 'that server has never signed a message; update MOS NodeControl on it' };
+    return { title: from ? `${TITLES[entry.kind]} ${from}` : 'Took an unsigned control message from a linked server', note: 'that server has never signed a message; update MOS NodeControl on it' };
   }
-  if (entry.kind === 'control-refused' && !entry.subject) return { title: 'Refused a control message in a paired server\'s name', note: DETAILS[entry.detail] || entry.detail || '' };
+  if (entry.kind === 'control-refused' && !entry.subject) return { title: 'Refused a control message in a linked server\'s name', note: DETAILS[entry.detail] || entry.detail || '' };
   const title = TITLES[entry.kind] || entry.kind;
   const about = subjectName(entry.subject, names);
   return { title: about ? `${title} ${about}` : title, note: DETAILS[entry.detail] || entry.detail || '' };

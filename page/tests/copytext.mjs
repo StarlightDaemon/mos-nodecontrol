@@ -122,7 +122,7 @@ globalThis.document = { visibilityState: 'visible', addEventListener() {}, remov
 
 async function reportOf(host, clipboard) {
   clipboard.length = 0;
-  await clicks(host.root, 'Copy report')[0](); await host.settle();
+  await clicks(host.root, 'Copy this view')[0](); await host.settle();
   assert.equal(clipboard.length, 1, 'one click, one copy');
   return clipboard[0];
 }
@@ -134,14 +134,14 @@ async function reportOf(host, clipboard) {
     const { root } = host;
     const main = label => find(root, n => n.role === 'tab' && text(n).trim() === label);
     const section = label => findAll(find(root, n => n['aria-label'] === 'Manage sections'), n => n.type === 'button').find(n => text(n).trim().startsWith(label));
-    const views = [['Cluster'], ['Node'], ['Activity'], ['Manage', 'Setup and pairing'], ['Manage', 'This node'], ['Manage', 'Paired nodes'], ['Manage', 'Workloads'],
-      ['Manage', 'Node controls'], ['Manage', 'Notifications'], ['Manage', 'Tasks']];
+    const views = [['Cluster'], ['Server'], ['Activity'], ['Manage', 'Pairing'], ['Manage', 'This server'], ['Manage', 'Linked servers'], ['Manage', 'Workloads'],
+      ['Manage', 'Moves'], ['Manage', 'Notifications'], ['Manage', 'Tasks']];
     const seenPhrases = {};
     for (const [view, part] of views) {
       await main(view).onClick(); await host.settle();
       if (part) { await section(part).onClick(); await host.settle(); }
       const name = [view, part].filter(Boolean).join(' · ');
-      assert.equal(clicks(root, 'Copy report').length, 1, name + ': the button is at the top of the view');
+      assert.equal(clicks(root, 'Copy this view').length, 1, name + ': the button is at the top of the view');
       const report = await reportOf(host, clipboard);
       const lines = report.split('\n');
       assert.deepEqual(lines.slice(0, 4), ['MOS NodeControl report', 'View: ' + name, 'Server: nas-a', 'MOS NodeControl 0.9.15 · MOS 0.6.4-stable'], name + ': the heading says which view, which server and which versions');
@@ -156,23 +156,23 @@ async function reportOf(host, clipboard) {
       // And nothing else: no session, no full key, nothing from a section that is not on the screen.
       assert.ok(!report.includes(token) && !report.includes('fixture-admin') && !/authToken|Bearer/.test(report), name + ': no session data');
       assert.ok(!/[0-9a-f]{64}/.test(report), name + ': no full key');
-      assert.ok(!report.includes('Copy report') && !report.includes('Report copied'), name + ': the report bar is not part of the report');
+      assert.ok(!report.includes('Copy this view') && !report.includes('View copied'), name + ': the report bar is not part of the report');
       seenPhrases[name] = report;
-      assert.match(text(find(root, n => n['data-nc-nocopy'] !== undefined)), /Report copied \(\d+ lines\)\. Paste it where you need it\./);
+      assert.match(text(find(root, n => n['data-nc-nocopy'] !== undefined)), /View copied \(\d+ lines\)\. Paste it where you need it\./);
     }
     // States and action names are in the text.
-    assert.match(seenPhrases.Cluster, /\[Cluster: selected\] \[Node\] \[Activity\] \[Manage\]/);
+    assert.match(seenPhrases.Cluster, /\[Cluster: selected\] \[Server\] \[Activity\] \[Manage\]/);
     assert.match(seenPhrases.Cluster, /\(.*history.*\)|newest/i, 'a chart is written in words');
-    assert.match(seenPhrases['Manage · Setup and pairing'], /\[Setup and pairing 1 pairing request waiting: selected\]/);
-    assert.match(seenPhrases['Manage · Setup and pairing'], /nas-b · Address: 10\.0\.0\.6:9443 · Version: 0\.9\.15 · Key: bbbbbbbb…bbbb · Last heard: .+ · Paired since: .+ · State: Paired \[Remove\]/);
-    assert.match(seenPhrases['Manage · Setup and pairing'], /nas-e \(10\.0\.0\.9:9443\) wants to pair · code 654 321/);
-    assert.match(seenPhrases['Manage · Setup and pairing'], /\[Approve\] \[Decline\]/);
-    assert.match(seenPhrases['Manage · This node'], /Key fingerprint · aaaaaaaa…aaaa/, 'this server\'s key in the short form');
-    assert.match(seenPhrases['Manage · This node'], /- The private key file is readable by others\./);
-    assert.match(seenPhrases['Manage · Node controls'], /Read-only discovery/);
-    assert.match(seenPhrases['Manage · Notifications'], /\[x\] Tell me when a paired server stops answering/);
+    assert.match(seenPhrases['Manage · Pairing'], /\[Pairing 1 pairing request waiting: selected\]/);
+    assert.match(seenPhrases['Manage · Pairing'], /nas-b · Address: 10\.0\.0\.6:9443 · Version: 0\.9\.15 · Key fingerprint: bbbbbbbb…bbbb · Last heard: .+ · Linked since: .+ · State: Linked \[Remove link\]/);
+    assert.match(seenPhrases['Manage · Pairing'], /nas-e \(10\.0\.0\.9:9443\) wants to pair · code 654 321/);
+    assert.match(seenPhrases['Manage · Pairing'], /\[Approve\] \[Decline\]/);
+    assert.match(seenPhrases['Manage · This server'], /Key fingerprint · aaaaaaaa…aaaa/, 'this server\'s key in the short form');
+    assert.match(seenPhrases['Manage · This server'], /- The private key file is readable by others\./);
+    assert.match(seenPhrases['Manage · Moves'], /Workload controls locked on/);
+    assert.match(seenPhrases['Manage · Notifications'], /\[x\] Tell me when a linked server stops answering/);
     // One section's report does not carry another section's content.
-    assert.ok(!seenPhrases['Manage · This node'].includes('654 321') && !seenPhrases['Manage · Tasks'].includes('Servers on this network'));
+    assert.ok(!seenPhrases['Manage · This server'].includes('654 321') && !seenPhrases['Manage · Tasks'].includes('Servers on this network'));
     assert.ok(!seenPhrases.Cluster.includes('Servers on this network'));
 
     // Copying a selection made inside the page: the same text form goes to the clipboard.
@@ -185,7 +185,7 @@ async function reportOf(host, clipboard) {
       containsNode: node => picked.has(node) || [...picked].some(p => { for (let n = p.parent; n; n = n.parent) if (n === node) return true; return false; }) });
     const copied = {}; let prevented = 0;
     pageEl.onCopy({ clipboardData: { setData: (type, value) => { copied[type] = value; } }, preventDefault: () => { prevented++; } });
-    assert.match(copied['text/plain'], /^\[Setup and pairing 1 pairing request waiting\] \[This node 1 warning\] .*\[Tasks: selected\]$/);
+    assert.match(copied['text/plain'], /^\[Pairing 1 pairing request waiting\] \[This server 1 warning\] .*\[Tasks: selected\]$/);
     assert.equal(prevented, 1);
     globalThis.getSelection = () => ({ isCollapsed: true, rangeCount: 1 });
     pageEl.onCopy({ clipboardData: { setData: () => { throw new Error('must not be called'); } }, preventDefault: () => { prevented++; } });
@@ -198,11 +198,11 @@ async function reportOf(host, clipboard) {
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} });
   const host = await openPage({ replies: world(), stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'node' }, http: true });
   try {
-    await clicks(host.root, 'Copy report')[0](); await host.settle();
+    await clicks(host.root, 'Copy this view')[0](); await host.settle();
     const bar = find(host.root, n => n['data-nc-nocopy'] !== undefined);
     assert.ok(text(bar).includes('This browser did not allow copying here. Select the text below and copy it.'));
     const box = find(bar, n => n.type === 'textarea');
-    assert.ok(box && box.readonly !== undefined && box.value.startsWith('MOS NodeControl report\nView: Manage · This node\nServer: nas-a\n'));
+    assert.ok(box && box.readonly !== undefined && box.value.startsWith('MOS NodeControl report\nView: Manage · This server\nServer: nas-a\n'));
     assert.ok(!/[0-9a-f]{64}/.test(box.value));
   } finally { host.close(); delete globalThis.navigator; }
 }

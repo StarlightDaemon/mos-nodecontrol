@@ -37,7 +37,7 @@ const cellsOf = (root, hostname) => findAll(table(root), n => n.type === 'tr' &&
   try {
     const { root } = host;
     const heads = findAll(table(root), n => n.type === 'th').map(n => text(n).trim());
-    assert.deepEqual(heads, ['Server', 'Address', 'Version', 'Key', 'Last heard', 'Paired since', 'State']);
+    assert.deepEqual(heads, ['Server', 'Address', 'Version', 'Key fingerprint', 'Last heard', 'Linked since', 'State']);
     const b = cellsOf(root, 'nas-b');
     assert.equal(b.length, heads.length, 'one cell per column');
     b.forEach((cell, i) => { if (i) assert.equal(cell['data-label'], heads[i], 'the phone layout labels cell ' + i); });
@@ -50,25 +50,26 @@ const cellsOf = (root, hostname) => findAll(table(root), n => n.type === 'tr' &&
     assert.ok(cls(b.at(-1)).includes('nc-wide'), 'the state and its button take a whole line on a phone');
 
     // --- Remove: only on paired rows, after the state ---
-    assert.equal(clicks(root, 'Remove').length, 2, 'Remove is offered on the two paired rows only');
-    assert.match(text(b.at(-1)), /^\s*Paired\s+Remove\s*$/, 'Remove comes after the state');
+    assert.equal(clicks(table(root), 'Remove link').length, 2, 'Remove link is offered on the two linked rows only');
+    assert.match(text(b.at(-1)), /^\s*Linked\s+Remove link\s*$/, 'Remove comes after the state');
     assert.ok(!text(cellsOf(root, 'nas-c').at(-1)).includes('Remove') && !text(cellsOf(root, 'nas-e').at(-1)).includes('Remove'));
     const button = find(b.at(-1), n => typeof n.onClick === 'function');
-    assert.equal(button['aria-label'], 'Remove the link with nas-b', 'a screen reader hears which server');
+    assert.equal(button['aria-label'], 'Remove the link between nas-a and nas-b', 'a screen reader hears which server');
 
     // It runs what Remove link runs: same question, same sealed action, same message.
     host.confirm = false;
-    await clicks(root, 'Remove')[0](); await host.refresh();
-    assert.deepEqual(host.confirms, ['Disconnect this node from 10.0.0.6:9443?']);
+    await clicks(table(root), 'Remove link')[0](); await host.refresh();
+    assert.deepEqual(host.confirms, ['Remove the link between nas-a and nas-b?\n\nAddress 10.0.0.6:9443 · key fingerprint bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\nOther links are unaffected. nas-b is asked to remove its entry too.']);
     assert.equal(host.sent.length, 0, 'answering No sends nothing');
     host.confirm = true;
-    await clicks(root, 'Remove')[0](); await host.refresh();
+    await clicks(table(root), 'Remove link')[0](); await host.refresh();
     assert.deepEqual(host.sent, [{ action: 'remove', pin: pin('b') }], 'the administrator action Remove link sends, sealed with the MOS session');
-    assert.ok(text(root).includes('Both nodes removed this link.'));
+    assert.ok(text(root).includes('nas-a and nas-b both removed their link.'));
     const viaTable = { confirm: host.confirms.at(-1), sent: host.sent.at(-1) };
     host.sent.length = 0;
-    await clicks(root, 'Remove link')[0](); await host.refresh();
-    assert.deepEqual({ confirm: host.confirms.at(-1), sent: host.sent.at(-1) }, viaTable, 'Remove link under Paired nodes asks and sends the same');
+    const inTable = clicks(table(root), 'Remove link');
+    await clicks(root, 'Remove link').filter(f => !inTable.includes(f))[0](); await host.refresh();
+    assert.deepEqual({ confirm: host.confirms.at(-1), sent: host.sent.at(-1) }, viaTable, 'Remove link under Linked servers asks and sends the same');
     assert.equal(removed, 2);
   } finally { host.close(); }
 }
@@ -85,13 +86,13 @@ const cellsOf = (root, hostname) => findAll(table(root), n => n.type === 'tr' &&
   } });
   try {
     const { root } = host;
-    assert.equal(clicks(root, 'Remove link').length, 0);
-    await clicks(root, 'Remove')[1](); await host.refresh();
+    assert.equal(clicks(root, 'Remove link').length, clicks(table(root), 'Remove link').length, 'no Linked servers card without a peer list');
+    await clicks(table(root), 'Remove link')[1](); await host.refresh();
     assert.deepEqual(host.sent, [{ action: 'remove', pin: pin('d') }]);
-    assert.deepEqual(host.confirms, ['Disconnect this node from 10.0.0.8:9443?']);
-    assert.ok(text(root).includes('Local link removed. The peer was unreachable. Remove its remaining entry when it returns.'));
+    assert.deepEqual(host.confirms, ['Remove the link between nas-a and nas-d?\n\nAddress 10.0.0.8:9443 · key fingerprint dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\n\nOther links are unaffected. nas-d is asked to remove its entry too.']);
+    assert.ok(text(root).includes('nas-a removed its link to nas-d. nas-d did not answer: remove its remaining entry on nas-d (Manage → Linked servers) when it answers again.'));
     mode = 'refuse';
-    await clicks(root, 'Remove')[0](); await host.refresh();
+    await clicks(table(root), 'Remove link')[0](); await host.refresh();
     assert.ok(text(root).includes('Only a MOS administrator can remove a link.'), 'a refusal by the agent is shown as it is');
   } finally { host.close(); }
 }
@@ -101,7 +102,7 @@ const cellsOf = (root, hostname) => findAll(table(root), n => n.type === 'tr' &&
   const host = await openPage({ replies: replies(), stored: { 'nodecontrol.view': 'manage' }, http: true });
   try {
     assert.ok(text(host.root).includes('Open over HTTPS'));
-    assert.ok(text(table(host.root)).includes('Paired'), 'the list itself is still shown');
+    assert.ok(text(table(host.root)).includes('Linked'), 'the list itself is still shown');
     for (const label of ['Remove', 'Remove link', 'Pair', 'Lock pairing']) assert.equal(clicks(host.root, label).length, 0, label + ' is hidden over plain HTTP');
   } finally { host.close(); }
 }

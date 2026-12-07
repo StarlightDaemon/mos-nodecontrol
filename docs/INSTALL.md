@@ -43,7 +43,7 @@ It ends with `MOS NodeControl <version> is running and staged for boot.` Then do
 
 ## Going back to an older version
 
-**Before you install 0.9.8 or an earlier release on a server that is paired, remove its links first** (**Manage → Setup and pairing → Remove** on each paired server's row, or **Remove link** under Paired nodes), and pair again afterwards. Releases since 0.9.9 keep the list of paired servers in a newer form that 0.9.8 and earlier cannot read. Going back to 0.9.9 or later needs nothing.
+**Before you install 0.9.8 or an earlier release on a server that is paired, remove its links first** (**Remove link** on each linked server under **Manage → Linked servers**), and pair again afterwards. Releases since 0.9.9 keep the list of paired servers in a newer form that 0.9.8 and earlier cannot read. Going back to 0.9.9 or later needs nothing.
 
 ## Updating a group of servers
 

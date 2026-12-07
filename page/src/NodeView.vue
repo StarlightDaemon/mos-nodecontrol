@@ -26,7 +26,7 @@
               <dt>Uptime</dt><dd>{{ duration(f.uptime) }}</dd>
               <dt>Started</dt><dd>{{ dateTime(node.static?.boot_time) }}</dd>
               <dt>Plugin version</dt><dd>{{ node.pluginVersion || dash }}</dd>
-              <dt>Node ID</dt><dd :title="node.id">{{ node.id === 'local' ? dash : node.id.slice(0, 8) }}</dd>
+              <dt>Server ID</dt><dd :title="node.id">{{ node.id === 'local' ? dash : node.id.slice(0, 8) }}</dd>
               <dt>Last seen</dt><dd>{{ node.reachable ? 'now' : dateTime(node.lastSeen) }}</dd>
             </dl>
           </v-card-text>
@@ -120,11 +120,11 @@
           <v-card-title>Workloads</v-card-title>
           <v-card-text>
             <p v-if="!inventory" class="nc-hint">No workload list for this server yet.</p>
-            <p v-else-if="inventory.status !== 'ok' && !inventory.items?.length" class="nc-hint">The workload list is not available. Open Manage and choose Connect MOS session on that server.</p>
+            <p v-else-if="inventory.status !== 'ok' && !inventory.items?.length" class="nc-hint">The workload list is not available. Open Manage → This server on that server and choose Connect MOS session.</p>
             <p v-else-if="!inventory.items.length" class="nc-hint">No workloads reported.</p>
             <v-table v-else density="compact" class="nc-stack">
               <thead><tr><th>Type</th><th>Name</th><th>State</th></tr></thead>
-              <tbody><tr v-for="item in inventory.items" :key="item.kind + '/' + item.name"><td data-label="Type">{{ item.kind }}</td><td data-label="Name">{{ item.name }}</td><td data-label="State">{{ item.state }}</td></tr></tbody>
+              <tbody><tr v-for="item in inventory.items" :key="item.kind + '/' + item.name"><td data-label="Type">{{ kindWord(item.kind) }}</td><td data-label="Name">{{ item.name }}</td><td data-label="State">{{ item.state }}</td></tr></tbody>
             </v-table>
             <p class="nc-hint">To start, stop or move a workload, open <button type="button" class="nc-link" @click="$emit('manage')">Manage</button>.</p>
           </v-card-text>
@@ -137,6 +137,7 @@
 <script setup>
 import { computed } from 'vue';
 import LineChart from './LineChart.vue';
+import { kindWord } from './moveplan.js';
 import { PALETTE, RANGES, bytes, offeredRanges, shownRange, clock, column, dash, dateTime, duration, facts, load, name, pct, poolFacts, rate, temp, usage, POOL_HINT } from './metrics.js';
 
 const poolHint = POOL_HINT;

@@ -118,10 +118,10 @@ app.mount(root);
 try {
   await new Promise(resolve => setImmediate(resolve));
   await nextTick();
-  for (const label of ['local-node','remote-node','Offline','frontend','project','inventory-refresh','100%','Read-only discovery','Inventory unavailable for','1 offline.']) {
+  for (const label of ['local-node','remote-node','Offline','frontend','project','Refresh inventory','100%','Workload controls locked on local-node','Inventory unavailable for','1 offline.']) {
     assert.ok(text(root).includes(label), 'missing rendered field ' + label);
   }
-  assert.ok(text(root).includes('Cluster address · mesh.example:9443'));
+  assert.ok(text(root).includes('This server’s cluster address · mesh.example:9443'));
   assert.equal(accepted,undefined,'opening the page must not delegate a session');
   unlocked = true;
   replies.workloads.status='partial';
@@ -131,21 +131,21 @@ try {
   await refresh(); await nextTick();
   await findClick(root,'Connect MOS session')();
   assert.equal(accepted.action,'discover');
-  await findClick(root,'restart')();
+  await findClick(root,'Restart')();
   assert.equal(accepted.command.operation,'restart');
   assert.equal(accepted.command.name,'frontend');
   // MOS committed the restart, but the page lost its acknowledgement.
   loseReply = true;
-  await findClick(root,'restart')();
+  await findClick(root,'Restart')();
   await nextTick();
   assert.equal(journal.size,2);
   assert.equal(receipts.size,0);
-  assert.ok(text(root).includes('Task recorded · job-1'));
+  assert.ok(text(root).includes('Task recorded on local-node · job-1. Its steps are in Tasks on local-node.'));
 
   // Lose both the acknowledgement and the subsequent history query. A fresh
   // plugin instance in the same tab must submit the original request ID.
   historyOffline = true;
-  await findClick(root,'restart')();
+  await findClick(root,'Restart')();
   await nextTick();
   assert.ok(text(root).includes('The task is unconfirmed'));
   assert.equal(receipts.size,1);
@@ -162,7 +162,7 @@ try {
   assert.equal(sentRequests.at(-1),original);
   assert.equal(journal.size,3);
   assert.equal(receipts.size,0);
-  await findClick(root,'restart')();
+  await findClick(root,'Restart')();
   assert.notEqual(sentRequests.at(-1),original);
   assert.equal(journal.size,4);
   // Cancellation is immediate. Its existing task ID is the recovery handle.
@@ -182,7 +182,7 @@ try {
   let releaseDetail;
   holdDetail = new Promise(resolve => { releaseDetail = resolve; });
   const earlier = findClick(root,'Earlier task')();
-  await findClick(root,'inventory-refresh')();
+  await findClick(root,'Refresh inventory')();
   releaseDetail(); await earlier; await nextTick();
   assert.ok(text(root).includes('event for job'));
   assert.ok(!text(root).includes('event for slow-task'));
@@ -190,33 +190,34 @@ try {
   replies.peers[0].node.status = 'ok';
   replies.peers[0].node.workloads.status = 'ok';
   await refresh(); await nextTick();
-  assert.ok(text(root).includes('Inventory synchronized with 1 of 1 paired nodes.'));
+  assert.ok(text(root).includes('Inventory synchronized with 1 of 1 linked servers.'));
   profiles = [{id:'workload',kind:'lxc',name:'old-copy',phase:'relinquished',destination:'remote-node',
                 transaction:'move-one',archive_mib:10,expanded_mib:20,owner:false}];
   await refresh(); await nextTick();
-  assert.ok(findClick(root,'Reconcile move'));
-  assert.equal(findClick(root,'Remove retained source data'),undefined);
+  assert.ok(findClick(root,'Resume interrupted move'));
+  assert.equal(findClick(root,'Permanently delete retained source data'),undefined);
   profiles[0].phase='transferred';
   await refresh(); await nextTick();
-  assert.equal(findClick(root,'Reconcile move'),undefined);
+  assert.equal(findClick(root,'Resume interrupted move'),undefined);
   let question;
   globalThis.confirm = message => { question=message; return false; };
-  await findClick(root,'Remove retained source data')();
-  assert.match(question,/Permanently remove.*old-copy/);
+  await findClick(root,'Permanently delete retained source data')();
+  // Permanent deletion is worded as permanent, names the source and the destination to verify, and is kept apart from resuming.
+  assert.equal(question,'Permanently delete the retained source data of old-copy on local-node?\n\nVerify old-copy and its data on remote-node first. This permanently deletes the retained data and archive on local-node. It does not resume or undo the move.');
   assert.equal(accepted.command.operation,'restart');
   globalThis.confirm = () => true;
-  await findClick(root,'Remove retained source data')();
+  await findClick(root,'Permanently delete retained source data')();
   assert.equal(accepted.command.operation,'remove-retained');
   assert.equal(accepted.command.transaction,'move-one');
   profiles[0].phase='cleaned'; unlocked=false;
   await refresh(); await nextTick();
   assert.ok(text(root).includes('Retained source data removed after verification'));
-  assert.equal(findClick(root,'Remove retained source data'),undefined);
+  assert.equal(findClick(root,'Permanently delete retained source data'),undefined);
   let saved;
   let filename;
   globalThis.URL.createObjectURL = blob => { saved=blob; return 'blob:fixture'; };
   globalThis.document = {createElement:() => ({click(){filename=this.download;}})};
-  await findClick(root,'Download cluster report')();
+  await findClick(root,'Download cluster report (JSON)')();
   const report=JSON.parse(await saved.text());
   assert.equal(report.migrations[0].phase,'cleaned');
   assert.equal(report.local.status,'ok');

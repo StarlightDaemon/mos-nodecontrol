@@ -4,18 +4,18 @@
   <div class="nc-widget">
     <p v-if="problem" class="nc-quiet">{{ problem }}</p>
     <p v-else-if="!loaded" class="nc-quiet">Loading…</p>
-    <p v-else-if="!ready" class="nc-quiet">Finish setup in NodeControl.</p>
+    <p v-else-if="!ready" class="nc-quiet">Finish setup in MOS NodeControl.</p>
     <template v-else>
       <p class="nc-count"><strong>{{ online }} of {{ nodes.length }}</strong> server{{ nodes.length === 1 ? '' : 's' }} online</p>
       <div v-for="node in shown" :key="node.id" class="nc-line" :class="{ stale: !node.reachable }">
         <span class="nc-dot" :class="state(node)" :title="label(node)"></span>
-        <span class="nc-name">{{ name(node) }}<small v-if="state(node) !== 'online'" class="nc-state"> {{ state(node) === 'offline' ? 'offline' : 'update needed' }}</small></span>
+        <span class="nc-name">{{ name(node) }}<small v-if="state(node) !== 'online'" class="nc-state"> {{ state(node) === 'offline' ? 'offline' : 'Online · update needed' }}</small></span>
         <span class="nc-meter nc-cpu" :title="'CPU ' + pct(facts(node).cpu)"><small>CPU</small><span class="nc-bar"><i :style="{ width: width(facts(node).cpu) }"></i></span><b>{{ pct(facts(node).cpu) }}</b></span>
         <span class="nc-meter" :title="'Memory ' + pct(facts(node).memPct)"><small>Mem</small><span class="nc-bar"><i :style="{ width: width(facts(node).memPct) }"></i></span><b>{{ pct(facts(node).memPct) }}</b></span>
       </div>
       <p v-if="nodes.length > shown.length" class="nc-quiet">+{{ nodes.length - shown.length }} more</p>
     </template>
-    <a class="nc-openlink" href="/plugins/nodecontrol">Open NodeControl</a>
+    <a class="nc-openlink" href="/plugins/nodecontrol">Open MOS NodeControl</a>
   </div>
 </template>
 

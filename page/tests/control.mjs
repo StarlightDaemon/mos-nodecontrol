@@ -17,14 +17,14 @@ for (const [detail, note] of [
 // A server this page has no name for is shown by its short key; a server
 // that is no longer in the registry has no key at all.
 assert.equal(describe({ kind: 'control-refused', actor: 'server', subject: key, detail: 'bad signature' }).title, 'Refused a control message in the name of key abababab…abab');
-assert.equal(describe({ kind: 'control-refused', actor: 'server', subject: '', detail: 'bad signature' }).title, 'Refused a control message in a paired server\'s name');
+assert.equal(describe({ kind: 'control-refused', actor: 'server', subject: '', detail: 'bad signature' }).title, 'Refused a control message in a linked server\'s name');
 console.log('PASS control: refused control messages in the Activity view');
 
 // A message taken without a signature, from a server that has never signed.
 {
   const entry = { kind: 'control-unsigned', actor: 'server', subject: key, detail: '' };
   assert.deepEqual(describe(entry, names), { title: 'Took an unsigned control message from nas-b', note: 'that server has never signed a message; update MOS NodeControl on it' });
-  assert.equal(describe({ ...entry, subject: '' }).title, 'Took an unsigned control message from a paired server');
+  assert.equal(describe({ ...entry, subject: '' }).title, 'Took an unsigned control message from a linked server');
   assert.equal(actor(entry, 'nas-a'), 'nas-a');
 }
 console.log('PASS control: unsigned control messages in the Activity view');

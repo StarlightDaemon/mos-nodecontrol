@@ -127,9 +127,9 @@ try {
   assert.deepEqual(sent, []);
   assert.deepEqual(queries, ['discovered']);
   const page = () => text(root);
-  assert.ok(page().includes('Cluster address · 10.0.0.5:9443'));
+  assert.ok(page().includes('This server’s cluster address · 10.0.0.5:9443'));
   for (const shown of ['Servers on this network', 'nas-b', '10.0.0.6:9443', '0.9.9', 'nas-c · found by scan', 'Key changed: do not pair',
-    'Clock differs from nas-e', 'Paired', 'Incompatible version', 'Change address', 'Pair by address']) {
+    'Clock differs from nas-e', 'Linked', 'Incompatible version', 'Change address', 'Pair by address']) {
     assert.ok(page().includes(shown), 'missing: ' + shown);
   }
   assert.equal(clicks(root, 'Pair').length, 3, 'Pair is offered only for the two unpaired servers and Pair by address');
@@ -140,7 +140,7 @@ try {
   assert.ok(page().includes('Pairing is unlocked'));
   await click(root, 'Lock pairing'); await settle();
   assert.equal(sent[0].action, 'pair-lock');
-  assert.ok(page().includes('Pairing is locked: this server refuses pairing requests'));
+  assert.ok(page().includes('Pairing is locked on nas-a: it refuses pairing requests'));
   assert.equal(clicks(root, 'Pair').length + clicks(root, 'Pair all (2)').length, 0, 'nothing can be paired while locked');
   assert.ok(!page().includes('Pair by address'));
   await click(root, 'Unlock pairing'); await settle();
@@ -203,7 +203,7 @@ try {
   assert.equal(clicks(root, 'Approve').length, 0);
   network.requests[0].state = 'one-sided';
   await refresh(); await settle();
-  assert.ok(page().includes('One-sided pairing: nas-c never finished. Remove nas-c under Paired nodes, then pair again.'));
+  assert.ok(page().includes('One-sided pairing: nas-c never finished. Remove nas-c under Linked servers, then pair again.'));
   network.requests[0].state = 'pending';
   await refresh(); await settle();
   await click(root, 'Decline'); await settle();

@@ -49,7 +49,7 @@ assert.deepEqual(describe({ kind: 'pairing-autolock', actor: 'administrator', de
 assert.deepEqual(describe({ kind: 'pairing-autolock', actor: 'administrator', detail: 'off' }), { title: 'Automatic pairing lock turned off', note: '' });
 e = { kind: 'alert-settings', actor: 'administrator', detail: 'servers on, sender auto, pool 90, cpu off, memory 95, pool missing off, tasks on' };
 assert.deepEqual(describe(e), { title: 'Notification settings changed',
-  note: 'paired servers on, sender auto, pool limit 90 %, CPU limit off, memory limit 95 %, pool not mounted off, task results on' });
+  note: 'linked servers on, sender auto, pool limit 90 %, CPU limit off, memory limit 95 %, pool not mounted off, task results on' });
 assert.equal(who(e), 'Administrator on nas-a');
 assert.equal(settingsWords('something new 5, tasks on'), 'something new 5, task results on', 'a word this page does not know is shown as the agent wrote it');
 assert.equal(settingsWords(''), '');
@@ -64,7 +64,7 @@ assert.equal(toSettings(f.form, f.on, f.values).tasks, true);
 assert.equal(fromSettings({ ...off, tasks: true }).form.tasks, true);
 assert.equal(watchState({ settings: off }), 'Nothing is being watched.');
 assert.equal(watchState({ settings: { ...off, tasks: true } }), 'No server or limit is being watched. A task that finishes or fails on this server gives a notification.');
-assert.match(watchState({ settings: { ...off, peers: true, tasks: true }, watching: 2, sender: true }), /^Watching 2 paired servers\..* A task that finishes or fails on this server gives a notification\.$/);
+assert.match(watchState({ settings: { ...off, peers: true, tasks: true }, watching: 2, sender: true }), /^Watching 2 linked servers\..* A task that finishes or fails on this server gives a notification\.$/);
 
 // --- the whole page ---
 const world = lock => {
@@ -128,7 +128,7 @@ const select = root => find(picker(root), n => n.type === 'select');
   try {
     const page = seen(host.root);
     assert.match(page, /This server locked pairing by itself at [^.]*2030[^.]*, 15 minutes after the last pairing\. Unlock pairing to add another server\./);
-    assert.ok(page.includes('Pairing is locked: this server refuses pairing requests'));
+    assert.ok(page.includes('Pairing is locked on nas-a: it refuses pairing requests'));
     assert.ok(!page.includes('will lock itself'));
   } finally { host.close(); }
 }

@@ -4,7 +4,7 @@
 // Advanced mode starts from the plan's values. The page part runs on the
 // whole mounted page with a host double.
 import assert from 'node:assert/strict';
-import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, planFrom, summary } from '../src/moveplan.js';
+import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, operationWord, planFrom, stateWord, summary } from '../src/moveplan.js';
 import { find, findAll, text } from './host.mjs';
 import { openPage, pin } from './pagehost.mjs';
 
@@ -16,6 +16,15 @@ const plan = (over = {}) => ({ kind: 'lxc', name: 'guest', destination: 'id-nas-
 // --- the words and decisions ---
 assert.equal(kindWord('lxc'), 'LXC container');
 assert.equal(kindWord('compose'), 'Compose project');
+// The three workload kinds as words (OL-060); an unknown kind is shown as it is.
+assert.equal(kindWord('docker'), 'Docker container');
+assert.equal(kindWord('vm'), 'vm');
+// Task words on the page; the agent and the JSON report keep the raw words.
+assert.equal(operationWord('remove-retained'), 'Permanent deletion of retained source data');
+assert.equal(operationWord('auto-move'), 'Automatic move');
+assert.equal(operationWord('something-new'), 'something-new');
+assert.equal(stateWord('queued'), 'Queued');
+assert.equal(stateWord('odd'), 'odd');
 assert.deepEqual(movable([{ kind: 'lxc', name: 'a' }, { kind: 'docker', name: 'b' }, { kind: 'compose', name: 'c' }]).map(i => i.label), ['a (LXC container)', 'c (Compose project)'],
   'single Docker containers are not moved');
 
@@ -34,7 +43,9 @@ assert.equal(eventText('plan {"kind":"lxc"}'), 'Move plan recorded', 'the task l
 assert.equal(eventText('worker started'), 'worker started');
 
 let view = summary(plan(), id => id === 'id-nas-b' ? 'nas-b' : id);
-assert.equal(view.title, 'Move guest (LXC container) to nas-b');
+assert.equal(view.title, 'Move guest (LXC container) from this server to nas-b');
+assert.equal(summary(plan(), id => id === 'id-nas-b' ? 'nas-b' : id, 'nas-a').title, 'Move guest (LXC container) from nas-a to nas-b', 'the plan names its source server');
+assert.deepEqual(summary(plan(), id => id === 'id-nas-b' ? 'nas-b' : id, 'nas-a').facts[4], ['Pool', 'tank on nas-a → tank on nas-b']);
 assert.deepEqual(view.facts[0], ['Memory to reserve on the destination', "256 MiB (the workload's own limit, unchanged)"]);
 assert.deepEqual(view.facts[4], ['Pool', 'tank on this server → tank on nas-b']);
 assert.equal(view.checks[0].line, 'Passes: Enough free memory on the destination (needs 256 MiB, 3906 MiB available)');
@@ -62,8 +73,9 @@ const compose = plan({ kind: 'compose', name: 'app', bind_directory: 'apps/app' 
 assert.equal(autoFields(compose).bind_directory, 'apps/app');
 assert.deepEqual(summary(compose).facts.at(-1), ['Bind data folder', 'apps/app']);
 
-const text1 = confirmText(plan(), autoFields(plan()), () => 'nas-b');
-assert.match(text1, /^Move guest to nas-b\?/);
+const text1 = confirmText(plan(), autoFields(plan()), () => 'nas-b', 'nas-a');
+assert.match(text1, /^Move guest \(LXC container\) from nas-a to nas-b\?/, 'the confirmation names the source and the destination');
+assert.match(text1, /Permanently delete retained source data in Moves/);
 assert.match(text1, /Memory 256 MiB · archive limit 264 MiB · unpacked data limit 264 MiB/);
 assert.match(text1, /stop at the first refusal/);
 assert.deepEqual(advancedDefaults(unknown, 400), { memory: 400, archive: 264, expanded: 264, bind: '' });
@@ -127,7 +139,7 @@ await flow(plan(), async (host, root) => {
   assert.deepEqual({ ...sent[0], request_id: undefined }, { operation: 'plan', kind: 'lxc', name: 'guest', destination: 'id-nas-b', node: 'local-node', request_id: undefined });
   assert.equal(host.confirms.length, 0, 'planning changes nothing and needs no confirmation');
   const shown = text(root);
-  assert.match(shown, /Move guest \(LXC container\) to nas-b/);
+  assert.match(shown, /Move guest \(LXC container\) from nas-a to nas-b/);
   assert.match(shown, /Passes: Enough free memory on the destination/);
   assert.match(shown, /Created on nas-b:/);
   assert.match(shown, /Move plan recorded/, 'the task detail shows the plan as a sentence');
@@ -139,7 +151,7 @@ await flow(plan(), async (host, root) => {
   await button(root, 'Move guest').onClick();
   await host.settle();
   assert.equal(host.confirms.length, 2, 'one confirmation for the whole move');
-  assert.match(host.confirms[1], /^Move guest to nas-b\?/);
+  assert.match(host.confirms[1], /^Move guest \(LXC container\) from nas-a to nas-b\?\n\nIt stops on nas-a while/);
   const move = host.sent.filter(r => r.action === 'command').at(-1).command;
   assert.equal(button(root, 'Move guest').disabled, true, 'one automatic move per plan');
   assert.match(text(root), /The move is running as one task/);
@@ -148,8 +160,8 @@ await flow(plan(), async (host, root) => {
   // Advanced starts from the plan's values.
   await button(root, 'Use these values in Advanced').onClick();
   await host.settle();
-  assert.match(text(root), /Prepare an LXC container for migration/);
-  assert.equal(select(root, 'Move to').value, 'id-nas-b');
+  assert.match(text(root), /Prepare an LXC container for a move/);
+  assert.equal(select(root, 'Destination').value, 'id-nas-b');
 });
 console.log('PASS moveplan: plan, one confirmation, automatic move, and Advanced from the plan');
 

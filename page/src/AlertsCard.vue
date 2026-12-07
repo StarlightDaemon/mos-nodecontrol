@@ -7,9 +7,9 @@
 
       <label class="nc-check">
         <input type="checkbox" :checked="form.peers" @change="form.peers = $event.target.checked">
-        <span>Tell me when a paired server stops answering or answers again</span>
+        <span>Tell me when a linked server stops answering or answers again</span>
       </label>
-      <p class="nc-hint">While this is on, this server asks each paired server once a minute whether it is there. Three missed answers in a row count as offline, two answers in a row as back.</p>
+      <p class="nc-hint">While this is on, this server asks each linked server once a minute whether it is there. Three missed answers in a row count as offline, two answers in a row as back.</p>
       <label class="nc-field">Which server sends that notice
         <select :value="form.send" @change="form.send = $event.target.value">
           <option value="auto">Automatic (one server is chosen)</option>
@@ -38,7 +38,7 @@
           <input type="checkbox" :checked="form.tasks" @change="form.tasks = $event.target.checked">
           <span>Tell me when a task on this server finishes or fails</span>
         </label>
-        <p class="nc-hint">A task is a start, stop, restart or move of a workload. The notice comes from the server that ran the task.</p>
+        <p class="nc-hint">Tasks include preparing, starting, stopping, restarting and moving a workload. The notice comes from the server that ran the task.</p>
       </fieldset>
 
       <div class="nc-actions">

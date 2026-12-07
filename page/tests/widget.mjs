@@ -45,7 +45,7 @@ assert.deepEqual(findAll(rows[2], n => n.type === 'i').map(n => n.style.width), 
 // A plain link: no dependency on the host's router.
 const link = find(root, n => n.type === 'a');
 assert.equal(link.href, '/plugins/nodecontrol');
-assert.equal(text(link).trim(), 'Open NodeControl');
+assert.equal(text(link).trim(), 'Open MOS NodeControl');
 assert.ok(!text(root).includes('more'));
 
 // Every 15 seconds while visible; paused while the Dashboard is hidden.
@@ -66,7 +66,7 @@ assert.ok(text(root).includes('11 of 11 servers online') && text(root).includes(
 // Not set up yet: one line and the link.
 reply = () => ({ ...answer([{ ...local(), node_id: '' }]), ready: false });
 await fire();
-assert.ok(text(root).includes('Finish setup in NodeControl.'));
+assert.ok(text(root).includes('Finish setup in MOS NodeControl.'));
 assert.ok(!text(root).includes('servers online'));
 assert.ok(find(root, n => n.type === 'a'));
 

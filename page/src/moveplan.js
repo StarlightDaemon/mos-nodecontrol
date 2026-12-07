@@ -4,7 +4,7 @@
 
 export const PLAN_PREFIX = 'plan ';
 
-const KIND_WORDS = { lxc: 'LXC container', compose: 'Compose project' };
+const KIND_WORDS = { lxc: 'LXC container', docker: 'Docker container', compose: 'Compose project' };
 export const kindWord = kind => KIND_WORDS[kind] || kind;
 
 // Workloads that can be moved: LXC containers and Compose projects.
@@ -38,21 +38,22 @@ export const planFrom = detail => {
 };
 
 const mib = v => (v == null ? '–' : `${v} MiB`);
-const CLASS_WORDS = { networked: 'Networked connection', local: 'Tied to this server', setting: 'Setting' };
+const CLASS_WORDS = { networked: 'Networked connection', local: 'Tied to the source server', setting: 'Setting' };
 
 // The summary screen, as lines: what is created on each server, the pool
 // mapping, budgets, the expected stop, ties and checks.
-export const summary = (plan, names = id => id) => {
+// source: the name of the source server.
+export const summary = (plan, names = id => id, source = 'this server') => {
   if (!plan) return null;
   const memory = plan.memory_mib == null ? '–' : `${plan.memory_mib} MiB (${plan.memory_from === 'limit' ? "the workload's own limit, unchanged" : 'measured use plus a margin'})`;
   return {
-    title: `Move ${plan.name} (${kindWord(plan.kind)}) to ${names(plan.destination)}`,
+    title: `Move ${plan.name} (${kindWord(plan.kind)}) from ${source} to ${names(plan.destination)}`,
     facts: [
       ['Memory to reserve on the destination', memory],
       ['Data size now', mib(plan.size_mib)],
       ['Archive limit', mib(plan.archive_mib)],
       ['Unpacked data limit', mib(plan.expanded_mib)],
-      ['Pool', `${plan.source_pool || '–'} on this server → ${plan.destination_pool || '–'} on ${names(plan.destination)}`],
+      ['Pool', `${plan.source_pool || '–'} on ${source} → ${plan.destination_pool || '–'} on ${names(plan.destination)}`],
       ...(plan.kind === 'compose' && plan.bind_directory ? [['Bind data folder', plan.bind_directory]] : []),
     ],
     question: plan.memory_question || '',
@@ -85,11 +86,11 @@ export const canMove = (plan, memoryAnswer) => !!plan && !plan.blocked && !(plan
   && !(plan.checks || []).some(c => !c.ok) && !!autoFields(plan, memoryAnswer);
 
 // The one confirmation, as text.
-export const confirmText = (plan, fields, names = id => id) => [
-  `Move ${plan.name} to ${names(plan.destination)}?`,
-  `It stops on this server while its data is copied and starts on ${names(plan.destination)} after the copy is checked.`,
+export const confirmText = (plan, fields, names = id => id, source = 'this server') => [
+  `Move ${plan.name} (${kindWord(plan.kind)}) from ${source} to ${names(plan.destination)}?`,
+  `It stops on ${source} while its data is copied and starts on ${names(plan.destination)} after the copy is checked.`,
   `Memory ${fields.memory_mib} MiB · archive limit ${fields.archive_mib} MiB · unpacked data limit ${fields.expanded_mib} MiB.`,
-  'Preparation, the move check and the move run as one task and stop at the first refusal. The data left on this server is removed only when you choose Remove retained source data.',
+  `Preparation, the move check and the move run as one task on ${source} and stop at the first refusal. The data left on ${source} is deleted only when you choose Permanently delete retained source data in Moves.`,
 ].join('\n\n');
 
 // Advanced mode starts from the plan's values; each stays editable.
@@ -102,6 +103,16 @@ export const advancedDefaults = (plan, memoryAnswer) => plan ? {
 
 // What a plan or automatic move task shows in the task list: the plan's own
 // event is data for the page, not a sentence.
+// Task operation and state words as the page shows them; the agent, the
+// console and the JSON report keep the raw words.
+const OPERATION_WORDS = { plan: 'Plan move', 'auto-move': 'Automatic move', 'prepare-lxc': 'Prepare LXC container', 'prepare-compose': 'Prepare Compose project',
+  preview: 'Check move', move: 'Move', 'preview-evacuation': 'Preview evacuation', evacuate: 'Evacuate', 'remove-retained': 'Permanent deletion of retained source data',
+  'increase-storage': 'Increase move storage limits', start: 'Start', stop: 'Stop', restart: 'Restart', 'maintenance-on': 'Enter maintenance', 'maintenance-off': 'Leave maintenance',
+  cancel: 'Cancel task', 'inventory-refresh': 'Refresh inventory' };
+export const operationWord = op => OPERATION_WORDS[op] || op;
+const STATE_WORDS = { queued: 'Queued', running: 'Running', succeeded: 'Succeeded', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Interrupted' };
+export const stateWord = state => STATE_WORDS[state] || state;
+
 export const eventText = text => (typeof text === 'string' && text.startsWith(PLAN_PREFIX) ? 'Move plan recorded' : text);
 
 // What the page learns about a destination from a plan.

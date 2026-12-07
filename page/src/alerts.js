@@ -44,8 +44,8 @@ export function watchState(view = {}) {
   const parts = [];
   if (s.peers) {
     const n = view.watching || 0;
-    parts.push(n ? `Watching ${n} paired server${n === 1 ? '' : 's'}. ${view.sender ? 'This server sends the notice when one stops answering.' : 'Another server sends the notice when one stops answering.'}`
-      : 'No paired server to watch yet.');
+    parts.push(n ? `Watching ${n} linked server${n === 1 ? '' : 's'}. ${view.sender ? 'This server sends the notice when one stops answering.' : 'Another server sends the notice when one stops answering.'}`
+      : 'No linked server to watch yet.');
   }
   if (local) parts.push('Limits for this server are checked once a minute.');
   if (tasks) parts.push(tasks);

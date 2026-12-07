@@ -7,9 +7,9 @@
     <!-- Copy report: what the view below shows, as plain text. This block is
          not part of the report itself. -->
     <div class="nc-reportbar" data-nc-nocopy>
-      <v-btn size="small" variant="text" @click="copyReport">Copy report</v-btn>
+      <v-btn size="small" variant="text" @click="copyReport">Copy this view</v-btn>
       <span v-if="copyNote" role="status">{{ copyNote }}</span>
-      <textarea v-if="reportShown" readonly rows="8" aria-label="Report text" :value="reportShown" @focus="$event.target.select?.()"></textarea>
+      <textarea v-if="reportShown" readonly rows="8" aria-label="Text of this view" :value="reportShown" @focus="$event.target.select?.()"></textarea>
     </div>
 
     <!-- The agent is stopped because this MOS version is not on the plugin's
@@ -17,7 +17,7 @@
     <v-alert v-if="unsupportedMos" type="warning" class="mb-4 nc-unsupported">
       <strong>This MOS version ({{ report.mos_version }}) isn't supported by MOS NodeControl {{ report.plugin_version || '' }} yet.</strong>
       <span v-if="report.mos_supported?.length"> Supported: {{ report.mos_supported.join(', ') }}.</span>
-      Your node identity and pairings are kept; update the plugin when a release adds {{ report.mos_version }}.
+      Your server identity and links are kept; update the plugin when a release adds {{ report.mos_version }}.
     </v-alert>
 
     <!-- Three views: every server at a glance, one server in detail, and
@@ -46,33 +46,33 @@
     <p v-if="setupMessage" role="status">{{ setupMessage }}</p>
     <p v-if="message" role="status">{{ message }}</p>
     <v-card v-if="report.node_id || report.needs_pool_setup" :hidden="sub !== 'pairing'" class="mb-4">
-      <v-card-title>Cluster</v-card-title>
+      <v-card-title>Pairing on {{ serverName }}</v-card-title>
       <v-card-text>
         <p v-if="httpsLink">Open the secure MOS page to pair servers and manage workloads. <a :href="httpsLink">Open over HTTPS</a></p>
         <template v-else>
-          <p v-if="report.needs_pool_setup">Choose storage for this node’s identity, tasks and migrations to finish setup.</p>
+          <p v-if="report.needs_pool_setup">Choose plugin storage for this server’s identity, tasks and moves to finish setup.</p>
           <v-btn :disabled="busy" @click="discover">{{ report.needs_pool_setup ? 'Choose storage' : 'Connect MOS session' }}</v-btn>
           <v-btn v-if="selected==='local' && controls && (controls.unlocked || localWorkloads?.status==='ok')" :disabled="busy" @click="toggleWrite">{{ controls.unlocked ? 'Lock workload controls' : 'Enable workload controls' }}</v-btn>
           <p v-if="poolOptions.length && !report.pool?.name">
-            <label>Storage for tasks and migration <select v-model="chosenPool"><option disabled value="">Select mounted pool</option><option v-for="pool in poolOptions" :key="pool">{{ pool }}</option></select></label>
+            <label>Plugin storage <select v-model="chosenPool"><option disabled value="">Select mounted pool</option><option v-for="pool in poolOptions" :key="pool">{{ pool }}</option></select></label>
             <v-btn :disabled="busy || !chosenPool" @click="savePool">Use pool</v-btn>
           </p>
         </template>
         <template v-if="report.node_id">
-          <p v-if="activeAddress">Cluster address · {{ activeAddress }}</p>
+          <p v-if="activeAddress">This server’s cluster address · {{ activeAddress }}</p>
           <p v-else-if="addressOptions.length">This server has more than one LAN address. Choose the one other MOS servers use to reach it.</p>
           <p v-else-if="net">No LAN address was found on this server. Connect it to your network; the address appears here by itself.</p>
           <details v-if="!httpsLink && addressOptions.length && !peers.length" :open="!activeAddress" class="mt-2">
             <summary>Change address</summary>
-            <p v-if="activeAddress">The address can be changed until this server is paired with another.</p>
-            <label>Cluster address <select v-model="chosenAddress"><option disabled value="">Select address</option><option v-for="ip in addressOptions" :key="ip" :value="ip">{{ ip }}</option></select></label>
+            <p v-if="activeAddress">The address can be changed until this server is linked to another.</p>
+            <label>This server’s cluster address <select v-model="chosenAddress"><option disabled value="">Select address</option><option v-for="ip in addressOptions" :key="ip" :value="ip">{{ ip }}</option></select></label>
             <v-btn :disabled="!chosenAddress || chosenAddress===activeAddress || busy" @click="saveAddress">Use address</v-btn>
           </details>
         </template>
         <template v-if="report.node_id && net && activeAddress">
           <p class="mt-2">
-            <template v-if="net.pairing_locked">Pairing is locked: this server refuses pairing requests and automatic links. Existing links keep working.</template>
-            <template v-else>Pairing is unlocked: other servers can ask to pair. Lock it when your cluster is complete.</template>
+            <template v-if="net.pairing_locked">Pairing is locked on {{ serverName }}: it refuses pairing requests and automatic links. Existing links keep working.</template>
+            <template v-else>Pairing is unlocked on {{ serverName }}: other servers can ask to pair. Lock it when every server you want is linked.</template>
             <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="setLock(!net.pairing_locked)">{{ net.pairing_locked ? 'Unlock pairing' : 'Lock pairing' }}</v-btn>
           </p>
           <p v-for="line in autoLockText" :key="line.text" :class="line.warn ? 'nc-warn' : 'nc-hint'" :role="line.warn ? 'status' : null">{{ line.text }}</p>
@@ -83,22 +83,22 @@
           <h4 class="mt-4">Servers on this network</h4>
           <p v-if="discoveryNote">{{ discoveryNote }}</p>
           <v-table v-if="net.servers.length" density="compact" class="nc-stack nc-servers">
-            <thead><tr><th>Server</th><th>Address</th><th>Version</th><th>Key</th><th>Last heard</th><th>Paired since</th><th>State</th></tr></thead>
+            <thead><tr><th>Server</th><th>Address</th><th>Version</th><th>Key fingerprint</th><th>Last heard</th><th>Linked since</th><th>State</th></tr></thead>
             <tbody><tr v-for="row in net.servers" :key="row.fingerprint">
               <td class="nc-wide nc-lead">{{ row.hostname }}<small v-if="row.scan"> · found by scan</small></td>
               <td data-label="Address">{{ row.endpoint }}</td>
               <td data-label="Version">{{ row.plugin_version }}</td>
-              <td data-label="Key">{{ shortKey(row.fingerprint) }}</td>
+              <td data-label="Key fingerprint">{{ shortKey(row.fingerprint) }}</td>
               <td data-label="Last heard">{{ clock(row.heard) }}</td>
-              <td data-label="Paired since">{{ pairedSince(row) }}</td>
+              <td data-label="Linked since">{{ pairedSince(row) }}</td>
               <td data-label="State" class="nc-wide">
-                <template v-if="row.state==='not_paired'">Not paired <v-btn v-if="!httpsLink && !net.pairing_locked" size="small" :disabled="busy" @click="pairWith(row)">Pair</v-btn></template>
+                <template v-if="row.state==='not_paired'">Not linked <v-btn v-if="!httpsLink && !net.pairing_locked" size="small" :disabled="busy" @click="pairWith(row)">Pair</v-btn></template>
                 <template v-else>{{ serverState(row) }}</template>
-                <v-btn v-if="row.state==='paired' && !httpsLink" size="small" variant="text" :disabled="busy" :aria-label="'Remove the link with ' + row.hostname" @click="removeNode(linkOf(row))">Remove</v-btn>
+                <v-btn v-if="row.state==='paired' && !httpsLink" size="small" variant="text" :disabled="busy" :aria-label="'Remove the link between ' + serverName + ' and ' + row.hostname" @click="removeNode(linkOf(row), row.hostname)">Remove link</v-btn>
               </td>
             </tr></tbody>
           </v-table>
-          <p v-if="peers.length && unpaired.length && !net.pairing_locked">{{ unpaired.length }} new server{{ unpaired.length===1?'':'s' }} on this network. Choose Pair all to add {{ unpaired.length===1?'it':'them' }} to this cluster.</p>
+          <p v-if="peers.length && unpaired.length && !net.pairing_locked">{{ unpaired.length }} new server{{ unpaired.length===1?'':'s' }} on this network. Choose Pair all to link {{ unpaired.length===1?'it':'them' }} to this server.</p>
           <div class="nc-actions">
             <v-btn v-if="!httpsLink && unpaired.length && !net.pairing_locked" size="small" class="nc-main" :disabled="busy" @click="pairAll">Pair all ({{ unpaired.length }})</v-btn>
             <v-btn size="small" variant="text" :disabled="busy" @click="refreshServers">Refresh servers</v-btn>
@@ -126,7 +126,7 @@
                 </div>
               </template>
               <p v-else-if="item.state==='approved'">Approved, waiting for {{ item.hostname }} to finish. This takes a few seconds while {{ item.hostname }} is running.</p>
-              <p v-else>One-sided pairing: {{ item.hostname }} never finished. Remove {{ item.hostname }} under Paired nodes, then pair again.</p>
+              <p v-else>One-sided pairing: {{ item.hostname }} never finished. Remove {{ item.hostname }} under Linked servers, then pair again.</p>
             </div>
           </div>
           <ul v-if="net.events.length" class="mt-3" aria-live="polite">
@@ -134,12 +134,12 @@
           </ul>
           <details v-if="!httpsLink && !net.pairing_locked" class="mt-3">
             <summary>Pair by address</summary>
-            <p>Use this when a server is not listed. Enter its LAN address as shown under Cluster address on that server.</p>
+            <p>Use this when a server is not listed. Enter its LAN address as shown under Manage → This server → This server’s cluster address on that server.</p>
             <label>Other server’s address <input v-model.trim="peerHost" type="text" placeholder="LAN address" /></label>
             <v-btn :disabled="!peerHost || busy" @click="pairByAddress">Pair</v-btn>
           </details>
         </template>
-        <v-btn v-if="report.node_id" variant="text" :disabled="loading" @click="downloadReport">Download cluster report</v-btn>
+        <v-btn v-if="report.node_id" variant="text" :disabled="loading" @click="downloadReport">Download cluster report (JSON)</v-btn>
         <p v-if="syncSummary" aria-live="polite">{{ syncSummary }}</p>
       </v-card-text>
     </v-card>
@@ -229,7 +229,7 @@
             <th>{{ $t('plugin_nodecontrol.last_seen') }}</th>
           </tr></thead>
           <tbody><tr v-for="row in peers" :key="row.peer.fingerprint">
-            <td class="nc-wide nc-lead">{{ nodeLabel(row.peer.node_id) }}<br><small>{{ row.peer.node_id }}</small><small v-if="row.peer.introduced_by"> · added via {{ viaLabel(row.peer.introduced_by) }}</small><v-btn v-if="!httpsLink" size="small" variant="text" @click="removeNode(row.peer)">Remove link</v-btn></td>
+            <td class="nc-wide nc-lead">{{ nodeLabel(row.peer.node_id) }}<br><small>{{ row.peer.node_id }}</small><small v-if="row.peer.introduced_by"> · added via {{ viaLabel(row.peer.introduced_by) }}</small><v-btn v-if="!httpsLink" size="small" variant="text" @click="removeNode(row.peer, nodeLabel(row.peer.node_id))">Remove link</v-btn></td>
             <td :data-label="$t('plugin_nodecontrol.status')">{{ row.reachable ? $t('plugin_nodecontrol.status_' + row.node.status) : $t('plugin_nodecontrol.offline') }}</td>
             <td :data-label="$t('plugin_nodecontrol.mos_version')">{{ row.node?.mos_version || dash }}</td>
             <td :data-label="$t('plugin_nodecontrol.cpu')">{{ row.node?.resources?.logical_cpus ?? dash }}</td>
@@ -242,45 +242,45 @@
     </v-card>
     <v-card id="nc-workloads" v-if="inventories.length" :hidden="sub !== 'workloads'" class="mt-4">
       <v-card-title>{{ $t('plugin_nodecontrol.workloads') }}</v-card-title>
-      <label class="pa-4 nc-filter">Filter workloads <input type="search" v-model="filter" placeholder="Name, node, kind or state" /></label>
+      <label class="pa-4 nc-filter">Filter workloads <input type="search" v-model="filter" placeholder="Name, server, type or state" /></label>
       <v-card-text>
         <div v-for="source in inventories" :key="source.id" class="mb-3">
           <strong>{{ nodeLabel(source.id) }}</strong>
           <span v-if="!source.live"> · {{ $t('plugin_nodecontrol.offline') }}</span>
-          <p v-if="source.data.status !== 'ok'">{{ $t('plugin_nodecontrol.inventory_' + source.data.status) }} {{ source.data.unavailable?.join(', ') }}</p>
+          <p v-if="source.data.status !== 'ok'">{{ $t('plugin_nodecontrol.inventory_' + source.data.status, { server: nodeLabel(source.id) }) }} {{ source.data.unavailable?.join(', ') }}</p>
           <p v-else-if="!source.data.items.length">{{ $t('plugin_nodecontrol.empty_workloads') }}</p>
           <v-table v-if="source.data.items.length" density="compact" class="nc-stack">
             <thead><tr><th>{{ $t('plugin_nodecontrol.kind') }}</th><th>{{ $t('plugin_nodecontrol.name') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>Compose</th></tr></thead>
             <tbody><tr v-for="item in filtered(source)" :key="item.kind + '/' + item.name">
-              <td :data-label="$t('plugin_nodecontrol.kind')">{{ item.kind }}</td><td :data-label="$t('plugin_nodecontrol.name')">{{ item.name }}</td><td :data-label="$t('plugin_nodecontrol.status')">{{ item.state }}</td><td data-label="Compose">{{ item.compose || dash }}</td>
+              <td :data-label="$t('plugin_nodecontrol.kind')">{{ kindWord(item.kind) }}</td><td :data-label="$t('plugin_nodecontrol.name')">{{ item.name }}</td><td :data-label="$t('plugin_nodecontrol.status')">{{ item.state }}</td><td data-label="Compose">{{ item.compose || dash }}</td>
             </tr></tbody>
           </v-table>
         </div>
       </v-card-text>
     </v-card>
     <v-card id="nc-controls" v-if="report.node_id" :hidden="sub !== 'controls'" class="mt-4">
-      <v-card-title>Node controls · {{ nodeLabel(currentID) }}</v-card-title>
+      <v-card-title>Moves on {{ nodeLabel(currentID) }}</v-card-title>
       <v-card-text>
-        <label>Node <select :value="selected" @change="selectNode($event.target.value)">
-          <option value="local">This node</option>
+        <label>Source server <select :value="selected" @change="selectNode($event.target.value)">
+          <option value="local">{{ serverName }} (this server)</option>
           <option v-for="row in peers.filter(p => p.reachable)" :key="row.peer.node_id" :value="row.peer.node_id">{{ nodeLabel(row.peer.node_id) }}</option>
         </select></label>
         <p v-if="controlError" role="alert">{{ controlError }}</p>
         <template v-if="controls">
-          <p>{{ controls.maintenance ? 'Maintenance mode' : 'Accepting workloads' }} · {{ controls.unlocked ? 'MOS write access unlocked' : 'Read-only discovery' }}</p>
+          <p>{{ controls.maintenance ? 'Maintenance mode' : 'Accepting workloads' }} · Workload controls {{ controls.unlocked ? 'enabled' : 'locked' }} on {{ nodeLabel(currentID) }}</p>
           <div v-for="item in controls.profiles.filter(p=>p.destination && !p.owner)" :key="'transfer-'+item.id" class="mt-2">
-            <strong>{{ item.name }}</strong> · {{ movePhase(item.phase) }} · {{ nodeLabel(item.destination) }}
+            <strong>{{ item.name }}</strong> · {{ movePhase(item.phase) }} · to {{ nodeLabel(item.destination) }}
             <v-btn v-if="!['transferred','cleaned'].includes(item.phase) && controls.unlocked && !httpsLink" :disabled="busy || !destinations.includes(item.destination)"
-                   @click="submit({operation:'move',workload:item.id,destination:item.destination},item.name,true)">Reconcile move</v-btn>
+                   @click="submit({operation:'move',workload:item.id,destination:item.destination},item.name,true)">Resume interrupted move</v-btn>
             <v-btn v-if="item.phase==='transferred' && selected==='local' && controls.unlocked && !httpsLink"
                    :disabled="busy || !destinations.includes(item.destination)"
-                   @click="submit({operation:'remove-retained',workload:item.id,transaction:item.transaction},item.name)">Remove retained source data</v-btn>
+                   @click="submit({operation:'remove-retained',workload:item.id,transaction:item.transaction},item.name,false,item.destination)">Permanently delete retained source data</v-btn>
           </div>
           <details v-if="selected==='local' && controls.unlocked && !httpsLink && controls.profiles.length" class="mt-2">
-            <summary>Migration storage limits</summary>
-            <p>Increase this node’s limits for a prepared workload. A move uses the limits approved on both nodes.</p>
+            <summary>Move storage limits</summary>
+            <p>Increase the limits on {{ nodeLabel(currentID) }} for a prepared workload. A move uses the limits approved on both servers.</p>
             <label>Workload <select :value="limitProfile" @change="chooseLimits($event.target.value)">
-              <option value="">Select workload</option><option v-for="p in controls.profiles" :key="p.id" :value="p.id">{{ p.name }} ({{ p.kind }})</option>
+              <option value="">Select workload</option><option v-for="p in controls.profiles" :key="p.id" :value="p.id">{{ p.name }} ({{ kindWord(p.kind) }})</option>
             </select></label>
             <template v-if="limitRecord">
               <label>Archive limit (MiB) <input v-model.number="newArchive" type="number" :min="limitRecord.archive_mib"/></label>
@@ -292,9 +292,9 @@
             <template v-if="!httpsLink">
               <v-btn @click="submit({ operation: controls.maintenance ? 'maintenance-off' : 'maintenance-on' })">{{ controls.maintenance ? 'Leave maintenance' : 'Enter maintenance' }}</v-btn>
               <div v-for="item in actionItems" :key="item.kind + item.name" class="mt-3 nc-workload">
-                <strong>{{ item.kind }} · {{ item.name }}</strong>
-                <v-btn v-for="verb in ['start','stop','restart']" :key="verb" size="small" variant="text"
-                       :disabled="busy || (controls.maintenance && verb !== 'stop')" @click="submit({ operation: verb, kind: item.kind, name: item.name })">{{ verb }}</v-btn>
+                <strong>{{ kindWord(item.kind) }} · {{ item.name }}</strong>
+                <v-btn v-for="verb in ['start','stop','restart']" :key="verb" size="small" variant="text" :aria-label="VERBS[verb] + ' ' + item.name + ' on ' + nodeLabel(currentID)"
+                       :disabled="busy || (controls.maintenance && verb !== 'stop')" @click="submit({ operation: verb, kind: item.kind, name: item.name }, item.name + ' (' + kindWord(item.kind) + ')')">{{ VERBS[verb] }}</v-btn>
               </div>
               <div v-if="moveTargets.length" class="mt-4 nc-move">
                 <strong>Move a workload</strong>
@@ -308,7 +308,7 @@
                     <option v-for="item in movableItems" :key="item.kind+'/'+item.name" :value="item.kind+'/'+item.name">{{ item.label }}</option></select></label>
                   <label>Destination <select :value="moveDestination" @change="chooseMove(moveKey, $event.target.value)"><option value="" disabled>Select destination</option>
                     <option v-for="choice in moveChoices" :key="choice.id" :value="choice.id" :disabled="choice.disabled">{{ choice.label }}</option></select></label>
-                  <label v-if="moveItem?.kind==='compose'">Bind data folder, relative to this server's pool <input v-model.trim="moveBind" placeholder="Leave empty for named volumes only" /></label>
+                  <label v-if="moveItem?.kind==='compose'">Bind data folder, relative to {{ nodeLabel(currentID) }}'s pool <input v-model.trim="moveBind" placeholder="Leave empty for named volumes only" /></label>
                   <v-btn :disabled="busy || !moveItem || !moveChoice || moveChoice.disabled" @click="planMove">Plan the move</v-btn>
                   <p v-if="planWaiting" role="status">{{ planWaiting }}</p>
                   <div v-if="planView" class="mt-2 nc-plan">
@@ -317,10 +317,10 @@
                     <ul><li v-for="[label,value] in planView.facts" :key="label">{{ label }}: {{ value }}</li></ul>
                     <label v-if="planView.question">{{ planView.question }} (MiB) <input v-model.number="memoryAnswer" type="number" min="1"/></label>
                     <p v-if="planView.stop">{{ planView.stop }}</p>
-                    <p>Created on this server:</p><ul><li v-for="line in planView.onSource" :key="line">{{ line }}</li></ul>
+                    <p>Created on {{ nodeLabel(currentID) }}:</p><ul><li v-for="line in planView.onSource" :key="line">{{ line }}</li></ul>
                     <p>Created on {{ nodeLabel(movePlan.destination) }}:</p><ul><li v-for="line in planView.onDestination" :key="line">{{ line }}</li></ul>
                     <template v-if="planView.ties.length">
-                      <p>What ties it to this server:</p>
+                      <p>What ties it to {{ nodeLabel(currentID) }}:</p>
                       <ul><li v-for="(tie,i) in planView.ties" :key="'tie'+i">{{ tie.heading }}: {{ tie.line }}</li></ul>
                     </template>
                     <template v-if="planView.checks.length">
@@ -328,16 +328,16 @@
                       <ul><li v-for="(check,i) in planView.checks" :key="'check'+i">{{ check.line }}</li></ul>
                     </template>
                     <v-btn :disabled="busy || moveStarted===planTask || !canMove(movePlan, memoryAnswer)" @click="autoMove">Move {{ movePlan.name }}</v-btn>
-                    <p v-if="moveStarted===planTask" role="status">The move is running as one task; its steps are in Tasks. Plan again to move another workload.</p>
+                    <p v-if="moveStarted===planTask" role="status">The move is running as one task on {{ nodeLabel(currentID) }}; its steps are in Tasks on {{ nodeLabel(currentID) }}. Plan again to move another workload.</p>
                     <v-btn variant="text" :disabled="busy" @click="useInAdvanced">Use these values in Advanced</v-btn>
                   </div>
                 </template>
               </div>
               <div v-if="destinations.length && moveMode==='advanced'" class="mt-4">
-                <label>Move to <select :value="destination" @change="destination = $event.target.value"><option disabled value="">Select destination</option>
+                <label>Destination <select :value="destination" @change="destination = $event.target.value"><option disabled value="">Select destination</option>
                   <option v-for="node in destinations" :key="node" :value="node">{{ nodeLabel(node) }}</option></select></label>
                 <details v-if="actionItems.some(item=>item.kind==='lxc')" class="mt-2">
-                  <summary>Prepare an LXC container for migration</summary>
+                  <summary>Prepare an LXC container for a move</summary>
                   <p>Select a container and destination. Preparation keeps it on the source and installs the ownership check used during a move.</p>
                   <label>Container <select v-model="prepareName"><option value="" disabled>Select container</option><option v-for="item in actionItems.filter(item=>item.kind==='lxc')" :key="item.name">{{ item.name }}</option></select></label>
                   <label>Destination container name <input v-model.trim="targetName" placeholder="Keep source name" /></label>
@@ -347,8 +347,8 @@
                   <v-btn :disabled="busy || !destination || !prepareName || !validBudgets" @click="submit({operation:'prepare-lxc',name:prepareName,destination_name:targetName,destination,memory_mib:memoryMiB,archive_mib:archiveMiB,expanded_mib:expandedMiB})">Prepare container</v-btn>
                 </details>
                 <details v-if="actionItems.some(item=>item.kind==='compose')" class="mt-2">
-                  <summary>Prepare a Compose project for migration</summary>
-                  <p>Choose a running project. Its images must be available by digest on both nodes. Preparation registers a stopped destination project and redeploys the source with an ownership check. The source can be briefly unavailable.</p>
+                  <summary>Prepare a Compose project for a move</summary>
+                  <p>Choose a running project. Its images must be available by digest on both servers. Preparation registers a stopped destination project and redeploys the source with an ownership check. The source can be briefly unavailable.</p>
                   <label>Project <select v-model="composeName"><option value="" disabled>Select project</option><option v-for="item in actionItems.filter(item=>item.kind==='compose')" :key="item.name">{{ item.name }}</option></select></label>
                   <label>Bind data directory, relative to the source pool <input v-model.trim="bindDirectory" placeholder="Leave empty for named volumes only" /></label>
                   <label>Required RAM (MiB) <input v-model.number="memoryMiB" type="number" min="1"/></label>
@@ -357,11 +357,11 @@
                   <v-btn :disabled="busy || !destination || !composeName || !validBudgets" @click="submit({operation:'prepare-compose',name:composeName,bind_directory:bindDirectory,destination,memory_mib:memoryMiB,archive_mib:archiveMiB,expanded_mib:expandedMiB})">Prepare project</v-btn>
                 </details>
                 <div v-for="item in controls.profiles.filter(p => p.owner && (!destination || p.peers?.includes(destination)))" :key="item.id">
-                  <v-btn :disabled="!destination || busy" variant="text" @click="submit({operation:'preview', workload:item.id, destination}, item.name)">Check placement</v-btn>
-                  <v-btn :disabled="!destination || busy" @click="submit({operation:'move', workload:item.id, destination}, item.name)">Move {{ item.name }}</v-btn>
+                  <v-btn :disabled="!destination || busy" variant="text" @click="submit({operation:'preview', workload:item.id, destination}, item.name)">Check whether this move can run</v-btn>
+                  <v-btn :disabled="!destination || busy" @click="submit({operation:'move', workload:item.id, destination}, item.name)">Move {{ item.name }}<template v-if="destination"> from {{ nodeLabel(currentID) }} to {{ nodeLabel(destination) }}</template></v-btn>
                 </div>
                 <v-btn :disabled="!destination || busy" variant="text" @click="submit({operation:'preview-evacuation', destination})">Preview evacuation</v-btn>
-                <v-btn :disabled="!destination || busy" @click="submit({operation:'evacuate', destination})">Evacuate eligible workloads</v-btn>
+                <v-btn :disabled="!destination || busy" @click="submit({operation:'evacuate', destination})">Evacuate eligible workloads<template v-if="destination"> from {{ nodeLabel(currentID) }} to {{ nodeLabel(destination) }}</template></v-btn>
               </div>
             </template>
           </template>
@@ -373,17 +373,17 @@
       <v-card-text><AlertsCard :query="query" :admin="admin" /></v-card-text>
     </v-card>
     <v-card v-if="showTasks" :hidden="sub !== 'tasks'" class="mt-4">
-      <v-card-title>{{ $t('plugin_nodecontrol.tasks') }}</v-card-title>
+      <v-card-title>{{ $t('plugin_nodecontrol.tasks', { server: nodeLabel(currentID) }) }}</v-card-title>
       <v-card-text>
         <p v-if="taskError">{{ taskError }}</p>
-        <p v-else-if="!tasks.length">{{ $t('plugin_nodecontrol.empty_tasks') }}</p>
+        <p v-else-if="!tasks.length">{{ $t('plugin_nodecontrol.empty_tasks', { server: nodeLabel(currentID) }) }}</p>
         <v-table v-else density="compact" class="nc-stack">
           <thead><tr><th>{{ $t('plugin_nodecontrol.operation') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>{{ $t('plugin_nodecontrol.progress') }}</th><th>{{ $t('plugin_nodecontrol.last_updated') }}</th></tr></thead>
-          <tbody><tr v-for="job in tasks" :key="job.id"><td :data-label="$t('plugin_nodecontrol.operation')"><v-btn variant="text" @click="inspectTask(job.id)">{{ job.operation }}</v-btn></td><td :data-label="$t('plugin_nodecontrol.status')">{{ job.state }}</td><td :data-label="$t('plugin_nodecontrol.progress')">{{ job.progress }}%</td><td :data-label="$t('plugin_nodecontrol.last_updated')">{{ new Date(job.updated_at).toLocaleString() }}</td></tr></tbody>
+          <tbody><tr v-for="job in tasks" :key="job.id"><td :data-label="$t('plugin_nodecontrol.operation')"><v-btn variant="text" @click="inspectTask(job.id)">{{ operationWord(job.operation) }}</v-btn></td><td :data-label="$t('plugin_nodecontrol.status')">{{ stateWord(job.state) }}</td><td :data-label="$t('plugin_nodecontrol.progress')">{{ job.progress }}%</td><td :data-label="$t('plugin_nodecontrol.last_updated')">{{ new Date(job.updated_at).toLocaleString() }}</td></tr></tbody>
         </v-table>
         <p v-if="detailError" role="status">{{ detailError }}</p>
         <div v-if="detail">
-          <strong>{{ detail.operation }} · {{ detail.actor }}</strong>
+          <strong>{{ operationWord(detail.operation) }} · requested by {{ actorWord(detail.actor) }}</strong>
           <ul><li v-for="(event,i) in detail.events" :key="i">{{ event.time }} · {{ eventText(event.detail) }}</li></ul>
           <v-btn v-if="detail.state === 'queued' && !httpsLink" @click="submit({operation:'cancel',name:detail.id})">Cancel queued task</v-btn>
         </div>
@@ -395,7 +395,7 @@
 
 <script setup>
 import { administer, taskSubmitter } from './operator.js';
-import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, learned, movable, planFrom, summary } from './moveplan.js';
+import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, operationWord, planFrom, stateWord, summary } from './moveplan.js';
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import ActivityView from './ActivityView.vue';
 import AlertsCard from './AlertsCard.vue';
@@ -408,6 +408,11 @@ import { autoLockChoices, autoLockLines, period } from './autolock.js';
 
 const POLL_INTERVAL = 10000;
 const dash = '—';
+const VERBS = { start: 'Start', stop: 'Stop', restart: 'Restart' };
+// What a refused operation is called in its refusal ("Move web on nas-a was refused: …").
+const REFUSED = { plan: 'Plan the move of', 'auto-move': 'Move', 'prepare-lxc': 'Prepare', 'prepare-compose': 'Prepare', preview: 'Check whether this move can run for',
+  move: 'Move', 'preview-evacuation': 'Preview evacuation', evacuate: 'Evacuate eligible workloads', 'remove-retained': 'Permanently delete retained source data of',
+  'increase-storage': 'Increase move storage limits for', 'maintenance-on': 'Enter maintenance', 'maintenance-off': 'Leave maintenance', cancel: 'Cancel task' };
 
 const instance = getCurrentInstance();
 const t = (key, params = {}) => {
@@ -434,14 +439,14 @@ const syncSummary = computed(() => {
   const ready = peers.value.filter(p => p.reachable && p.node?.workloads?.status === 'ok').length;
   const total = peers.value.length;
   if (ready === total && localWorkloads.value?.status === 'ok') {
-    return `Inventory synchronized with ${ready} of ${total} paired nodes.`;
+    return `Inventory synchronized with ${ready} of ${total} linked servers.`;
   }
   const offline = peers.value.filter(p => !p.reachable).length;
   const incomplete = total - ready - offline;
-  const states = [`Current peer inventories: ${ready} of ${total}.`];
+  const states = [`Current linked server inventories: ${ready} of ${total}.`];
   if (offline) states.push(`${offline} offline.`);
   if (incomplete) states.push(`${incomplete} awaiting complete MOS inventory.`);
-  if (localWorkloads.value?.status !== 'ok') states.push('Local inventory incomplete.');
+  if (localWorkloads.value?.status !== 'ok') states.push('Inventory on this server incomplete.');
   return states.join(' ');
 });
 const loading = ref(false);
@@ -453,7 +458,7 @@ let timer = null;
 
 // Views. The choice lives in this component and in localStorage; the host's
 // router and address bar are never touched.
-const TABS = [{ id: 'cluster', label: 'Cluster' }, { id: 'node', label: 'Node' }, { id: 'activity', label: 'Activity' }, { id: 'manage', label: 'Manage' }];
+const TABS = [{ id: 'cluster', label: 'Cluster' }, { id: 'node', label: 'Server' }, { id: 'activity', label: 'Activity' }, { id: 'manage', label: 'Manage' }];
 const remember = (key, value) => { try { globalThis.localStorage?.setItem?.('nodecontrol.' + key, value); } catch { /* storage unavailable */ } };
 const recall = (key, allowed) => {
   let value = '';
@@ -546,11 +551,11 @@ const hidden = () => globalThis.document?.visibilityState === 'hidden';
 // this component and in localStorage, never in the host's address or router.
 // A section is offered only while it has something to show.
 const SUBS = [
-  { id: 'pairing', label: 'Setup and pairing', has: () => report.value.node_id || report.value.needs_pool_setup },
-  { id: 'node', label: 'This node', has: () => true },
-  { id: 'peers', label: 'Paired nodes', has: () => peers.value.length || peersError.value },
+  { id: 'pairing', label: 'Pairing', has: () => report.value.node_id || report.value.needs_pool_setup },
+  { id: 'node', label: 'This server', has: () => true },
+  { id: 'peers', label: 'Linked servers', has: () => peers.value.length || peersError.value },
   { id: 'workloads', label: 'Workloads', has: () => inventories.value.length },
-  { id: 'controls', label: 'Node controls', has: () => report.value.node_id },
+  { id: 'controls', label: 'Moves', has: () => report.value.node_id },
   { id: 'alerts', label: 'Notifications', has: () => report.value.node_id && report.value.resources },
   { id: 'tasks', label: 'Tasks', has: () => showTasks.value },
 ];
@@ -600,7 +605,7 @@ const copyReport = async () => {
   reportShown.value = '';
   try {
     await globalThis.navigator.clipboard.writeText(text);
-    copyNote.value = `Report copied (${text.split('\n').length} lines). Paste it where you need it.`;
+    copyNote.value = `View copied (${text.split('\n').length} lines). Paste it where you need it.`;
   } catch {
     reportShown.value = text;
     copyNote.value = 'This browser did not allow copying here. Select the text below and copy it.';
@@ -631,12 +636,16 @@ const poolOptions=ref([]);
 const chosenPool=ref('');
 const filter = ref('');
 const httpsLink = globalThis.location?.protocol === 'http:' ? globalThis.location.href.replace(/^http:/,'https:') : '';
+// The name of this server, for text that names it.
+const serverName = computed(() => report.value.hostname || globalThis.location?.hostname || 'this server');
+// Who asked for a task: a linked server by name, or the console or administrator.
+const actorWord = actor => ({ 'local-console': 'Console', administrator: 'Administrator' })[actor] || nodeLabel(actor);
 const nodeLabel = id => {
   if (id===report.value.node_id) return report.value.hostname || globalThis.location?.hostname || id;
   const peer=peers.value.find(p=>p.peer.node_id===id);
   return peer?.node?.hostname || peer?.peer.endpoint || id;
 };
-const filtered = row => row.data.items.filter(item => [row.id,nodeLabel(row.id),item.name,item.kind,item.state,item.compose].join(' ').toLowerCase().includes(filter.value.trim().toLowerCase()));
+const filtered = row => row.data.items.filter(item => [row.id,nodeLabel(row.id),item.name,item.kind,kindWord(item.kind),item.state,item.compose].join(' ').toLowerCase().includes(filter.value.trim().toLowerCase()));
 const admin = (action, fields) => administer(query, action, fields);
 const submitTask = taskSubmitter(query);
 const setup = async fn => {
@@ -649,7 +658,7 @@ const discover = () => setup(async () => {
   if (report.value.needs_pool_setup) {
     poolOptions.value=await admin('pools');
     chosenPool.value=poolOptions.value.length===1 ? poolOptions.value[0] : '';
-    setupMessage.value=poolOptions.value.length ? 'Select the pool this node should use.' : 'Mount an ext4 pool in MOS, then choose storage again.';
+    setupMessage.value=poolOptions.value.length ? 'Select the pool this server should use for plugin storage.' : 'Mount an ext4 pool in MOS, then choose storage again.';
     return;
   }
   await admin('discover');
@@ -657,18 +666,18 @@ const discover = () => setup(async () => {
   if (!report.value.pool?.name) {
     poolOptions.value = await admin('pools');
     if (poolOptions.value.length===1) chosenPool.value=poolOptions.value[0];
-    if (!poolOptions.value.length) setupMessage.value='Mount an ext4 pool in MOS, then connect again to configure task storage.';
+    if (!poolOptions.value.length) setupMessage.value='Mount an ext4 pool in MOS, then connect again to choose plugin storage.';
   }
   await refresh();
 });
 const savePool = () => setup(async () => {
   await admin('pool',{address:chosenPool.value}); poolOptions.value=[];
-  setupMessage.value='Storage saved. The agent is restarting. Connect your MOS session again when this node shows Healthy.';
+  setupMessage.value='Plugin storage saved. The agent is restarting. Connect your MOS session again when this server shows Healthy under Manage → This server.';
 });
 const saveAddress = () => setup(async () => {
   await admin('address',{address:chosenAddress.value});
   activeAddress.value = chosenAddress.value;
-  setupMessage.value = 'Cluster address saved. Other servers on this network appear below within a minute.';
+  setupMessage.value = 'Cluster address saved. Other servers on this network appear under Manage → Pairing within a minute.';
   await loadNetwork();
 });
 // Discovery and pairing. The list is public LAN data read through
@@ -745,7 +754,7 @@ const pairByAddress = () => setup(async () => {
 const answer = (action, item) => setup(async () => {
   await admin(action,{id:item.id});
   setupMessage.value = {
-    'pair-approve':`Approved ${item.hostname}. It finishes by itself in a few seconds; then it appears under Paired nodes.`,
+    'pair-approve':`Approved ${item.hostname}. It finishes by itself in a few seconds; then it appears under Linked servers.`,
     'pair-decline':`Declined ${item.hostname}. Nothing was changed.`,
     'pair-cancel':`Cancelled the request to ${item.hostname}. Nothing was changed.`,
   }[action];
@@ -753,10 +762,10 @@ const answer = (action, item) => setup(async () => {
   await refresh();
 });
 const serverState = row => ({
-  paired:'Paired',
+  paired:'Linked',
   waiting:`Waiting (code ${row.code})`,
   requested:'Wants to pair: see Pairing requests below',
-  key_changed:'Key changed: do not pair. If this server was reinstalled, remove its old entry under Paired nodes and wait two minutes.',
+  key_changed:'Key changed: do not pair. If this server was reinstalled, remove its old entry under Linked servers and wait two minutes.',
   clock:`Clock differs from ${row.hostname}: set the date and time on both servers, then choose Refresh servers`,
   incompatible:'Incompatible version: update MOS NodeControl on both servers',
 })[row.state] || row.state;
@@ -775,7 +784,7 @@ const discoveryNote = computed(() => {
 });
 const viaLabel = pin => {
   const via = peers.value.find(p => p.peer.fingerprint === pin);
-  return via ? nodeLabel(via.peer.node_id) : 'a server that is no longer paired';
+  return via ? nodeLabel(via.peer.node_id) : 'a server that is no longer linked';
 };
 // "Servers on this network": the registry entry behind a paired row (Remove
 // runs exactly what Remove link runs), and the columns filled from data the
@@ -789,14 +798,19 @@ const clock = value => {
 const pairedSince = row => row.state === 'paired' ? clock(peers.value.find(p => p.peer.fingerprint === row.fingerprint)?.peer.added) : dash;
 const toggleWrite = () => setup(async () => {
   const lock = controls.value.unlocked;
-  if (!lock && !globalThis.confirm('Allow enrolled peers and administrators to control workloads on this node using your current MOS session?')) return;
+  if (!lock && !globalThis.confirm(`Allow linked servers and administrators to control workloads on ${serverName.value} using your current MOS session?`)) return;
   await admin(lock ? 'lock' : 'enable');
   await refresh();
-  setupMessage.value = lock ? 'Workload controls locked.' : 'Workload controls enabled on this node.';
+  setupMessage.value = `Workload controls ${lock ? 'locked' : 'enabled'} on ${serverName.value}.`;
 });
-const removeNode = peer => setup(async () => {
-  if (!globalThis.confirm('Disconnect this node from '+peer.endpoint+'?')) return;
-  const result=await admin('remove',{pin:peer.fingerprint}); await refresh(); setupMessage.value=result.remote?'Both nodes removed this link.':'Local link removed. The peer was unreachable. Remove its remaining entry when it returns.';
+// Removing a link affects this server and the one named, nothing else.
+const removeNode = (peer, name) => setup(async () => {
+  const here = serverName.value, there = name || peer.endpoint;
+  const shown = [peer.endpoint && 'Address ' + peer.endpoint, peer.fingerprint && 'key fingerprint ' + peer.fingerprint].filter(Boolean).join(' · ');
+  if (!globalThis.confirm([`Remove the link between ${here} and ${there}?`, shown, `Other links are unaffected. ${there} is asked to remove its entry too.`].filter(Boolean).join('\n\n'))) return;
+  const result=await admin('remove',{pin:peer.fingerprint}); await refresh();
+  setupMessage.value=result.remote?`${here} and ${there} both removed their link.`
+    :`${here} removed its link to ${there}. ${there} did not answer: remove its remaining entry on ${there} (Manage → Linked servers) when it answers again.`;
 });
 const busy = ref(false);
 const destination = ref('');
@@ -828,7 +842,7 @@ const moveChoice = computed(() => moveChoices.value.find(choice => choice.id ===
 const movePlan = ref(null);
 const moveStarted = ref('');
 watch(detail, value => { if (planTask.value && value?.id === planTask.value) movePlan.value = planFrom(value) || movePlan.value; });
-const planView = computed(() => summary(movePlan.value, nodeLabel));
+const planView = computed(() => summary(movePlan.value, nodeLabel, nodeLabel(currentID.value)));
 const planWaiting = computed(() => {
   if (!planTask.value || movePlan.value) return '';
   if (detail.value?.id !== planTask.value) return 'Planning the move…';
@@ -919,36 +933,61 @@ const inspectTask = async id => {
     if (request === detailRequest) { detail.value = null; detailError.value = e.message; }
   }
 };
-const submit = async (fields, label = '', recovery = false) => {
-  const explanation = recovery ? 'Resume the recorded transfer from its last durable step.' : {
-    'remove-retained':'Confirm only after checking the application and its data on the destination. This permanently deletes the retained source data and archive for this move.',
-    'increase-storage':`Approve archive and expanded limits of ${fields.archive_mib} MiB and ${fields.expanded_mib} MiB on this node.`,
-    'prepare-compose':'MOS will redeploy the source project and stage a stopped copy on the destination.',
-    'prepare-lxc':'The source will keep running with an ownership check installed.',
-    move:'The source will stop while its data is copied. The destination starts after ownership transfers.',
-    evacuate:'Any interrupted moves to this destination resume first. The source checks available space and memory for the remaining workloads before starting new moves. Workloads move one at a time while the source is in maintenance.',
-  }[fields.operation];
-  const target = [label || fields.name, 'on ' + nodeLabel(currentID.value), fields.destination && 'to ' + nodeLabel(fields.destination), fields.destination_name && 'as ' + fields.destination_name].filter(Boolean).join(' ');
+// submit asks, sends and reports one control operation. Every question and
+// every outcome names the server it acts on (OL-060); `dest` names the
+// destination of a finished move for the deletion question only and is not sent.
+const submit = async (fields, label = '', recovery = false, dest = '') => {
   if (busy.value) return;
-  const verb = recovery ? 'Resume the move of' : ({
-    'remove-retained':'Permanently remove the retained source data for',
-    'increase-storage':'Increase the migration storage limits for',
-    'prepare-lxc':'Prepare', 'prepare-compose':'Prepare', move:'Move', evacuate:'Evacuate eligible workloads',
-    'maintenance-on':'Enter maintenance', 'maintenance-off':'Leave maintenance', start:'Start', stop:'Stop',
-    restart:'Restart', cancel:'Cancel task'
-  })[fields.operation];
-  if (verb && !globalThis.confirm([`${verb} ${target}?`,explanation].filter(Boolean).join('\n\n'))) return;
+  const ask = confirmation(fields, label, recovery, dest);
+  if (ask && !globalThis.confirm(ask)) return;
   busy.value = true;
   const node = selected.value;
+  const server = nodeLabel(currentID.value);
   try {
     const job = await submitTask(report.value.node_id, {...fields,node:currentID.value});
     if (node !== selected.value) return;
-    message.value = job.id ? 'Task recorded · ' + job.id : 'Task updated';
+    message.value = job.id ? `Task recorded on ${server} · ${job.id}. Its steps are in Tasks on ${server}.` : `Task updated on ${server}.`;
     await readControls();
     if (job.id && node === selected.value) await inspectTask(job.id);
     return job;
-  } catch(e) { if (selected.value === node) message.value = e.message; }
+  } catch(e) { if (selected.value === node) message.value = refusal(fields, label, recovery, server, e.message); }
   finally { busy.value = false; }
+};
+// The question before an operation, or '' for one that changes nothing.
+const confirmation = (fields, label, recovery, dest) => {
+  const what = label || fields.name || '';
+  const server = nodeLabel(currentID.value);
+  const to = fields.destination ? nodeLabel(fields.destination) : '';
+  const ask = (first, ...more) => [first, ...more].filter(Boolean).join('\n\n');
+  if (recovery) return ask(`Resume the interrupted move of ${what} from ${server} to ${to}?`, 'Resume the recorded transfer from its last durable step.');
+  switch (fields.operation) {
+  case 'remove-retained': {
+    const there = dest ? nodeLabel(dest) : 'the destination';
+    return ask(`Permanently delete the retained source data of ${what} on ${server}?`,
+      `Verify ${what} and its data on ${there} first. This permanently deletes the retained data and archive on ${server}. It does not resume or undo the move.`);
+  }
+  case 'increase-storage':
+    return ask(`Increase the move storage limits for ${what} on ${server}?`, `Approve archive and expanded limits of ${fields.archive_mib} MiB and ${fields.expanded_mib} MiB on ${server}.`);
+  case 'prepare-lxc':
+    return ask(`Prepare ${what} (LXC container) on ${server} for a move to ${to}${fields.destination_name ? ' as ' + fields.destination_name : ''}?`, 'The source will keep running with an ownership check installed.');
+  case 'prepare-compose':
+    return ask(`Prepare ${what} (Compose project) on ${server} for a move to ${to}?`, 'MOS will redeploy the source project and stage a stopped copy on the destination.');
+  case 'move':
+    return ask(`Move ${what} from ${server} to ${to}?`, 'The source will stop while its data is copied. The destination starts after ownership transfers.');
+  case 'evacuate':
+    return ask(`Evacuate eligible workloads from ${server} to ${to}?`, `Any interrupted moves to ${to} resume first. The source checks available space and memory for the remaining workloads before starting new moves. Workloads move one at a time while the source is in maintenance.`);
+  case 'maintenance-on': return ask(`Enter maintenance on ${server}?`);
+  case 'maintenance-off': return ask(`Leave maintenance on ${server}?`);
+  case 'start': case 'stop': case 'restart': return ask(`${VERBS[fields.operation]} ${what} on ${server}?`);
+  case 'cancel': return ask(`Cancel task ${what} on ${server}?`);
+  default: return '';
+  }
+};
+// A refusal before any task was recorded: the agent's own reason, whole.
+const refusal = (fields, label, recovery, server, reason) => {
+  const verb = recovery ? 'Resume interrupted move of' : (REFUSED[fields.operation] || operationWord(fields.operation));
+  const what = label || (fields.operation === 'cancel' ? '' : fields.name) || '';
+  return `${[verb, what].filter(Boolean).join(' ')} on ${server} was refused: ${reason}`;
 };
 
 const planMove = async () => {
@@ -964,7 +1003,7 @@ const autoMove = async () => {
   const plan = movePlan.value;
   const fields = autoFields(plan, memoryAnswer.value);
   if (!fields || !canMove(plan, memoryAnswer.value) || busy.value || moveStarted.value === planTask.value) return;
-  if (!globalThis.confirm(confirmText(plan, fields, nodeLabel))) return;
+  if (!globalThis.confirm(confirmText(plan, fields, nodeLabel, nodeLabel(currentID.value)))) return;
   const job = await submit(fields, plan.name);
   if (job?.id) moveStarted.value = planTask.value;
 };

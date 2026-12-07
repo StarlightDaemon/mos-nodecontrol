@@ -60,8 +60,8 @@
     </div>
     <VersionsCard :nodes="nodes" />
     <p v-if="nodes.length === 1 && ready" class="nc-hint mt-4">
-      Only this server so far. To add your other MOS servers, open
-      <button type="button" class="nc-link" @click="$emit('manage')">Manage</button> and choose Pair all.
+      Only this server so far. To add your other MOS servers, choose
+      <button type="button" class="nc-link" @click="$emit('manage')">Pair servers</button>.
     </p>
   </div>
 </template>

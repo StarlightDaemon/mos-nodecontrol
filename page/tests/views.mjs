@@ -91,7 +91,7 @@ try {
   assert.ok(page().includes('Cluster CPU 38 %'), 'cluster CPU counts servers that report it');
   assert.match(page(), /nas-a this server Online.*Workloads 1 /, 'this server lists its one workload');
   assert.match(page(), /nas-b Offline.*Workloads 2 /);
-  assert.ok(!page().includes('Servers on this network') && !page().includes('Node controls'), 'Manage content stays in Manage');
+  assert.ok(!page().includes('Servers on this network') && !page().includes('Moves on'), 'Manage content stays in Manage');
   assert.ok(!page().includes('Cluster resources'), 'the old resource tree is gone');
   assert.ok(!page().includes('Only this server so far'));
   // One line per server with history in the combined chart, plus a sparkline per card.
@@ -152,24 +152,24 @@ try {
 
   // Clicking a card opens the Node view for that server.
   await labelled(root, 'Open nas-b').onClick(); await settle();
-  assert.equal(selected(root).trim(), 'Node');
+  assert.equal(selected(root).trim(), 'Server');
   assert.deepEqual([stored.get('nodecontrol.view'), stored.get('nodecontrol.node')], ['node', ids.b]);
   for (const shown of ['nas-b is not answering. Showing what it last reported', 'System', 'Kernel 6.12.0-example', 'Architecture amd64', 'Processor', 'Model Example CPU 9000',
     'Cores / threads 4 / 8', 'Taken by the host (steal) 7.5 %', 'Temperature 45 °C', 'Load history', 'Memory', 'Used 4 GiB of 16 GiB · 25 %', 'Cache and buffers 2 GiB', 'Swap none', 'Network',
     'Primary interface in / out 1 MB/s / 250 kB/s', 'All physical ports in / out 1.1 MB/s / 260 kB/s', 'Disks', 'sda Hard disk 4 TB Example HDD', 'nvme0n1 NVMe 500 GB Example NVMe',
-    'Pools', 'tank · 750 GiB of 1,000 GiB', 'media · 500 GiB of 1.95 TiB', 'Workloads', 'lxc web stopped', 'docker cache running', 'Node ID bbbbbbbb', 'History is kept in memory: since']) {
+    'Pools', 'tank · 750 GiB of 1,000 GiB', 'media · 500 GiB of 1.95 TiB', 'Workloads', 'LXC container web stopped', 'Docker container cache running', 'Server ID bbbbbbbb', 'History is kept in memory: since']) {
     assert.ok(page().includes(shown), 'missing on the Node view: ' + shown);
   }
   assert.equal(findAll(root, node => node.class === 'nc-core').length, 8, 'one bar per thread');
   assert.ok(find(root, node => typeof node.class === 'string' && node.class.includes('stale')), 'an offline server is shown greyed');
-  assert.equal(clicks(root, 'start').length + clicks(root, 'stop').length, 0, 'workloads are read-only here');
+  assert.equal(clicks(root, 'Start').length + clicks(root, 'Stop').length, 0, 'workloads are read-only here');
   // The picker switches server; an old version says what it can and cannot show.
   await find(root, node => node.onClick && text(node).trim().startsWith('nas-c')).onClick(); await settle();
   for (const shown of ['Update MOS NodeControl on this server for full metrics. It runs 0.9.10', 'Used 2 GiB of 8 GiB · 25 %', 'tank · 100 GiB of 500 GiB', 'Not reported by this version.', 'No workloads reported.']) {
     assert.ok(page().includes(shown), 'missing for the old server: ' + shown);
   }
   await find(root, node => node.onClick && text(node).trim().startsWith('nas-a')).onClick(); await settle();
-  assert.ok(page().includes('docker frontend running') && page().includes('Last seen now'));
+  assert.ok(page().includes('Docker container frontend running') && page().includes('Last seen now'));
   // The 24-hour range adds the peak line and asks for the coarse ring when it is due.
   const lines = paths(root).length;
   await click(root, '24 hours'); await settle();
@@ -194,7 +194,7 @@ try {
   const metricsBefore = asked.length;
   await tab(root, 'Manage').onClick(); await settle();
   assert.equal(selected(root).trim(), 'Manage');
-  for (const shown of ['Servers on this network', 'Cluster address · mesh.example:9443', 'Paired nodes', 'Node controls', 'Download cluster report', 'Lock pairing']) {
+  for (const shown of ['Servers on this network', 'This server’s cluster address · mesh.example:9443', 'Linked servers', 'Moves on', 'Download cluster report (JSON)', 'Lock pairing']) {
     assert.ok(page().includes(shown), 'missing in Manage: ' + shown);
   }
   assert.ok(!page().includes('Servers online'));
@@ -218,7 +218,7 @@ let second = mount(Page, { messages });
 try {
   await settle();
   assert.ok(text(second.root).includes('Servers online 1 of 1'));
-  assert.ok(text(second.root).includes('Only this server so far. To add your other MOS servers, open Manage and choose Pair all.'));
+  assert.ok(text(second.root).includes('Only this server so far. To add your other MOS servers, choose Pair servers .'));
   await find(second.root, node => node.onClick && node.class === 'nc-link').onClick(); await settle();
   assert.ok(text(second.root).includes('Servers on this network'));
 } finally { second.app.unmount(); }
@@ -256,7 +256,7 @@ try {
   await settle();
   const shown = text(second.root).replace(/\s+/g, ' ');
   for (const part of ["This MOS version (0.7.0-stable) isn't supported by MOS NodeControl 0.9.14 yet.", 'Supported: 0.6.3-stable, 0.6.4-stable.',
-    'Your node identity and pairings are kept; update the plugin when a release adds 0.7.0-stable.', 'Agent not running']) {
+    'Your server identity and links are kept; update the plugin when a release adds 0.7.0-stable.', 'Agent not running']) {
     assert.ok(shown.includes(part), 'unsupported MOS: ' + part + ' in: ' + shown.slice(0, 400));
   }
 } finally { second.app.unmount(); }

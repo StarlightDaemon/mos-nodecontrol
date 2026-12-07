@@ -57,7 +57,7 @@ const entry = (seq, time, kind, more = {}) => ({ seq, time, kind, actor: 'admini
   assert.equal(subjectName(keyX, names), 'key eeeeeeee…eeee', 'an unknown key is shortened');
   assert.equal(subjectName('web'), 'web');
   assert.deepEqual(describe(entry(1, '', 'peer-added', { subject: keyB, detail: 'paired' }), names), { title: 'Server added: nas-b', note: 'paired with a code' });
-  assert.deepEqual(describe(entry(1, '', 'task', { detail: 'start lxc/web failed' })), { title: 'Task start lxc/web: failed', note: '' });
+  assert.deepEqual(describe(entry(1, '', 'task', { detail: 'start lxc/web failed' })), { title: 'Task · Start lxc/web: failed', note: '' });
   assert.equal(describe(entry(1, '', 'pairing-locked')).title, 'Pairing locked');
   assert.equal(describe(entry(1, '', 'something-new', { detail: 'x' })).title, 'something-new', 'an unknown kind is shown as it is');
   assert.equal(actor({ actor: 'administrator' }, 'nas-a'), 'Administrator on nas-a');
@@ -113,7 +113,7 @@ const tab = (root, label) => find(root, n => n.role === 'tab' && text(n).trim() 
 const { app, root } = mount(Page, { messages });
 try {
   await settle();
-  assert.deepEqual(findAll(root, n => n.role === 'tab').map(n => text(n).trim()), ['Cluster', 'Node', 'Activity', 'Manage']);
+  assert.deepEqual(findAll(root, n => n.role === 'tab').map(n => text(n).trim()), ['Cluster', 'Server', 'Activity', 'Manage']);
   assert.equal(asked.length, 0, 'nothing is asked before the view is opened');
 
   tab(root, 'Activity').onClick(); await settle();
@@ -121,7 +121,7 @@ try {
   const page = () => text(root);
   const items = () => findAll(root, n => n.type === 'li').map(n => text(n).replace(/\s+/g, ' ').trim());
   assert.equal(items().length, 4);
-  assert.match(items()[0], /nas-b Task stop docker\/cache: succeeded Administrator on nas-b/);
+  assert.match(items()[0], /nas-b Task · Stop docker\/cache: succeeded Administrator on nas-b/);
   assert.match(items()[1], /nas-a Server added: nas-b nas-a · paired with a code/, 'a known key is shown by name');
   assert.match(items()[2], /nas-b Approved pairing with nas-a Administrator on nas-b/);
   assert.match(items()[3], /nas-a Asked to pair with nas-b Administrator on nas-a/);
