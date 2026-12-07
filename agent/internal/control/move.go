@@ -407,6 +407,10 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		s.receiveCompose(actor, w, r)
 		return
 	}
+	if r.Method == "POST" && path == "plan-facts" {
+		s.receivePlanFacts(actor, w, r)
+		return
+	}
 	if r.Method == "POST" && path == "placement" {
 		s.receivePlacement(actor, w, r)
 		return

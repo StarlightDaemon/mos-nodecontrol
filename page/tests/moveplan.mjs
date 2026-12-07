@@ -1,0 +1,183 @@
+// Move a workload (OL-059): automatic mode plans the move, shows what will
+// happen and every check, and confirms once; it never fills in a value the
+// plan did not work out, and never offers a move that a check refuses.
+// Advanced mode starts from the plan's values. The page part runs on the
+// whole mounted page with a host double.
+import assert from 'node:assert/strict';
+import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, planFrom, summary } from '../src/moveplan.js';
+import { find, findAll, text } from './host.mjs';
+import { openPage, pin } from './pagehost.mjs';
+
+const okChecks = [{ what: 'Enough free memory on the destination', ok: true, detail: 'needs 256 MiB, 3906 MiB available' }];
+const plan = (over = {}) => ({ kind: 'lxc', name: 'guest', destination: 'id-nas-b', memory_mib: 256, memory_from: 'limit', size_mib: 200, archive_mib: 264, expanded_mib: 264,
+  source_pool: 'tank', destination_pool: 'tank', ties: [], checks: okChecks, on_source: ['a start check (hook)'], on_destination: ['an empty container folder'],
+  stop: 'The workload stops on this server while its data is copied.', ready: true, ...over });
+
+// --- the words and decisions ---
+assert.equal(kindWord('lxc'), 'LXC container');
+assert.equal(kindWord('compose'), 'Compose project');
+assert.deepEqual(movable([{ kind: 'lxc', name: 'a' }, { kind: 'docker', name: 'b' }, { kind: 'compose', name: 'c' }]).map(i => i.label), ['a (LXC container)', 'c (Compose project)'],
+  'single Docker containers are not moved');
+
+const choices = destinationChoices(['b', 'c', 'd', 'e'], id => id !== 'c', { d: { old: true }, e: { unlocked: false } }, id => 'nas-' + id);
+assert.deepEqual(choices.map(c => [c.id, c.disabled]), [['b', false], ['c', true], ['d', true], ['e', true]], 'every server is listed; those that cannot take a move are greyed');
+assert.equal(choices[0].label, 'nas-b');
+assert.match(choices[1].label, /^nas-c \(not answering\)$/);
+assert.match(choices[2].label, /older MOS NodeControl.*advanced mode/);
+assert.match(choices[3].label, /workload controls are off on that server/);
+
+const detail = { id: 't1', state: 'succeeded', events: [{ detail: 'request accepted' }, { detail: 'plan ' + JSON.stringify(plan()) }, { detail: 'operation completed' }] };
+assert.equal(planFrom(detail).name, 'guest', 'the plan is read from its own task event');
+assert.equal(planFrom({ events: [{ detail: 'plan {broken' }] }), null, 'a damaged plan is no plan');
+assert.equal(planFrom({ events: [{ detail: 'request accepted' }] }), null);
+assert.equal(eventText('plan {"kind":"lxc"}'), 'Move plan recorded', 'the task list does not show the raw plan');
+assert.equal(eventText('worker started'), 'worker started');
+
+let view = summary(plan(), id => id === 'id-nas-b' ? 'nas-b' : id);
+assert.equal(view.title, 'Move guest (LXC container) to nas-b');
+assert.deepEqual(view.facts[0], ['Memory to reserve on the destination', "256 MiB (the workload's own limit, unchanged)"]);
+assert.deepEqual(view.facts[4], ['Pool', 'tank on this server → tank on nas-b']);
+assert.equal(view.checks[0].line, 'Passes: Enough free memory on the destination (needs 256 MiB, 3906 MiB available)');
+assert.equal(summary(plan({ memory_mib: 300, memory_from: 'measured' })).facts[0][1], '300 MiB (measured use plus a margin)');
+
+// Automatic mode sends only what the plan worked out or the operator typed.
+assert.deepEqual(autoFields(plan()), { operation: 'auto-move', kind: 'lxc', name: 'guest', destination: 'id-nas-b', memory_mib: 256, archive_mib: 264, expanded_mib: 264 });
+assert.ok(canMove(plan()));
+const unknown = plan({ memory_mib: null, memory_from: '', memory_question: 'Enter the memory to reserve on the destination.' });
+assert.equal(autoFields(unknown), null, 'unknown memory is never guessed');
+assert.equal(canMove(unknown), false);
+assert.equal(canMove(unknown, 0), false);
+assert.equal(canMove(unknown, 512), true, 'the operator\'s answer fills the one open value');
+assert.equal(autoFields(unknown, 512).memory_mib, 512);
+assert.equal(summary(unknown).question, 'Enter the memory to reserve on the destination.');
+assert.equal(canMove(plan({ archive_mib: null, expanded_mib: null })), false, 'unknown size: no automatic move');
+assert.equal(canMove(plan({ ties: [{ class: 'networked', what: 'a NFS mount', fix: 'set up the share', refused: true }] })), false, 'a refused tie blocks the move');
+assert.equal(canMove(plan({ ties: [{ class: 'local', what: 'published port tcp/80', fix: 'free it', refused: false }] })), true, 'a warning does not block it');
+assert.equal(canMove(plan({ checks: [{ what: 'Same processor type', ok: false }] })), false, 'a failed check blocks the move');
+assert.equal(canMove(plan({ blocked: 'the destination could not be asked' })), false);
+view = summary(plan({ ties: [{ class: 'networked', what: 'a NFS4 mount from 10.0.0.5:/share', fix: 'set up the same share', refused: true }] }));
+assert.equal(view.ties[0].heading, 'Networked connection');
+assert.match(view.ties[0].line, /refused today: the move cannot start until this is fixed/);
+const compose = plan({ kind: 'compose', name: 'app', bind_directory: 'apps/app' });
+assert.equal(autoFields(compose).bind_directory, 'apps/app');
+assert.deepEqual(summary(compose).facts.at(-1), ['Bind data folder', 'apps/app']);
+
+const text1 = confirmText(plan(), autoFields(plan()), () => 'nas-b');
+assert.match(text1, /^Move guest to nas-b\?/);
+assert.match(text1, /Memory 256 MiB · archive limit 264 MiB · unpacked data limit 264 MiB/);
+assert.match(text1, /stop at the first refusal/);
+assert.deepEqual(advancedDefaults(unknown, 400), { memory: 400, archive: 264, expanded: 264, bind: '' });
+assert.deepEqual(learned(plan({ old_destination: true, blocked: 'older' })), { old: true });
+assert.deepEqual(learned(plan({ blocked: 'peer refused: local write authority locked' })), { unlocked: false });
+assert.deepEqual(learned(plan()), { unlocked: true });
+console.log('PASS moveplan: words, choices and the values automatic mode sends');
+
+// --- the mounted page ---
+const peer = (hostname, last, reachable) => ({ peer: { node_id: 'id-' + hostname, fingerprint: pin(hostname.at(-1)), endpoint: `10.0.0.${last}:9443` }, reachable,
+  node: { hostname, status: 'ok', mos_version: '0.6.4-stable', resources: {}, workloads: { status: 'ok', items: [] } } });
+const world = planned => {
+  const w = {
+    status: { status: 'ok', hostname: 'nas-a', cluster_address: '10.0.0.5:9443', node_id: 'local-node', public_key_fingerprint: pin('a'), resources: { logical_cpus: 4 }, pool: { name: 'tank', state: 'mounted' } },
+    peers: [peer('nas-b', 6, true), peer('nas-c', 7, false)],
+    workloads: { status: 'ok', items: [{ kind: 'lxc', name: 'guest', state: 'running' }, { kind: 'docker', name: 'single', state: 'running' }] },
+    discovered: { cluster_address: '10.0.0.5:9443', choices: [], discovery: { state: 'on', peers_seen: 1 }, scan: { running: false, found: 0 }, servers: [], requests: [], outgoing: [], events: [], accept_introductions: true, pairing_locked: false },
+    history: [], tasks: {}, alerts: { settings: {}, active: [] },
+  };
+  w.control = args => {
+    if (args[2] === 'history') return w.history;
+    if (args[2] === 'detail') return w.tasks[args[3]];
+    return { maintenance: false, unlocked: true, profiles: [] };
+  };
+  w.planned = planned;
+  return w;
+};
+const select = (root, label) => find(root, n => n.tagName === 'SELECT' && n.parent && text(n.parent).trim().startsWith(label));
+const button = (root, label) => findAll(root, n => n.tagName === 'BUTTON' && text(n).trim() === label)[0];
+
+async function flow(planned, check) {
+  const w = world(planned);
+  let n = 0;
+  const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'controls' }, onAdmin: request => {
+    if (request.action !== 'command') return true;
+    const c = request.command;
+    const id = 'task-' + (++n);
+    const events = [{ time: 't', detail: 'request accepted' }];
+    if (c.operation === 'plan') events.push({ time: 't', detail: 'plan ' + JSON.stringify(w.planned) });
+    w.tasks[id] = { id, operation: c.operation, state: 'succeeded', actor: 'fixture-admin', request_id: c.request_id, events };
+    w.history.unshift(w.tasks[id]);
+    return w.tasks[id];
+  } });
+  try { await check(host, host.root); } finally { host.close(); }
+}
+
+await flow(plan(), async (host, root) => {
+  assert.match(text(root), /Move a workload/);
+  const workloads = select(root, 'Workload');
+  assert.deepEqual(findAll(workloads, n => n.tagName === 'OPTION').map(o => text(o).trim()), ['Select workload', 'guest (LXC container)'], 'only movable workloads are offered');
+  const dests = findAll(select(root, 'Destination'), n => n.tagName === 'OPTION').slice(1);
+  assert.deepEqual(dests.map(o => [text(o).trim(), !!o.disabled]), [['nas-b', false], ['nas-c (not answering)', true]], 'a server that does not answer is greyed with its reason');
+  assert.equal(button(root, 'Plan the move').disabled, true, 'nothing to plan before a choice');
+  workloads.onChange({ target: { value: 'lxc/guest' } });
+  await host.settle();
+  select(root, 'Destination').onChange({ target: { value: 'id-nas-b' } });
+  await host.settle();
+  await button(root, 'Plan the move').onClick();
+  await host.settle();
+  const sent = host.sent.filter(r => r.action === 'command').map(r => r.command);
+  assert.deepEqual({ ...sent[0], request_id: undefined }, { operation: 'plan', kind: 'lxc', name: 'guest', destination: 'id-nas-b', node: 'local-node', request_id: undefined });
+  assert.equal(host.confirms.length, 0, 'planning changes nothing and needs no confirmation');
+  const shown = text(root);
+  assert.match(shown, /Move guest \(LXC container\) to nas-b/);
+  assert.match(shown, /Passes: Enough free memory on the destination/);
+  assert.match(shown, /Created on nas-b:/);
+  assert.match(shown, /Move plan recorded/, 'the task detail shows the plan as a sentence');
+  assert.equal(button(root, 'Move guest').disabled, false);
+  host.confirm = false;
+  await button(root, 'Move guest').onClick();
+  assert.equal(host.sent.filter(r => r.action === 'command').length, 1, 'declining the confirmation sends nothing');
+  host.confirm = true;
+  await button(root, 'Move guest').onClick();
+  await host.settle();
+  assert.equal(host.confirms.length, 2, 'one confirmation for the whole move');
+  assert.match(host.confirms[1], /^Move guest to nas-b\?/);
+  const move = host.sent.filter(r => r.action === 'command').at(-1).command;
+  assert.equal(button(root, 'Move guest').disabled, true, 'one automatic move per plan');
+  assert.match(text(root), /The move is running as one task/);
+  assert.deepEqual({ ...move, request_id: undefined }, { operation: 'auto-move', kind: 'lxc', name: 'guest', destination: 'id-nas-b', memory_mib: 256, archive_mib: 264, expanded_mib: 264, node: 'local-node', request_id: undefined });
+
+  // Advanced starts from the plan's values.
+  await button(root, 'Use these values in Advanced').onClick();
+  await host.settle();
+  assert.match(text(root), /Prepare an LXC container for migration/);
+  assert.equal(select(root, 'Move to').value, 'id-nas-b');
+});
+console.log('PASS moveplan: plan, one confirmation, automatic move, and Advanced from the plan');
+
+await flow(plan({ ready: false, ties: [{ class: 'networked', what: 'a NFS4 mount from 10.0.0.5:/media', fix: 'set up the same share on the destination', refused: true }],
+  checks: [{ what: 'The name is free on the destination', ok: false, detail: 'guest' }] }), async (host, root) => {
+  select(root, 'Workload').onChange({ target: { value: 'lxc/guest' } });
+  await host.settle();
+  select(root, 'Destination').onChange({ target: { value: 'id-nas-b' } });
+  await host.settle();
+  await button(root, 'Plan the move').onClick();
+  await host.settle();
+  const shown = text(root);
+  assert.match(shown, /Networked connection: a NFS4 mount from 10\.0\.0\.5:\/media\. set up the same share/);
+  assert.match(shown, /Fails: The name is free on the destination \(guest\)/);
+  assert.equal(button(root, 'Move guest').disabled, true, 'a refused tie or a failed check: no move is offered');
+});
+console.log('PASS moveplan: ties and failed checks are shown and block the move');
+
+await flow(plan({ ready: false, old_destination: true, blocked: 'the destination runs an older MOS NodeControl that cannot plan moves; update it, or use advanced mode' }), async (host, root) => {
+  select(root, 'Workload').onChange({ target: { value: 'lxc/guest' } });
+  await host.settle();
+  select(root, 'Destination').onChange({ target: { value: 'id-nas-b' } });
+  await host.settle();
+  await button(root, 'Plan the move').onClick();
+  await host.settle();
+  assert.match(text(root), /older MOS NodeControl that cannot plan moves/);
+  const b = findAll(select(root, 'Destination'), n => n.tagName === 'OPTION').find(o => o.value === 'id-nas-b');
+  assert.equal(!!b.disabled, true, 'after the plan, the older server is greyed with its reason');
+  assert.match(text(b), /use advanced mode/);
+});
+console.log('PASS moveplan: an older destination is named and greyed');

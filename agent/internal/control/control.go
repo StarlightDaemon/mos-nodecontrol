@@ -67,6 +67,8 @@ type Service struct {
 	// process: reaching another server and the pairing actions
 	// (docs/PRIVSEP.md). Nil means this process does both itself.
 	Network Remote
+	// plan replaces what move plans read from the system (tests only).
+	plan *planHooks
 }
 
 // Remote is the main process's view of the network process.
@@ -174,6 +176,9 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 		return errors.New("peer connection interrupted; check task history")
 	}
 	defer resp.Body.Close()
+	if path == "plan-facts" && resp.StatusCode == http.StatusNotFound {
+		return errOldPlanner
+	}
 	if path == "plan-placement" && resp.StatusCode == http.StatusNotFound {
 		return errors.New("update the destination to MOS NodeControl 0.9.3 or later for evacuation planning")
 	}
@@ -383,6 +388,11 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			write(w, nil, errors.New("invalid LXC placement"))
 			return
 		}
+	case "plan", "auto-move":
+		if !validPlan(q) {
+			write(w, nil, errors.New("select a container or Compose project and a linked destination; an automatic move also needs positive memory and storage sizes in MiB"))
+			return
+		}
 	case "move", "preview", "evacuate", "preview-evacuation":
 		if !id(q.Destination) || q.Destination == q.Node || q.Operation != "evacuate" && q.Operation != "preview-evacuation" && !id(q.Workload) {
 			write(w, nil, errors.New("invalid migration destination or workload"))
@@ -476,6 +486,18 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 		return progress(90, message)
 	case "move":
 		return s.move(ctx, q.Workload, q.Destination, t.ID, progress)
+	case "plan":
+		p, err := s.makePlan(ctx, q)
+		if err != nil {
+			return err
+		}
+		b, err := json.Marshal(p)
+		if err != nil {
+			return err
+		}
+		return progress(95, PlanPrefix+string(b))
+	case "auto-move":
+		return s.autoMove(ctx, q, t.ID, progress)
 	case "evacuate", "preview-evacuation":
 		return s.evacuate(ctx, q, t.ID, progress)
 	}

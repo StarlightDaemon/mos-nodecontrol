@@ -102,6 +102,7 @@ test-page:
 	cd page && node tests/pools.mjs
 	cd page && node tests/autolock.mjs
 	cd page && node tests/control.mjs
+	cd page && node tests/moveplan.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp

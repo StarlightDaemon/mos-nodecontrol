@@ -296,7 +296,44 @@
                 <v-btn v-for="verb in ['start','stop','restart']" :key="verb" size="small" variant="text"
                        :disabled="busy || (controls.maintenance && verb !== 'stop')" @click="submit({ operation: verb, kind: item.kind, name: item.name })">{{ verb }}</v-btn>
               </div>
-              <div v-if="destinations.length" class="mt-4">
+              <div v-if="moveTargets.length" class="mt-4 nc-move">
+                <strong>Move a workload</strong>
+                <div role="group" aria-label="Move mode" class="mt-1">
+                  <v-btn size="small" :variant="moveMode==='automatic' ? 'flat' : 'text'" :aria-pressed="moveMode==='automatic'" @click="moveMode='automatic'">Automatic</v-btn>
+                  <v-btn size="small" :variant="moveMode==='advanced' ? 'flat' : 'text'" :aria-pressed="moveMode==='advanced'" @click="moveMode='advanced'">Advanced</v-btn>
+                </div>
+                <template v-if="moveMode==='automatic'">
+                  <p>Pick the workload and the destination, read the plan, and confirm once. Every check of a step-by-step move still runs. Evacuating a server is in Advanced.</p>
+                  <label>Workload <select :value="moveKey" @change="chooseMove($event.target.value, moveDestination)"><option value="" disabled>Select workload</option>
+                    <option v-for="item in movableItems" :key="item.kind+'/'+item.name" :value="item.kind+'/'+item.name">{{ item.label }}</option></select></label>
+                  <label>Destination <select :value="moveDestination" @change="chooseMove(moveKey, $event.target.value)"><option value="" disabled>Select destination</option>
+                    <option v-for="choice in moveChoices" :key="choice.id" :value="choice.id" :disabled="choice.disabled">{{ choice.label }}</option></select></label>
+                  <label v-if="moveItem?.kind==='compose'">Bind data folder, relative to this server's pool <input v-model.trim="moveBind" placeholder="Leave empty for named volumes only" /></label>
+                  <v-btn :disabled="busy || !moveItem || !moveChoice || moveChoice.disabled" @click="planMove">Plan the move</v-btn>
+                  <p v-if="planWaiting" role="status">{{ planWaiting }}</p>
+                  <div v-if="planView" class="mt-2 nc-plan">
+                    <strong>{{ planView.title }}</strong>
+                    <p v-if="planView.blocked" role="alert">{{ planView.blocked }}</p>
+                    <ul><li v-for="[label,value] in planView.facts" :key="label">{{ label }}: {{ value }}</li></ul>
+                    <label v-if="planView.question">{{ planView.question }} (MiB) <input v-model.number="memoryAnswer" type="number" min="1"/></label>
+                    <p v-if="planView.stop">{{ planView.stop }}</p>
+                    <p>Created on this server:</p><ul><li v-for="line in planView.onSource" :key="line">{{ line }}</li></ul>
+                    <p>Created on {{ nodeLabel(movePlan.destination) }}:</p><ul><li v-for="line in planView.onDestination" :key="line">{{ line }}</li></ul>
+                    <template v-if="planView.ties.length">
+                      <p>What ties it to this server:</p>
+                      <ul><li v-for="(tie,i) in planView.ties" :key="'tie'+i">{{ tie.heading }}: {{ tie.line }}</li></ul>
+                    </template>
+                    <template v-if="planView.checks.length">
+                      <p>Checks on the destination:</p>
+                      <ul><li v-for="(check,i) in planView.checks" :key="'check'+i">{{ check.line }}</li></ul>
+                    </template>
+                    <v-btn :disabled="busy || moveStarted===planTask || !canMove(movePlan, memoryAnswer)" @click="autoMove">Move {{ movePlan.name }}</v-btn>
+                    <p v-if="moveStarted===planTask" role="status">The move is running as one task; its steps are in Tasks. Plan again to move another workload.</p>
+                    <v-btn variant="text" :disabled="busy" @click="useInAdvanced">Use these values in Advanced</v-btn>
+                  </div>
+                </template>
+              </div>
+              <div v-if="destinations.length && moveMode==='advanced'" class="mt-4">
                 <label>Move to <select :value="destination" @change="destination = $event.target.value"><option disabled value="">Select destination</option>
                   <option v-for="node in destinations" :key="node" :value="node">{{ nodeLabel(node) }}</option></select></label>
                 <details v-if="actionItems.some(item=>item.kind==='lxc')" class="mt-2">
@@ -347,7 +384,7 @@
         <p v-if="detailError" role="status">{{ detailError }}</p>
         <div v-if="detail">
           <strong>{{ detail.operation }} · {{ detail.actor }}</strong>
-          <ul><li v-for="(event,i) in detail.events" :key="i">{{ event.time }} · {{ event.detail }}</li></ul>
+          <ul><li v-for="(event,i) in detail.events" :key="i">{{ event.time }} · {{ eventText(event.detail) }}</li></ul>
           <v-btn v-if="detail.state === 'queued' && !httpsLink" @click="submit({operation:'cancel',name:detail.id})">Cancel queued task</v-btn>
         </div>
       </v-card-text>
@@ -358,7 +395,8 @@
 
 <script setup>
 import { administer, taskSubmitter } from './operator.js';
-import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, learned, movable, planFrom, summary } from './moveplan.js';
+import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import ActivityView from './ActivityView.vue';
 import AlertsCard from './AlertsCard.vue';
 import { createActivityStore } from './activity.js';
@@ -772,6 +810,39 @@ const expandedMiB=ref(4096);
 const validBudgets=computed(()=>[memoryMiB.value,archiveMiB.value,expandedMiB.value].every(n=>Number.isSafeInteger(n)&&n>0&&n<=2**30));
 const detail = ref(null);
 const detailError = ref('');
+// Move a workload (OL-059): automatic mode plans, then runs the three steps as one task.
+const moveMode = ref('automatic');
+const moveKey = ref('');
+const moveDestination = ref('');
+const moveBind = ref('');
+const memoryAnswer = ref(null);
+const planTask = ref('');
+const destinationState = ref({});
+const movableItems = computed(() => movable(actionItems.value));
+const moveItem = computed(() => movableItems.value.find(item => item.kind+'/'+item.name === moveKey.value));
+const moveTargets = computed(() => [report.value.node_id, ...peers.value.map(p => p.peer.node_id)].filter(id => id && id !== currentID.value));
+const moveChoices = computed(() => destinationChoices(moveTargets.value,
+  id => id === report.value.node_id || !!peers.value.find(p => p.peer.node_id === id)?.reachable, destinationState.value, nodeLabel));
+const moveChoice = computed(() => moveChoices.value.find(choice => choice.id === moveDestination.value));
+// The plan stays on screen after the task detail moves on to the move itself.
+const movePlan = ref(null);
+const moveStarted = ref('');
+watch(detail, value => { if (planTask.value && value?.id === planTask.value) movePlan.value = planFrom(value) || movePlan.value; });
+const planView = computed(() => summary(movePlan.value, nodeLabel));
+const planWaiting = computed(() => {
+  if (!planTask.value || movePlan.value) return '';
+  if (detail.value?.id !== planTask.value) return 'Planning the move…';
+  if (['failed','interrupted','cancelled'].includes(detail.value.state)) return 'The plan could not be made: ' + (detail.value.events?.at(-1)?.detail || detail.value.state);
+  return 'Planning the move…';
+});
+const chooseMove = (key, dest) => {
+  moveKey.value = key; moveDestination.value = dest;
+  planTask.value = ''; memoryAnswer.value = null; movePlan.value = null;
+};
+watch(movePlan, plan => {
+  const state = learned(plan);
+  if (state) destinationState.value = { ...destinationState.value, [plan.destination]: state };
+});
 let selectedTask = '';
 let detailRequest = 0;
 
@@ -824,6 +895,7 @@ const readControls = async () => {
 };
 const selectNode = node => {
   selected.value = node;
+  chooseMove('', ''); moveBind.value = ''; destinationState.value = {};
   chooseLimits('');
   prepareName.value=''; composeName.value=''; targetName.value=''; bindDirectory.value='';
   selectedTask = '';
@@ -874,8 +946,39 @@ const submit = async (fields, label = '', recovery = false) => {
     message.value = job.id ? 'Task recorded · ' + job.id : 'Task updated';
     await readControls();
     if (job.id && node === selected.value) await inspectTask(job.id);
+    return job;
   } catch(e) { if (selected.value === node) message.value = e.message; }
   finally { busy.value = false; }
+};
+
+const planMove = async () => {
+  const item = moveItem.value;
+  if (!item || !moveChoice.value || moveChoice.value.disabled) return;
+  planTask.value = ''; memoryAnswer.value = null; movePlan.value = null;
+  const fields = { operation: 'plan', kind: item.kind, name: item.name, destination: moveDestination.value,
+    ...(item.kind === 'compose' && moveBind.value ? { bind_directory: moveBind.value } : {}) };
+  const job = await submit(fields, item.name);
+  if (job?.id) { planTask.value = job.id; if (detail.value?.id === job.id) movePlan.value = planFrom(detail.value); }
+};
+const autoMove = async () => {
+  const plan = movePlan.value;
+  const fields = autoFields(plan, memoryAnswer.value);
+  if (!fields || !canMove(plan, memoryAnswer.value) || busy.value || moveStarted.value === planTask.value) return;
+  if (!globalThis.confirm(confirmText(plan, fields, nodeLabel))) return;
+  const job = await submit(fields, plan.name);
+  if (job?.id) moveStarted.value = planTask.value;
+};
+const useInAdvanced = () => {
+  const plan = movePlan.value;
+  const values = advancedDefaults(plan, memoryAnswer.value);
+  if (!values) return;
+  moveMode.value = 'advanced';
+  destination.value = destinations.value.includes(plan.destination) ? plan.destination : '';
+  if (plan.kind === 'lxc') prepareName.value = plan.name;
+  else { composeName.value = plan.name; bindDirectory.value = values.bind; }
+  if (values.memory) memoryMiB.value = values.memory;
+  if (values.archive) archiveMiB.value = values.archive;
+  if (values.expanded) expandedMiB.value = values.expanded;
 };
 
 const capacity = (available, total) => {

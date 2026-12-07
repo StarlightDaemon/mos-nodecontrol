@@ -1,0 +1,861 @@
+package control
+
+// Automatic moves (OL-059, D-045, D-046). A plan only reads: it stops nothing
+// and writes nothing but its task record, and it asks the destination for
+// facts through one signed, read-only request. The automatic move runs the
+// existing preparation, placement check and move in order and stops at the
+// first refusal. It adds no operation to the root helper, and every check of
+// the three steps still runs on both servers.
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+)
+
+// PlanPrefix starts the task event that carries a plan as JSON.
+const PlanPrefix = "plan "
+
+// Margins added to what was measured. A limit set on the workload is used as
+// it is; measured use gets a quarter more and at least 64 MiB.
+const (
+	marginMiB     = 64
+	marginPercent = 25
+)
+
+var errOldPlanner = errors.New("the destination runs an older MOS NodeControl that cannot plan moves; update it, or use advanced mode")
+
+// Tie is one thing that binds the workload to its source server.
+type Tie struct {
+	Class   string `json:"class"`   // "networked", "local" or "setting"
+	What    string `json:"what"`    // the thing, in words
+	Fix     string `json:"fix"`     // what the operator can do
+	Refused bool   `json:"refused"` // preparation or the move refuses it today
+}
+
+// Check is one destination check that preparation and the placement check make.
+type Check struct {
+	What   string `json:"what"`
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// MovePlan is what the plan task records. Sizes are MiB; a nil memory means
+// it could not be read, and the page asks the operator.
+type MovePlan struct {
+	Kind            string   `json:"kind"`
+	Name            string   `json:"name"`
+	Destination     string   `json:"destination"`
+	MemoryMiB       *uint64  `json:"memory_mib"`
+	MemoryFrom      string   `json:"memory_from"` // "limit", "measured" or ""
+	MemoryQuestion  string   `json:"memory_question,omitempty"`
+	SizeMiB         *uint64  `json:"size_mib"`
+	ArchiveMiB      *uint64  `json:"archive_mib"`
+	ExpandedMiB     *uint64  `json:"expanded_mib"`
+	BindDirectory   string   `json:"bind_directory,omitempty"`
+	SourcePool      string   `json:"source_pool"`
+	DestinationPool string   `json:"destination_pool"`
+	Ties            []Tie    `json:"ties"`
+	Checks          []Check  `json:"checks"`
+	OnSource        []string `json:"on_source"`
+	OnDestination   []string `json:"on_destination"`
+	Stop            string   `json:"stop"`
+	Ready           bool     `json:"ready"`
+	Blocked         string   `json:"blocked,omitempty"`
+	OldDestination  bool     `json:"old_destination,omitempty"`
+
+	portsWanted []string
+}
+
+// planAsk is the body of the signed, read-only plan-facts request.
+type planAsk struct {
+	Kind string          `json:"kind"`
+	Name string          `json:"name"`
+	Spec json.RawMessage `json:"spec,omitempty"`
+}
+
+// planFacts is the destination's answer: the facts its placement check uses,
+// read without a move profile, plus what a Compose preparation checks.
+type planFacts struct {
+	Target   migration.Target `json:"target"`
+	Ports    []string         `json:"ports"`
+	Compose  string           `json:"compose,omitempty"` // refusal of the destination Compose mapping; "" when it passed
+	Prepared bool             `json:"prepared,omitempty"`
+}
+
+// moveSteps are the automatic move's three steps. Tests replace them.
+type moveSteps struct {
+	prepare func(context.Context, Command, func(int, string) error) error
+	check   func(context.Context, Command, string) (string, error)
+	move    func(context.Context, string, string, string, func(int, string) error) error
+}
+
+// planHooks lets tests replace what the plan reads from the system.
+type planHooks struct {
+	cgroup, proc, net string
+	space             uint64
+	native            func(context.Context, ...string) (string, error)
+	inventory         func(context.Context) inventory.Snapshot
+	digest            func(context.Context, string) (string, bool, error)
+	compose           func(context.Context, composePlacement, string, string, string) (composeFiles, error)
+	steps             *moveSteps
+}
+
+func mib(bytes uint64) uint64 { return (bytes + 1<<20 - 1) >> 20 }
+func withMargin(m uint64) uint64 {
+	return m + max(m*marginPercent/100, marginMiB)
+}
+
+func (s *Service) root(test, real string) string {
+	if test != "" {
+		return test
+	}
+	return real
+}
+
+// --- source facts -----------------------------------------------------------
+
+// readSmall reads a file that must be a small regular file, without following
+// a link at its last component.
+func readSmall(path string, limit int64) ([]byte, error) {
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	// Files under /proc and /sys report size 0; read them up to the limit.
+	if !st.Mode().IsRegular() || st.Size() > limit {
+		return nil, errors.New("not a small regular file")
+	}
+	b := make([]byte, limit+1)
+	n := 0
+	for n < len(b) {
+		m, err := f.Read(b[n:])
+		n += m
+		if err != nil || m == 0 {
+			break
+		}
+	}
+	if int64(n) > limit {
+		return nil, errors.New("file too large")
+	}
+	return b[:n], nil
+}
+
+// cgroupMemory reads memory.max and memory.current of one cgroup folder.
+// The limit is 0 when the cgroup has none ("max").
+func cgroupMemory(dir string) (limit, current uint64, err error) {
+	raw, err := readSmall(filepath.Join(dir, "memory.max"), 64)
+	if err != nil {
+		return 0, 0, err
+	}
+	if v := strings.TrimSpace(string(raw)); v != "max" {
+		if limit, err = strconv.ParseUint(v, 10, 64); err != nil {
+			return 0, 0, err
+		}
+	}
+	raw, err = readSmall(filepath.Join(dir, "memory.current"), 64)
+	if err != nil {
+		return 0, 0, err
+	}
+	current, err = strconv.ParseUint(strings.TrimSpace(string(raw)), 10, 64)
+	return limit, current, err
+}
+
+// firstCgroup returns the first of the folders that holds a cgroup.
+func firstCgroup(dirs ...string) string {
+	for _, d := range dirs {
+		if _, err := os.Lstat(filepath.Join(d, "memory.max")); err == nil {
+			return d
+		}
+	}
+	return ""
+}
+
+// parseBytes reads an LXC memory value: bytes, or a number with K, M or G.
+func parseBytes(v string) (uint64, bool) {
+	v = strings.TrimSpace(v)
+	shift := 0
+	if n := len(v); n > 0 {
+		switch v[n-1] {
+		case 'K', 'k':
+			shift = 10
+		case 'M', 'm':
+			shift = 20
+		case 'G', 'g':
+			shift = 30
+		}
+		if shift > 0 {
+			v = v[:n-1]
+		}
+	}
+	n, err := strconv.ParseUint(v, 10, 64)
+	if err != nil || n == 0 || n > 1<<50>>shift {
+		return 0, false
+	}
+	return n << shift, true
+}
+
+var hexID = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// memoryFor works out the memory to plan for: the workload's own limit when
+// it has one, otherwise measured use plus the margin. It never guesses: when
+// neither can be read, the operator is asked. configured is a limit already
+// read from the workload's configuration (0 when none).
+func (s *Service) memoryFor(ctx context.Context, kind, name string, configured uint64) (*uint64, string, string) {
+	if configured > 0 {
+		v := mib(configured)
+		return &v, "limit", ""
+	}
+	cg := s.root(s.hooks().cgroup, "/sys/fs/cgroup")
+	var dirs []string
+	if kind == "lxc" {
+		// cgroup v2 layouts used by LXC 4 and later (revisit after lab results).
+		if d := firstCgroup(filepath.Join(cg, "lxc.payload."+name), filepath.Join(cg, "lxc.payload", name)); d != "" {
+			dirs = []string{d}
+		}
+		if len(dirs) == 0 {
+			return nil, "", "The memory the container uses could not be read (it must be running, or have a memory limit). Enter the memory to reserve on the destination."
+		}
+	} else {
+		out, err := s.nativeRead(ctx, "docker", "ps", "-q", "--no-trunc", "--filter", "label=com.docker.compose.project=compose_"+name)
+		if err == nil {
+			for _, line := range strings.Fields(out) {
+				if !hexID.MatchString(line) {
+					err = errors.New("unexpected container ID")
+					break
+				}
+				// cgroupfs and systemd drivers (revisit after lab results).
+				d := firstCgroup(filepath.Join(cg, "docker", line), filepath.Join(cg, "system.slice", "docker-"+line+".scope"))
+				if d == "" {
+					err = errors.New("cgroup not found")
+					break
+				}
+				dirs = append(dirs, d)
+			}
+		}
+		if err != nil || len(dirs) == 0 {
+			return nil, "", "The memory the project uses could not be read (it must be running). Enter the memory to reserve on the destination."
+		}
+	}
+	var limits, current uint64
+	limited := true
+	for _, dir := range dirs {
+		l, c, err := cgroupMemory(dir)
+		if err != nil {
+			return nil, "", "The memory the workload uses could not be read. Enter the memory to reserve on the destination."
+		}
+		limited = limited && l > 0
+		limits += l
+		current += c
+	}
+	if limited {
+		v := mib(limits)
+		return &v, "limit", ""
+	}
+	v := withMargin(mib(current))
+	return &v, "measured", ""
+}
+
+func (s *Service) hooks() planHooks {
+	if s.plan != nil {
+		return *s.plan
+	}
+	return planHooks{}
+}
+
+// nativeRead runs a fixed, read-only native command (lxc-config, docker ps,
+// docker volume inspect, du) and returns its output.
+func (s *Service) nativeRead(ctx context.Context, args ...string) (string, error) {
+	if h := s.hooks(); h.native != nil {
+		return h.native(ctx, args...)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
+	out, err := cmd.Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+func (s *Service) readInventory(ctx context.Context) inventory.Snapshot {
+	if h := s.hooks(); h.inventory != nil {
+		return h.inventory(ctx)
+	}
+	return s.Federation.Inventory.Read(ctx)
+}
+
+func (s *Service) planCompose(ctx context.Context, p composePlacement, side, data, digest string) (composeFiles, error) {
+	if h := s.hooks(); h.compose != nil {
+		return h.compose(ctx, p, side, data, digest)
+	}
+	return s.composeFiles(ctx, p, side, data, digest)
+}
+
+func (s *Service) stackDigest(ctx context.Context, name string) (string, bool, error) {
+	if h := s.hooks(); h.digest != nil {
+		return h.digest(ctx, name)
+	}
+	return s.Federation.Inventory.StackDigest(ctx, name)
+}
+
+// sizeOf is the apparent size of the folders, counted the way the move's own
+// storage check counts them.
+func (s *Service) sizeOf(ctx context.Context, paths []string) (*uint64, error) {
+	out, err := s.nativeRead(ctx, append([]string{"du", "--bytes", "--summarize", "--total", "--one-file-system", "--"}, paths...)...)
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(out, "\n")
+	total, err := strconv.ParseUint(strings.SplitN(lines[len(lines)-1], "\t", 2)[0], 10, 64)
+	if err != nil {
+		return nil, err
+	}
+	v := mib(total)
+	return &v, nil
+}
+
+// portable is what preparation keeps of an LXC configuration (the FIELDS of
+// runtime/provision.py).
+var portable = map[string]bool{"lxc.arch": true, "lxc.include": true, "lxc.net.0.type": true, "lxc.net.0.macvlan.mode": true,
+	"lxc.net.0.flags": true, "lxc.net.0.link": true, "lxc.net.0.name": true, "lxc.net.0.hwaddr": true, "lxc.tty.max": true,
+	"lxc.pty.max": true, "lxc.start.auto": true, "lxc.start.delay": true, "lxc.start.order": true,
+	"lxc.cgroup2.memory.max": true, "lxc.cgroup2.memory.swap.max": true,
+	"lxc.rootfs.path": true, "lxc.uts.name": true, "lxc.hook.pre-start": true}
+
+var networkedFS = map[string]bool{"nfs": true, "nfs4": true, "cifs": true, "smb3": true, "smbfs": true}
+
+// lxcFacts is what the plan reads from a container's configuration.
+type lxcFacts struct {
+	ties             []Tie
+	network, address string
+	memory           uint64
+}
+
+// lxcTies sorts what binds a container to its server, from its configuration.
+func lxcTies(config []byte) lxcFacts {
+	var f lxcFacts
+	sc := bufio.NewScanner(strings.NewReader(string(config)))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if !ok {
+			f.ties = append(f.ties, Tie{"setting", "a configuration line without a value", "remove or complete it in MOS", true})
+			continue
+		}
+		switch {
+		case key == "lxc.net.0.link":
+			f.network = value
+		case key == "lxc.net.0.hwaddr":
+			f.address = value
+		case key == "lxc.cgroup2.memory.max":
+			f.memory, _ = parseBytes(value)
+		case key == "lxc.mount.entry":
+			fields := strings.Fields(value)
+			if len(fields) >= 3 && networkedFS[fields[2]] {
+				f.ties = append(f.ties, Tie{"networked", fmt.Sprintf("a %s mount from %s", strings.ToUpper(fields[2]), fields[0]),
+					"set up the same share on the destination and mount it there; carrying networked mounts over is planned (OL-059)", true})
+			} else if len(fields) >= 1 {
+				f.ties = append(f.ties, Tie{"local", "a folder of this server mounted into the container (" + fields[0] + ")",
+					"remove the mount, or move its data into the container; mounts are not carried over", true})
+			}
+			continue
+		case strings.HasPrefix(key, "lxc.cgroup.devices") || strings.HasPrefix(key, "lxc.cgroup2.devices"):
+			f.ties = append(f.ties, Tie{"local", "access to a device of this server (" + value + ")", "remove the device access; devices are not carried over", true})
+			continue
+		case strings.HasPrefix(key, "lxc.net.") && !strings.HasPrefix(key, "lxc.net.0."):
+			f.ties = append(f.ties, Tie{"local", "a second network interface", "keep one interface; only one is carried over", true})
+			continue
+		case strings.HasPrefix(key, "lxc.net.0.ipv4") || strings.HasPrefix(key, "lxc.net.0.ipv6"):
+			f.ties = append(f.ties, Tie{"local", "a fixed address set in the container's configuration (" + value + ")",
+				"set the address inside the container, or reserve it in DHCP for the container's fixed MAC", true})
+			continue
+		}
+		if !portable[key] {
+			f.ties = append(f.ties, Tie{"setting", "the setting " + key, "remove it in MOS; preparation carries over only the settings listed in docs/OPERATOR.md", true})
+		}
+	}
+	if f.address == "" {
+		f.ties = append(f.ties, Tie{"setting", "no fixed MAC address", "give the container a fixed MAC address in MOS", true})
+	}
+	return f
+}
+
+// composeTie turns a refusal of the source Compose mapping into a tie.
+func composeTie(reason string) Tie {
+	r := strings.TrimSpace(strings.TrimPrefix(reason, "Compose mapping: "))
+	switch {
+	case strings.Contains(r, "unmanaged or anonymous volume"), strings.Contains(r, "external"), strings.Contains(r, "driver"):
+		return Tie{"networked", "a volume that is external, anonymous or uses a volume driver (for example NFS or SMB)",
+			"use a project-owned local volume, or set up the same share on the destination; carrying networked volumes over is planned (OL-059)", true}
+	case strings.Contains(r, "dedicated data root"), strings.Contains(r, "dedicated application data directory"):
+		return Tie{"setting", "the project's bind folders are not all in one data folder that holds nothing else",
+			"put every bind folder under one data folder on the pool, name that folder, and plan again", true}
+	case strings.Contains(r, "unsupported port mapping"):
+		return Tie{"local", "a port published on one address of this server", "publish the port on all addresses, or on 127.0.0.1", true}
+	case strings.Contains(r, "unexpected"), strings.Contains(r, "environment"), strings.Contains(r, "variable"):
+		return Tie{"local", "a setting such as host networking, devices, privileges, environment files or variables", "remove it from the project", true}
+	case strings.Contains(r, "registry digest"):
+		return Tie{"setting", "an image that is not pinned to one registry digest", "pull the image from a registry so it has one digest", true}
+	}
+	return Tie{"setting", r, "change the project in MOS", true}
+}
+
+// validMAC mirrors the helper's target check: unicast, not all zeros.
+var macPattern = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
+
+func validMAC(v string) bool {
+	if !macPattern.MatchString(v) || v == "00:00:00:00:00:00" {
+		return false
+	}
+	b, _ := strconv.ParseUint(v[:2], 16, 8)
+	return b&1 == 0
+}
+
+// listening reads the TCP and UDP ports this server listens on.
+func listening(root string) []string {
+	ports := []string{}
+	for _, proto := range []string{"tcp", "tcp6", "udp", "udp6"} {
+		raw, err := readSmall(filepath.Join(root, "net", proto), 4<<20)
+		if err != nil {
+			continue
+		}
+		for i, line := range strings.Split(string(raw), "\n") {
+			f := strings.Fields(line)
+			if i == 0 || len(f) < 4 {
+				continue
+			}
+			// A listening TCP socket is in state 0A; a bound UDP socket in 07.
+			if (strings.HasPrefix(proto, "tcp") && f[3] != "0A") || (strings.HasPrefix(proto, "udp") && f[3] != "07") {
+				continue
+			}
+			if i := strings.LastIndexByte(f[1], ':'); i >= 0 {
+				if n, err := strconv.ParseUint(f[1][i+1:], 16, 16); err == nil {
+					ports = append(ports, strings.TrimSuffix(proto, "6")+"/"+strconv.FormatUint(n, 10))
+				}
+			}
+		}
+	}
+	return ports
+}
+
+// --- destination facts (signed, read-only) ------------------------------------
+
+func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planFacts, error) {
+	var f planFacts
+	if (q.Kind != "lxc" && q.Kind != "compose") || !inventory.ValidAction(q.Kind, q.Name, "start") {
+		return f, errors.New("invalid plan request")
+	}
+	if err := s.writeAuthority(ctx, actor); err != nil {
+		return f, err
+	}
+	h := s.hooks()
+	proc, netdir := s.root(h.proc, "/proc"), s.root(h.net, "/sys/class/net")
+	on, err := s.maintenance()
+	t := migration.Target{ID: s.NodeID(), AcceptingWorkloads: err == nil && !on, Names: []string{}, MACs: []string{}, Networks: []string{}, CPU: nil}
+	t.MOS, _ = mos.ReadRelease(s.Config.MOSReleasePath)
+	t.Architecture = runtime.GOARCH
+	t.Pool = s.Config.LogPool
+	if pool := s.Config.PoolMountPath(); pool != "" {
+		if ok, _ := mos.IsExt4Mount(s.Config.MountInfoPath, pool); ok {
+			t.Mounted, t.Filesystem = true, "ext4"
+			if space, err := mos.Space(pool); err == nil {
+				t.Space = space.Available
+			}
+			if h.space > 0 {
+				t.Space = h.space
+			}
+		}
+	}
+	if raw, err := readSmall(filepath.Join(proc, "meminfo"), 1<<20); err == nil {
+		for _, line := range strings.Split(string(raw), "\n") {
+			if fs := strings.Fields(line); len(fs) >= 2 && fs[0] == "MemAvailable:" {
+				kb, _ := strconv.ParseUint(fs[1], 10, 64)
+				t.Memory = kb * 1024
+			}
+		}
+	}
+	if raw, err := readSmall(filepath.Join(proc, "cpuinfo"), 8<<20); err == nil {
+		for _, line := range strings.Split(string(raw), "\n") {
+			if k, v, ok := strings.Cut(line, ":"); ok && (strings.TrimSpace(k) == "flags" || strings.TrimSpace(k) == "Features") {
+				t.CPU = strings.Fields(v)
+				break
+			}
+		}
+	}
+	if entries, err := os.ReadDir(netdir); err == nil {
+		for _, e := range entries {
+			t.Networks = append(t.Networks, e.Name())
+			if raw, err := readSmall(filepath.Join(netdir, e.Name(), "address"), 64); err == nil {
+				if v := strings.TrimSpace(string(raw)); validMAC(v) {
+					t.MACs = append(t.MACs, v)
+				}
+			}
+		}
+	}
+	// A copy this source already prepared here is the workload itself, not a clash.
+	ps, err := s.profiles()
+	if err != nil {
+		return f, err
+	}
+	for _, p := range ps {
+		if p.Kind == q.Kind && p.Name == q.Name && len(p.Peers) > 0 && p.Peers[0] == actor && !s.ledger().MayStart(p.ID) {
+			f.Prepared = true
+		}
+	}
+	snapshot := s.readInventory(ctx)
+	if snapshot.Status != "ok" {
+		t.Names = nil // unknown: the placement check then refuses, as it would for a move
+	} else {
+		for _, w := range snapshot.Items {
+			if w.Kind == q.Kind && !(f.Prepared && w.Name == q.Name) {
+				t.Names = append(t.Names, w.Name)
+			}
+		}
+	}
+	if err := s.reserveOthers("", &t); err != nil {
+		return f, err
+	}
+	if f.Prepared {
+		t.Names = removeAll(t.Names, q.Name)
+	}
+	if q.Kind == "lxc" {
+		base, err := s.nativeRead(ctx, "lxc-config", "lxc.lxcpath")
+		if err != nil || !filepath.IsAbs(base) {
+			t.MACs = nil // unknown: the placement check then refuses
+		} else {
+			entries, _ := os.ReadDir(base)
+			for _, e := range entries {
+				if f.Prepared && e.Name() == q.Name {
+					continue
+				}
+				raw, err := readSmall(filepath.Join(base, e.Name(), "config"), 1<<20)
+				if err != nil {
+					continue
+				}
+				for _, m := range hwaddr.FindAllStringSubmatch(string(raw), -1) {
+					t.MACs = append(t.MACs, m[1])
+				}
+			}
+		}
+	} else if !f.Prepared {
+		p := composePlacement{ID: composeID(actor, q.Name), Name: q.Name, Spec: q.Spec}
+		if _, err := s.planCompose(ctx, p, "destination", "", ""); err != nil {
+			f.Compose = strings.TrimSpace(err.Error())
+		}
+	}
+	f.Target = t
+	f.Ports = listening(proc)
+	return f, nil
+}
+
+var hwaddr = regexp.MustCompile(`(?m)^\s*lxc\.net\.\d+\.hwaddr\s*=\s*(\S+)`)
+
+func removeAll(list []string, v string) []string {
+	out := list[:0]
+	for _, x := range list {
+		if x != v {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func (s *Service) receivePlanFacts(actor string, w http.ResponseWriter, r *http.Request) {
+	var q planAsk
+	if err := decode(http.MaxBytesReader(w, r.Body, 131072), &q); err != nil {
+		write(w, nil, errors.New("invalid plan request"))
+		return
+	}
+	f, err := s.planFacts(r.Context(), actor, q)
+	write(w, f, err)
+}
+
+// --- the plan ------------------------------------------------------------------
+
+// makePlan reads what a move of one workload needs, asks the destination for
+// its facts, and lists every check with its outcome. It changes nothing.
+func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
+	p := MovePlan{Kind: q.Kind, Name: q.Name, Destination: q.Destination, BindDirectory: q.DataRoot, Ties: []Tie{}, Checks: []Check{},
+		SourcePool: s.Config.LogPool, OnSource: []string{}, OnDestination: []string{},
+		Stop: "The workload stops on this server while its data is copied, and starts on the destination after the copy is checked."}
+	if _, _, err := s.client(q.Destination); err != nil {
+		return p, err
+	}
+	guest := migration.Guest{ID: sourceWorkload(s.NodeID(), q.Name), Kind: q.Kind, Name: q.Name, Architecture: runtime.GOARCH,
+		RequiredCPU: []string{}, Features: []string{}}
+	ask := planAsk{Kind: q.Kind, Name: q.Name}
+	var roots []string
+	var configured uint64
+	if q.Kind == "lxc" {
+		guest.Backing, guest.Privileged = "directory", true
+		base, err := s.nativeRead(ctx, "lxc-config", "lxc.lxcpath")
+		if err != nil || !filepath.IsAbs(base) {
+			return p, errors.New("the LXC folder could not be read")
+		}
+		config, err := readSmall(filepath.Join(base, q.Name, "config"), 1<<20)
+		if err != nil {
+			return p, errors.New("the container's configuration could not be read")
+		}
+		facts := lxcTies(config)
+		p.Ties = append(p.Ties, facts.ties...)
+		guest.Network, guest.MAC, configured = facts.network, facts.address, facts.memory
+		roots = []string{filepath.Join(base, q.Name, "rootfs")}
+		p.OnSource = []string{"a start check (hook) in the container's configuration", "a move record in the plugin's folder on the pool"}
+		p.OnDestination = []string{"an empty container folder named " + q.Name + " with its prepared configuration", "after the move: the container's data; it starts there"}
+	} else {
+		guest.ID = composeID(s.NodeID(), q.Name)
+		guest.Network = "lo"
+		p.OnSource = []string{"the project redeployed with a read-only permission file (it is briefly unavailable)", "a move record in the plugin's folder on the pool"}
+		p.OnDestination = []string{"a stopped copy of the project registered in MOS", "after the move: the project's data and volumes; it starts there"}
+		digest, running, err := s.stackDigest(ctx, q.Name)
+		switch {
+		case err != nil:
+			p.Ties = append(p.Ties, Tie{"setting", "the project could not be read from MOS (" + err.Error() + ")", "check the project in MOS and plan again", true})
+		case !running:
+			p.Ties = append(p.Ties, Tie{"setting", "the project is not running", "start it in MOS; preparation reads it while it runs", true})
+		default:
+			files, err := s.planCompose(ctx, composePlacement{ID: guest.ID, Name: q.Name}, "source", q.DataRoot, digest)
+			if err != nil {
+				p.Ties = append(p.Ties, composeTie(err.Error()))
+				break
+			}
+			guest.VolumeMappingsVerified = true
+			ask.Spec = files.Spec
+			if q.DataRoot != "" && files.Data != "" {
+				roots = append(roots, files.Data)
+			}
+			var spec struct {
+				Services map[string]struct {
+					Ports []struct {
+						Published any    `json:"published"`
+						Protocol  string `json:"protocol"`
+					} `json:"ports"`
+				} `json:"services"`
+				Volumes []string `json:"volumes"`
+			}
+			_ = json.Unmarshal(files.Spec, &spec)
+			for _, key := range spec.Volumes {
+				path, err := s.nativeRead(ctx, "docker", "volume", "inspect", "--format", "{{.Mountpoint}}", "compose_"+q.Name+"_"+key)
+				if err != nil || !filepath.IsAbs(path) {
+					roots = nil
+					break
+				}
+				roots = append(roots, path)
+			}
+			for _, svc := range spec.Services {
+				for _, port := range svc.Ports {
+					proto := port.Protocol
+					if proto == "" {
+						proto = "tcp"
+					}
+					p.portsWanted = append(p.portsWanted, fmt.Sprintf("%s/%v", proto, port.Published))
+				}
+			}
+			if len(spec.Volumes) == 0 && q.DataRoot == "" {
+				zero := uint64(0)
+				p.SizeMiB = &zero
+			}
+		}
+	}
+	p.MemoryMiB, p.MemoryFrom, p.MemoryQuestion = s.memoryFor(ctx, q.Kind, q.Name, configured)
+	if len(roots) > 0 {
+		if size, err := s.sizeOf(ctx, roots); err == nil {
+			p.SizeMiB = size
+		}
+	}
+	if p.SizeMiB != nil {
+		a, e := withMargin(*p.SizeMiB), withMargin(*p.SizeMiB)
+		p.ArchiveMiB, p.ExpandedMiB = &a, &e
+	}
+	var facts planFacts
+	err := s.rpc(ctx, q.Destination, "plan-facts", ask, &facts)
+	if errors.Is(err, errOldPlanner) {
+		p.OldDestination = true
+		p.Blocked = errOldPlanner.Error()
+		return p, nil
+	}
+	if err != nil {
+		p.Blocked = "the destination could not be asked: " + err.Error()
+		return p, nil
+	}
+	p.DestinationPool = facts.Target.Pool
+	if p.MemoryMiB != nil {
+		guest.Memory = *p.MemoryMiB << 20
+	}
+	if p.ArchiveMiB != nil {
+		guest.Archive, guest.Expanded = *p.ArchiveMiB<<20, *p.ExpandedMiB<<20
+	}
+	local, _ := mos.ReadRelease(s.Config.MOSReleasePath)
+	result := migration.Evaluate(migration.Request{SourceID: s.NodeID(), SourceMOS: local, Guest: guest, Target: facts.Target, Name: q.Name, MAC: guest.MAC})
+	p.Checks = planChecks(result.Reasons, facts, p)
+	for _, want := range p.portsWanted {
+		for _, used := range facts.Ports {
+			if want == used {
+				p.Ties = append(p.Ties, Tie{"local", "published port " + want + ", already in use on the destination",
+					"free the port on the destination, or change the project's port", false})
+				break
+			}
+		}
+	}
+	p.Ready = p.Blocked == "" && p.MemoryMiB != nil && p.ArchiveMiB != nil
+	for _, t := range p.Ties {
+		p.Ready = p.Ready && !t.Refused
+	}
+	for _, c := range p.Checks {
+		p.Ready = p.Ready && c.OK
+	}
+	return p, nil
+}
+
+// planChecks lists the destination checks that preparation and the placement
+// check make, each with its outcome, from the placement check's own reasons.
+func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
+	has := func(texts ...string) bool {
+		for _, r := range reasons {
+			for _, t := range texts {
+				if r == t {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	mibOf := func(v *uint64) string {
+		if v == nil {
+			return "not known yet"
+		}
+		return fmt.Sprintf("%d MiB", *v)
+	}
+	d := f.Target
+	checks := []Check{
+		{"The destination accepts workloads (not in maintenance)", !has("destination availability unconfirmed or in maintenance"), ""},
+		{"Both servers run a supported MOS version", !has("unsupported or unknown MOS release"), d.MOS},
+		{"Same processor type", !has("architecture mismatch or unknown", "CPU capability inventory incomplete", "required CPU feature unavailable"), d.Architecture},
+		{"The destination's pool is mounted (ext4)", !has("mounted ext4 destination pool required"), d.Pool},
+		{"Enough free memory on the destination", !has("insufficient or unknown available memory"),
+			fmt.Sprintf("needs %s, %d MiB available", mibOf(p.MemoryMiB), d.Memory>>20)},
+		{"Enough pool space on the destination for the archive and the unpacked data", !has("insufficient or unknown staging space"),
+			fmt.Sprintf("needs %s plus %s, %d MiB available", mibOf(p.ArchiveMiB), mibOf(p.ExpandedMiB), d.Space>>20)},
+		{"The name is free on the destination", !has("unknown or conflicting workload name"), p.Name},
+	}
+	if p.Kind == "lxc" {
+		checks = append(checks,
+			Check{"The network bridge or parent interface exists on the destination", !has("network mapping unavailable"), ""},
+			Check{"The container's fixed MAC address is free on the destination", !has("destination requires a validated, conflict-free pinned MAC"), ""})
+	} else {
+		detail := strings.TrimSpace(strings.TrimPrefix(f.Compose, "Compose mapping: "))
+		if f.Prepared {
+			detail = "already prepared"
+		}
+		checks = append(checks, Check{"The images (by digest) are on the destination, and its data folders are free",
+			f.Compose == "" && !has("Compose volume and bind mappings require verification"), detail})
+	}
+	if has("distinct node identities and a workload UUID required") {
+		checks = append(checks, Check{"Two different servers", false, ""})
+	}
+	return checks
+}
+
+func (s *Service) steps() moveSteps {
+	if h := s.hooks(); h.steps != nil {
+		return *h.steps
+	}
+	return moveSteps{
+		prepare: func(ctx context.Context, q Command, progress func(int, string) error) error {
+			if q.Kind == "lxc" {
+				return s.prepareLXC(ctx, q, progress)
+			}
+			return s.prepareCompose(ctx, q, progress)
+		},
+		check: func(ctx context.Context, q Command, txn string) (string, error) { return s.preview(ctx, q, txn, nil) },
+		move:  s.move,
+	}
+}
+
+// autoMove runs preparation, the placement check and the move in one task. It
+// stops at the first refusal with that refusal and one plain sentence on where
+// the workload is, and never retries around a refusal.
+func (s *Service) autoMove(ctx context.Context, q Command, txn string, progress func(int, string) error) error {
+	steps := s.steps()
+	scaled := func(n, lo, hi int) func(int, string) error {
+		return func(pct int, msg string) error {
+			return progress(lo+(hi-lo)*min(max(pct, 0), 100)/100, fmt.Sprintf("Step %d of 3: %s", n, msg))
+		}
+	}
+	prep := q
+	prep.Operation = "prepare-" + q.Kind
+	if err := progress(12, fmt.Sprintf("Step 1 of 3: preparing %s for a move to %s", q.Name, q.Destination)); err != nil {
+		return err
+	}
+	if err := steps.prepare(ctx, prep, scaled(1, 12, 30)); err != nil {
+		return fmt.Errorf("preparation refused: %w. Nothing was moved; the workload still runs on this server", err)
+	}
+	initial := sourceWorkload(s.NodeID(), q.Name)
+	if q.Kind == "compose" {
+		initial = composeID(s.NodeID(), q.Name)
+	}
+	workload, err := s.placementID(q.Kind, q.Name, initial)
+	if err != nil {
+		return err
+	}
+	if err := progress(32, "Step 2 of 3: checking the move on both servers"); err != nil {
+		return err
+	}
+	check := Command{Node: q.Node, Operation: "preview", Workload: workload, Destination: q.Destination}
+	message, err := steps.check(ctx, check, txn)
+	if err != nil {
+		return fmt.Errorf("the move check refused: %w. Nothing was stopped; the workload is prepared and still runs on this server", err)
+	}
+	if err := progress(40, "Step 2 of 3: "+message); err != nil {
+		return err
+	}
+	if err := steps.move(ctx, workload, q.Destination, txn, scaled(3, 42, 99)); err != nil {
+		phase, _, _, _ := s.ledger().Status(workload)
+		switch phase {
+		case "", "owner":
+			return fmt.Errorf("the move refused: %w. Nothing was stopped; the workload still runs on this server", err)
+		case "fencing", "fenced":
+			return fmt.Errorf("the move stopped: %w. The workload is stopped and fenced on this server and runs nowhere; use Reconcile move to finish it", err)
+		default:
+			return fmt.Errorf("the move stopped after ownership passed to the destination: %w. Use Reconcile move to finish it", err)
+		}
+	}
+	return nil
+}
+
+// validPlan checks a plan or automatic move request.
+func validPlan(q Command) bool {
+	ok := (q.Kind == "lxc" || q.Kind == "compose") && inventory.ValidAction(q.Kind, q.Name, "start") &&
+		id(q.Destination) && q.Destination != q.Node && q.TargetName == "" && len(q.DataRoot) <= 4096
+	if q.Operation == "auto-move" {
+		ok = ok && [3]bool{q.Memory > 0, q.Archive > 0, q.Expanded > 0} == [3]bool{true, true, true} &&
+			q.Memory <= 1<<30 && q.Archive <= 1<<30 && q.Expanded <= 1<<30
+	}
+	return ok
+}
