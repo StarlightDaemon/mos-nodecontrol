@@ -156,7 +156,7 @@ Since 2026-12-06 (D-034) the page and the Dashboard card are laid out for a phon
   | below 36rem (a chart) | The tooltip sits at the chart's left edge instead of beside the cursor. |
   | 26rem | The Dashboard card shows each server on one line (below: name, then the two meters). |
   | 30rem | Tabs, metric and range switches become one row; pairing buttons stop stretching. |
-  | 34rem | A table becomes a real table (below: each row is a small block of "label above value" pairs, two to a line). Linked servers, with seven columns, waits until 50rem. |
+  | 34rem | A table becomes a real table (below: each row is a small block of "label above value" pairs, two to a line). Linked servers, with eleven columns, waits until 50rem. |
   | 44rem | The Server view shows its cards in two columns. |
 
 - **Phones.** Every button, switch, select and field is at least 44 px high; field text is 16 px, so phones do not zoom in when a field is touched. Vuetify's 28 and 36 px buttons are raised to 44 px inside the plugin and may wrap a long label. Pairing codes are shown large, in the groups the agent sends (`482 913`, `305 118 7264`), each pairing request in its own box with Approve as a full-width button. Confirmations use the browser's own dialog, which phones show as a touch dialog. No figure is shown only on hover: the card writes out CPU and memory percentages and "offline" or "Online · update needed", and the Server view writes out the busiest and least busy thread.
@@ -187,8 +187,10 @@ Manage shows one section at a time: **Pairing**, **This server**, **Linked serve
 
 - The chosen section is remembered in the browser (`localStorage` key `nodecontrol.manage`), like the view. The host's address and router are never used (D-020).
 - A section is offered only while it has something to show (no **Linked servers** before the first link). If the remembered section is not there, the first one is shown, and the remembered one opens again when it returns.
-- While setup is unfinished the page opens on **Setup and pairing**, whatever was remembered.
+- While setup is unfinished (no storage pool chosen, or no cluster address picked) a **Set up this server** card is shown above the views, with the step that is missing and its outcome. The page opens on **This server**, whatever was remembered.
 - Every section stays loaded while another is shown; it is only hidden. Nothing a section is doing is interrupted by looking at another, and the page asks the agent exactly what it asked before.
 - What waits is counted on its tab: pairing requests in either direction, moves to finish, tasks queued or running, warnings. A dot marks a section that holds an error message. Each count has words for screen readers.
 - A pairing request from another server is also announced above the sections ("nas-b wants to pair with this server.") with a button that opens **Pairing**. The page never switches section by itself.
-- The outcome of an action ("nas-a and nas-b both removed their link.", "Task recorded on nas-a") is shown above the sections, so it is seen from whichever section the action was in.
+- The outcome of an action ("nas-a and nas-b both removed their link.", "Start lxc/web on nas-a: task recorded") is shown beside the action, in its own section: on the workload's row, under the move form, in **Moves**, in **Tasks**, in **Linked servers**. A refusal is shown in the same place, with the reason.
+- **Pairing** lists only servers not yet linked. **Linked servers** is one table holding every linked server, with its status, address, versions, capacity, key fingerprint, link date, last contact and **Remove link**.
+- **Workloads** lists every server's workloads (type, name, status, server); actions and the move form act on the chosen source server. **Moves** holds moves to resume, completed moves with or without retained source data, move storage limits, and maintenance and evacuation.

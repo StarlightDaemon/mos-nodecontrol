@@ -126,7 +126,7 @@
               <thead><tr><th>Type</th><th>Name</th><th>State</th></tr></thead>
               <tbody><tr v-for="item in inventory.items" :key="item.kind + '/' + item.name"><td data-label="Type">{{ kindWord(item.kind) }}</td><td data-label="Name">{{ item.name }}</td><td data-label="State">{{ item.state }}</td></tr></tbody>
             </v-table>
-            <p class="nc-hint">To start, stop or move a workload, open <button type="button" class="nc-link" @click="$emit('manage')">Manage</button>.</p>
+            <p class="nc-hint">To start, stop or move a workload, open <button type="button" class="nc-link" @click="$emit('manage', node.id)">Workloads in Manage</button>.</p>
           </v-card-text>
         </v-card>
       </div>

@@ -1,7 +1,7 @@
-// "Servers on this network" (Manage): a paired server's row has a Remove
-// button that runs exactly what Remove link under Paired nodes runs, the
-// table shows the key, when the server was last heard and since when it is
-// paired, and every cell is labelled for the stacked phone layout.
+// "Servers on this network" (Manage → Pairing) lists the servers not linked
+// yet; "Linked servers" lists every saved link once, with what discovery adds,
+// and Remove link there names both servers. Every cell is labelled for the
+// stacked phone layout.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { clicks, find, findAll, text } from './host.mjs';
@@ -27,9 +27,11 @@ const replies = () => ({
 });
 const cls = node => typeof node.class === 'string' ? node.class.split(/\s+/) : [];
 const table = root => find(root, n => cls(n).includes('nc-servers'));
+const linked = root => find(root, n => cls(n).includes('nc-linked'));
+const linkedCells = (root, hostname) => findAll(linked(root), n => n.type === 'tr' && n.parent?.type === 'tbody').find(tr => text(tr).includes(hostname)).children.filter(n => n.type === 'td');
 const cellsOf = (root, hostname) => findAll(table(root), n => n.type === 'tr' && n.parent?.type === 'tbody').find(tr => text(tr).includes(hostname)).children.filter(n => n.type === 'td');
 
-// --- the columns ---
+// --- Servers on this network lists servers not linked yet; Linked servers lists every link once ---
 {
   let removed = 0;
   const answers = replies();
@@ -37,48 +39,51 @@ const cellsOf = (root, hostname) => findAll(table(root), n => n.type === 'tr' &&
   try {
     const { root } = host;
     const heads = findAll(table(root), n => n.type === 'th').map(n => text(n).trim());
-    assert.deepEqual(heads, ['Server', 'Address', 'Version', 'Key fingerprint', 'Last heard', 'Linked since', 'State']);
-    const b = cellsOf(root, 'nas-b');
-    assert.equal(b.length, heads.length, 'one cell per column');
-    b.forEach((cell, i) => { if (i) assert.equal(cell['data-label'], heads[i], 'the phone layout labels cell ' + i); });
-    assert.equal(text(b[3]).trim(), 'bbbbbbbb…bbbb', 'the key is shown in the short form the Activity view uses, never whole');
-    assert.ok(!text(table(root)).includes(pin('b')), 'the full key is not in this table');
-    assert.equal(text(b[4]).trim(), new Date(heard).toLocaleString(), 'when the server was last heard');
-    assert.equal(text(b[5]).trim(), new Date(added * 1000).toLocaleString(), 'since when it is paired');
-    assert.equal(text(cellsOf(root, 'nas-d')[5]).trim(), '—', 'a link from before the date was recorded shows a dash');
-    assert.equal(text(cellsOf(root, 'nas-c')[5]).trim(), '—', 'an unpaired server has no pairing date');
-    assert.ok(cls(b.at(-1)).includes('nc-wide'), 'the state and its button take a whole line on a phone');
+    assert.deepEqual(heads, ['Server', 'Address', 'Version', 'Key fingerprint', 'Last heard', 'State']);
+    assert.deepEqual(findAll(table(root), n => n.type === 'tr' && n.parent?.type === 'tbody').map(tr => text(tr.children[0]).trim()), ['nas-c', 'nas-e'], 'linked servers are not repeated here');
+    const c = cellsOf(root, 'nas-c');
+    assert.equal(c.length, heads.length, 'one cell per column');
+    c.forEach((cell, i) => { if (i) assert.equal(cell['data-label'], heads[i], 'the phone layout labels cell ' + i); });
+    assert.equal(text(c[3]).trim(), 'cccccccc…cccc', 'the key is shown in the short form the Activity view uses, never whole');
+    assert.ok(!text(table(root)).includes(pin('c')), 'the full key is not in this table');
+    assert.equal(text(c[4]).trim(), new Date(heard).toLocaleString(), 'when the server was last heard');
+    assert.ok(cls(c.at(-1)).includes('nc-wide'), 'the state and its button take a whole line on a phone');
+    assert.equal(clicks(table(root), 'Remove link').length, 0, 'nothing to remove among servers that are not linked');
 
-    // --- Remove: only on paired rows, after the state ---
-    assert.equal(clicks(table(root), 'Remove link').length, 2, 'Remove link is offered on the two linked rows only');
-    assert.match(text(b.at(-1)), /^\s*Linked\s+Remove link\s*$/, 'Remove comes after the state');
-    assert.ok(!text(cellsOf(root, 'nas-c').at(-1)).includes('Remove') && !text(cellsOf(root, 'nas-e').at(-1)).includes('Remove'));
-    const button = find(b.at(-1), n => typeof n.onClick === 'function');
-    assert.equal(button['aria-label'], 'Remove the link between nas-a and nas-b', 'a screen reader hears which server');
+    // --- Linked servers: one row per link, discovery data added, Remove link names both ends ---
+    const lheads = findAll(linked(root), n => n.type === 'th').map(n => text(n).trim());
+    assert.deepEqual(lheads, ['Server', 'Status', 'Address', 'Plugin version', 'MOS version', 'Logical CPUs', 'Memory available', 'Pool space available', 'Key fingerprint', 'Linked since', 'Last seen']);
+    const b = linkedCells(root, 'nas-b');
+    assert.equal(b.length, lheads.length, 'one cell per column');
+    b.forEach((cell, i) => { if (i) assert.equal(cell['data-label'], lheads[i], 'the phone layout labels cell ' + i); });
+    assert.equal(text(b[2]).trim(), '10.0.0.6:9443');
+    assert.equal(text(b[3]).trim(), '0.9.15', 'the plugin version comes from discovery');
+    assert.equal(text(b[8]).trim(), 'bbbbbbbb…bbbb');
+    assert.ok(!text(linked(root)).includes(pin('b')), 'the full key is not in this table');
+    assert.equal(text(b[9]).trim(), new Date(added * 1000).toLocaleString(), 'since when it is linked');
+    assert.equal(text(linkedCells(root, 'nas-d')[9]).trim(), '—', 'a link from before the date was recorded shows a dash');
+    assert.equal(clicks(linked(root), 'Remove link').length, 2, 'Remove link on each linked server');
+    const button = find(b[0], n => typeof n.onClick === 'function');
+    assert.equal(button['aria-label'], 'Remove the link between nas-a and nas-b', 'a screen reader hears both servers');
 
-    // It runs what Remove link runs: same question, same sealed action, same message.
     host.confirm = false;
-    await clicks(table(root), 'Remove link')[0](); await host.refresh();
-    assert.deepEqual(host.confirms, ['Remove the link between nas-a and nas-b?\n\nAddress 10.0.0.6:9443 · key fingerprint bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\nOther links are unaffected. nas-b is asked to remove its entry too.']);
+    await clicks(linked(root), 'Remove link')[0](); await host.refresh();
+    assert.deepEqual(host.confirms, ['Remove the link between nas-a and nas-b?\n\nAddress 10.0.0.6:9443 · key fingerprint bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\nOther links are unaffected. nas-b is asked to remove its entry too.'], 'both ends, the address and the whole key, and the scope');
     assert.equal(host.sent.length, 0, 'answering No sends nothing');
     host.confirm = true;
-    await clicks(table(root), 'Remove link')[0](); await host.refresh();
+    await clicks(linked(root), 'Remove link')[0](); await host.refresh();
     assert.deepEqual(host.sent, [{ action: 'remove', pin: pin('b') }], 'the administrator action Remove link sends, sealed with the MOS session');
-    assert.ok(text(root).includes('nas-a and nas-b both removed their link.'));
-    const viaTable = { confirm: host.confirms.at(-1), sent: host.sent.at(-1) };
-    host.sent.length = 0;
-    const inTable = clicks(table(root), 'Remove link');
-    await clicks(root, 'Remove link').filter(f => !inTable.includes(f))[0](); await host.refresh();
-    assert.deepEqual({ confirm: host.confirms.at(-1), sent: host.sent.at(-1) }, viaTable, 'Remove link under Linked servers asks and sends the same');
-    assert.equal(removed, 2);
+    const note = find(root, n => n.role === 'status' && text(n).includes('nas-a and nas-b both removed their link.'));
+    assert.ok(note && find(note.parent, n => n === linked(root)), 'the outcome is beside the action, in the Linked servers card');
+    assert.equal(removed, 1);
   } finally { host.close(); }
 }
 
-// --- the unreachable case, a refusal, and a row whose registry entry the page has not read ---
+// --- the unreachable case, a refusal, and a link the page could not read from the saved list ---
 {
   let mode = 'local-only';
   const answers = replies();
-  answers.peers = []; // the peer list could not be read: Remove still knows the key and address from the row
+  answers.peers = []; // the peer list could not be read: discovery still says nas-b and nas-d are linked
   const host = await openPage({ replies: answers, stored: { 'nodecontrol.view': 'manage' }, onAdmin: request => {
     if (request.action !== 'remove') return true;
     if (mode === 'refuse') throw 'Only a MOS administrator can remove a link.';
@@ -86,13 +91,14 @@ const cellsOf = (root, hostname) => findAll(table(root), n => n.type === 'tr' &&
   } });
   try {
     const { root } = host;
-    assert.equal(clicks(root, 'Remove link').length, clicks(table(root), 'Remove link').length, 'no Linked servers card without a peer list');
-    await clicks(table(root), 'Remove link')[1](); await host.refresh();
+    assert.deepEqual(findAll(linked(root), n => n.type === 'tr' && n.parent?.type === 'tbody').map(tr => text(tr.children[0]).trim().split(' ')[0]), ['nas-b', 'nas-d'], 'listed from discovery, so the link can still be removed');
+    assert.match(text(linkedCells(root, 'nas-d')[1]), /Linked \(not in the saved list read just now\)/);
+    await clicks(linked(root), 'Remove link')[1](); await host.refresh();
     assert.deepEqual(host.sent, [{ action: 'remove', pin: pin('d') }]);
     assert.deepEqual(host.confirms, ['Remove the link between nas-a and nas-d?\n\nAddress 10.0.0.8:9443 · key fingerprint dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\n\nOther links are unaffected. nas-d is asked to remove its entry too.']);
-    assert.ok(text(root).includes('nas-a removed its link to nas-d. nas-d did not answer: remove its remaining entry on nas-d (Manage → Linked servers) when it answers again.'));
+    assert.ok(text(root).includes('nas-a removed its link to nas-d. nas-d did not answer: remove its remaining entry on nas-d (Manage → Linked servers) when it answers again.'), 'a partial removal says where the rest must be removed');
     mode = 'refuse';
-    await clicks(table(root), 'Remove link')[0](); await host.refresh();
+    await clicks(linked(root), 'Remove link')[0](); await host.refresh();
     assert.ok(text(root).includes('Only a MOS administrator can remove a link.'), 'a refusal by the agent is shown as it is');
   } finally { host.close(); }
 }
@@ -102,8 +108,9 @@ const cellsOf = (root, hostname) => findAll(table(root), n => n.type === 'tr' &&
   const host = await openPage({ replies: replies(), stored: { 'nodecontrol.view': 'manage' }, http: true });
   try {
     assert.ok(text(host.root).includes('Open over HTTPS'));
-    assert.ok(text(table(host.root)).includes('Linked'), 'the list itself is still shown');
-    for (const label of ['Remove', 'Remove link', 'Pair', 'Lock pairing']) assert.equal(clicks(host.root, label).length, 0, label + ' is hidden over plain HTTP');
+    assert.ok(text(table(host.root)).includes('Not linked'), 'the list itself is still shown');
+    assert.ok(text(linked(host.root)).includes('nas-b'), 'and so are the links');
+    for (const label of ['Remove link', 'Pair', 'Lock pairing']) assert.equal(clicks(host.root, label).length, 0, label + ' is hidden over plain HTTP');
   } finally { host.close(); }
 }
 
@@ -113,4 +120,4 @@ const cellsOf = (root, hostname) => findAll(table(root), n => n.type === 'tr' &&
   assert.match(css, /@container nc-table \(min-width: 50rem\) \{\s*\.v-table\.nc-stack:is\(\.nc-many, \.nc-servers\) :deep\(table\) \{ display: table; \}/, 'seven columns wait for 50rem of the table\'s own width');
   assert.match(css, /\.v-table\.nc-stack:not\(\.nc-many, \.nc-servers\) :deep\(table\)/, 'and stay stacked at 34rem');
 }
-console.log('PASS servers table: Remove on paired rows runs Remove link (confirmation, sealed action, messages), hidden over HTTP, key, last heard and paired since, labelled for the phone layout');
+console.log('PASS servers tables: unlinked servers under Pairing, one Linked servers table with discovery data, Remove link names both ends, partial removal, hidden over HTTP, labelled for the phone layout');

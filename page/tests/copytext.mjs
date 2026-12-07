@@ -164,7 +164,8 @@ async function reportOf(host, clipboard) {
     assert.match(seenPhrases.Cluster, /\[Cluster: selected\] \[Server\] \[Activity\] \[Manage\]/);
     assert.match(seenPhrases.Cluster, /\(.*history.*\)|newest/i, 'a chart is written in words');
     assert.match(seenPhrases['Manage · Pairing'], /\[Pairing 1 pairing request waiting: selected\]/);
-    assert.match(seenPhrases['Manage · Pairing'], /nas-b · Address: 10\.0\.0\.6:9443 · Version: 0\.9\.15 · Key fingerprint: bbbbbbbb…bbbb · Last heard: .+ · Linked since: .+ · State: Linked \[Remove link\]/);
+    assert.match(seenPhrases['Manage · Linked servers'], /nas-b \S+ \[Remove link\] · Status: Healthy · Address: 10\.0\.0\.6:9443 · Plugin version: 0\.9\.15 · .* · Key fingerprint: bbbbbbbb…bbbb · Linked since: .+ · Last seen: .+/);
+    assert.ok(!seenPhrases['Manage · Pairing'].includes('Remove link'), 'a linked server is listed under Linked servers, not under Servers on this network');
     assert.match(seenPhrases['Manage · Pairing'], /nas-e \(10\.0\.0\.9:9443\) wants to pair · code 654 321/);
     assert.match(seenPhrases['Manage · Pairing'], /\[Approve\] \[Decline\]/);
     assert.match(seenPhrases['Manage · This server'], /Key fingerprint · aaaaaaaa…aaaa/, 'this server\'s key in the short form');

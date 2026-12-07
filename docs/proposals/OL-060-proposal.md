@@ -101,7 +101,7 @@ Check whether this move can run, Plan the move, and Preview evacuation stay with
 |---|---|
 | Task accepted | "Task recorded on ‹server› · ‹id›. Its steps are in Tasks on ‹server›." |
 | Task updated (no new id) | "Task updated on ‹server›." |
-| Refused before any task was recorded | "‹Verb› ‹workload› on ‹server› was refused: ‹agent error text›" (without workload: "‹Verb› on ‹server› was refused: …"). The agent's own text is kept whole. |
+| Refused, or no answer, before any task was confirmed | "‹Verb› ‹workload› on ‹server›: no task was confirmed. ‹reason›" (without workload: "‹Verb› on ‹server›: no task was confirmed. …"). The reason is kept whole, including the existing note that the task is unconfirmed and how to repeat it safely; the page cannot tell a refusal from a lost answer, so it does not say "refused". |
 | Recorded task that then failed | Its receipt points to Tasks on ‹server›, where the events explain the failure. |
 | Control state could not be read | "Could not read workload controls on ‹server›: ‹error›" (Workloads and Moves). |
 | Task history could not be read | "Could not read tasks on ‹server›: ‹error›" (kept apart from "No recorded tasks on ‹server›.") |

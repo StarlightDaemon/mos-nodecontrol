@@ -39,7 +39,7 @@ const ALL = ['Pairing', 'This server', 'Linked servers', 'Workloads', 'Moves', '
 const chosen = root => { const pressed = tabs(root).filter(n => n['aria-pressed'] === true); assert.equal(pressed.length, 1, 'exactly one section is chosen'); return ALL.find(label => text(pressed[0]).trim().startsWith(label)); };
 // One phrase that only that section shows.
 const MARK = { 'Pairing': 'Servers on this network', 'This server': 'Last updated', 'Linked servers': 'Last seen', 'Workloads': 'Filter workloads',
-  'Moves': 'Workload controls locked on', 'Notifications': 'Send test notification', 'Tasks': 'No recorded tasks on' };
+  'Moves': 'Moves on', 'Notifications': 'Send test notification', 'Tasks': 'No recorded tasks on' };
 
 // --- one section at a time, chosen by its tab, remembered in localStorage only ---
 {
@@ -107,7 +107,7 @@ const MARK = { 'Pairing': 'Servers on this network', 'This server': 'Last update
   } finally { host.close(); }
 }
 
-// --- messages show above the sections, whichever section the action was in ---
+// --- an action's outcome is shown beside the action, in its own section (OL-060) ---
 {
   const w = world();
   const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'peers' }, onAdmin: request => request.action === 'remove' ? { remote: true } : true });
@@ -118,7 +118,9 @@ const MARK = { 'Pairing': 'Servers on this network', 'This server': 'Last update
     assert.deepEqual(host.sent, [{ action: 'remove', pin: pin('b') }]);
     assert.ok(seen(root).includes('nas-a and nas-b both removed their link.'), 'the outcome of Remove link is visible in Linked servers');
     await tab(root, 'Notifications').onClick(); await host.refresh();
-    assert.ok(seen(root).includes('nas-a and nas-b both removed their link.'), 'and from every other section');
+    assert.ok(!seen(root).includes('nas-a and nas-b both removed their link.'), 'not in another section');
+    await tab(root, 'Linked servers').onClick(); await host.refresh();
+    assert.ok(seen(root).includes('nas-a and nas-b both removed their link.'), 'and still there on coming back');
     assert.equal(findAll(root, n => n.role === 'status' && text(n).includes('nas-a and nas-b both removed their link.')).length, 1, 'it is on the page once');
   } finally { host.close(); }
 }
@@ -127,6 +129,7 @@ const MARK = { 'Pairing': 'Servers on this network', 'This server': 'Last update
 {
   const w = world();
   w.peers = [];
+  w.discovered.servers = w.discovered.servers.filter(row => row.state !== 'paired');
   const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'peers' } });
   try {
     const { root } = host;
@@ -161,18 +164,20 @@ const MARK = { 'Pairing': 'Servers on this network', 'This server': 'Last update
   } finally { host.close(); }
 }
 
-// --- setup unfinished: the section where setup happens, whatever was remembered ---
+// --- setup unfinished: the Set up this server card comes before the views, whatever was remembered ---
 {
   const w = world();
   w.status = { status: 'starting', hostname: 'nas-a', needs_pool_setup: true, resources: { logical_cpus: 4 } };
-  const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'cluster', 'nodecontrol.manage': 'node' } });
+  const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'cluster', 'nodecontrol.manage': 'pairing' } });
   try {
     const { root } = host;
-    assert.deepEqual(labels(root), ['Pairing', 'This server']);
-    assert.equal(chosen(root), 'Pairing');
-    assert.ok(seen(root).includes('Choose storage'));
-    await tab(root, 'This server').onClick(); await host.refresh();
-    assert.equal(chosen(root), 'This server', 'a section chosen by hand is respected');
+    assert.equal(bar(root), undefined, 'only This server has something to show: no section bar');
+    const card = find(root, n => cls(n).includes('nc-setup'));
+    assert.ok(card && text(card).includes('Set up this server') && text(card).includes('Choose storage'), 'the setup step is in its own card');
+    const tablist = find(root, n => n.role === 'tablist');
+    const order = findAll(root, n => n === card || n === tablist);
+    assert.deepEqual(order, [card, tablist], 'the setup card comes before the view tabs');
+    assert.ok(seen(root).includes('Last updated'), 'Manage shows This server, with status and warnings');
   } finally { host.close(); }
   // The agent is not running: one section, so no tab bar at all.
   const down = await openPage({ replies: { status: { status: 'stopped', error: 'the agent is not running' } }, stored: { 'nodecontrol.view': 'manage' } });
