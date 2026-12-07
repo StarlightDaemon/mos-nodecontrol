@@ -27,7 +27,7 @@ const NodeKeysFile = "node-keys.json"
 
 const maxNodeKeys = 1024
 
-var errOtherKey = errors.New("this node ID was enrolled here before with another key; a server that was set up again has a new node ID")
+var errOtherKey = errors.New("this server ID was enrolled here before with another key; a server that was set up again has a new server ID")
 
 type nodeKeys struct {
 	Version int               `json:"version"`

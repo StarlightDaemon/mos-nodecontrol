@@ -178,7 +178,7 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		err = s.Federation.Inventory.UseSession(req.Token)
 	case "enable":
 		if s.Federation.Inventory.Read(r.Context()).Status != "ok" {
-			err = errors.New("finish workload discovery on this node first")
+			err = errors.New("finish workload discovery on this server first")
 		} else {
 			err = s.Write.UseSession(req.Token)
 		}

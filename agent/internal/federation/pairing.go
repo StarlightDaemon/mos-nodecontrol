@@ -873,7 +873,7 @@ func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (O
 		_ = json.Unmarshal(raw, &refusal)
 		switch refusal.Error {
 		case "already-paired":
-			return none, fmt.Errorf("%s still lists this server as paired. On %s, remove this server under Paired nodes, then choose Pair again.", host, host)
+			return none, fmt.Errorf("%s still lists this server as linked. On %s, remove this server under Linked servers, then choose Pair again.", host, host)
 		case "locked":
 			return none, fmt.Errorf("%s is not accepting new servers: pairing is locked there. Open MOS NodeControl on %s, choose Unlock pairing, then choose Pair again.", host, host)
 		case "busy":

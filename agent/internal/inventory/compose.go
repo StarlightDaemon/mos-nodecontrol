@@ -21,7 +21,7 @@ func (a *Adapter) stackRequest(ctx context.Context, method, path string, body, o
 	token := a.token
 	a.mu.RUnlock()
 	if token == "" {
-		return errors.New("connect MOS on this node first")
+		return errors.New("connect MOS on this server first")
 	}
 	var reader io.Reader
 	if body != nil {

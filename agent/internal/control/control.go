@@ -292,7 +292,7 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 	}
 	read := slices.Contains([]string{"status", "history", "detail"}, q.Operation)
 	if !read && !s.Write.Authorized(r.Context()) {
-		write(w, nil, errors.New("administrator control is locked on this node"))
+		write(w, nil, errors.New("administrator control is locked on this server"))
 		return
 	}
 	if q.Node != s.NodeID() {
