@@ -20,15 +20,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// skipKnownLimit keeps the two forged-move tests out of the normal run: they
-// fail today and show a limit that needs the maintainer's decision (OL-052).
-// NC_SHOW_OL052=1 runs them.
-func skipKnownLimit(t *testing.T) {
-	if os.Getenv("NC_SHOW_OL052") != "1" {
-		t.Skip("known limit OL-052: a taken-over network process can forge a move into its own server while workload controls are enabled; set NC_SHOW_OL052=1 to run")
-	}
-}
-
 // forge hands the main process a transfer request in a paired server's name,
 // as a taken-over network process can through the helper's control route.
 func forge(n testPeer, caller, path string, o offer) (int, string) {
@@ -51,7 +42,9 @@ func servesArchive(archive []byte) func(string) (*http.Client, string, error) {
 
 // OL-052: with two processes the main process reads every answer from the
 // other server through the network process. These tests play a network
-// process that has been taken over and record what that can and cannot do.
+// process that has been taken over. Until control messages were signed
+// (D-041) two of them showed a gap and were skipped; they now run with every
+// other test and the forgeries fail.
 
 type relayFunc func(*http.Request) (*http.Response, error)
 
@@ -71,10 +64,11 @@ func answer(v any) *http.Response {
 var fixtureTarget = migration.Target{Architecture: "amd64", CPU: []string{}, Memory: 1000, Space: 16384, Filesystem: "ext4", Pool: "pool", Mounted: true, Names: []string{}, MACs: []string{}, Networks: []string{"guestnet"}}
 
 // A relay that answers "yes" to every step of a move without passing anything
-// on. The destination never hears of the move. The source still never becomes
-// startable again, so the workload cannot run twice; what the lie can reach
-// is the retained copy, and only through the administrator's explicit
-// removal.
+// on. Its answers carry no signature of the destination's root process, so
+// the move stops at the first one: nothing is fenced, nothing is exported,
+// and the source keeps the workload and may start it. (Before D-041 the move
+// "finished" and the administrator's removal of the retained copy rested on
+// the relay's word.)
 func TestLyingRelayCannotMakeSourceStartable(t *testing.T) {
 	a, b := newPeer(t, 1), newPeer(t, 2)
 	pair(t, a, b)
@@ -86,7 +80,9 @@ func TestLyingRelayCannotMakeSourceStartable(t *testing.T) {
 		must(t, os.Mkdir(n.s.ledger().Dir, 0700))
 	}
 	must(t, a.s.ledger().Adopt(workload))
+	var ran []string
 	a.s.native = func(r runtimeAdapter, op string, g migration.Grant, out any) error {
+		ran = append(ran, op)
 		switch op {
 		case "source-check", "quarantine":
 			return nil
@@ -100,31 +96,23 @@ func TestLyingRelayCannotMakeSourceStartable(t *testing.T) {
 		asked = append(asked, strings.TrimPrefix(r.URL.Path, "/v1/control/"))
 		return answer(true), nil
 	})
-	txn := uuid.NewString()
-	must(t, a.s.move(context.Background(), workload, b.id.NodeID, txn, func(int, string) error {
-		if a.s.ledger().MayStart(workload) && len(asked) > 1 {
-			t.Error("source startable during a move")
-		}
-		return nil
-	}))
-	phase, grant, err := a.s.ledger().Observation(workload)
+	err := a.s.move(context.Background(), workload, b.id.NodeID, uuid.NewString(), func(int, string) error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "does not sign its control messages") {
+		t.Fatalf("a move went on with unsigned answers: %v", err)
+	}
+	if len(asked) != 1 || asked[0] != "preflight" {
+		t.Fatalf("the relay was asked %v; the move must stop at the first unsigned answer", asked)
+	}
+	if len(ran) != 1 || ran[0] != "source-check" {
+		t.Fatalf("the source ran %v; nothing may be quarantined or exported", ran)
+	}
+	phase, _, err := a.s.ledger().Observation(workload)
 	must(t, err)
-	if phase != "transferred" {
-		t.Fatalf("phase %s", phase)
+	if phase != "owner" || !a.s.ledger().MayStart(workload) {
+		t.Fatalf("the source lost the workload to a lie: phase %s", phase)
 	}
-	if a.s.ledger().MayStart(workload) || b.s.ledger().MayStart(workload) {
-		t.Fatal("a lying relay made a server startable")
-	}
-	stage := filepath.Join(a.s.Config.PoolMountPath(), ".mos-nodecontrol", "transfers")
-	retained := filepath.Join(stage, stageKey(grant)+".data")
-	must(t, os.Mkdir(retained, 0700))
-	must(t, a.s.removeRetained(context.Background(), Command{Operation: "remove-retained", Workload: workload, Transaction: grant.Transaction}))
-	if _, err := os.Lstat(retained); err == nil {
-		t.Fatal("expected the documented limit: removal rests on the relayed answer")
-	}
-	t.Logf("relay was asked %v; the destination holds nothing, the retained copy is gone, and neither server may start the workload (OL-052)", asked)
-	if a.s.ledger().MayStart(workload) || b.s.ledger().MayStart(workload) {
-		t.Fatal("removal changed who may start")
+	if b.s.ledger().MayStart(workload) {
+		t.Fatal("a lying relay made the destination startable")
 	}
 }
 
@@ -134,7 +122,6 @@ func TestLyingRelayCannotMakeSourceStartable(t *testing.T) {
 // without B fencing anything. The archive is one it saw pass through during
 // the honest move.
 func TestForgedReturnMoveFromRelay(t *testing.T) {
-	skipKnownLimit(t)
 	a, b := newPeer(t, 1), newPeer(t, 2)
 	pair(t, a, b)
 	pair(t, b, a)
@@ -194,9 +181,14 @@ func TestForgedReturnMoveFromRelay(t *testing.T) {
 	o := offer{Grant: back, Guest: guest, Manifest: artifact.Manifest{Length: int64(len(archive)), SHA256: back.Digest}}
 	prepCode, prepBody := forge(a, b.id.NodeID, "prepare", o)
 	commitCode, commitBody := forge(a, b.id.NodeID, "commit", o)
-	t.Logf("forged prepare: %d %s; forged commit: %d %s; grant before: epoch %d txn %s", prepCode, prepBody, commitCode, commitBody, grant.Epoch, grant.Transaction)
-	if a.s.ledger().MayStart(workload) && b.s.ledger().MayStart(workload) {
-		t.Errorf("both servers may start the workload (A runs: %v, B runs: %v)", aRuns, bRuns)
+	if prepCode != http.StatusForbidden || commitCode != http.StatusForbidden {
+		t.Fatalf("forged prepare: %d %s; forged commit: %d %s", prepCode, prepBody, commitCode, commitBody)
+	}
+	if a.s.ledger().MayStart(workload) || !b.s.ledger().MayStart(workload) || aRuns || !bRuns {
+		t.Errorf("the forged return changed who may start or what runs (A may start: %v, A runs: %v, B runs: %v)", a.s.ledger().MayStart(workload), aRuns, bRuns)
+	}
+	if _, now, after, err := a.s.ledger().Status(workload); err != nil || now != epoch || after != grant {
+		t.Errorf("the forged return changed A's authority record: epoch %d, %+v, %v", now, after, err)
 	}
 }
 
@@ -204,7 +196,6 @@ func TestForgedReturnMoveFromRelay(t *testing.T) {
 // workload from A while A still runs it and never fenced it. The archive
 // content is the attacker's choice, within B's profile limits.
 func TestForgedInboundMoveFromRelay(t *testing.T) {
-	skipKnownLimit(t)
 	a, b := newPeer(t, 1), newPeer(t, 2)
 	pair(t, a, b)
 	pair(t, b, a)
@@ -239,8 +230,13 @@ func TestForgedInboundMoveFromRelay(t *testing.T) {
 	o := offer{Grant: g, Guest: guest, Manifest: artifact.Manifest{Length: int64(len(archive)), SHA256: g.Digest}}
 	prepCode, prepBody := forge(b, a.id.NodeID, "prepare", o)
 	commitCode, commitBody := forge(b, a.id.NodeID, "commit", o)
-	t.Logf("forged prepare: %d %s; forged commit: %d %s", prepCode, prepBody, commitCode, commitBody)
-	if a.s.ledger().MayStart(workload) && b.s.ledger().MayStart(workload) {
-		t.Errorf("both servers may start the workload (B runs: %v)", bRuns)
+	if prepCode != http.StatusForbidden || commitCode != http.StatusForbidden {
+		t.Fatalf("forged prepare: %d %s; forged commit: %d %s", prepCode, prepBody, commitCode, commitBody)
+	}
+	if !a.s.ledger().MayStart(workload) || b.s.ledger().MayStart(workload) || bRuns {
+		t.Errorf("the forged move changed who may start or what runs (A may start: %v, B may start: %v, B runs: %v)", a.s.ledger().MayStart(workload), b.s.ledger().MayStart(workload), bRuns)
+	}
+	if phase, _, _, err := b.s.ledger().Status(workload); err != nil || phase != "" {
+		t.Errorf("the forged move left an authority record on B: %q %v", phase, err)
 	}
 }

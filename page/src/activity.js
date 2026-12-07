@@ -20,6 +20,8 @@ const TITLES = {
   'alert-cleared': 'Alert ended:',
   'alert-settings': 'Notification settings changed',
   'pairing-autolock': 'Automatic pairing lock',
+  'control-refused': 'Refused a control message in the name of',
+  'control-unsigned': 'Took an unsigned control message from',
 };
 const DETAILS = {
   paired: 'paired with a code', introduced: 'added by a paired server', invitation: 'added from the console',
@@ -27,6 +29,9 @@ const DETAILS = {
   'pairing locked': 'pairing is locked', 'introductions off': 'automatic links are turned off',
   'destination added': 'another destination', '10-digit code': 'with a 10-digit code',
   automatic: 'by itself, after the chosen time without a new pairing',
+  'unsigned request': 'the request was not signed, and that server has signed before',
+  'unsigned answer': 'the answer was not signed, and that server has signed before',
+  'bad signature': 'the signature was wrong',
 };
 // What an alert entry says, when it starts and when it ends.
 const ALERTS = {
@@ -81,6 +86,11 @@ export function describe(entry, names = {}) {
     return { title: off ? 'Automatic pairing lock turned off' : `Automatic pairing lock set to ${entry.detail}`, note: off ? '' : 'after the last pairing' };
   }
   if (entry.kind === 'alert-settings') return { title: TITLES[entry.kind], note: settingsWords(entry.detail) };
+  if (entry.kind === 'control-unsigned') {
+    const from = subjectName(entry.subject, names);
+    return { title: from ? `${TITLES[entry.kind]} ${from}` : 'Took an unsigned control message from a paired server', note: 'that server has never signed a message; update MOS NodeControl on it' };
+  }
+  if (entry.kind === 'control-refused' && !entry.subject) return { title: 'Refused a control message in a paired server\'s name', note: DETAILS[entry.detail] || entry.detail || '' };
   const title = TITLES[entry.kind] || entry.kind;
   const about = subjectName(entry.subject, names);
   return { title: about ? `${title} ${about}` : title, note: DETAILS[entry.detail] || entry.detail || '' };

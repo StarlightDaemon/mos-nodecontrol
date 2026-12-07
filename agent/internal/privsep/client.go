@@ -296,7 +296,11 @@ func bit(b bool) string {
 
 // forwarded lists the request headers a relayed control request may carry.
 // Everything else from the LAN is dropped before the main process sees it.
-var forwarded = []string{"Content-Type", "Content-Length", "If-Match", "Range", "Accept-Encoding", "Idempotency-Key"}
+//
+// Nodecontrol-Signature is the sending server's root process's signature on
+// the request (package control, D-041). This process cannot make one and the
+// main process checks it; it is only carried here.
+var forwarded = []string{"Content-Type", "Content-Length", "If-Match", "Range", "Accept-Encoding", "Idempotency-Key", "Nodecontrol-Signature"}
 
 // Control is federation.Overview.Control: relay an enrolled server's
 // /v1/control/ request to the main process, naming the caller.

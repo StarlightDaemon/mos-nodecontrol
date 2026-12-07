@@ -125,6 +125,8 @@ Read at the mos-frontend commit above. Which frontend version ships in MOS 0.6.3
 | For every installed plugin whose manifest has `widget: true`, the Dashboard loads the federated module `./Widget` from the plugin's `remoteEntry.js` and shows it as a card. The card can be moved and hidden like MOS's own. No props are passed to it. | `src/views/dashboard.vue` L203 to L220; `src/composables/usePlugins.ts` L111 to L140 |
 | The card's title is the translation `plugin_<name>.title`, else the plugin's display name. | `src/views/dashboard.vue` (`labelFor`) |
 | mos-api keeps the manifest's `widget` field and defaults it to `false`. | mos-api `src/services/plugins.service.js` L75 to L77 |
+| mos-api returns each plugin's `manifest.json` as it is, adding only that default and the update flag, so a new optional manifest field would reach the frontend with no API change. | mos-api `src/services/plugins.service.js` L68 to L92 |
+| The layout that draws the sidebar never reads the plugin list; only the Plugins page, a plugin's page and the Dashboard do. Pages can emit `refresh-drawer` to make the layout reload its menu. Checked again on 2026-12-06 against the same tag, which is the frontend MOS 0.6.4-stable ships. | `src/layouts/AppShell.vue` L204, L341 to L344; `src/composables/usePlugins.ts` |
 
 This plugin therefore sets `widget: true` and exposes `./Widget`, and adds nothing to the sidebar (OL-033).
 

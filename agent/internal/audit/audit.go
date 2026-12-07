@@ -48,13 +48,20 @@ const (
 	// actor Server.
 	AlertSettings   = "alert-settings"
 	PairingAutoLock = "pairing-autolock"
+	// ControlRefused: a control message in a paired server's name was
+	// refused because it was unsigned or wrongly signed (D-041). Written by
+	// the root process, at most once an hour for each server and reason.
+	// ControlUnsigned: an unsigned control message was taken in the name of
+	// a server that has never signed; at most once a day for each server.
+	ControlRefused  = "control-refused"
+	ControlUnsigned = "control-unsigned"
 	Task            = "task"
 )
 
 var kinds = map[string]bool{PairingRequested: true, PairingApproved: true, PairingDeclined: true, PairingCancelled: true,
 	PeerAdded: true, PeerRemoved: true, PairingLocked: true, PairingUnlocked: true, IntroductionRefused: true,
 	ControlsEnabled: true, ControlsDisabled: true, ProfileApproved: true, AddressChanged: true,
-	AlertRaised: true, AlertCleared: true, AlertSettings: true, PairingAutoLock: true, Task: true}
+	AlertRaised: true, AlertCleared: true, AlertSettings: true, PairingAutoLock: true, ControlRefused: true, ControlUnsigned: true, Task: true}
 
 // Actors. An entry never names a MOS user: the record says an administrator
 // acted on this server, not which account (DECISIONS D-027).

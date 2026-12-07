@@ -3,6 +3,7 @@
 #   make test           Go unit tests, shell tests, shellcheck, version and hygiene checks
 #   make package        build everything and write dist/ (needs npm packages for the page)
 #   make test-package   check what `make package` produced
+#   make reproducible   build the release files twice and compare them
 #   make clean          remove build output
 #
 # Everything the build writes stays inside this working tree (.cache, .tmp,
@@ -27,13 +28,13 @@ export NC_TEST_TMP      ?= $(CURDIR)/.tmp
 # Nothing a make target starts may open the LAN port or send discovery packets.
 export NODECONTROL_LAN  := off
 
-SHELL_FILES := functions tools/preflight.sh packaging/windows/install.sh.in packaging/build-release.sh packaging/deb/prerm $(wildcard tests/*.sh)
+SHELL_FILES := functions tools/preflight.sh packaging/windows/install.sh.in packaging/build-release.sh packaging/reproducible.sh packaging/deb/prerm $(wildcard tests/*.sh)
 
 .PHONY: help build build-agent build-page test test-go test-race test-shell test-artifact test-page lint lint-go lint-shell \
-        check-version hygiene package test-package installer clean
+        check-version hygiene package test-package installer reproducible clean
 
 help:
-	@sed -n 's/^#   //p' Makefile | head -4
+	@sed -n 's/^#   //p' Makefile | head -5
 
 build: build-agent build-page
 
@@ -76,6 +77,7 @@ test-race: check-test-tmp
 test-shell: check-test-tmp build-agent
 	mkdir -p $(NC_TEST_TMP)
 	bash tests/functions_test.sh
+	bash tests/release_fallback_test.sh
 
 .PHONY: test-operator
 test-operator: check-test-tmp build-agent
@@ -99,6 +101,7 @@ test-page:
 	cd page && node tests/copytext.mjs
 	cd page && node tests/pools.mjs
 	cd page && node tests/autolock.mjs
+	cd page && node tests/control.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp
@@ -137,6 +140,12 @@ installer:
 
 test-package:
 	ARCH=$(ARCH) VERSION=$(VERSION) bash tests/package_test.sh
+	ARCH=$(ARCH) VERSION=$(VERSION) bash tests/package_arch_test.sh
+
+# Two builds of the same source, the second from nothing, must give the same
+# bytes (OL-021). Leaves the second build in dist/.
+reproducible:
+	ARCH=$(ARCH) bash packaging/reproducible.sh
 
 clean:
 	rm -rf agent/bin page/dist dist .tmp

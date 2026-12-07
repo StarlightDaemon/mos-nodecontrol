@@ -163,6 +163,12 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 	if err != nil {
 		return err
 	}
+	// Signed by this root process; the answer must be signed by the other
+	// server's root process (D-041). The network process only carries both.
+	nonce, err := s.signRequest(req, node, path, b)
+	if err != nil {
+		return err
+	}
 	resp, err := c.Do(req)
 	if err != nil {
 		return errors.New("peer connection interrupted; check task history")
@@ -175,7 +181,14 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return fmt.Errorf("peer refused: %s", strings.TrimSpace(string(msg)))
 	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
+	if err != nil || len(answer) > maxAnswer {
+		return errors.New("peer connection interrupted; check task history")
+	}
+	if err := s.checkAnswer(node, "POST", path, nonce, b, resp.StatusCode, resp.Header.Get(AnswerHeader), answer); err != nil {
+		return err
+	}
+	return json.NewDecoder(bytes.NewReader(answer)).Decode(out)
 }
 func write(w http.ResponseWriter, v any, err error) {
 	if err != nil {
@@ -192,6 +205,26 @@ func (s *Service) Peer(actor string, w http.ResponseWriter, r *http.Request) {
 	if err := s.ready(); err != nil {
 		write(w, nil, err)
 		return
+	}
+	// A request in a paired server's name is checked here, in the root
+	// process, before anything looks at it (D-041).
+	path := strings.TrimPrefix(r.URL.Path, "/v1/control/")
+	sig, body, err := s.admit(actor, path, r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	if sig != nil && r.Method != http.MethodGet {
+		answer := &signedAnswer{ResponseWriter: w, s: s, to: actor, method: r.Method, path: path, nonce: sig.nonce, request: body}
+		// The answer is signed and sent when the handler is done; if the
+		// handler fails outright, nothing is sent in its place.
+		defer func() {
+			if p := recover(); p != nil {
+				panic(p)
+			}
+			answer.finish()
+		}()
+		w = answer
 	}
 	switch r.URL.Path {
 	case "/v1/control/disconnect":

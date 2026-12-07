@@ -165,7 +165,12 @@ func (r runtimeAdapter) Prepare(g migration.Grant) error {
 		return e
 	}
 	defer f.Close()
-	if e := artifact.Receive(r.ctx, c, base+"artifact/"+g.Workload+"/"+g.Transaction, f, r.offer.Manifest); e != nil {
+	// The request for the archive is signed like every control request. The
+	// archive itself is checked against the digest in the signed offer.
+	path := "artifact/" + g.Workload + "/" + g.Transaction
+	fetch := *c
+	fetch.Transport = signingTransport{base: c.Transport, s: r.s, node: g.Source, path: path}
+	if e := artifact.Receive(r.ctx, &fetch, base+path, f, r.offer.Manifest); e != nil {
 		return e
 	}
 	if err := r.s.writeAuthority(r.ctx, g.Source); err != nil {

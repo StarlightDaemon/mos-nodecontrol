@@ -166,7 +166,15 @@ func edit(dir string, fn func(registry) error) error {
 	if err != nil {
 		return err
 	}
+	before := make(map[string]Peer, len(r.Peers))
+	for pin, p := range r.Peers {
+		before[pin] = p
+	}
 	if err := fn(r); err != nil {
+		return err
+	}
+	// A node ID stays tied to the key it was first enrolled with (D-041).
+	if err := bindNodeKeys(dir, before, r.Peers); err != nil {
 		return err
 	}
 	saved := r

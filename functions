@@ -41,18 +41,131 @@ nodecontrol_ssd() {
   fi
 }
 
+# Reads the release file without jq: prints the version and the channel, one
+# per line, of the top-level "mos" object when there is one, else of the top
+# level itself, as the jq expression in nodecontrol_mos_version does. Bash
+# only, no other program.
+#
+# It walks the text once and keeps track of strings and nesting, so a
+# "version" inside another object or array (a list of base packages, for
+# example) is never taken for MOS's. When the file is not what it expects it
+# prints nothing and fails, and the caller refuses: a file with a backslash,
+# with one of the keys twice, with a version or channel that is not text, or
+# longer than 16 KiB. Being refused wrongly costs a refusal; a wrong version
+# could let an unsupported MOS pass.
+nodecontrol_release_fields() {
+  local text i n ch depth=0 instr=0 str="" key="" expect=key top="" mosobj=0
+  local tv="" tc="" mv="" mc="" tvn=0 tcn=0 mvn=0 mcn=0
+  text=$(<"$1") || return 1
+  n=${#text}
+  [ "$n" -le 16384 ] || return 1
+  case $text in *\\*) return 1 ;; esac
+  for ((i = 0; i < n; i++)); do
+    ch=${text:i:1}
+    if [ "$instr" = 1 ]; then
+      if [ "$ch" != '"' ]; then
+        str+=$ch
+        continue
+      fi
+      instr=0
+      if [ "$expect" = key ]; then
+        key=$str
+        expect="colon"
+      else
+        # A text value: keep it when it is one of the four places looked at.
+        if [ "$depth" = 1 ]; then
+          case $key in
+            version) tv=$str tvn=$((tvn + 1)) ;;
+            channel) tc=$str tcn=$((tcn + 1)) ;;
+          esac
+        elif [ "$depth" = 2 ] && [ "$mosobj" = 1 ] && [ "$top" = mos ]; then
+          case $key in
+            version) mv=$str mvn=$((mvn + 1)) ;;
+            channel) mc=$str mcn=$((mcn + 1)) ;;
+          esac
+        fi
+        expect=comma
+      fi
+      continue
+    fi
+    case $ch in
+      '"')
+        instr=1 str=""
+        ;;
+      ':')
+        [ "$expect" = colon ] || return 1
+        expect=value
+        [ "$depth" = 1 ] && top=$key
+        ;;
+      '{' | '[')
+        if [ "$depth" = 0 ]; then
+          [ "$ch" = '{' ] || return 1
+        elif [ "$depth" = 1 ] && [ "$top" = mos ] && [ "$expect" = value ]; then
+          if [ "$ch" = '{' ]; then mosobj=$((mosobj + 1)); else mosobj=2; fi
+        elif [ "$depth" = 1 ] && [ "$expect" = value ] && { [ "$key" = version ] || [ "$key" = channel ]; }; then
+          return 1
+        elif [ "$depth" = 2 ] && [ "$top" = mos ] && [ "$expect" = value ] && { [ "$key" = version ] || [ "$key" = channel ]; }; then
+          return 1
+        fi
+        depth=$((depth + 1))
+        if [ "$ch" = '{' ]; then expect=key; else expect=value; fi
+        ;;
+      '}' | ']')
+        depth=$((depth - 1))
+        [ "$depth" -ge 0 ] || return 1
+        expect=comma
+        ;;
+      ',')
+        # After a comma comes a key in an object and a value in an array.
+        # Arrays are only passed over, so "key" is right wherever it matters.
+        expect=key
+        ;;
+      ' ' | $'\t' | $'\n' | $'\r') ;;
+      *)
+        # A number, true, false or null. As the version or channel it is
+        # not what MOS writes: refuse.
+        if [ "$expect" = value ]; then
+          if [ "$depth" = 1 ] && { [ "$key" = version ] || [ "$key" = channel ]; }; then return 1; fi
+          if [ "$depth" = 2 ] && [ "$top" = mos ] && { [ "$key" = version ] || [ "$key" = channel ]; }; then return 1; fi
+          expect=comma
+        elif [ "$expect" != comma ]; then
+          return 1
+        fi
+        ;;
+    esac
+  done
+  [ "$depth" = 0 ] && [ "$instr" = 0 ] && [ "$n" -gt 0 ] || return 1
+  if [ "$mosobj" = 1 ]; then
+    [ "$mvn" -le 1 ] && [ "$mcn" -le 1 ] || return 1
+    printf '%s\n%s\n' "$mv" "$mc"
+  elif [ "$mosobj" = 0 ]; then
+    [ "$tvn" -le 1 ] && [ "$tcn" -le 1 ] || return 1
+    printf '%s\n%s\n' "$tv" "$tc"
+  else
+    return 1
+  fi
+}
+
 # Prints the MOS version as <version>-<channel> (for example 0.6.3-stable), as
 # the MOS API builds it from /etc/mos-release.json. Both the nested ("mos"
-# object) and flat layouts are accepted. Uses jq when present, sed otherwise.
+# object) and flat layouts are accepted. Uses jq when present. MOS ships jq;
+# without it the file is read by nodecontrol_release_fields, which gives the
+# same answer or refuses (OL-022).
 nodecontrol_mos_version() {
-  local release="${NODECONTROL_MOS_RELEASE:-/etc/mos-release.json}" v="" c=""
+  local release="${NODECONTROL_MOS_RELEASE:-/etc/mos-release.json}" v="" c="" fields
   [ -r "$release" ] || return 1
   if command -v jq >/dev/null 2>&1; then
     v=$(jq -r '(if (.mos | type) == "object" then .mos else . end) | (.version // "")' "$release" 2>/dev/null) || v=""
     c=$(jq -r '(if (.mos | type) == "object" then .mos else . end) | (.channel // "")' "$release" 2>/dev/null) || c=""
   else
-    v=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$release" | head -n 1)
-    c=$(sed -n 's/.*"channel"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$release" | head -n 1)
+    fields=$(nodecontrol_release_fields "$release") || return 1
+    v=${fields%%$'\n'*}
+    # Command substitution drops a trailing newline, so an empty channel
+    # leaves no newline at all.
+    case $fields in
+      *$'\n'*) c=${fields#*$'\n'} ;;
+      *) c="" ;;
+    esac
   fi
   [ -n "$v" ] || return 1
   c=${c%%.*}
