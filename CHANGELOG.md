@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+## 0.9.20 (public test release)
+
 - **A moved LXC container now starts on the destination (found in the lab on 0.9.19).** The plugin wrote the container's settings in alphabetical order, which put the network device's `type` after its `link`. LXC needs the type first, so it dropped the link and refused to start the container ("lxc-start operation failed with status 1"). The copy was complete and nothing ran twice, but the move could not finish. The settings file now has the include first and each network device's type before its other keys. A workload prepared with an older version must be prepared again, because the approved settings file is written in the new order.
 
 ## 0.9.19 (public test release)

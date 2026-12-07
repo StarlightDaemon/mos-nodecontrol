@@ -8,7 +8,7 @@ The private acceptance kit is 0.9.5. It adds local administrative peer credentia
 
 **0.9.9 (2026-12-05):** LAN discovery and pairing with a code are built and tested on an in-memory network of three agents. Nothing in it has run on a real MOS server. The next step is the three-server run in ROADMAP step 2: update all three to 0.9.9, check that each lists the other two (note whether **Scan network** was needed), pair with two Pair and two Approve clicks, and check `nodecontrol-ctl peers` on each. Open items OL-023 to OL-029.
 
-**Now (2026-12-07, after 0.9.19):** the repository is public on GitHub with hosted CI, and 0.9.19 is the latest release (MOS 0.6.3-stable and 0.6.4-stable). The paragraphs above are history. Nothing on `main` is unreleased; later work is listed under `## Unreleased` in `CHANGELOG.md`, and the newest log entries below say where it stands. Still needing real servers: everything new in 0.9.16 (none of it has run on a MOS server), the open checks on 0.9.14 and 0.9.15, and everything that changes a workload (remote start and stop, moves, recovery, evacuation).
+**Now (2026-12-07, after 0.9.20):** the repository is public on GitHub with hosted CI, and 0.9.20 is the latest release (MOS 0.6.3-stable and 0.6.4-stable). The paragraphs above are history. Nothing on `main` is unreleased; later work is listed under `## Unreleased` in `CHANGELOG.md`, and the newest log entries below say where it stands. Still needing real servers: everything new in 0.9.16 (none of it has run on a MOS server), the open checks on 0.9.14 and 0.9.15, and everything that changes a workload (remote start and stop, moves, recovery, evacuation).
 
 ## Log
 
@@ -408,3 +408,11 @@ First milestone of a run through the open loops the maintainer had rated (26 ite
 - Words and layout only: no action, check, refusal, request, console command, setting name or report format changed. Phone layout work stays frozen (OL-053).
 - Released on the maintainer's word so that the test servers are updated once: the first real move, the first automatic move and the first look at the new page inside MOS all happen on this version.
 - Verified locally, offline: the eight gates and `make hygiene`. Not seen inside MOS, and no move has run on a MOS server yet.
+
+### 2026-12-07 · Release 0.9.20
+
+- First move on MOS servers (0.9.19, MOS 0.6.4, stock storage layout): preparing, the move check, stopping and fencing the source, the copy and the ownership handover all worked. The destination then refused to start the LXC container, twice. No copy ran on two servers at any time.
+- Cause: `runtime/provision.py` wrote the container template with sorted keys, so `lxc.net.0.type` came after `lxc.net.0.link`. LXC starts a network device at its type key and lost the link ("No link for macvlan network device specified"). The start gate had passed.
+- Fix: the include is written first and each network device's type before its other keys; the rest stays sorted so both servers write the same bytes. A workload prepared on an older version must be prepared again.
+- Also seen, not fixed here: the runtime helper discards the native tool's error text, so the cause could only be found with a manual debug start.
+- Verified locally, offline: the eight gates and `make hygiene`. No LXC on the build machine has parsed the new template; the proof is the next move on MOS servers.
