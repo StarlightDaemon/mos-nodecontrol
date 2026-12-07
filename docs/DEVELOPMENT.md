@@ -8,7 +8,7 @@ The private acceptance kit is 0.9.5. It adds local administrative peer credentia
 
 **0.9.9 (2026-12-05):** LAN discovery and pairing with a code are built and tested on an in-memory network of three agents. Nothing in it has run on a real MOS server. The next step is the three-server run in ROADMAP step 2: update all three to 0.9.9, check that each lists the other two (note whether **Scan network** was needed), pair with two Pair and two Approve clicks, and check `nodecontrol-ctl peers` on each. Open items OL-023 to OL-029.
 
-**Now (2026-12-06, after 0.9.18):** the repository is public on GitHub with hosted CI, and 0.9.18 is the latest release (MOS 0.6.3-stable and 0.6.4-stable). The paragraphs above are history. Nothing on `main` is unreleased; later work is listed under `## Unreleased` in `CHANGELOG.md`, and the newest log entries below say where it stands. Still needing real servers: everything new in 0.9.16 (none of it has run on a MOS server), the open checks on 0.9.14 and 0.9.15, and everything that changes a workload (remote start and stop, moves, recovery, evacuation).
+**Now (2026-12-07, after 0.9.19):** the repository is public on GitHub with hosted CI, and 0.9.19 is the latest release (MOS 0.6.3-stable and 0.6.4-stable). The paragraphs above are history. Nothing on `main` is unreleased; later work is listed under `## Unreleased` in `CHANGELOG.md`, and the newest log entries below say where it stands. Still needing real servers: everything new in 0.9.16 (none of it has run on a MOS server), the open checks on 0.9.14 and 0.9.15, and everything that changes a workload (remote start and stop, moves, recovery, evacuation).
 
 ## Log
 
@@ -401,3 +401,10 @@ First milestone of a run through the open loops the maintainer had rated (26 ite
 - The maintainer stopped all work on the phone layout the same day: the page is rarely opened on a phone. OL-053 is frozen until he approves it again; the layout shipped in 0.9.15 stays as it is.
 - An outside review of the naming proposal (OL-060) arrived: revise before building. Its findings are with the maintainer.
 - Verified locally, offline: the eight gates and `make hygiene`. Neither 0.9.17 nor 0.9.18 has run a move on a MOS server yet.
+
+### 2026-12-07 · Release 0.9.19
+
+- Holds the naming and layout overhaul of the plugin page (OL-060, D-047): one word for each thing, Manage laid out by task, every workload action naming its server. Built in three stages from the proposal and the outside review, reviewed before merging. The agent's own messages were changed to the same names.
+- Words and layout only: no action, check, refusal, request, console command, setting name or report format changed. Phone layout work stays frozen (OL-053).
+- Released on the maintainer's word so that the test servers are updated once: the first real move, the first automatic move and the first look at the new page inside MOS all happen on this version.
+- Verified locally, offline: the eight gates and `make hygiene`. Not seen inside MOS, and no move has run on a MOS server yet.
