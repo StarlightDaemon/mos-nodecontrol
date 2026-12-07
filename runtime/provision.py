@@ -57,6 +57,20 @@ def read_fields(definition, name, root, gate):
     return validate(fields)
 
 
+def lxc_order(key):
+    """LXC reads a config top to bottom. `lxc.net.N.type` starts network device
+    N and must come before that device's other keys (a macvlan `link` written
+    earlier is lost and the start fails). The include goes first so the
+    container's own settings follow the host defaults. The rest is sorted, so
+    both servers write the same bytes."""
+    if key == "lxc.include":
+        return (0, "", False, "")
+    device = re.fullmatch(r"(lxc\.net\.\d+\.)(.+)", key)
+    if device:
+        return (1, device[1], device[2] != "type", device[2])
+    return (1, key, False, "")
+
+
 def pool_base(pool):
     base = Path(run(["lxc-config", "lxc.lxcpath"], capture=True)).resolve(strict=True)
     if base.is_relative_to(pool):
@@ -104,7 +118,7 @@ def provision(q):
                 "destination name is occupied")
         require(not os.listdir(container.fd), "destination container directory has existing content")
     held_templates = tree.open(template.parent, create=state.is_relative_to(pool))
-    text = "".join(f"{key} = {value}\n" for key, value in sorted(fields.items()))
+    text = "".join(f"{key} = {value}\n" for key, value in sorted(fields.items(), key=lambda item: lxc_order(item[0])))
     text += f"lxc.rootfs.path = dir:{root}\nlxc.uts.name = {name}\n"
     data = text.encode()
     held_template = held_templates.io / template.name

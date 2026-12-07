@@ -66,6 +66,12 @@ class Provision(unittest.TestCase):
                     else:
                         template = Path(result["template"]).read_text()
                         self.assertIn("lxc.net.0.type = " + kind, template)
+                        # LXC needs the device type before its other keys (LR-010:
+                        # a macvlan link written first is lost and the start fails).
+                        lines = template.splitlines()
+                        first = next(line for line in lines if line.startswith("lxc.net.0."))
+                        self.assertEqual(first, "lxc.net.0.type = " + kind)
+                        self.assertEqual(lines[0], "lxc.include = /usr/share/lxc/config/common.conf")
                         if kind == "macvlan":
                             self.assertIn("lxc.net.0.macvlan.mode = bridge", template)
                         self.assertFalse((directory / "config").exists())
