@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -83,21 +84,33 @@ type MovePlan struct {
 	portsWanted []string
 }
 
-// planAsk is the body of the signed, read-only plan-facts request.
+// planAsk is the body of the signed, read-only plan-facts request: the
+// workload as the placement check describes it, and the ports it publishes.
 type planAsk struct {
-	Kind string          `json:"kind"`
-	Name string          `json:"name"`
-	Spec json.RawMessage `json:"spec,omitempty"`
+	Kind  string          `json:"kind"`
+	Name  string          `json:"name"`
+	Guest migration.Guest `json:"guest"`
+	Ports []string        `json:"ports,omitempty"`
+	Spec  json.RawMessage `json:"spec,omitempty"`
 }
 
-// planFacts is the destination's answer: the facts its placement check uses,
-// read without a move profile, plus what a Compose preparation checks.
+// planFacts is the destination's answer. The destination runs the placement
+// check itself and returns its reasons and the figures the plan shows; like
+// PlacementCapacity, it keeps its native details (interfaces, addresses,
+// other workloads, listening ports) to itself.
 type planFacts struct {
-	Target   migration.Target `json:"target"`
-	Ports    []string         `json:"ports"`
-	Compose  string           `json:"compose,omitempty"` // refusal of the destination Compose mapping; "" when it passed
-	Prepared bool             `json:"prepared,omitempty"`
+	Reasons      []string `json:"reasons"`
+	MOS          string   `json:"mos"`
+	Architecture string   `json:"architecture"`
+	Pool         string   `json:"pool"`
+	Memory       uint64   `json:"available_memory_bytes"`
+	Space        uint64   `json:"available_pool_bytes"`
+	PortsInUse   []string `json:"ports_in_use"`
+	Compose      string   `json:"compose,omitempty"` // refusal of the destination Compose mapping; "" when it passed
+	Prepared     bool     `json:"prepared,omitempty"`
 }
+
+var portPattern = regexp.MustCompile(`^(tcp|udp)/[0-9]{1,5}$`)
 
 // moveSteps are the automatic move's three steps. Tests replace them.
 type moveSteps struct {
@@ -468,8 +481,14 @@ func listening(root string) []string {
 
 func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planFacts, error) {
 	var f planFacts
-	if (q.Kind != "lxc" && q.Kind != "compose") || !inventory.ValidAction(q.Kind, q.Name, "start") {
+	if (q.Kind != "lxc" && q.Kind != "compose") || !inventory.ValidAction(q.Kind, q.Name, "start") ||
+		q.Guest.Kind != q.Kind || q.Guest.Name != q.Name || len(q.Ports) > 256 {
 		return f, errors.New("invalid plan request")
+	}
+	for _, port := range q.Ports {
+		if !portPattern.MatchString(port) {
+			return f, errors.New("invalid plan request")
+		}
 	}
 	if err := s.writeAuthority(ctx, actor); err != nil {
 		return f, err
@@ -569,8 +588,21 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 			f.Compose = strings.TrimSpace(err.Error())
 		}
 	}
-	f.Target = t
-	f.Ports = listening(proc)
+	// The same check the move makes, on the same facts (transfer in move.go
+	// uses this server's own release for both sides as well).
+	result := migration.Evaluate(migration.Request{SourceID: actor, SourceMOS: t.MOS, Guest: q.Guest, Target: t, Name: q.Name, MAC: q.Guest.MAC})
+	f.Reasons = result.Reasons
+	f.MOS, f.Architecture, f.Pool, f.Memory, f.Space = t.MOS, t.Architecture, t.Pool, t.Memory, t.Space
+	f.PortsInUse = []string{}
+	used := listening(proc)
+	for _, want := range q.Ports {
+		for _, have := range used {
+			if want == have {
+				f.PortsInUse = append(f.PortsInUse, want)
+				break
+			}
+		}
+	}
 	return f, nil
 }
 
@@ -693,6 +725,13 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 		a, e := withMargin(*p.SizeMiB), withMargin(*p.SizeMiB)
 		p.ArchiveMiB, p.ExpandedMiB = &a, &e
 	}
+	if p.MemoryMiB != nil {
+		guest.Memory = *p.MemoryMiB << 20
+	}
+	if p.ArchiveMiB != nil {
+		guest.Archive, guest.Expanded = *p.ArchiveMiB<<20, *p.ExpandedMiB<<20
+	}
+	ask.Guest, ask.Ports = guest, p.portsWanted
 	var facts planFacts
 	err := s.rpc(ctx, q.Destination, "plan-facts", ask, &facts)
 	if errors.Is(err, errOldPlanner) {
@@ -704,23 +743,12 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 		p.Blocked = "the destination could not be asked: " + err.Error()
 		return p, nil
 	}
-	p.DestinationPool = facts.Target.Pool
-	if p.MemoryMiB != nil {
-		guest.Memory = *p.MemoryMiB << 20
-	}
-	if p.ArchiveMiB != nil {
-		guest.Archive, guest.Expanded = *p.ArchiveMiB<<20, *p.ExpandedMiB<<20
-	}
-	local, _ := mos.ReadRelease(s.Config.MOSReleasePath)
-	result := migration.Evaluate(migration.Request{SourceID: s.NodeID(), SourceMOS: local, Guest: guest, Target: facts.Target, Name: q.Name, MAC: guest.MAC})
-	p.Checks = planChecks(result.Reasons, facts, p)
-	for _, want := range p.portsWanted {
-		for _, used := range facts.Ports {
-			if want == used {
-				p.Ties = append(p.Ties, Tie{"local", "published port " + want + ", already in use on the destination",
-					"free the port on the destination, or change the project's port", false})
-				break
-			}
+	p.DestinationPool = facts.Pool
+	p.Checks = planChecks(facts.Reasons, facts, p)
+	for _, port := range facts.PortsInUse {
+		if slices.Contains(p.portsWanted, port) {
+			p.Ties = append(p.Ties, Tie{"local", "published port " + port + ", already in use on the destination",
+				"free the port on the destination, or change the project's port", false})
 		}
 	}
 	p.Ready = p.Blocked == "" && p.MemoryMiB != nil && p.ArchiveMiB != nil
@@ -752,7 +780,7 @@ func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 		}
 		return fmt.Sprintf("%d MiB", *v)
 	}
-	d := f.Target
+	d := f
 	checks := []Check{
 		{"The destination accepts workloads (not in maintenance)", !has("destination availability unconfirmed or in maintenance"), ""},
 		{"Both servers run a supported MOS version", !has("unsupported or unknown MOS release"), d.MOS},

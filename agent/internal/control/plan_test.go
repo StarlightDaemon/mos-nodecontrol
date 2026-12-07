@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 )
 
@@ -222,6 +223,18 @@ func TestPlanAsksDestinationAndChangesNothing(t *testing.T) {
 	}
 	if after := listTree(t, b.s.Config.StateDir) + listTree(t, b.s.Config.PoolMountPath()); after != before {
 		t.Fatalf("plan changed the destination's state:\n%s\n%s", before, after)
+	}
+	// The destination answers with outcomes only; its interfaces and addresses stay there.
+	answer, err := b.s.planFacts(context.Background(), a.id.NodeID, planAsk{Kind: "lxc", Name: "guest", Guest: migration.Guest{Kind: "lxc", Name: "guest"}})
+	must(t, err)
+	if raw, _ := json.Marshal(answer); strings.Contains(string(raw), "br0") || strings.Contains(string(raw), "02:00:00:00:00:b1") {
+		t.Fatalf("native details sent to the source: %s", raw)
+	}
+	if _, err := b.s.planFacts(context.Background(), a.id.NodeID, planAsk{Kind: "lxc", Name: "guest", Guest: migration.Guest{Kind: "compose", Name: "guest"}}); err == nil {
+		t.Fatal("a guest of another kind was accepted")
+	}
+	if _, err := b.s.planFacts(context.Background(), a.id.NodeID, planAsk{Kind: "lxc", Name: "guest", Guest: migration.Guest{Kind: "lxc", Name: "guest"}, Ports: []string{"tcp/80; x"}}); err == nil {
+		t.Fatal("a malformed port was accepted")
 	}
 	b2, _ := json.Marshal(p)
 	if strings.Contains(string(b2), "portsWanted") {
