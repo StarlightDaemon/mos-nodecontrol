@@ -183,7 +183,7 @@ func (s *Service) adapter(ctx context.Context, workload, peer string) (runtimeAd
 	if e != nil {
 		return runtimeAdapter{}, e
 	}
-	if e := os.MkdirAll(s.ledger().Dir, 0700); e != nil {
+	if e := s.ensureLedgerDir(); e != nil {
 		return runtimeAdapter{}, e
 	}
 	dir, e := mos.OpenPoolDir(s.Config.MountInfoPath, s.Config.PoolMountPath(), "transfers")

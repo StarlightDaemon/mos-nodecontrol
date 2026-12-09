@@ -505,6 +505,15 @@ Chosen by the build agent on 2026-12-09; revisit after lab results.
 - **Two states, two lines.** "Accepting workloads" and "Workload controls locked" are shown as separate lines, each with what it means; the second keeps its wording because copied texts use it.
 - **Server column.** Hidden on screen in the per-server Workloads tables but kept in the markup, so copied tables keep their columns. Desktop layout only (OL-053).
 
+## D-052 A pool that holds this server's state keeps its plugin folder (OL-062)
+
+Chosen by the build agent on 2026-12-09; revisit after lab results.
+
+- **Marker.** The location record on the boot device, written at setup, is the marker OL-062 asked for: it already makes the agent refuse a missing identity. No second marker is written.
+- **No fresh folder.** From the moment the agent knows its identity lives on a pool (created, loaded, or named by the record), nothing in the agent creates `.mos-nodecontrol` on that pool again; logs, tasks, transfers and the authority ledger refuse with a message that says to put the folder back. A link or a file in its place is refused the same way.
+- **Recovery.** Putting the folder back and restarting the plugin. Adopting a pool that was wiped on purpose means removing the record by hand; this server then starts with a new ID. No command does this, because it is rare and gives up every fence the server held.
+- **Not weakened.** The helper's own refusal (it never recreates state) is unchanged; this only stops the agent from creating what the helper would refuse.
+
 ## D-060 The rest of F-04: console changes are recorded, and the timeline is in the report (OL-044)
 
 Chosen by the FEATURES build agent on 2026-12-08, from the maintainer's delegation of the same day ("decide the best course and do the thing"); revisit after lab results.

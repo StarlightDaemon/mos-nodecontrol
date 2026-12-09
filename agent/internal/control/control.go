@@ -449,6 +449,16 @@ func (s *Service) ledger() migration.Ledger {
 	return migration.Ledger{Dir: filepath.Join(s.Config.StateDir, "authority"), Node: s.NodeID()}
 }
 
+// ensureLedgerDir creates the authority ledger's folder, unless the plugin's
+// folder on the state pool has gone missing: then it refuses instead of
+// making fresh, empty state in its place (OL-062).
+func (s *Service) ensureLedgerDir() error {
+	if err := mos.CheckPrivateFolder(s.Config.StatePoolRoot()); err != nil {
+		return err
+	}
+	return os.MkdirAll(s.ledger().Dir, 0700)
+}
+
 // The initiating peer can be different from either side of a move. Carry its
 // authenticated identity across the worker's local phases and lock waits.
 type initiatingPeerKey struct{}

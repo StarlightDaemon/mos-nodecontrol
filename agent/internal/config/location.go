@@ -13,6 +13,9 @@ import (
 // the original authority ledger. No credentials are part of this record.
 const recoveryPath = "/boot/optional/mos-nodecontrol-location.json"
 
+// RecoveryPath is where that record is, for messages to the operator.
+const RecoveryPath = recoveryPath
+
 type location struct{ StateDir, LogPool, PeerListen, NodeID string }
 
 func (c *Config) restoreLocation(path string) error {

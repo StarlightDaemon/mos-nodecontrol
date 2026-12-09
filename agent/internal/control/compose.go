@@ -99,8 +99,7 @@ func (s *Service) configureStack(ctx context.Context, p composePlacement, peer s
 			return errors.New("destination unavailable or in maintenance")
 		}
 	}
-	phaseDir := s.ledger().Dir
-	if e := os.MkdirAll(phaseDir, 0700); e != nil {
+	if e := s.ensureLedgerDir(); e != nil {
 		return e
 	}
 	phase, _, _, e := s.ledger().Status(p.ID)

@@ -612,6 +612,8 @@ func establishIdentity(ctx context.Context, cfg *config.Config, c *health.Collec
 	for {
 		id, created, err := tryIdentity(cfg)
 		if err == nil {
+			// From now on the pool keeps its plugin folder (OL-062).
+			mos.KeepPrivateFolder(cfg.StatePoolRoot())
 			if err := cfg.RememberLocation(id.NodeID); err != nil {
 				c.SetIdentityError(fmt.Errorf("cannot preserve node identity location: %w", err))
 				return
@@ -656,9 +658,16 @@ func tryIdentity(cfg *config.Config) (*identity.Identity, bool, error) {
 		}
 	}
 	if cfg.ExpectedNodeID != "" {
+		// The boot device records that this server's identity lives here
+		// (config.recoveryPath), so the pool keeps its plugin folder: no
+		// fresh state is created in its place (OL-062, D-051).
+		mos.KeepPrivateFolder(cfg.StatePoolRoot())
 		id, err := identity.Existing(cfg.StateDir)
 		if err != nil || id.NodeID != cfg.ExpectedNodeID {
-			return nil, false, fmt.Errorf("%w: saved node identity missing or changed; restore its original state", errPermanent)
+			return nil, false, fmt.Errorf("%w: saved node identity missing or changed; restore its original state. "+
+				"This server's identity was kept in %s (recorded on the boot device in %s). If the plugin's folder on the pool was renamed or moved, "+
+				"put it back and restart the plugin. Only if that pool was wiped on purpose: remove the record file and restart the plugin; "+
+				"this server then starts as a new server with a new ID and must be paired again", errPermanent, cfg.StateDir, config.RecoveryPath)
 		}
 		return id, false, nil
 	}

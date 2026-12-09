@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -132,7 +131,7 @@ func (s *Service) prepareLXC(ctx context.Context, q Command, progress func(int, 
 	if err := s.writeAuthority(ctx, q.Destination); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(s.ledger().Dir, 0700); err != nil {
+	if err := s.ensureLedgerDir(); err != nil {
 		return err
 	}
 	phase, _, _, err := s.ledger().Status(p.ID)
