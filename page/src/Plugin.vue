@@ -116,6 +116,23 @@
             <v-btn size="small" variant="text" :disabled="busy" @click="refreshServers">Refresh servers</v-btn>
             <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy || net.scan.running" @click="scanNetwork">Scan network</v-btn>
           </div>
+          <!-- Servers linked to the linked servers (D-066): a hint fills in Pair, nothing more. -->
+          <div v-if="!httpsLink && peers.length && !net.pairing_locked" class="mt-3 nc-hints">
+            <h4>Known to linked servers</h4>
+            <p>Ask your linked servers which other servers they are linked to. Pairing one still asks for its code to be compared and approved on that server.</p>
+            <v-btn size="small" variant="text" :disabled="busy" @click="askHints">Ask linked servers</v-btn>
+            <p v-if="hintsShown" role="status">{{ hintsShown }}</p>
+            <v-table v-if="hints.length" density="compact" class="nc-stack nc-hinted">
+              <thead><tr><th>Server</th><th>Address</th><th>Key fingerprint</th><th>Known to</th><th>State</th></tr></thead>
+              <tbody><tr v-for="row in hints" :key="row.fingerprint">
+                <td class="nc-wide nc-lead">{{ row.hostname || row.endpoint }}</td>
+                <td data-label="Address">{{ row.endpoint }}</td>
+                <td data-label="Key fingerprint">{{ shortKey(row.fingerprint) }}</td>
+                <td data-label="Known to">{{ row.via.map(nodeLabel).join(', ') }}</td>
+                <td data-label="State" class="nc-wide">Not linked <v-btn size="small" :disabled="busy" :aria-label="'Pair with ' + (row.hostname || row.endpoint)" @click="pairWith(row)">Pair</v-btn></td>
+              </tr></tbody>
+            </v-table>
+          </div>
           <div v-if="net.outgoing.length" class="mt-3">
             <h4>Waiting for approval</h4>
             <p>Open MOS NodeControl on each server below, check that it shows the same code as here, then choose Approve there. Each server has its own code.</p>
@@ -260,6 +277,16 @@
       <v-card-text>
         <v-alert v-if="peersError" type="warning">{{ peersError }}</v-alert>
         <p v-if="setupMessage && setupWhere === 'linked'" class="nc-outcome" role="status">{{ setupMessage }}</p>
+        <!-- Removal suggestions from other linked servers (D-066): nothing is removed until you choose Remove link. -->
+        <div v-if="suggestions.length" class="nc-suggestions">
+          <p v-for="item in suggestions" :key="item.id" class="nc-pairbox">{{ suggestionText(item, nodeLabel) }}
+            <template v-if="!httpsLink">
+              <v-btn size="small" variant="text" :disabled="busy" @click="removeSuggested(item)">Remove link</v-btn>
+              <v-btn size="small" variant="text" :disabled="busy" @click="dismissSuggestion(item)">Dismiss</v-btn>
+            </template>
+          </p>
+        </div>
+        <label v-if="!httpsLink && linkedRows.length > 1" class="nc-tell"><input type="checkbox" :checked="tellOthers" @change="tellOthers = $event.target.checked"> When I remove a link, also tell the other linked servers (each shows a suggestion and removes nothing by itself)</label>
         <v-table v-if="linkedRows.length" density="compact" class="nc-stack nc-many nc-linked">
           <thead><tr>
             <th>Server</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>Address</th><th>Plugin version</th><th>{{ $t('plugin_nodecontrol.mos_version') }}</th>
@@ -483,6 +510,7 @@ import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices,
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import ActivityView from './ActivityView.vue';
 import AlertsCard from './AlertsCard.vue';
+import { hintsNote, removedText, suggestionText } from './links.js';
 import { createActivityStore, describe as describeActivity, notes as activityNotes } from './activity.js';
 import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
@@ -927,14 +955,36 @@ const toggleWrite = () => setup(async () => {
   await refresh();
   setupMessage.value = `Workload controls ${lock ? 'locked' : 'enabled'} on ${serverName.value}.`;
 }, 'server');
-// Removing a link affects this server and the one named, nothing else.
+// Removing a link affects this server and the one named, nothing else; with
+// the box ticked the other linked servers get a suggestion (D-066).
+const tellOthers = ref(false);
 const removeNode = (peer, name) => setup(async () => {
   const here = serverName.value, there = name || peer.endpoint;
   const shown = [peer.endpoint && 'Address ' + peer.endpoint, peer.fingerprint && 'key fingerprint ' + peer.fingerprint].filter(Boolean).join(' · ');
-  if (!globalThis.confirm([`Remove the link between ${here} and ${there}?`, shown, `Other links are unaffected. ${there} is asked to remove its entry too.`].filter(Boolean).join('\n\n'))) return;
-  const result=await admin('remove',{pin:peer.fingerprint}); await refresh();
-  setupMessage.value=result.remote?`${here} and ${there} both removed their link.`
-    :`${here} removed its link to ${there}. ${there} did not answer: remove its remaining entry on ${there} (Manage → Linked servers) when it answers again.`;
+  const tell = tellOthers.value;
+  const scope = `Other links are unaffected. ${there} is asked to remove its entry too.` + (tell ? ' The other linked servers are told, and each shows a suggestion; nothing is removed there by itself.' : '');
+  if (!globalThis.confirm([`Remove the link between ${here} and ${there}?`, shown, scope].filter(Boolean).join('\n\n'))) return;
+  const result=await admin('remove',tell?{pin:peer.fingerprint,tell:true}:{pin:peer.fingerprint}); await refresh();
+  setupMessage.value=removedText(result, here, there, tell);
+}, 'linked');
+// Hints: servers the linked servers are linked to (D-066).
+const hints = ref([]);
+const hintsShown = ref('');
+const askHints = () => setup(async () => {
+  const result = await admin('link-hints',{});
+  hints.value = result.hints || [];
+  hintsShown.value = hintsNote(result, nodeLabel);
+});
+// Removal suggestions waiting here, read with the other Manage data.
+const suggestions = ref([]);
+const readSuggestions = async () => {
+  try { suggestions.value = (await query('suggestions'))?.suggestions || []; } catch { suggestions.value = []; }
+};
+const removeSuggested = item => removeNode({ fingerprint: item.fingerprint, endpoint: peers.value.find(p => p.peer.fingerprint === item.fingerprint)?.peer.endpoint }, nodeLabel(item.node_id));
+const dismissSuggestion = item => setup(async () => {
+  await admin('suggestion-dismiss',{id:item.id});
+  setupMessage.value = `Suggestion dismissed. ${nodeLabel(item.node_id)} stays linked to ${serverName.value}.`;
+  await readSuggestions();
 }, 'linked');
 const busy = ref(false);
 const destination = ref('');
@@ -1190,6 +1240,7 @@ const refresh = async () => {
       if (managing) {
         if (report.value.node_id) await loadNetwork();
         await readControls();
+        if (report.value.node_id) await readSuggestions();
       }
     } else {
       peers.value = [];

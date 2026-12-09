@@ -1,0 +1,74 @@
+// Link hints and removal suggestions (OL-027, D-066): a hint fills in the
+// normal Pair; a suggestion offers the normal Remove link; neither adds or
+// removes anything by itself.
+import assert from 'node:assert/strict';
+import { hintsNote, removedText, suggestionText } from '../src/links.js';
+import { describe } from '../src/activity.js';
+import { clicks, find, findAll, text } from './host.mjs';
+import { openPage, pin } from './pagehost.mjs';
+
+const label = id => ({ 'id-nas-b': 'nas-b', 'id-nas-c': 'nas-c', 'id-nas-d': 'nas-d' })[id] || id;
+assert.equal(hintsNote({ hints: [], unanswered: [] }, label), 'Your linked servers know no server that is not linked here.');
+assert.equal(hintsNote({ hints: [{}], unanswered: ['id-nas-d'] }, label),
+  '1 server linked to your linked servers is not linked here. Pair asks it for a code to compare, as always. No list from nas-d (not answering, or MOS NodeControl there is older).');
+assert.equal(suggestionText({ from: 'id-nas-b', node_id: 'id-nas-c' }, label), 'nas-b removed its link to nas-c. Remove it here too?');
+assert.equal(removedText({ remote: true, told: 2 }, 'nas-a', 'nas-c', true), 'nas-a and nas-c both removed their link. 2 other linked servers were told; each shows a suggestion and removes nothing by itself.');
+assert.equal(removedText({ remote: true }, 'nas-a', 'nas-c', false), 'nas-a and nas-c both removed their link.');
+const names = { [pin('b')]: 'nas-b', [pin('c')]: 'nas-c' };
+assert.deepEqual(describe({ kind: 'removal-suggested', actor: 'peer', subject: pin('c'), detail: pin('b') }, names),
+  { title: 'nas-b removed its link to nas-c', note: 'a suggestion to remove it here too; nothing was removed here' });
+assert.deepEqual(describe({ kind: 'removal-dismissed', actor: 'administrator', subject: pin('c') }, names), { title: 'Suggestion to remove nas-c dismissed', note: 'the link stays' });
+console.log('PASS link hints and suggestions: wording');
+
+const peer = (hostname, last) => ({ peer: { node_id: 'id-' + hostname, fingerprint: pin(hostname.at(-1)), endpoint: `10.0.0.${last}:9443` }, reachable: true,
+  node: { hostname, status: 'ok', mos_version: '0.6.4-stable', resources: {}, workloads: { status: 'ok', items: [] } } });
+let waiting = [{ id: '0123456789abcdef', from: 'id-nas-b', from_fingerprint: pin('b'), node_id: 'id-nas-c', fingerprint: pin('c'), time: 1 }];
+const replies = {
+  status: { status: 'ok', hostname: 'nas-a', cluster_address: '10.0.0.5:9443', node_id: 'local-node', public_key_fingerprint: pin('a'), resources: { logical_cpus: 4 }, pool: { name: 'tank', state: 'mounted' } },
+  peers: [peer('nas-b', 6), peer('nas-c', 7)],
+  workloads: { status: 'ok', items: [] },
+  discovered: { cluster_address: '10.0.0.5:9443', choices: [], discovery: { state: 'on', peers_seen: 2 }, scan: { running: false, found: 0 }, servers: [], requests: [], outgoing: [], events: [], accept_introductions: true, pairing_locked: false },
+  control: args => args[2] === 'history' ? [] : { maintenance: false, unlocked: false, profiles: [] },
+  alerts: { settings: {}, active: [] },
+  suggestions: () => ({ suggestions: waiting }),
+};
+const hint = { node_id: 'id-nas-d', hostname: 'nas-d', fingerprint: pin('d'), endpoint: '10.0.0.8:9443', via: ['id-nas-b'] };
+const host = await openPage({ replies, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'pairing' }, onAdmin: request => {
+  if (request.action === 'link-hints') return { hints: [hint], unanswered: [] };
+  if (request.action === 'remove') return { local: true, remote: true, ...(request.tell ? { told: 1 } : {}) };
+  if (request.action === 'suggestion-dismiss') { waiting = []; return true; }
+  return {};
+} });
+try {
+  const { root } = host;
+  // Hints: asked on demand, Pair is the normal pairing.
+  await clicks(root, 'Ask linked servers')[0](); await host.settle();
+  assert.deepEqual(host.sent.at(-1), { action: 'link-hints' });
+  assert.ok(text(root).includes('1 server linked to your linked servers is not linked here.'));
+  const table = find(root, n => typeof n.class === 'string' && n.class.includes('nc-hinted'));
+  assert.ok(text(table).includes('nas-d') && text(table).includes('10.0.0.8:9443') && text(table).includes('nas-b'));
+  await clicks(table, 'Pair')[0](); await host.settle();
+  assert.deepEqual(host.sent.at(-1), { action: 'pair', pin: pin('d'), endpoint: '10.0.0.8:9443' }, 'the normal pairing request, with the key to compare');
+  console.log('PASS link hints on the page');
+
+  // Suggestions under Linked servers.
+  await clicks(root, 'Linked servers')[0](); await host.settle();
+  assert.ok(text(root).includes('nas-b removed its link to nas-c. Remove it here too?'));
+  await clicks(root, 'Dismiss')[0](); await host.settle();
+  assert.deepEqual(host.sent.at(-1), { action: 'suggestion-dismiss', id: '0123456789abcdef' });
+  assert.ok(text(root).includes('Suggestion dismissed. nas-c stays linked to nas-a.'));
+  assert.ok(!text(root).includes('Remove it here too?'));
+  // The box: off by default, so Remove link sends what it always did.
+  const tell = find(root, n => typeof n.class === 'string' && n.class.includes('nc-tell'));
+  const box = tell && find(tell, n => n.type === 'checkbox');
+  assert.ok(box, 'the box is there with two or more links');
+  await clicks(root, 'Remove link')[0](); await host.settle();
+  assert.deepEqual(host.sent.at(-1), { action: 'remove', pin: pin('b') });
+  box.checked = true; box.onChange({ target: box });
+  await host.settle();
+  await clicks(root, 'Remove link')[0](); await host.settle();
+  assert.deepEqual(host.sent.at(-1), { action: 'remove', pin: pin('b'), tell: true });
+  assert.match(host.confirms.at(-1), /The other linked servers are told, and each shows a suggestion; nothing is removed there by itself\.$/);
+  assert.ok(text(root).includes('1 other linked server was told'));
+  console.log('PASS removal suggestions and the tell box on the page');
+} finally { host.close(); }

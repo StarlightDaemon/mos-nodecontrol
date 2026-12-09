@@ -461,3 +461,9 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 
 - Docs only. Read-only queries keep no administrator check of their own: MOS's router-level role check refuses non-administrators first. A server with several LAN addresses keeps asking instead of guessing. Both loops move to "Needs a real MOS node".
 - Verified: the eight gates (no code changed).
+
+### 2026-12-08 · FEATURES 6: link hints and removal suggestions (OL-027, D-066)
+
+- `control/links.go`: signed control requests `links` and `removal-notice`, sealed actions `link-hints` and `suggestion-dismiss`, `remove` with `tell`, `link-suggestions.json`, `GET /suggestions`, `nodecontrol-ctl suggestions`; audit kinds `removal-suggested` and `removal-dismissed`.
+- Page: **Known to linked servers** under Pairing; suggestions and the "also tell" box under Linked servers.
+- Verified locally, offline: the eight gates; new tests listed in TESTING.md. No existing test changed. Not run on a MOS server.

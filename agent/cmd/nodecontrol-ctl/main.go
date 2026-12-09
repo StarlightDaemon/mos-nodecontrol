@@ -112,6 +112,12 @@ func run(args []string) int {
 			return usage()
 		}
 		return query(path, true)
+	case "suggestions":
+		// Removal suggestions from linked servers (D-066); read-only.
+		if len(args) != 1 {
+			return usage()
+		}
+		return query("/suggestions", true)
 	case "storage":
 		// Disk health and parity of this server, or of every paired server.
 		switch {
@@ -154,7 +160,7 @@ func run(args []string) int {
 }
 
 func usage() int {
-	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | activity [local|cluster] [--since CURSOR] | storage [local|cluster] | alerts | version")
+	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | activity [local|cluster] [--since CURSOR] | storage [local|cluster] | suggestions | alerts | version")
 	return 2
 }
 

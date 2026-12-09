@@ -36,6 +36,23 @@ func (o *Overview) peerClient(p Peer) (*http.Client, error) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
 }
 
+// KnownHostname returns the peer's host name when this process has seen
+// one (its node answer or a discovery announcement), or "".
+func (o *Overview) KnownHostname(p Peer) string {
+	o.mu.Lock()
+	row, ok := o.cache[p.Fingerprint]
+	o.mu.Unlock()
+	if ok && row.Node != nil && cleanHostname(row.Node.Hostname) {
+		return row.Node.Hostname
+	}
+	if o.Discovery != nil {
+		if f, ok := o.Discovery.lookup(p.Fingerprint); ok && cleanHostname(f.Hostname) {
+			return f.Hostname
+		}
+	}
+	return ""
+}
+
 // hostname returns the best known display name for a peer.
 func (o *Overview) hostname(p Peer) string {
 	o.mu.Lock()

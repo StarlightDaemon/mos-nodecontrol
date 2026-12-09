@@ -98,6 +98,11 @@ export function describe(entry, names = {}) {
     const from = subjectName(entry.subject, names);
     return { title: from ? `${TITLES[entry.kind]} ${from}` : 'Took an unsigned control message from a linked server', note: 'that server has never signed a message; update MOS NodeControl on it' };
   }
+  // Removal suggestions (D-066): who removed which server; nothing was removed here.
+  if (entry.kind === 'removal-suggested') {
+    return { title: `${subjectName(entry.detail, names) || 'A linked server'} removed its link to ${subjectName(entry.subject, names) || 'a server'}`, note: 'a suggestion to remove it here too; nothing was removed here' };
+  }
+  if (entry.kind === 'removal-dismissed') return { title: `Suggestion to remove ${subjectName(entry.subject, names) || 'a server'} dismissed`, note: 'the link stays' };
   if (entry.kind === 'control-refused' && !entry.subject) return { title: 'Refused a control message in a linked server\'s name', note: DETAILS[entry.detail] || entry.detail || '' };
   const title = TITLES[entry.kind] || entry.kind;
   const about = subjectName(entry.subject, names);

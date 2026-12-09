@@ -17,6 +17,8 @@ Install the plugin on each server from the MOS Hub or with the one-command insta
 
 **Lock pairing when the cluster is complete.** Choose **Lock pairing** on each server. A locked server refuses every pairing request and every automatic link, and offers no Pair buttons itself; requests that were waiting are closed on both sides. Links that already exist keep working, and the lock survives restarts and updates. To add or replace a server later, choose **Unlock pairing** on the servers that should link with it, pair, and lock again. If you tend to forget the last step, choose a time under **Lock pairing by itself**: the server then locks pairing that long after its last pairing, says so on the page and writes it to the Activity view (off by default; [PAIRING.md](PAIRING.md)).
 
+**Servers your linked servers know.** Under **Manage → Pairing**, **Ask linked servers** lists servers that are linked to one of your linked servers but not to this one, with the normal **Pair** button (the code is still compared and approved on that server). When you remove a link, tick **When I remove a link, also tell the other linked servers** first if the server should go everywhere: each other linked server then shows "Remove it here too?" under **Linked servers**, with **Remove link** and **Dismiss**. Nothing is added or removed on another server until its administrator chooses (D-066).
+
 To turn announcements off on a server, set `discovery` to `false` in its plugin settings and restart the plugin. **Scan network** and **Pair by address** still work. What the code protects is explained in the [security overview](SECURITY.md); the protocol is described in [PAIRING.md](PAIRING.md).
 
 ## Watch the cluster

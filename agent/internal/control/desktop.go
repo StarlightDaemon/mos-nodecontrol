@@ -77,6 +77,9 @@ type desktopRequest struct {
 	Alerts   *alerts.Settings
 	// Minutes is the period of the automatic pairing lock (pair-autolock).
 	Minutes *int
+	// Tell: with remove, also send a removal notice to the other linked
+	// servers (D-066).
+	Tell bool
 }
 
 func (c *challenges) open(packet sealed) (desktopRequest, error) {
@@ -230,7 +233,8 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var remote bool
-		if peer, ok := peers[req.Pin]; ok {
+		peer, known := peers[req.Pin]
+		if known {
 			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 			_ = s.rpc(ctx, peer.NodeID, "disconnect", struct{}{}, &remote)
 			cancel()
@@ -238,12 +242,27 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		err = federation.Revoke(s.Config.StateDir, req.Pin)
 		if err == nil {
 			s.audit(audit.PeerRemoved, audit.Administrator, req.Pin, "here")
+			s.dropSuggestions(req.Pin, "")
+		}
+		out := map[string]any{"local": err == nil, "remote": remote}
+		if err == nil && known && req.Tell {
+			out["told"] = s.tellRemoval(r.Context(), peer)
 		}
 		if err == nil && s.ReloadPeers != nil {
 			s.ReloadPeers()
 		}
-		write(w, map[string]bool{"local": err == nil, "remote": remote}, err)
+		write(w, out, err)
 		return
+	case "link-hints":
+		hints, e := s.LinkHints(r.Context())
+		write(w, hints, e)
+		return
+	case "suggestion-dismiss":
+		if dropped := s.dropSuggestions("", req.ID); len(dropped) == 0 {
+			err = errors.New("that suggestion is no longer waiting")
+		} else {
+			s.audit(audit.RemovalDismissed, audit.Administrator, dropped[0].Fingerprint, "")
+		}
 	default:
 		err = errors.New("unknown plugin action")
 	}

@@ -56,12 +56,19 @@ const (
 	ControlRefused  = "control-refused"
 	ControlUnsigned = "control-unsigned"
 	Task            = "task"
+	// RemovalSuggested: a linked server said it removed its link to a
+	// server that is linked here too (D-066); Subject is that server's
+	// fingerprint, Detail the sender's. RemovalDismissed: an administrator
+	// dismissed such a suggestion. Neither removes anything.
+	RemovalSuggested = "removal-suggested"
+	RemovalDismissed = "removal-dismissed"
 )
 
 var kinds = map[string]bool{PairingRequested: true, PairingApproved: true, PairingDeclined: true, PairingCancelled: true,
 	PeerAdded: true, PeerRemoved: true, PairingLocked: true, PairingUnlocked: true, IntroductionRefused: true,
 	ControlsEnabled: true, ControlsDisabled: true, ProfileApproved: true, AddressChanged: true,
-	AlertRaised: true, AlertCleared: true, AlertSettings: true, PairingAutoLock: true, ControlRefused: true, ControlUnsigned: true, Task: true}
+	AlertRaised: true, AlertCleared: true, AlertSettings: true, PairingAutoLock: true, ControlRefused: true, ControlUnsigned: true, Task: true,
+	RemovalSuggested: true, RemovalDismissed: true}
 
 // Actors. An entry never names a MOS user: the record says an administrator
 // acted on this server, not which account (DECISIONS D-027).

@@ -140,7 +140,16 @@ Calls that fail because a server is unreachable are retried every 30 s for 10 mi
 
 **Result for three servers:** pair `nas-b` with `nas-a`, then pair `nas-c` with `nas-a`. `nas-a` introduces `nas-b` and `nas-c` to each other. With `acceptIntroductions` set to `false` on `nas-b`, `nas-b` and `nas-c` stay unlinked and both pages say so; pair them directly if wanted.
 
-**Limits of introductions.** They link the newcomer with the direct peers of the two servers that paired. Joining two existing clusters links each cluster with the one server from the other side, not every server with every server. **Remove** is local plus a disconnect request to that one peer; it does not spread through the cluster.
+**Limits of introductions.** They link the newcomer with the direct peers of the two servers that paired. Joining two existing clusters links each cluster with the one server from the other side, not every server with every server. **Remove** is local plus a disconnect request to that one peer; it does not spread through the cluster. Since 2026-12-08 the other linked servers can be told and offered the same removal (see [Hints and removal suggestions](#hints-and-removal-suggestions)).
+
+## Hints and removal suggestions
+
+Two helps for clusters that grew by separate pairings (D-066, OL-027). Neither adds, removes or changes a link by itself, on any server.
+
+- **Hints.** Under **Manage → Pairing → Known to linked servers**, **Ask linked servers** sends each linked server a signed `links` control request (`POST /v1/control/links`). Each answers, signed by its root process, with the servers it is linked to: node ID, host name when known, key fingerprint and address, never the asker's own entry, at most 64. A server linked there and not here is listed with the servers that know it and the normal **Pair** button, which sends the normal pairing request with that key and address: the code is compared and approved on that server as always. Left out: this server, every key or node ID linked here, a node ID this server has on record as a signer under another key (D-041), an address that is not a private literal. A linked server that gives no list (not answering, or an older version) is named.
+- **Removal suggestions.** Under **Linked servers**, the box **When I remove a link, also tell the other linked servers** (off by default) makes **Remove link** send each remaining linked server a signed `removal-notice` (`POST /v1/control/removal-notice`) naming the removed server's node ID and key. A server keeps the notice only if that server is linked there too and is not the receiver itself, at most 32 in `link-suggestions.json` in its state folder (root only), one per sender and server. Its **Linked servers** then shows "nas-a removed its link to nas-c. Remove it here too?" with **Remove link** (the normal removal, with its confirmation) and **Dismiss**. The notice and a dismissal are recorded in the Activity view; removing that server here drops the suggestion. Console, read-only: `nodecontrol-ctl suggestions`.
+- **Both requests need a signature** from the sending root process, also from a server that has never signed before, so a taken-over network process cannot make one up.
+- **Not built:** joining two existing groups in one step. It would need trust passed on ("B accepts Y because A says X says so"), which one wrong or taken-over server would turn into enrolment across the group.
 
 ## Address changes
 

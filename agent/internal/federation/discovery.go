@@ -100,6 +100,10 @@ var hostPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 func cleanHostname(name string) bool { return hostPattern.MatchString(name) }
 
+// CleanHostname reports whether a host name received from another server
+// may be shown.
+func CleanHostname(name string) bool { return cleanHostname(name) }
+
 // displayHostname makes this server's own name fit that rule.
 func displayHostname(name string) string {
 	var b strings.Builder

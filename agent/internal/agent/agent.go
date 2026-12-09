@@ -353,6 +353,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(watch.View())
 		})
+		m.HandleFunc("GET /suggestions", ops.ServeSuggestions)
 		m.HandleFunc("GET /desktop/challenge", ops.Challenge)
 		m.HandleFunc("POST /desktop", ops.Desktop)
 		m.HandleFunc("POST /browser", ops.Browser)

@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Servers your linked servers know, and removing a server everywhere (OL-027).** **Manage → Pairing → Ask linked servers** lists servers linked to one of your linked servers but not to this one, with the normal **Pair** (the code is still compared on that server). Under **Linked servers**, the new box **When I remove a link, also tell the other linked servers** makes the other servers show "Remove it here too?" with **Remove link** and **Dismiss**. Nothing is added or removed on another server until its administrator chooses. Console: `nodecontrol-ctl suggestions` (D-066).
+
 - **Documentation: who can read the page's figures, and which address a server picks (OL-035, OL-026).** MOS's own source shows that only a MOS administrator can run the plugin's queries, so the read-only queries keep needing no extra session (D-064). A server with several LAN addresses still asks instead of guessing when its address changes (D-065). No change in behaviour.
 
 - **Storage health on the Cluster view (OL-046).** A new **Storage health** card shows, for every server that answers, each disk's temperature and sector counts as MOS's disk monitor last recorded them, each SnapRAID pool's last sync, scrub and check, and when each pool will be full at its rate of the last two weeks. It reads only what MOS already records, never wakes a sleeping disk and never shows or sends serial numbers. **Manage → Notifications** has two new choices, off by default: a pool with parity that has had no successful sync for a number of days, and a pool expected to be full within 14 days. Console: `nodecontrol-ctl storage` (D-063).
