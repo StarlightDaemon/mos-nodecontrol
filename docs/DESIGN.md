@@ -61,7 +61,7 @@ These are design intentions from the planning documents, not implemented.
 
 Design rules to keep that room open:
 - The transaction engine must not know about LXC, so Docker and VM adapters can reuse it.
-- Nothing may release a fence on its own: not an uninstall, an update, an OS update or an agent restart (`functions` already follows this).
+- Nothing may release a fence on its own: not an uninstall, an update, an OS update or an agent restart (`functions` already follows this). Since D-077 the LXC start check also keeps deciding after an uninstall, with a kept copy of the decision program, so a container this server owns is not stranded either.
 - Bulk data and journals go on a pool, never on the boot disk or in RAM-backed paths.
 - The plugin's settings API carries non-secret settings only; keys, pairing secrets and journals live in protected storage.
 - Do not exchange MOS administrator tokens between nodes. Agents talk to each other over their own authenticated channel.

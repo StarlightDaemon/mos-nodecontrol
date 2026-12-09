@@ -63,6 +63,33 @@ func (s *Service) profiles() ([]Profile, error) {
 	sort.Slice(ps, func(i, j int) bool { return ps[i].ID < ps[j].ID })
 	return ps, nil
 }
+
+// ProfileNames returns the LXC container name of each move profile in the
+// state folder, by workload ID, for writing start checks. A file that is not
+// private gives no names.
+func ProfileNames(stateDir string) map[string]string {
+	out := map[string]string{}
+	f, err := os.OpenFile(filepath.Join(stateDir, "profiles.json"), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return out
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0022 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return out
+	}
+	var ps []Profile
+	if json.NewDecoder(io.LimitReader(f, 1<<20)).Decode(&ps) != nil {
+		return out
+	}
+	for _, p := range ps {
+		if p.Kind == "lxc" && id(p.ID) && migration.ValidContainerName(p.Name) {
+			out[p.ID] = p.Name
+		}
+	}
+	return out
+}
+
 func (s *Service) profile(workload, peer string) (Profile, error) {
 	ps, e := s.profiles()
 	if e == nil {
@@ -148,6 +175,12 @@ func (r runtimeAdapter) invoke(op string, g migration.Grant, out any, verifiedAr
 	data, e := cmd.Output()
 	if e != nil {
 		return fmt.Errorf("%s: %s", op, strings.TrimSpace(stderr.String()))
+	}
+	if r.p.Kind == "lxc" && (op == "adopt" || op == "activate") {
+		// A start check was written: keep the decision program beside it,
+		// so the check still decides after an uninstall (D-077). Best
+		// effort: without the copy the check refuses every start then.
+		_, _ = migration.KeepGateProgram(r.s.Config.StateDir, migration.InstalledProgram)
 	}
 	if out != nil {
 		return json.Unmarshal(data, out)

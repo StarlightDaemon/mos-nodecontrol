@@ -107,6 +107,10 @@ func adminCommand(args []string) error {
 		return console(args)
 	case "may-start":
 		return mayStart(args[1:])
+	case "gates":
+		if len(args) == 1 {
+			return gates(os.Stdout)
+		}
 	case "verify-archive":
 		return verifyArtifact(args[1:])
 	case "preflight", "evacuation-plan":
@@ -128,7 +132,7 @@ func adminCommand(args []string) error {
 	case "pair":
 		return pair(args[1:], os.Stdout)
 	}
-	return errors.New("expected peers, pair, inventory, task, may-start, verify-archive, preflight or evacuation-plan")
+	return errors.New("expected peers, pair, inventory, task, may-start, gates, verify-archive, preflight or evacuation-plan")
 }
 
 // detachStdio points descriptors 0, 1 and 2 at /dev/null.

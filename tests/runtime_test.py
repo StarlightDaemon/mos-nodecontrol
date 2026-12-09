@@ -20,6 +20,16 @@ spec.loader.exec_module(rt)
 execute = rt.run
 
 
+GATE_GOLDEN = """#!/bin/sh
+# MOS NodeControl start check: this container may start only while this server holds its authority.
+for p in /usr/bin/nodecontrold '/mnt/p/.mos-nodecontrol/authority/nodecontrold'; do
+\tif [ -x "$p" ]; then exec "$p" may-start 11111111-2222-4333-8444-555555555555 web; fi
+done
+echo 'MOS NodeControl: start refused: the start check program is missing, so this server cannot tell whether it may run this container. See Uninstalling in the MOS NodeControl documentation.' >&2
+exit 1
+"""
+
+
 def fixture_root(base):
     """Start the descriptor walk at `base` and treat its direct children as mounted pools."""
     import contextlib
@@ -212,9 +222,31 @@ class Moves(unittest.TestCase):
             else:
                 self.assertIn("lxc.hook.pre-start", b.definition.read_text())
                 self.assertFalse(a.definition.exists())
+                # The start check names the container and decides after an uninstall (HARDENING H2, H3).
+                for node in (a, b):
+                    self.assertEqual(node.gate.read_bytes(), rt.gate_script(node.state, self.workload, "guest"))
 
     def test_lxc(self):
         self.drive("lxc")
+
+    def test_gate_script_matches_the_agent(self):
+        # agent/internal/migration/gate_test.go holds the same text.
+        self.assertEqual(rt.gate_script(Path("/mnt/p/.mos-nodecontrol"), "11111111-2222-4333-8444-555555555555", "web").decode(), GATE_GOLDEN)
+        self.assertEqual(rt.gate_script(Path("/s"), "u", "").count("may-start u;".encode()), 1)
+
+    def test_old_start_check_is_rewritten_and_a_foreign_one_refused(self):
+        with fixture_root(self.base), patch.object(rt, "run", self.command):
+            a = self.setup_node("source", "lxc", True)
+            self.current = a.pool
+            a.gate.write_bytes(rt.legacy_gate_script(self.workload))
+            a.gate.chmod(0o700)
+            a.adopt()
+            self.assertEqual(a.gate.read_bytes(), rt.gate_script(a.state, self.workload, "guest"))
+            self.assertEqual(a.gate.stat().st_mode & 0o777, 0o700)
+            a.gate.write_bytes(b"#!/bin/sh\nexit 0\n")
+            with self.assertRaisesRegex(rt.Refusal, "existing hook differs"):
+                a.install_gate(a.template_bytes)
+            self.assertEqual(a.gate.read_bytes(), b"#!/bin/sh\nexit 0\n")
 
     def test_compose(self):
         self.drive("compose")

@@ -36,6 +36,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/logging"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/metrics"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/storage"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/tasks"
@@ -94,6 +95,9 @@ type Options struct {
 	plainPools bool
 	// launch replaces how the network process is started (tests).
 	launch launcher
+	// GateProgram is the decision program copied beside the LXC start
+	// checks (default /usr/bin/nodecontrold; tests).
+	GateProgram string
 }
 
 // Run runs the agent until ctx is cancelled. It returns ErrAlreadyRunning
@@ -623,6 +627,7 @@ func establishIdentity(ctx context.Context, cfg *config.Config, c *health.Collec
 			}
 			c.SetIdentity(id)
 			log.Info("node identity ready", "node_id", id.NodeID, "fingerprint", id.Fingerprint, "created", created)
+			keepGates(cfg.StateDir, opts.GateProgram, log)
 			for _, w := range id.Warnings {
 				log.Warn(w)
 			}
@@ -862,4 +867,27 @@ func exportEvery(d time.Duration) time.Duration {
 		return time.Minute
 	}
 	return d
+}
+
+// keepGates brings this server's LXC start checks up to date: checks written
+// by older versions are rewritten in the current form (which names the
+// container and still decides after an uninstall), and the decision program
+// is copied beside them (HARDENING H2 and H3, D-077). It never removes a
+// check; a failure is logged and leaves the checks as they were, which still
+// refuse a start this server may not make.
+func keepGates(dir, program string, log *slog.Logger) {
+	if program == "" {
+		program = migration.InstalledProgram
+	}
+	rewritten, unknown, err := migration.RefreshGates(dir, control.ProfileNames(dir))
+	if err != nil {
+		log.Warn("LXC start checks not brought up to date", "err", err)
+	} else if rewritten > 0 || unknown > 0 {
+		log.Info("LXC start checks brought up to date", "rewritten", rewritten, "left_as_found", unknown)
+	}
+	if copied, err := migration.KeepGateProgram(dir, program); err != nil {
+		log.Warn("decision program not kept beside the LXC start checks; after an uninstall they refuse every start", "err", err)
+	} else if copied {
+		log.Info("decision program kept beside the LXC start checks")
+	}
 }

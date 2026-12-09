@@ -455,6 +455,28 @@ def check_lxc_network(fields, interfaces=Path("/sys/class/net")):
 # failures are classed from exit status and four fields of `docker inspect`
 # (status, exit code, out-of-memory flag, health status), never from text.
 START_LOG_FOLDER = "startlogs"
+
+GATE_PROGRAM = "/usr/bin/nodecontrold"
+GATE_REFUSAL = ("MOS NodeControl: start refused: the start check program is missing, so this server cannot tell "
+                "whether it may run this container. See Uninstalling in the MOS NodeControl documentation.")
+
+
+def gate_script(state, workload, name):
+    """The LXC start check; agent/internal/migration/gate.go GateScript writes the same bytes."""
+    args = workload + (" " + name if name else "")
+    kept = str(Path(state) / "authority" / "nodecontrold")
+    return ("#!/bin/sh\n"
+            "# MOS NodeControl start check: this container may start only while this server holds its authority.\n"
+            f"for p in {GATE_PROGRAM} '{kept}'; do\n"
+            f"\tif [ -x \"$p\" ]; then exec \"$p\" may-start {args}; fi\n"
+            "done\n"
+            f"echo '{GATE_REFUSAL}' >&2\n"
+            "exit 1\n").encode()
+
+
+def legacy_gate_script(workload):
+    return f"#!/bin/sh\nexec {GATE_PROGRAM} may-start {workload}\n".encode()
+
 START_LOG_LIMIT = 64 * 1024
 START_WORDS = {
     "gate": "the plugin's start gate refused it",
@@ -715,9 +737,15 @@ class Runtime:
 
     def install_gate(self, data):
         text = self.lxc_config(data)
-        hook = ("#!/bin/sh\nexec /usr/bin/nodecontrold may-start " + self.p["id"] + "\n").encode()
+        require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", self.name), "unsupported container name")
+        hook = gate_script(self.state, self.p["id"], self.name)
         if self.gate.exists():
-            require(private_file(self.gate) == hook, "existing hook differs")
+            existing = private_file(self.gate)
+            if existing != hook:
+                # A start check of an earlier version is rewritten in the current form.
+                require(existing in (legacy_gate_script(self.p["id"]), gate_script(self.state, self.p["id"], "")),
+                        "existing hook differs")
+                write(self.gate, hook, 0o700, replace=True)
         else:
             write(self.gate, hook, 0o700)
         if not re.search(r"^\s*lxc\.hook\.pre-start\s*=\s*" + re.escape(str(self.gate_name)) + r"\s*$", text, re.M):

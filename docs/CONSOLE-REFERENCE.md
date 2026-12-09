@@ -23,6 +23,7 @@ Since 0.9.9 the page pairs servers by itself (see the [operator guide](OPERATOR.
 | `nodecontrol-ctl suggestions` | Removal suggestions from linked servers waiting on this server, as JSON (read-only; D-066). Answer them on the page under Manage → Linked servers. |
 | `nodecontrol-ctl storage cluster` | Storage health of this server and every paired one, as JSON (read-only): disks from MOS's smartd, SnapRAID state per pool, pool-full forecast. `storage local` asks only this server (D-063). |
 | `nodecontrol-ctl metrics cluster --current` | Live figures for this server and every paired one (read-only). `metrics node ID` asks for one server. |
+| `nodecontrold gates` | The LXC start checks on this server: workload ID, container name, whether this server may start it now (`may-start-here`), and the form of the check (`current`, `old`, `unknown`). Read-only; see [Uninstalling](INSTALL.md#uninstalling). |
 | `nodecontrold pair list` | Servers found, requests and codes. |
 | `nodecontrold pair scan` | Tries every address of the LAN once for servers that do not announce. |
 | `nodecontrold pair all` | Asks every unpaired server found. `pair list` then shows each request and its code. |
