@@ -64,6 +64,27 @@ func (s *Service) profiles() ([]Profile, error) {
 	return ps, nil
 }
 
+// mosIdle refuses while MOS is working on the LXC container: a backup,
+// restore, snapshot or clone started from MOS's page (its active_operation)
+// or from MOS's command-line tool. It does not wait (platform review B3).
+func (s *Service) mosIdle(ctx context.Context, name string) error {
+	root := s.procRoot
+	if root == "" {
+		root = "/proc"
+	}
+	if op := inventory.CLIOperation(root, name); op != "" {
+		return fmt.Errorf("MOS is running %s for container %s; try the move again when it has finished", op, name)
+	}
+	op, err := s.Federation.Inventory.LXCOperation(ctx, name)
+	if err != nil {
+		return err
+	}
+	if op != "" {
+		return fmt.Errorf("MOS is running a %s of container %s; try the move again when it has finished", op, name)
+	}
+	return nil
+}
+
 // ProfileNames returns the LXC container name of each move profile in the
 // state folder, by workload ID, for writing start checks. A file that is not
 // private gives no names.
@@ -142,6 +163,11 @@ func (r runtimeAdapter) invoke(op string, g migration.Grant, out any, verifiedAr
 			return errors.New("local stack template unavailable")
 		}
 		if e := r.s.Federation.Inventory.CheckStack(r.ctx, r.p.Name, sha256.Sum256(template)); e != nil {
+			return e
+		}
+	}
+	if r.p.Kind == "lxc" && (op == "source-check" || op == "target-check" || op == "adopt" || op == "quarantine" || op == "activate") {
+		if e := r.s.mosIdle(r.ctx, r.p.Name); e != nil {
 			return e
 		}
 	}

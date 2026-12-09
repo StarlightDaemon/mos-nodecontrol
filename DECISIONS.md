@@ -705,3 +705,12 @@ Chosen by the HARDENING build agent on 2026-12-09 (platform review findings F1 a
 - **Upgrade.** Checks written by 0.9.20 and earlier (`exec /usr/bin/nodecontrold may-start <id>`) are rewritten by the agent at start, with the name from the move profile when there is one; the runtime helper rewrites one it meets. A check whose content the plugin did not write is left alone and refused by the helper ("existing hook differs"). `may-start` still accepts the old one-argument form, so a container started at boot before the agent rewrote its check is decided exactly as before.
 - **One milestone, not two.** F1 and F2 change the same script; doing them apart would rewrite every check twice. Delivered together as HARDENING H2.
 - No existing assertion was weakened; `tests/runtime_test.py` gained checks of the new script.
+
+## D-078 LXC move steps are refused while MOS works on the container
+
+Chosen by the HARDENING build agent on 2026-12-09 (platform review B3, F3).
+
+- **What MOS shows:** an in-memory mark per container while MOS backs it up, restores it, snapshots it or clones it; `GET /lxc/containers` shows it as `active_operation`, and MOS's own start and stop refuse meanwhile (mos-api `src/services/lxc.service.js` L48, L373 to L390, L458 to L494). MOS's command-line tool runs the same code in its own process (mos-rootfs `usr/local/bin/mos-api_cli` L184 to L224), so a backup started there is not in the API's list.
+- **Check:** before `source-check`, `adopt`, `quarantine`, `target-check` and `activate` of an LXC container, the main process looks for `mos-api_cli lxc:backup|lxc:snapshot <name>` in `/proc/*/cmdline`, then reads `active_operation` through the MOS session. Either one refuses the step, naming the operation; it never waits and never overrides. Without the session, or with an answer it cannot read, it refuses as well: LXC moves now need the session, as Compose moves already did through `CheckStack`.
+- **Limit:** a MOS operation that starts after the check and before the step runs is not seen (a window of under a second); the start check and the renamed settings file still keep the container from running twice.
+- No existing test changed.

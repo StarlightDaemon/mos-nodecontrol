@@ -66,8 +66,10 @@ type Service struct {
 	Offline func(ctx context.Context, node string) (time.Duration, bool)
 	NodeID  func() string
 	// Serialize changes to local workload discovery, maintenance and activation.
-	clientFor    func(string) (*http.Client, string, error)
-	native       func(runtimeAdapter, string, migration.Grant, any) error
+	clientFor func(string) (*http.Client, string, error)
+	native    func(runtimeAdapter, string, migration.Grant, any) error
+	// procRoot replaces /proc when looking for MOS's command-line tool (tests).
+	procRoot     string
 	runtimeMu    sync.Mutex
 	browser      browserSession
 	desktop      challenges
