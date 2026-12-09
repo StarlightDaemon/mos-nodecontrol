@@ -39,6 +39,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/storage"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/tasks"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/usage"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/version"
 )
 
@@ -84,6 +85,10 @@ type Options struct {
 	ExportEvery  time.Duration
 	// StorageRoot replaces "/" for the storage report's files (tests).
 	StorageRoot string
+	// CgroupRoot replaces /sys/fs/cgroup and UsageDocker the docker listing
+	// for per-workload usage (tests).
+	CgroupRoot  string
+	UsageDocker func(context.Context) (string, error)
 	// plainPools says the pools are plain folders, not mounted filesystems
 	// (tests).
 	plainPools bool
@@ -231,6 +236,14 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	})
 	storageDone := make(chan struct{})
 	go func() { defer close(storageDone); disks.Run(runCtx) }()
+	// Per-workload usage (D-068): read from the control groups every 10
+	// seconds, the list of workloads every minute.
+	workloadUsage := usage.New(usage.Options{Root: opts.CgroupRoot, List: func(ctx context.Context) []usage.Target {
+		return usageTargets(ctx, overview.Inventory, opts.UsageDocker)
+	}})
+	overview.Usage = workloadUsage.Answer
+	usageDone := make(chan struct{})
+	go func() { defer close(usageDone); workloadUsage.Run(runCtx) }()
 	// The network side: in this process, or in the unprivileged network
 	// process when the agent was started with the split (docs/PRIVSEP.md).
 	var nw network
@@ -567,6 +580,7 @@ loop:
 	<-jobsDone
 	<-samplerDone
 	<-storageDone
+	<-usageDone
 	<-alertsDone
 	<-autoLockDone
 	<-keeperDone

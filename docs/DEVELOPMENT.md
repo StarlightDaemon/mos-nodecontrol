@@ -474,3 +474,9 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 - Page: **Placement tags** card under Moves; excluded destinations greyed with the reason (`page/src/tags.js`).
 - Verified locally, offline: the eight gates; new tests listed in TESTING.md. No existing test changed. Not run on a MOS server.
 
+### 2026-12-08 · FEATURES 8: per-workload usage and destination suggestions (F-10, OL-049, D-068)
+
+- `internal/usage`: the collector; `agent/usage.go`: the list of workloads; `workload_usage` in `NodeMetrics`; `control/suggest.go`: the ranked suggestion in `MovePlan.suggestion`.
+- Page: CPU and memory columns in the Node view's workload list; the suggestion under the plan's checks (`page/src/workloadusage.js`).
+- Verified locally, offline: the eight gates; new tests listed in TESTING.md. No existing test changed. Not run on a MOS server: the control group paths are from the move plan (D-045) and still unconfirmed there.
+

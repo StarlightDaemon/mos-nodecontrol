@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **CPU and memory per workload, and a suggested destination (F-10).** The Node view's workload list shows each container's and project's CPU and memory, read every 10 seconds from the kernel ("—" when not read). The move plan names the linked server it would pick, with what each would keep free after the move and why others are left out; the choice stays with you (D-068).
+
 - **Placement tags and workload rules (F-09).** Under **Manage → Moves → Placement tags**, give servers tags such as `ssd` or `gpu`, and workloads rules: tags the destination needs or must avoid. A move to a server that does not meet the rule is refused before anything stops, and that server stays in the move list, greyed, with the reason. An evacuation moves the other workloads and names each one left behind. Console: `nodecontrol-ctl placement` (D-067).
 
 - **Servers your linked servers know, and removing a server everywhere (OL-027).** **Manage → Pairing → Ask linked servers** lists servers linked to one of your linked servers but not to this one, with the normal **Pair** (the code is still compared on that server). Under **Linked servers**, the new box **When I remove a link, also tell the other linked servers** makes the other servers show "Remove it here too?" with **Remove link** and **Dismiss**. Nothing is added or removed on another server until its administrator chooses. Console: `nodecontrol-ctl suggestions` (D-066).

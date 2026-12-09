@@ -557,3 +557,13 @@ Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegati
 - **A rule never** starts, stops or moves anything, never widens what a move profile allows, and does not touch fences, epochs or the start gate. Pair rules ("keep together", "never together") are not built: they need a view of the whole group when deciding, which is how rules silently blocked maintenance in Proxmox.
 - No existing test changed.
 
+## D-068 Per-workload usage from control groups; a suggestion is advice (F-10)
+
+Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegation; revisit after lab results.
+
+- **Reading.** The root process (`internal/usage`) reads `cpu.stat` (`usage_usec`) and `memory.current` of each workload's cgroup v2 group every 10 seconds, at the paths the move plan uses (D-045): `lxc.payload.<name>` or `lxc.payload/<name>` for a running LXC container; `docker/<id>` or `system.slice/docker-<id>.scope` for each container, summed under its Compose project when MOS made it (project label `compose_<name>`), otherwise listed by container name. The list of workloads is read each minute: running LXC containers from MOS's inventory, containers from a fixed, read-only `docker ps`, which is run only when MOS lists running containers.
+- **Never a guess.** A group that is missing or unreadable gives no figure ("—"), never zero. CPU is a rate in cores between two readings; the first reading and one after the counter goes back (a restart) give none.
+- **Where it goes.** `workload_usage` in the metrics answer (at most 256 entries), so the Node view's workload list gets CPU and memory columns, for linked servers too. A peer's list is bounded and cleaned; a server on an older version sends none. No per-workload history (memory cost) and no per-workload disk use.
+- **Suggestions.** The move plan asks every other linked server the same signed, read-only `plan-facts` question it asks the chosen destination (5 seconds), and ranks the servers that pass every check (and the placement rule, D-067, and have the published ports free) by free memory after the move, then free pool space after the move. It names the one it would pick, with why, and each server left out with the reason. The plan's destination, checks and readiness do not change; the administrator still picks; nothing moves by itself.
+- No existing test changed.
+

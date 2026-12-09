@@ -18,6 +18,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/storage"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/usage"
 )
 
 // Node exposes an allowlist of public inventory fields to a mutually enrolled
@@ -67,6 +68,9 @@ type Overview struct {
 	// Storage returns this server's storage report (package storage); nil
 	// means the listener has no /v1/storage route, like an older version.
 	Storage func() storage.Answer
+	// Usage returns each workload's CPU and memory (D-068); nil leaves it
+	// out of the metrics answer.
+	Usage func() []usage.Workload
 	// Alerting reports whether this server sends notices about other
 	// servers (package alerts); nil means it does not.
 	Alerting func() bool

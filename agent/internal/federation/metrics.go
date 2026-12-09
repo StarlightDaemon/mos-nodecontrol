@@ -16,6 +16,7 @@ import (
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/metrics"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/usage"
 )
 
 // NodeMetrics is what one server tells an enrolled peer about its system
@@ -40,6 +41,9 @@ type NodeMetrics struct {
 	Static       *metrics.Static  `json:"static,omitempty"`
 	Current      *metrics.Current `json:"current,omitempty"`
 	Series       *metrics.Series  `json:"series,omitempty"`
+	// Usage is each workload's CPU and memory, at most usage.Max (D-068).
+	// A server on an older version sends none.
+	Usage []usage.Workload `json:"workload_usage,omitempty"`
 }
 
 // ClusterNode is one row of the cluster view the page asks for.
@@ -136,6 +140,9 @@ func (o *Overview) localMetrics(res string, since uint64, epoch string, static, 
 		return n
 	}
 	n.Epoch, n.HistorySince, n.Current = o.Metrics.Epoch(), o.Metrics.Since(), o.Metrics.Current()
+	if o.Usage != nil {
+		n.Usage = o.Usage()
+	}
 	n.History = metrics.LongHistory
 	if static {
 		st := o.Metrics.Static()
@@ -234,6 +241,9 @@ func (o *Overview) fetchMetrics(ctx context.Context, p Peer, res string, since u
 	}
 	if n.Current != nil {
 		n.Current.Clean()
+	}
+	if n.Usage != nil {
+		n.Usage = usage.Clean(n.Usage)
 	}
 	if n.Series != nil && (n.Series.Res != res || !n.Series.Valid()) {
 		return nil, errors.New("malformed metrics history")

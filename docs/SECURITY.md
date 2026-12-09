@@ -59,7 +59,7 @@ From 0.9.12 every paired server can read these about every other, over the same 
 - network throughput as rates (bytes per second), never addresses;
 - disk names (such as `sda`), sizes, kinds and models;
 - pool names, sizes and free space;
-- the workload list, as before.
+- the workload list, as before, and since 2026-12-08 each workload's CPU and memory use (D-068).
 
 **Not sent:** IP or MAC addresses, network interface names, folder paths, disk serial numbers, running processes, file names or anything from inside a container or VM.
 

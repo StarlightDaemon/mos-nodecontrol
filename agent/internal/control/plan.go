@@ -80,6 +80,9 @@ type MovePlan struct {
 	Ready           bool     `json:"ready"`
 	Blocked         string   `json:"blocked,omitempty"`
 	OldDestination  bool     `json:"old_destination,omitempty"`
+	// Suggestion ranks the linked servers that would take this move (D-068);
+	// advice only.
+	Suggestion *DestinationPick `json:"suggestion,omitempty"`
 
 	portsWanted []string
 }
@@ -774,6 +777,7 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 	for _, c := range p.Checks {
 		p.Ready = p.Ready && c.OK
 	}
+	p.Suggestion = s.suggest(ctx, q, ask, p, facts)
 	return p, nil
 }
 

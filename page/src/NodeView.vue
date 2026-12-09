@@ -123,8 +123,9 @@
             <p v-else-if="inventory.status !== 'ok' && !inventory.items?.length" class="nc-hint">The workload list is not available. Open Manage → This server on that server and choose Connect MOS session.</p>
             <p v-else-if="!inventory.items.length" class="nc-hint">No workloads reported.</p>
             <v-table v-else density="compact" class="nc-stack">
-              <thead><tr><th>Type</th><th>Name</th><th>State</th></tr></thead>
-              <tbody><tr v-for="item in inventory.items" :key="item.kind + '/' + item.name"><td data-label="Type">{{ kindWord(item.kind) }}</td><td data-label="Name">{{ item.name }}</td><td data-label="State">{{ item.state }}</td></tr></tbody>
+              <thead><tr><th>Type</th><th>Name</th><th>State</th><th>CPU</th><th>Memory</th></tr></thead>
+              <tbody><tr v-for="item in inventory.items" :key="item.kind + '/' + item.name"><td data-label="Type">{{ kindWord(item.kind) }}</td><td data-label="Name">{{ item.name }}</td><td data-label="State">{{ item.state }}</td>
+                <td data-label="CPU">{{ coresText(usageFor(node.workloadUsage, item)?.cpu_cores) }}</td><td data-label="Memory">{{ usageFor(node.workloadUsage, item)?.memory_bytes != null ? bytes(usageFor(node.workloadUsage, item).memory_bytes) : dash }}</td></tr></tbody>
             </v-table>
             <p class="nc-hint">To start, stop or move a workload, open <button type="button" class="nc-link" @click="$emit('manage', node.id)">Workloads in Manage</button>.</p>
           </v-card-text>
@@ -138,6 +139,7 @@
 import { computed } from 'vue';
 import LineChart from './LineChart.vue';
 import { kindWord } from './moveplan.js';
+import { coresText, usageFor } from './workloadusage.js';
 import { PALETTE, RANGES, bytes, offeredRanges, shownRange, clock, column, dash, dateTime, duration, facts, load, name, pct, poolFacts, rate, temp, usage, POOL_HINT } from './metrics.js';
 
 const poolHint = POOL_HINT;

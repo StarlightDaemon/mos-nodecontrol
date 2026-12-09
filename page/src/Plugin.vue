@@ -376,6 +376,11 @@
                 <p>Checks on the destination:</p>
                 <ul><li v-for="(check,i) in planView.checks" :key="'check'+i">{{ check.line }}</li></ul>
               </template>
+              <!-- Destination suggestion (D-068): advice only; the choice stays with you. -->
+              <div v-if="suggested.length" class="nc-suggested">
+                <p>{{ suggested[0] }}</p>
+                <ul v-if="suggested.length > 1"><li v-for="line in suggested.slice(1)" :key="line">{{ line }}</li></ul>
+              </div>
               <v-btn :disabled="busy || moveStarted===planTask || !canMove(movePlan, memoryAnswer)" @click="autoMove">Move {{ movePlan.name }}</v-btn>
               <p v-if="moveStarted===planTask" role="status">The move is running as one task on {{ nodeLabel(currentID) }}; its steps are in Tasks on {{ nodeLabel(currentID) }}. Plan again to move another workload.</p>
               <v-btn variant="text" :disabled="busy" @click="useInAdvanced">Use these values in Advanced</v-btn>
@@ -538,6 +543,7 @@ import ActivityView from './ActivityView.vue';
 import AlertsCard from './AlertsCard.vue';
 import { hintsNote, removedText, suggestionText } from './links.js';
 import { parseTags, ruleWords, tagsText, withRule } from './tags.js';
+import { suggestionLines } from './workloadusage.js';
 import { createActivityStore, describe as describeActivity, notes as activityNotes } from './activity.js';
 import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
@@ -1084,6 +1090,7 @@ const movePlan = ref(null);
 const moveStarted = ref('');
 watch(detail, value => { if (planTask.value && value?.id === planTask.value) movePlan.value = planFrom(value) || movePlan.value; });
 const planView = computed(() => summary(movePlan.value, nodeLabel, nodeLabel(currentID.value)));
+const suggested = computed(() => suggestionLines(movePlan.value, nodeLabel));
 const planWaiting = computed(() => {
   if (!planTask.value || movePlan.value) return '';
   if (detail.value?.id !== planTask.value) return 'Planning the move…';

@@ -111,6 +111,8 @@ export function createStore() {
         });
         if (row.static) node.static = row.static;
         if (row.current) node.current = row.current;
+        // Per-workload usage (D-068); a server on an older version sends none.
+        if (Array.isArray(row.workload_usage)) node.workloadUsage = row.workload_usage;
         if (row.legacy) { node.static = null; node.current = null; Object.assign(node, emptyRings()); }
         if (row.series && !merge(node[res], row.series, LIMITS[res])) continuous = false;
         store.nodes.set(id, node);
