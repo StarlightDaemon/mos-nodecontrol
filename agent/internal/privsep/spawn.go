@@ -74,21 +74,30 @@ func noNewPrivs(path string) (bool, error) {
 // the first start sets it on one thread and starts the program again from
 // that thread; the second start finds it set for the whole process. It
 // returns only when the flag is set, or with an error.
-func LockDown() error {
+//
+// Before it starts again it also confines itself to its own folder dir with
+// Landlock where the kernel has it (OL-063, D-053): the restriction is made on
+// the thread that calls exec, so the restarted program and all its threads
+// carry it. Where Landlock is missing or refuses, it starts again unconfined;
+// the restarted process reports which (Confinement).
+func LockDown(dir string) error {
 	set, err := NoNewPrivs()
 	if err != nil {
 		return err
 	}
-	if set {
-		return nil
-	}
 	if os.Getenv(envLocked) != "" {
-		return errors.New("privsep: no_new_privs could not be set")
+		if !set {
+			return errors.New("privsep: no_new_privs could not be set")
+		}
+		return nil
 	}
 	runtime.LockOSThread()
 	const prSetNoNewPrivs = 38
 	if _, _, errno := syscall.RawSyscall6(syscall.SYS_PRCTL, prSetNoNewPrivs, 1, 0, 0, 0, 0); errno != 0 {
 		return errno
+	}
+	if binary, err := selfBinary(); err == nil && dir != "" {
+		_, _ = confine(dir, binary) // the restarted process reports the outcome
 	}
 	return syscall.Exec(selfExe, os.Args, append(os.Environ(), envLocked+"=1"))
 }

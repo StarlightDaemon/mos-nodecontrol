@@ -514,6 +514,15 @@ Chosen by the build agent on 2026-12-09; revisit after lab results.
 - **Recovery.** Putting the folder back and restarting the plugin. Adopting a pool that was wiped on purpose means removing the record by hand; this server then starts with a new ID. No command does this, because it is rare and gives up every fence the server held.
 - **Not weakened.** The helper's own refusal (it never recreates state) is unchanged; this only stops the agent from creating what the helper would refuse.
 
+## D-053 The network process confines itself with Landlock, and falls back to unconfined (OL-063)
+
+Chosen by the build agent on 2026-12-09; revisit after lab results.
+
+- **Why Landlock.** A mount namespace needs privileges the network process does not have once it runs as its own user, and would have to be made by the root main process with more moving parts. Landlock is unprivileged, needs only `no_new_privs` (already set), and is inherited across `exec`.
+- **What it may do.** Write and read in its own folder in RAM; read `/proc`, `/sys`, `/etc`, `/usr`, `/dev/null`, `/dev/urandom`; execute its own binary. Nothing else on the filesystem.
+- **Fallback.** On a kernel without Landlock, or if the kernel refuses the rule set, the process runs as before (unprivileged user, `no_new_privs`) and the health report says `none: …`. Refusing to run would take the whole cluster link down on such a kernel, for a protection that is in addition to the existing one. Network rights (Landlock ABI 4) are not restricted: the process's job is the network.
+- **What the main process trusts.** Only the fixed confinement lines; any other text from the network process is logged as before.
+
 ## D-060 The rest of F-04: console changes are recorded, and the timeline is in the report (OL-044)
 
 Chosen by the FEATURES build agent on 2026-12-08, from the maintainer's delegation of the same day ("decide the best course and do the thing"); revisit after lab results.

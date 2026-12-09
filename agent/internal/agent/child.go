@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -30,9 +31,11 @@ func NetworkMain(ctx context.Context) error {
 	if err := json.Unmarshal([]byte(os.Getenv(privsep.EnvSpec)), &spec); err != nil || spec.Dir == "" {
 		return errors.New("the network process is started by the agent, not by hand")
 	}
-	if err := privsep.LockDown(); err != nil {
+	if err := privsep.LockDown(spec.Dir); err != nil {
 		return err
 	}
+	// One fixed line for the main process: confined to its folder or not.
+	fmt.Fprintln(os.Stderr, privsep.Confinement())
 	helper, serve, err := privsep.Links()
 	if err != nil {
 		return err

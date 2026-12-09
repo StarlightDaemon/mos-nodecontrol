@@ -101,6 +101,9 @@ type splitNetwork struct {
 	found   federation.DiscoveryStatus
 	foundAt time.Time
 	done    chan struct{}
+	// confinement is what the network process last reported about its
+	// filesystem confinement (OL-063): "landlock ABI <n>" or "none: <why>".
+	confinement string
 }
 
 var errNetworkDown = errors.New("The network part of the agent is restarting. Try again in a moment.")
@@ -207,7 +210,14 @@ func (s *splitNetwork) once(ctx context.Context) error {
 	}
 	defer netLink.Close()
 	spec := networkSpec{Dir: s.helper.MirrorDir, PeerListen: s.cfg.PeerListen, LAN: s.cfg.LAN, Discovery: s.cfg.Discovery, AcceptIntroductions: s.cfg.AcceptIntroductions, LongCode: s.cfg.LongPairingCode}
-	proc, err := s.launch(ctx, spec, s.owner, helperDial, netAccept, func(line string) { s.log.Info("network process: " + line) })
+	proc, err := s.launch(ctx, spec, s.owner, helperDial, netAccept, func(line string) {
+		if words, ok := privsep.ValidConfinement(line); ok {
+			s.mu.Lock()
+			s.confinement = words
+			s.mu.Unlock()
+		}
+		s.log.Info("network process: " + line)
+	})
 	if err != nil {
 		return fmt.Errorf("start: %w", err)
 	}
@@ -330,6 +340,14 @@ func (s *splitNetwork) DiscoveryStatus() federation.DiscoveryStatus {
 	defer s.mu.Unlock()
 	s.found, s.foundAt = found, time.Now()
 	return found
+}
+
+// Confinement is the network process's last report about its filesystem
+// confinement, or "" before it reported.
+func (s *splitNetwork) Confinement() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.confinement
 }
 
 func (s *splitNetwork) Describe() (string, string) {

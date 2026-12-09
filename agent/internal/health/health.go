@@ -53,7 +53,10 @@ type Report struct {
 	Discovery      *Discovery `json:"discovery,omitempty"`
 	// NetworkProcess describes the unprivileged network process; empty when
 	// the agent was not asked to run one (docs/PRIVSEP.md).
-	NetworkProcess       string         `json:"network_process,omitempty"`
+	NetworkProcess string `json:"network_process,omitempty"`
+	// NetworkConfinement says whether the network process is confined to
+	// its own folder: "landlock ABI <n>" or "none: <reason>" (OL-063).
+	NetworkConfinement   string         `json:"network_confinement,omitempty"`
 	NeedsPoolSetup       bool           `json:"needs_pool_setup,omitempty"`
 	Hostname             string         `json:"hostname,omitempty"`
 	Resources            mos.Resources  `json:"resources"`

@@ -357,6 +357,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 			state = "off (single process)"
 		}
 		report.NetworkProcess = state
+		if c, ok := nw.(interface{ Confinement() string }); ok {
+			report.NetworkConfinement = c.Confinement()
+		}
 		if warning != "" {
 			report.Warnings = append(report.Warnings, warning)
 		}
