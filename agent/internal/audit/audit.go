@@ -77,6 +77,9 @@ const (
 	RemoteAllowed  = "remote-allowed"
 	RemoteSent     = "remote-sent"
 	RemoteReceived = "remote-received"
+	// WakeSent: an administrator sent a Wake-on-LAN packet to a linked
+	// server (Subject: its node ID; D-071).
+	WakeSent = "wake-sent"
 )
 
 var kinds = map[string]bool{PairingRequested: true, PairingApproved: true, PairingDeclined: true, PairingCancelled: true,
@@ -84,7 +87,7 @@ var kinds = map[string]bool{PairingRequested: true, PairingApproved: true, Pairi
 	ControlsEnabled: true, ControlsDisabled: true, ProfileApproved: true, AddressChanged: true,
 	AlertRaised: true, AlertCleared: true, AlertSettings: true, PairingAutoLock: true, ControlRefused: true, ControlUnsigned: true, Task: true,
 	RemovalSuggested: true, RemovalDismissed: true, TagsChanged: true, RuleChanged: true,
-	RemoteAllowed: true, RemoteSent: true, RemoteReceived: true}
+	RemoteAllowed: true, RemoteSent: true, RemoteReceived: true, WakeSent: true}
 
 // Actors. An entry never names a MOS user: the record says an administrator
 // acted on this server, not which account (DECISIONS D-027).

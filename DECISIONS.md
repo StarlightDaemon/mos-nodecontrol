@@ -590,3 +590,13 @@ Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegati
 - **Departure from the plan:** steps (1) and (4) point to Manage → Moves instead of starting the evacuation from the card: an evacuation needs the destination chosen and its own preview, which the Moves section already does with its checks.
 - No existing test changed.
 
+## D-071 Wake-on-LAN: the MAC address comes from the server itself; one packet, from the network process (F-08)
+
+Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegation; revisit after lab results.
+
+- **Restart and shutdown** are item 9's actions (D-069). This decision is Wake-on-LAN.
+- **The MAC address.** Each server reports the MAC address of its cluster interface (the interface holding its cluster address, read from `/sys/class/net`) to its linked servers only inside the signed `links` answer (D-066): never in metrics, logs, exports or the Activity view. The asking root process keeps the last one per linked server in `peer-macs.json` (root only); servers no longer linked are dropped at the next write. It is refreshed once an hour (first two minutes after start) and whenever an administrator asks for link hints. A server must have answered once with this version for its address to be known.
+- **Waking.** An administrator clicks **Wake** (sealed action `wake`) for a linked server that has not answered for at least a minute (from the network side's observation; never seen since start counts as long). The root process asks the network process (`POST /wake` on the network channel, a MAC address only) to send one magic packet to the cluster interface's IPv4 broadcast address, UDP port 9, from an ordinary socket with `SO_BROADCAST` (no new right, nothing listens). At most one packet every 30 seconds per server. Recorded as `wake-sent` without the MAC address.
+- **What the page says:** "Wake packet sent", never "woken", until the server answers. Waking starts no workload by itself; MOS's own autostart and the start gate apply as at any boot.
+- No existing test changed.
+

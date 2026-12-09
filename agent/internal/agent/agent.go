@@ -320,6 +320,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		}
 	}
 	ops.ReloadPeers = reloadPeers
+	ops.Wake, ops.Offline = nw.Wake, offlineFor(nw)
+	macsDone := make(chan struct{})
+	go func() { defer close(macsDone); ops.KeepMACs(runCtx) }()
 	if split != nil {
 		ops.Network = split
 		split.helper.Control = ops.Peer
@@ -582,6 +585,7 @@ loop:
 	<-samplerDone
 	<-storageDone
 	<-usageDone
+	<-macsDone
 	<-alertsDone
 	<-autoLockDone
 	<-keeperDone

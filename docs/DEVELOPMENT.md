@@ -491,3 +491,9 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 - Page only: `page/src/rolling.js`, `page/src/RollingCard.vue` on the Cluster view; its update step is item 9's `remote-send`.
 - Verified locally, offline: the eight gates; `page/tests/rolling.mjs`. No existing test changed. Not run on a MOS server.
 
+### 2026-12-08 · FEATURES 11: Wake-on-LAN (F-08, OL-047, D-071)
+
+- `control/wake.go`: the MAC address in the links answer, `peer-macs.json`, the hourly refresh, sealed action `wake`; `agent/wake.go`: the packet, the network channel's `POST /wake`, offline time from the observation; audit kind `wake-sent`.
+- Page: **Wake ‹server›** in Linked servers for servers silent a minute.
+- Verified locally, offline: the eight gates; new tests listed in TESTING.md; no packet sent. No existing test changed. Not run on a MOS server.
+

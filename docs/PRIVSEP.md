@@ -29,7 +29,7 @@ The network process holds no state of its own on disk. It works from a small pri
 The main process creates two Unix socket pairs before it starts the network process, and passes one end of each. There is no socket file: nothing else on the server can connect. Each request travels on its own connection, handed across as a file descriptor, and is ordinary HTTP with JSON, so both sides use the standard library's parsers and limits.
 
 - **Helper channel** (network process asks, main process answers): the closed list below.
-- **Network channel** (main process asks, network process answers): what the local administration socket and the task worker need from the network side: the cluster and pairing views, the pairing actions an administrator chose, "reload", and relayed requests to one enrolled server.
+- **Network channel** (main process asks, network process answers): what the local administration socket and the task worker need from the network side: the cluster and pairing views, the pairing actions an administrator chose, "reload", relayed requests to one enrolled server, and since 2026-12-08 `POST /wake` with one MAC address, which makes the network process send one Wake-on-LAN packet from an ordinary UDP socket to its cluster interface's broadcast address (D-071; no new right).
 
 ## The helper: a closed list
 

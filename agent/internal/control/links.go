@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -45,6 +46,9 @@ type LinkEntry struct {
 
 type linksAnswer struct {
 	Links []LinkEntry `json:"links"`
+	// MAC is the answering server's own cluster interface address, for
+	// Wake-on-LAN (D-071); only ever sent in this signed answer.
+	MAC string `json:"mac,omitempty"`
 }
 
 // Hint is a server linked to one or more of this server's linked servers
@@ -91,7 +95,7 @@ func (s *Service) answerLinks(actor string, w http.ResponseWriter, r *http.Reque
 		write(w, nil, err)
 		return
 	}
-	out := linksAnswer{Links: []LinkEntry{}}
+	out := linksAnswer{Links: []LinkEntry{}, MAC: s.ownMAC()}
 	for _, p := range peers {
 		if p.NodeID == actor || len(out.Links) >= maxLinks {
 			continue
@@ -143,6 +147,13 @@ func (s *Service) LinkHints(parent context.Context) (Hints, error) {
 	wg.Wait()
 	out := Hints{Hints: []Hint{}, Unanswered: []string{}}
 	found := map[string]int{}
+	macs := map[string]string{}
+	for i, a := range answers {
+		if a != nil && a.MAC != "" {
+			macs[list[i].NodeID] = strings.ToLower(a.MAC)
+		}
+	}
+	s.rememberMACs(macs)
 	for i, a := range answers {
 		if a == nil {
 			out.Unanswered = append(out.Unanswered, list[i].NodeID)

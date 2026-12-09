@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Wake a linked server (F-08).** Under **Manage → Linked servers**, a server that has not answered for a minute can be woken with one Wake-on-LAN packet. The MAC address is learned from the server itself and kept on this server only (D-071).
+
 - **Rolling update (F-03).** The Cluster view guides you through updating every server to the MOS NodeControl version this one runs, one server at a time, with optional evacuation and move back; the next server waits until the current one is back on the new version and healthy. The checklist is kept in your browser (D-070).
 
 - **Maintenance of a linked server (OL-057).** From **Manage → Linked servers**, update MOS NodeControl on another server, restart it or shut it down, through that server's own MOS. Each action is off until an administrator on that server turns it on under **Manage → This server**; the page asks twice and names the server and its running workloads; that server checks again and records it. A MOS system update is not offered (D-069).

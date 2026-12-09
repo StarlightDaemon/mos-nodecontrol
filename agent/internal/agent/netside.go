@@ -41,6 +41,8 @@ type network interface {
 	AutoLock(ctx context.Context) error
 	// Describe is a short text for the local status, or "".
 	Describe() (state string, warning string)
+	// Wake sends one Wake-on-LAN packet on the cluster interface (D-071).
+	Wake(ctx context.Context, mac string) error
 	Stop()
 }
 

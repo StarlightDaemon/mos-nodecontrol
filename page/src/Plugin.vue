@@ -319,7 +319,8 @@
           </tr></thead>
           <tbody><tr v-for="row in linkedRows" :key="row.fingerprint">
             <td class="nc-wide nc-lead">{{ row.name }}<template v-if="row.id"><br><small>{{ row.id }}</small></template><small v-if="row.via"> · added via {{ viaLabel(row.via) }}</small>
-              <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" :aria-label="'Remove the link between ' + serverName + ' and ' + row.name" @click="removeNode(row.link, row.name)">Remove link</v-btn></td>
+              <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" :aria-label="'Remove the link between ' + serverName + ' and ' + row.name" @click="removeNode(row.link, row.name)">Remove link</v-btn>
+              <v-btn v-if="!httpsLink && wakeable(row)" size="small" variant="text" :disabled="busy" @click="wakeNode(row)">Wake {{ row.name }}</v-btn></td>
             <td :data-label="$t('plugin_nodecontrol.status')">{{ row.status }}</td>
             <td data-label="Address">{{ row.address || dash }}</td>
             <td data-label="Plugin version">{{ row.plugin || dash }}</td>
@@ -1024,6 +1025,17 @@ const removeNode = (peer, name) => setup(async () => {
   if (!globalThis.confirm([`Remove the link between ${here} and ${there}?`, shown, scope].filter(Boolean).join('\n\n'))) return;
   const result=await admin('remove',tell?{pin:peer.fingerprint,tell:true}:{pin:peer.fingerprint}); await refresh();
   setupMessage.value=removedText(result, here, there, tell);
+}, 'linked');
+// Wake-on-LAN (D-071): offered for a linked server that has not answered
+// for a minute; "sent", never "woken", until it answers.
+const wakeable = row => {
+  const seen = peers.value.find(p => p.peer.node_id === row.id);
+  if (!seen || seen.reachable) return false;
+  return !seen.last_seen || Date.now() - new Date(seen.last_seen).getTime() >= 60000;
+};
+const wakeNode = row => setup(async () => {
+  await admin('wake', { id: row.id });
+  setupMessage.value = `Wake packet sent to ${row.name}. It counts as awake only when it answers again; MOS starts its workloads as at any boot.`;
 }, 'linked');
 // Remote maintenance (D-069).
 const remoteAllow = ref(null);

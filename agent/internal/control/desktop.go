@@ -271,6 +271,11 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		}
 		write(w, out, err)
 		return
+	case "wake":
+		if err = s.wake(r.Context(), req.ID); err == nil {
+			write(w, map[string]any{"sent": true}, nil)
+			return
+		}
 	case "remote-allow":
 		if req.Allow == nil {
 			err = errors.New("the remote maintenance settings are missing from the request")

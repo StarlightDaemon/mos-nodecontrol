@@ -50,7 +50,13 @@ type Service struct {
 	Jobs       *tasks.Service
 	// remote holds remote-maintenance tickets and the one action being sent (D-069).
 	remote remoteState
-	NodeID func() string
+	wakes  wakeBook
+	// Wake asks the network side to send one magic packet on the cluster
+	// interface; Offline says how long a linked server has not answered
+	// (false when that cannot be told). Both set by the agent (D-071).
+	Wake    func(ctx context.Context, mac string) error
+	Offline func(ctx context.Context, node string) (time.Duration, bool)
+	NodeID  func() string
 	// Serialize changes to local workload discovery, maintenance and activation.
 	clientFor    func(string) (*http.Client, string, error)
 	native       func(runtimeAdapter, string, migration.Grant, any) error
