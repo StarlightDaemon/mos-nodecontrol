@@ -580,3 +580,13 @@ Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegati
 - **Departure from the plan:** the setting sits under Manage → This server as planned; the send controls are a block under Manage → Linked servers, not buttons in each row, so the existing rows and their tests stay unchanged.
 - No existing test changed.
 
+## D-070 The rolling update is a checklist in the browser; the update goes through MOS (F-03 phases 2 and 3)
+
+Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegation; revisit after lab results.
+
+- **What it is.** A **Rolling update** card on the Cluster view (with two or more servers), driven by the page with existing actions: for each server behind, in name order, (1) optionally evacuate it with the existing evacuation (Manage → Moves), (2) update it with item 9's remote action when that server allows it, otherwise in MOS on that server, (3) wait until it answers with the new version and reports healthy, (4) optionally move its workloads back, (5) **Next server**, disabled until (3) holds.
+- **Where the plan lives.** In the browser's local storage (`nodecontrol.rolling`), never on a server, so no server holds a plan for others; another browser does not see it. A damaged entry is dropped; a checklist made for another target version is not shown.
+- **Target.** Always this server's own MOS NodeControl version: no release check on the internet. Phase 3's remote self-update is item 9's action (D-069), which MOS's own plugin update carries out.
+- **Departure from the plan:** steps (1) and (4) point to Manage → Moves instead of starting the evacuation from the card: an evacuation needs the destination chosen and its own preview, which the Moves section already does with its checks.
+- No existing test changed.
+

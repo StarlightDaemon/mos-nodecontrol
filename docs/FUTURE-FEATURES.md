@@ -132,6 +132,8 @@ MOS passes the notification on through whatever providers the administrator has 
 
 **Decisions needed.** Whether phase 3 is wanted at all. Whether any release check is acceptable.
 
+**Built 2026-12-08 (D-070):** phases 2 and 3. The checklist is on the Cluster view and kept in the browser; the target is this server's own version (no release check on the internet); the update is item 9's remote action, which MOS's own plugin update carries out (D-069), or MOS on that server.
+
 **Risks.** A rolling update that evacuates is only as safe as evacuation, which isn't yet proven on real servers (lab step 7).
 
 **Tests.**

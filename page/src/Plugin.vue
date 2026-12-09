@@ -57,7 +57,7 @@
       <button v-for="tab in TABS" :key="tab.id" type="button" role="tab" :aria-selected="view === tab.id" @click="chooseView(tab.id)">{{ tab.label }}</button>
     </div>
 
-    <ClusterView v-if="view === 'cluster'" :nodes="nodes" :range="shown" :workloads="workloadCounts" :end="observedAt" :ready="metricsReady" :error="metricsError" :query="query"
+    <ClusterView v-if="view === 'cluster'" :nodes="nodes" :range="shown" :workloads="workloadCounts" :end="observedAt" :ready="metricsReady" :error="metricsError" :query="query" :remote="rollingUpdate"
                  @open="openNode" @range="chooseRange" @manage="openPairing" />
     <NodeView v-else-if="view === 'node'" :nodes="nodes" :selected="nodeChoice" :range="shown" :inventories="inventoryByNode" :end="observedAt" :error="metricsError"
               @select="openNode" @range="chooseRange" @manage="openWorkloads" />
@@ -1050,6 +1050,14 @@ const sendRemote = action => setup(async () => {
   const answer = await admin('remote-send', { remote: { node: row.id, action, version: action === 'update' ? version : '', running } });
   setupMessage.value = remoteOutcome(answer, row.name);
 }, 'linked');
+// The rolling update's step 2 (D-070): item 9's update, asked twice.
+const rollingUpdate = async (id, version) => {
+  const row = peers.value.find(p => p.peer.node_id === id);
+  if (!row) throw new Error('That server is not linked to this one.');
+  const name = nodeLabel(id), running = runningCount(row.node);
+  for (const question of confirmTexts('update', name, running, version)) if (!globalThis.confirm(question)) return 'Nothing sent.';
+  return remoteOutcome(await admin('remote-send', { remote: { node: id, action: 'update', version, running } }), name);
+};
 // Placement tags and rules (D-067).
 const placement = ref(null);
 const tagsDraft = ref('');

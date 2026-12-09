@@ -486,3 +486,8 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 - Page: **Maintenance from linked servers** under This server; **Maintenance of a linked server** under Linked servers (`page/src/remote.js`).
 - Verified locally, offline: the eight gates; new tests listed in TESTING.md, MOS faked in process. No existing test changed. Not run on a MOS server.
 
+### 2026-12-08 · FEATURES 10: rolling update (F-03 phases 2 and 3, OL-043, D-070)
+
+- Page only: `page/src/rolling.js`, `page/src/RollingCard.vue` on the Cluster view; its update step is item 9's `remote-send`.
+- Verified locally, offline: the eight gates; `page/tests/rolling.mjs`. No existing test changed. Not run on a MOS server.
+

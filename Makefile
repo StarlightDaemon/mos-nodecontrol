@@ -112,6 +112,7 @@ test-page:
 	cd page && node tests/tags.mjs
 	cd page && node tests/usage.mjs
 	cd page && node tests/remote.mjs
+	cd page && node tests/rolling.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp

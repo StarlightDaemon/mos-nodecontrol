@@ -167,6 +167,8 @@ Since 2026-12-06 (D-034) the page and the Dashboard card are laid out for a phon
 
 ## Storage health
 
+Below Storage health, with two or more servers, **Rolling update** (D-070) is a checklist that brings every server to this server's MOS NodeControl version, one at a time: the current server's steps (optional evacuation, the update through item 9's action or MOS itself, waiting for it to answer with the new version and report healthy, optional move back) and **Next server**, closed until that server is back. The checklist lives in the browser's local storage (`nodecontrol.rolling`), never on a server.
+
 Below the Versions card the Cluster view shows **Storage health** (D-063): one block per server with a table of disks (kernel name, model, temperature, sector counts, when MOS's disk monitor last read it) and a table of pools (SnapRAID last sync, scrub and check; when the pool will be full at its rate of the last two weeks). A line above the blocks counts disks that need attention and pools that may be full within 14 days. The page asks `nodecontrol-ctl storage cluster` when the view opens and every 5 minutes while it stays open; each server reads MOS's files every 30 minutes. Nothing wakes a disk and no serial number is shown.
 
 ## Limits and what is open
