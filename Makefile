@@ -113,6 +113,7 @@ test-runtime: check-test-tmp
 	python3 -I -B tests/folders_test.py
 	python3 -I -B tests/installer_test.py
 	python3 -I -B tests/provision_test.py
+	python3 -I -B tests/provision_notes_test.py
 	python3 -I -B tests/compose_plan_test.py
 
 test-artifact:

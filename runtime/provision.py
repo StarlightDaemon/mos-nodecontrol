@@ -35,10 +35,14 @@ FIELDS = {
 # `#container_order` (the list position on the source) does not: it means
 # nothing among another server's containers, and MOS lists a container
 # without it last, by name. One line of printable text, at most 256 characters,
-# so the placement message stays small.
+# so the placement message stays small. Besides ASCII control characters, the
+# C1 controls and U+2028/U+2029 are refused: Python's splitlines() (read_fields,
+# on a later move from the destination) breaks a line at them, so a note must
+# never hold one, or its tail could be read as a setting.
+NOTE_TEXT = r"[^\x00-\x1f\x7f-\x9f\u2028\u2029]{1,256}"
 NOTES = {
-    "#container_description": r"[^\x00-\x1f\x7f]{1,256}",
-    "#container_webui": r"[^\x00-\x1f\x7f]{1,256}",
+    "#container_description": NOTE_TEXT,
+    "#container_webui": NOTE_TEXT,
 }
 
 

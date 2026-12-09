@@ -111,7 +111,7 @@ func (s *Service) prepareLXC(ctx context.Context, q Command, progress func(int, 
 	}
 	var accepted bool
 	if err = s.rpc(ctx, q.Destination, "placement", p, &accepted); err != nil {
-		// A destination before 0.9.21 refuses MOS's comment notes (the
+		// A destination on 0.9.20 or older refuses MOS's comment notes (the
 		// container's description and web-UI link) as unknown settings, before
 		// it writes anything. Send the placement again without them: the move
 		// works as it did, and MOS there shows no description or link.

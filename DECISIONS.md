@@ -469,3 +469,11 @@ Chosen by the build agent on 2026-12-06 from the maintainer's decisions of the s
 - **Every action names its server.** Each confirmation, refusal and task receipt for a workload or move names the server it acts on; a move names its source and destination. Removing a link names both servers, shows the address and full key fingerprint, and says other links are unaffected. Permanent deletion of retained source data is worded as permanent, names the destination to verify, and is never next to resuming a move.
 - **What keeps its old words.** Console commands and their output, setting names, every request field and action name the page sends, API fields, the downloaded JSON report, internal ids and saved browser choices, and messages written by the agent. Changing any of these would break scripts or older servers; the page translates for display only.
 - **Phone.** Not a design target (OL-053); the existing narrow layout is kept, not extended.
+
+## D-048 Adopt the rebased source-findings commit, not the original (POSTLAB M0)
+
+Chosen by the build agent on 2026-12-08; revisit only if the maintainer wants the original commit's history.
+
+- The handoff named `1df4417` (cut from `d578904`). By the time the build started, the branch `claude/source-findings` held `a50f943`: the same change rebased onto `main` = `9c5d1df`, with its open-loop rows already renumbered so that the IDs on `main` keep their meaning and a new OL-069 for the suspected MOS Compose autostart bug. `git range-diff` shows only the renumbering. Adopting `a50f943` is the conservative choice: no second conflict resolution by hand.
+- Wording that said "for 0.9.21" became "unreleased": `VERSION` stays 0.9.20 and no release is made in this run.
+
