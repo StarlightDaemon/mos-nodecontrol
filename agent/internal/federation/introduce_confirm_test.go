@@ -25,8 +25,10 @@ func notBound(t *testing.T, n *lanNode, nodeID string) {
 
 func TestIntroductionOfAnotherServersIDIsRefusedAndTheRealServerCanStillLink(t *testing.T) {
 	l := newLAN()
-	a, b, c, d := newLANNode(t, l, "nas-a", 5).start(), newLANNode(t, l, "nas-b", 6).start(), newLANNode(t, l, "nas-c", 7).start(), newLANNode(t, l, "nas-d", 8).start()
-	logB := withActivity(b)
+	b := newLANNode(t, l, "nas-b", 6)
+	logB := withActivity(b) // before start: the listener reads it
+	b.start()
+	a, c, d := newLANNode(t, l, "nas-a", 5).start(), newLANNode(t, l, "nas-c", 7).start(), newLANNode(t, l, "nas-d", 8).start()
 	pair(t, b, a)
 	// nas-a turns hostile and names nas-c's node ID, which nas-b has not
 	// enrolled, with a key it holds (nas-d's here).
