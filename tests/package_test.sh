@@ -34,6 +34,10 @@ check "ctl installed in /usr/bin/plugins (0755)" has '^-rwxr-xr-x root/root .* \
 check "native adapter installed" has '\./usr/lib/mos-nodecontrol/runtime\.py$'
 check "page entry point present" has '\./var/www/mos-plugins/nodecontrol/remoteEntry\.js$'
 check "page manifest.json present" has '\./var/www/mos-plugins/nodecontrol/manifest\.json$'
+# Fixed chunk names: a tab that loaded the page before an update must still
+# find every file its old remoteEntry.js names (no content hash in names).
+check "page chunks have fixed names" has '\./var/www/mos-plugins/nodecontrol/__federation_expose_Plugin\.js$'
+check "page style sheet has a fixed name" has '\./var/www/mos-plugins/nodecontrol/style\.css$'
 check "functions copy present" has '\./var/www/mos-plugins/nodecontrol/functions$'
 only_expected=$(awk '{print $NF}' <<<"$contents" | grep -vE '^\./(usr(/bin(/plugins(/nodecontrol-ctl)?|/nodecontrold)?|/lib(/mos-nodecontrol(/(runtime|provision|compose_plan)\.py)?)?)?|var(/www(/mos-plugins(/nodecontrol(/.*)?)?)?)?)?/?$' || true)
 check "only expected binaries, runtime helper and web assets" test -z "$only_expected"

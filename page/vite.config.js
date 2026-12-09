@@ -44,7 +44,21 @@ export default defineConfig(() => {
       // No sub-folder for assets: MOS serves one flat folder.
       assetsDir: '',
       // There is no index.html; the exposed modules above are the entries.
-      rollupOptions: { input: {} },
+      // File names carry no content hash. MOS's frontend keeps a plugin's
+      // remoteEntry.js in the open tab's memory once it has loaded it (for
+      // the Dashboard card, say); after an update that old entry still asks
+      // for its own chunk names, and with hashed names those files are gone,
+      // so MOS shows "Component could not be loaded" until a reload. Fixed
+      // names always exist. MOS sends no-store for /_plugins/, so the browser
+      // does not cache them either (docs/mos-platform-notes.md).
+      rollupOptions: {
+        input: {},
+        output: {
+          entryFileNames: '[name].js',
+          chunkFileNames: '[name].js',
+          assetFileNames: '[name][extname]',
+        },
+      },
       // The remote entry uses top-level await, which older targets lack.
       target: 'esnext',
       // One style sheet, so that MOS has one file to load with the page.

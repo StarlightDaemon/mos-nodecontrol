@@ -12,6 +12,13 @@
       <textarea v-if="reportShown" readonly rows="8" aria-label="Text of this view" :value="reportShown" @focus="$event.target.select?.()"></textarea>
     </div>
 
+    <!-- The page in this tab is older (or newer) than the plugin installed on
+         this server: the tab loaded it before an update. Offer a reload. -->
+    <v-alert v-if="pageOutdated" type="info" class="mb-4 nc-outdated" role="status">
+      MOS NodeControl on this server is now {{ report.plugin_version }}; this tab still shows {{ pageVersion }}.
+      <v-btn size="small" variant="text" @click="reloadPage">Reload the page</v-btn>
+    </v-alert>
+
     <!-- The agent is stopped because this MOS version is not on the plugin's
          supported list (the hooks refuse to start it). Say so plainly. -->
     <v-alert v-if="unsupportedMos" type="warning" class="mb-4 nc-unsupported">
@@ -1233,6 +1240,11 @@ onBeforeUnmount(() => {
 });
 
 const statusKey = computed(() => report.value.status || 'unreachable');
+// The version this page was built as (Vite replaces the name at build time;
+// the page tests compile the source without it).
+const pageVersion = typeof __PLUGIN_VERSION__ === 'string' ? __PLUGIN_VERSION__ : '';
+const pageOutdated = computed(() => !!pageVersion && !!report.value.plugin_version && report.value.plugin_version !== pageVersion);
+function reloadPage() { globalThis.location?.reload(); }
 const unsupportedMos = computed(() => report.value.status === 'stopped' && report.value.mos_compatible === false && !!report.value.mos_version);
 const statusText = computed(() => t('plugin_nodecontrol.status_' + statusKey.value));
 const statusColor = computed(

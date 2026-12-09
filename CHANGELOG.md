@@ -4,6 +4,9 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **"Component could not be loaded" after an update is gone.** MOS keeps a plugin's entry file in the open browser tab's memory. After an update, that old entry asked for page files whose names held a content hash, and the update had deleted them, so MOS showed "Component could not be loaded" until the page was reloaded. The page's files now have fixed names, so they still exist after an update. When the page in a tab is older than the plugin installed on the server, the page now says so and offers **Reload the page**.
+- **A moved LXC container keeps its MOS description and web-UI link.** MOS stores both as comment lines in the container's configuration, and a move used to leave them behind. They now move with the container. The container's position in the source server's MOS list does not move: on the destination MOS lists it last, by name. If the destination runs an older version, the move goes ahead without the description and link, as before. A container with a description or link that was prepared with an older version must be prepared again.
+
 ## 0.9.20 (public test release)
 
 - **A moved LXC container now starts on the destination (found in the lab on 0.9.19).** The plugin wrote the container's settings in alphabetical order, which put the network device's `type` after its `link`. LXC needs the type first, so it dropped the link and refused to start the container ("lxc-start operation failed with status 1"). The copy was complete and nothing ran twice, but the move could not finish. The settings file now has the include first and each network device's type before its other keys. A workload prepared with an older version must be prepared again, because the approved settings file is written in the new order.

@@ -104,6 +104,7 @@ test-page:
 	cd page && node tests/control.mjs
 	cd page && node tests/moveplan.mjs
 	cd page && node tests/naming.mjs
+	cd page && node tests/pagereload.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp

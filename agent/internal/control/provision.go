@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
@@ -110,7 +111,18 @@ func (s *Service) prepareLXC(ctx context.Context, q Command, progress func(int, 
 	}
 	var accepted bool
 	if err = s.rpc(ctx, q.Destination, "placement", p, &accepted); err != nil {
-		return err
+		// A destination before 0.9.21 refuses MOS's comment notes (the
+		// container's description and web-UI link) as unknown settings, before
+		// it writes anything. Send the placement again without them: the move
+		// works as it did, and MOS there shows no description or link.
+		bare, had := withoutNotes(p.Fields)
+		if !had || !strings.Contains(err.Error(), "unsupported portable LXC setting") {
+			return err
+		}
+		p.Fields = bare
+		if err = s.rpc(ctx, q.Destination, "placement", p, &accepted); err != nil {
+			return err
+		}
 	}
 	if !accepted {
 		return errors.New("destination declined registration")
@@ -134,6 +146,20 @@ func (s *Service) prepareLXC(ctx context.Context, q Command, progress func(int, 
 		return migration.ErrAuthority
 	}
 	return s.adopt(ctx, p.ID)
+}
+
+// withoutNotes returns fields without MOS's comment notes (keys that start
+// with "#"; NOTES in runtime/provision.py), and whether there were any.
+func withoutNotes(fields map[string]string) (map[string]string, bool) {
+	bare, had := make(map[string]string, len(fields)), false
+	for k, v := range fields {
+		if strings.HasPrefix(k, "#") {
+			had = true
+			continue
+		}
+		bare[k] = v
+	}
+	return bare, had
 }
 func (s *Service) receivePlacement(actor string, w http.ResponseWriter, r *http.Request) {
 	var p lxcPlacement

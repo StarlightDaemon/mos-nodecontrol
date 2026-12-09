@@ -416,3 +416,12 @@ First milestone of a run through the open loops the maintainer had rated (26 ite
 - Fix: the include is written first and each network device's type before its other keys; the rest stays sorted so both servers write the same bytes. A workload prepared on an older version must be prepared again.
 - Also seen, not fixed here: the runtime helper discards the native tool's error text, so the cause could only be found with a manual debug start.
 - Verified locally, offline: the eight gates and `make hygiene`. No LXC on the build machine has parsed the new template; the proof is the next move on MOS servers.
+
+### 2026-12-08 · Changes from reading the MOS 0.6.4 source
+
+- Read MOS 0.6.4's own source (nginx config, frontend plugin loader, mos-api LXC service, Docker autostart, docker watchdog, LXC 7.0.0's config parser). The facts and what the plugin does with each are in `docs/mos-platform-notes.md`, "MOS 0.6.4 source facts".
+- Page: the build writes fixed file names (no content hash), so a tab that loaded the plugin's `remoteEntry.js` before an update still finds every file it names. Before, it showed "Component could not be loaded". The page also says when the agent reports a different version from the page in the tab, and offers a reload (`page/tests/pagereload.mjs`; `tests/package_test.sh` checks the fixed names).
+- LXC moves carry MOS's `#container_description` and `#container_webui` comment lines (`NOTES` in `runtime/provision.py`), but not `#container_order`. A destination before 0.9.21 refuses them; the source then sends the placement again without them (`withoutNotes` in `agent/internal/control/provision.go`).
+- `tests/provision_test.py` now fails if `FIELDS` gains a key whose position in the config matters (list keys, `lxc.cap.*`, hooks, a second network device) before `lxc_order` and `read_fields` handle it.
+- No change needed for Compose: the plugin's gate is inside `compose.yaml`, so MOS's boot autostart cannot start a moved-away stack. A suspected MOS bug in that script is OL-069. A future single Docker container move must handle the watchdog (OL-066). Built here: OL-067 and OL-068.
+- Verified locally, offline: see the gates run for this change. Not tried on a MOS server: the fixed names after an update inside MOS, and the description and link on the destination.

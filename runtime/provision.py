@@ -28,10 +28,24 @@ FIELDS = {
     "lxc.cgroup2.memory.swap.max": r"[0-9]{1,15}[KMG]?",
 }
 
+# MOS keeps a container's description and web-UI link as comment lines in its
+# config (`#container_description=`, `#container_webui=`; mos-api
+# src/services/lxc.service.js, docs/mos-platform-notes.md). LXC ignores them;
+# they cross so that MOS on the destination shows the same text and link.
+# `#container_order` (the list position on the source) does not: it means
+# nothing among another server's containers, and MOS lists a container
+# without it last, by name. One line of printable text, at most 256 characters,
+# so the placement message stays small.
+NOTES = {
+    "#container_description": r"[^\x00-\x1f\x7f]{1,256}",
+    "#container_webui": r"[^\x00-\x1f\x7f]{1,256}",
+}
+
 
 def validate(fields):
-    require(isinstance(fields, dict) and all(k in FIELDS and isinstance(v, str) and
-            re.fullmatch(FIELDS[k], v) for k, v in fields.items()), "unsupported portable LXC setting")
+    allowed = {**FIELDS, **NOTES}
+    require(isinstance(fields, dict) and all(k in allowed and isinstance(v, str) and
+            re.fullmatch(allowed[k], v) and v == v.strip() for k, v in fields.items()), "unsupported portable LXC setting")
     require(all(k in fields for k in ("lxc.include", "lxc.net.0.type", "lxc.net.0.hwaddr", "lxc.net.0.link")),
             "the container needs a standard include, one veth or macvlan interface and a fixed MAC")
     require("lxc.net.0.macvlan.mode" not in fields or fields["lxc.net.0.type"] == "macvlan",
@@ -42,8 +56,16 @@ def validate(fields):
 def read_fields(definition, name, root, gate):
     """`definition` is read through the held container folder; `root` is that folder's
     rootfs entry, so a config naming another container's rootfs is refused."""
-    fields = {}
+    fields, notes, seen = {}, {}, set()
     for line in private_file(definition).decode().splitlines():
+        note = re.fullmatch(r"(#container_(?:description|webui))=(.*)", line)
+        if note and note[1] not in seen:
+            # MOS reads the first such line, trimmed. A note that does not fit
+            # NOTES is left behind: it is only a label, never a reason to refuse.
+            seen.add(note[1])
+            value = note[2].strip()
+            if re.fullmatch(NOTES[note[1]], value):
+                notes[note[1]] = value
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         key, sep, value = line.partition("=")
@@ -54,7 +76,8 @@ def read_fields(definition, name, root, gate):
     require(Path(backing).is_absolute() and Path(backing).samefile(root), "source must use the selected directory rootfs")
     require(fields.pop("lxc.uts.name", name) == name, "container hostname differs from its MOS name")
     require(fields.pop("lxc.hook.pre-start", str(gate)) == str(gate), "custom container hook requires manual review")
-    return validate(fields)
+    validate(fields)
+    return {**fields, **notes}
 
 
 def lxc_order(key):
@@ -62,7 +85,9 @@ def lxc_order(key):
     N and must come before that device's other keys (a macvlan `link` written
     earlier is lost and the start fails). The include goes first so the
     container's own settings follow the host defaults. The rest is sorted, so
-    both servers write the same bytes."""
+    both servers write the same bytes. MOS's comment lines go above it all."""
+    if key in NOTES:
+        return (-1, key, False, "")
     if key == "lxc.include":
         return (0, "", False, "")
     device = re.fullmatch(r"(lxc\.net\.\d+\.)(.+)", key)
@@ -118,7 +143,9 @@ def provision(q):
                 "destination name is occupied")
         require(not os.listdir(container.fd), "destination container directory has existing content")
     held_templates = tree.open(template.parent, create=state.is_relative_to(pool))
-    text = "".join(f"{key} = {value}\n" for key, value in sorted(fields.items(), key=lambda item: lxc_order(item[0])))
+    # MOS matches its comment lines as `#key=value`, with no space before "=".
+    text = "".join(f"{key}={value}\n" if key in NOTES else f"{key} = {value}\n"
+                   for key, value in sorted(fields.items(), key=lambda item: lxc_order(item[0])))
     text += f"lxc.rootfs.path = dir:{root}\nlxc.uts.name = {name}\n"
     data = text.encode()
     held_template = held_templates.io / template.name
