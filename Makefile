@@ -116,6 +116,7 @@ test-page:
 	cd page && node tests/wake.mjs
 	cd page && node tests/deploy.mjs
 	cd page && node tests/terminal.mjs
+	cd page && node tests/startfailure.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp
@@ -125,6 +126,7 @@ test-runtime: check-test-tmp
 	python3 -I -B tests/installer_test.py
 	python3 -I -B tests/provision_test.py
 	python3 -I -B tests/provision_notes_test.py
+	python3 -I -B tests/startfailure_test.py
 	python3 -I -B tests/compose_plan_test.py
 
 test-artifact:

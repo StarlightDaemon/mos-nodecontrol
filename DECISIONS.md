@@ -477,6 +477,16 @@ Chosen by the build agent on 2026-12-08; revisit only if the maintainer wants th
 - The handoff named `1df4417` (cut from `d578904`). By the time the build started, the branch `claude/source-findings` held `a50f943`: the same change rebased onto `main` = `9c5d1df`, with its open-loop rows already renumbered so that the IDs on `main` keep their meaning and a new OL-069 for the suspected MOS Compose autostart bug. `git range-diff` shows only the renumbering. Adopting `a50f943` is the conservative choice: no second conflict resolution by hand.
 - Wording that said "for 0.9.21" became "unreleased": `VERSION` stays 0.9.20 and no release is made in this run.
 
+## D-049 Why a start failed: a fixed class from LXC's own log, never its text (OL-064)
+
+Chosen by the build agent on 2026-12-08; revisit after lab results.
+
+- **LXC.** The helper starts a moved container with `lxc-start -o <state>/startlogs/<id>.log -l ERROR`. The folder is created by the helper inside the plugin's root-only state folder (mode 700), held by descriptor and checked before the start; the file is removed before each attempt, so it holds one attempt. ERROR, not INFO or DEBUG: error lines are enough for every class, and fewer lines means less of the container's configuration on disk. The helper reads at most the first 64 KiB.
+- **Classes.** Start check refused (`gate`), settings (`config`), network device (`network`), root filesystem or mount (`rootfs`), and `unknown`. A class is decided from the module and message fields of LXC's log line, never from the container's name, which appears in every line. When several match, the earliest step of LXC's start wins (a refused gate comes before the network).
+- **Compose.** After `compose up --wait` fails, the class comes from four fields of `docker inspect` per project container: status, exit code, out-of-memory flag and health status (`exited`, `unhealthy`, `oom`, `missing`, `unknown`). No Docker or Compose text is read. A design note was not needed: these fields hold only enumerated values and numbers.
+- **What crosses.** The helper's message is fixed text, the class word, its plain words and the log path (built from the configured state folder and the workload ID). The helper also writes the class word alone to `startlogs/<id>.start`; the agent reports it in the workload controls status (`start_failure`, `start_log`) only if it is one of the known words, and the page maps it to its own words. The rule that no native output crosses the helper boundary is unchanged.
+- **Bound.** With `-l ERROR`, a running container adds lines only when LXC itself reports an error. The log is not truncated while the container runs; the next attempt replaces it.
+
 ## D-060 The rest of F-04: console changes are recorded, and the timeline is in the report (OL-044)
 
 Chosen by the FEATURES build agent on 2026-12-08, from the maintainer's delegation of the same day ("decide the best course and do the thing"); revisit after lab results.

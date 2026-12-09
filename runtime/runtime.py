@@ -448,6 +448,79 @@ def check_lxc_network(fields, interfaces=Path("/sys/class/net")):
         raise Refusal("supported LXC network types are veth and macvlan")
 
 
+# Why a start on this server failed (OL-064, D-049). The rule that no native
+# output crosses the helper boundary stays: LXC writes its own log, at ERROR
+# level, into a root-only folder of the plugin; this helper reads it, keeps
+# only one of the fixed classes below, and says where the log is. Compose
+# failures are classed from exit status and four fields of `docker inspect`
+# (status, exit code, out-of-memory flag, health status), never from text.
+START_LOG_FOLDER = "startlogs"
+START_LOG_LIMIT = 64 * 1024
+START_WORDS = {
+    "gate": "the plugin's start gate refused it",
+    "config": "LXC could not read its settings",
+    "network": "its network device could not be set up",
+    "rootfs": "its root filesystem or a mount could not be set up",
+    "exited": "a container stopped right after it started",
+    "unhealthy": "a container's health check failed",
+    "oom": "a container ran out of memory",
+    "missing": "Docker created no container for it",
+    "unknown": "the reason is not one the plugin recognises",
+}
+# One LXC log line: `<prefix> [<name>] <time> <LEVEL> <module> - <file>:<function>:<line> - <message>`
+# (lxc 7.0.0 src/lxc/log.c L351 to L361, log_append_logfile; at most 4096 bytes). The name is the container's; it is
+# never matched, so a container named "network" cannot choose its class.
+LXC_LOG_LINE = re.compile(r"\S+(?: \S+)? \S+ (?:ERROR|CRIT|ALERT|FATAL)\s+([a-z_0-9]+) - [^ :]+:([a-z_0-9]+):\d+ - (.*)")
+LXC_CLASSES = (
+    # lxc src/lxc/start.c L1037 (lxc_init).
+    ("gate", lambda module, func, msg: msg.startswith("Failed to run lxc.hook.pre-start ")),
+    # lxc src/lxc/parse.c L135, L171; confile.c L5430.
+    ("config", lambda module, func, msg: module in ("parse", "confile")
+     or msg.startswith(("Failed to parse config", "Unknown network configuration key"))),
+    # lxc src/lxc/network.c (every message), start.c L2032.
+    ("network", lambda module, func, msg: module == "network"
+     or msg.startswith(("Failed to create the network", "Failed to setup netdev", "Failed to create network device"))),
+    # lxc src/lxc/conf.c L300, L1180, L3401, L3776, L3820; start.c L2072; storage modules.
+    ("rootfs", lambda module, func, msg: module in ("dir", "storage", "loop", "overlay", "btrfs", "zfs", "lvm", "rbd", "nbd", "rsync", "storage_utils")
+     or msg.startswith(("Failed to setup rootfs", "Failed to mount rootfs", "Failed to setup mount entries", "Failed to pivot_root"))),
+)
+
+
+def lxc_start_class(log):
+    """The fixed class for an LXC log (bytes, at most START_LOG_LIMIT). Never raises."""
+    found = set()
+    try:
+        for line in log[:START_LOG_LIMIT].decode("utf-8", "replace").split("\n"):
+            m = LXC_LOG_LINE.fullmatch(line.rstrip("\r"))
+            if not m:
+                continue
+            for key, test in LXC_CLASSES:
+                if test(m[1], m[2], m[3]):
+                    found.add(key)
+    except Exception:  # noqa: BLE001 - classification must never hide the start failure
+        return "unknown"
+    # The earliest cause in the start sequence wins: a refused gate stops LXC
+    # before the network or the rootfs is touched.
+    return next((key for key, _ in LXC_CLASSES if key in found), "unknown")
+
+
+def compose_start_class(states):
+    """The fixed class from Docker's state of each project container (parsed
+    `docker inspect --format {{json .State}}`). Only enumerated fields are read."""
+    try:
+        if not states:
+            return "missing"
+        if any(s.get("OOMKilled") is True for s in states):
+            return "oom"
+        if any((s.get("Health") or {}).get("Status") == "unhealthy" for s in states):
+            return "unhealthy"
+        if any(s.get("Status") in ("exited", "dead") for s in states):
+            return "exited"
+    except Exception:  # noqa: BLE001
+        pass
+    return "unknown"
+
+
 class Runtime:
     def __init__(self, request):
         self.p = p = request["profile"]
@@ -954,14 +1027,83 @@ class Runtime:
             write(self.definition_io, definition)
         if self.lxc:
             if self.native(["lxc-info", "-n", self.name, "-sH"], capture=True) != "RUNNING":
-                self.native(["lxc-start", "-n", self.name, "-d"])
+                self.start_lxc()
             self.native(["lxc-wait", "-n", self.name, "-s", "RUNNING", "-t", "60"])
         else:
             if not self.permit_io.exists():
                 write(self.permit_io, self.p["id"].encode(), 0o400)
             require(private_file(self.permit_io) == self.p["id"].encode(), "invalid destination permission")
-            self.compose("up", "-d", "--pull", "never", "--no-build", "--wait", "--wait-timeout", "90")
+            try:
+                self.compose("up", "-d", "--pull", "never", "--no-build", "--wait", "--wait-timeout", "90")
+            except Refusal:
+                key = self.compose_class()
+                self.record_start(key)
+                raise Refusal(f"the Compose project did not start on this server: {START_WORDS[key]} (reason: {key}); "
+                              f"Docker's own record of it: docker compose -p {self.project} ps -a") from None
+            self.record_start(None)
         write(self.file("activated"), self.g["sha256"].encode())
+
+    def start_logs(self):
+        """The plugin's root-only folder for start logs, held by descriptor."""
+        state = self.state_folder
+        try:
+            os.mkdir(START_LOG_FOLDER, 0o700, dir_fd=state.fd)
+        except FileExistsError:
+            pass
+        return self.tree.open(self.state / START_LOG_FOLDER)
+
+    def record_start(self, key):
+        """Keep the class of the last failed start (a fixed word) for the agent's
+        status, or remove it after a start that worked."""
+        logs = self.start_logs()
+        name = self.p["id"] + ".start"
+        if key is None:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(name, dir_fd=logs.fd)
+            return
+        write(logs.io / name, key.encode(), replace=True)
+
+    def start_lxc(self):
+        logs = self.start_logs()
+        log_name = self.state / START_LOG_FOLDER / (self.p["id"] + ".log")
+        require(re.fullmatch(r"[/a-zA-Z0-9_.-]+", str(log_name)), "unsupported log pathname")
+        # One file per workload, replaced on each attempt: LXC appends to it.
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(log_name.name, dir_fd=logs.fd)
+        try:
+            require(logs.resolves(log_name.parent), CHANGED)
+            self.native(["lxc-start", "-n", self.name, "-d", "-o", str(log_name), "-l", "ERROR"])
+        except Refusal as e:
+            if str(e) == CHANGED:
+                raise
+            key = lxc_start_class(self.read_start_log(logs, log_name.name))
+            self.record_start(key)
+            raise Refusal(f"the LXC container did not start on this server: {START_WORDS[key]} (reason: {key}); "
+                          f"LXC's log on this server: {log_name}") from None
+        self.record_start(None)
+
+    @staticmethod
+    def read_start_log(logs, name):
+        try:
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=logs.fd)
+        except OSError:
+            return b""
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid():
+                return b""
+            return os.read(fd, START_LOG_LIMIT)
+        finally:
+            os.close(fd)
+
+    def compose_class(self):
+        states = []
+        try:
+            for cid in self.project_containers():
+                states.append(json.loads(run(["docker", "inspect", "--format", "{{json .State}}", cid], capture=True)))
+        except (Refusal, ValueError, OSError, subprocess.SubprocessError):
+            return "unknown"
+        return compose_start_class(states)
 
 
 def main():

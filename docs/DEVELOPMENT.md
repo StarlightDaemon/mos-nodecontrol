@@ -520,3 +520,11 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 - Not built, by plan: `docs/proposals/F-11-witness-design-note.md`.
 - Verified locally, offline: the eight gates (documents only). No code or test changed.
 
+
+### 2026-12-08 · Why a start failed on the destination (POSTLAB M1, OL-064)
+
+- `runtime/runtime.py`: an LXC container is started with `lxc-start -d -o <state>/startlogs/<id>.log -l ERROR`; on failure the helper reads at most 64 KiB of that log, keeps only one class (`lxc_start_class`) and raises a fixed message with the class, its plain words and the log's path. A failed `compose up --wait` is classed from `docker inspect` state fields (`compose_start_class`). The class word is kept in `startlogs/<id>.start` and removed after a start that works.
+- Agent: the workload controls status carries `start_failure` and `start_log` for a known word only (`agent/internal/control/startfailure.go`). Page: **Moves → Workloads that did not start on ‹server›** (`startFailure` in `page/src/moveplan.js`).
+- The LXC source line for a refused pre-start hook is `src/lxc/start.c` L1037 (`lxc_init`), cited in `docs/mos-platform-notes.md` with the log format (D-049).
+- Tests: `tests/startfailure_test.py` (every class; a fake `lxc-start` script that writes known and hostile lines; the log replaced and the class cleared after a good start; a Compose failure with hostile `docker inspect` text), `agent/internal/control/startfailure_test.go`, `page/tests/startfailure.mjs`.
+- Not tried on a MOS server: a real failed start, and LXC's log file behaviour with `-d` there.

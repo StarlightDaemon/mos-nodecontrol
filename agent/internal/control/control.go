@@ -355,6 +355,10 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			ArchiveMiB  uint64   `json:"archive_mib"`
 			ExpandedMiB uint64   `json:"expanded_mib"`
 			Transaction string   `json:"transaction,omitempty"`
+			// Why the last start on this server failed: a fixed word, and
+			// where LXC's own log is (OL-064). Never the log's text.
+			StartFailure string `json:"start_failure,omitempty"`
+			StartLog     string `json:"start_log,omitempty"`
 		}
 		rows := []row{}
 		for _, p := range profiles {
@@ -367,7 +371,8 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			if grant.Source == s.NodeID() {
 				dest = grant.Destination
 			}
-			rows = append(rows, row{p.ID, p.Kind, p.Name, s.ledger().MayStart(p.ID), phase, dest, p.Peers, ceilingMiB(p.Guest.Archive), ceilingMiB(p.Guest.Expanded), grant.Transaction})
+			class, log := s.startFailure(p)
+			rows = append(rows, row{p.ID, p.Kind, p.Name, s.ledger().MayStart(p.ID), phase, dest, p.Peers, ceilingMiB(p.Guest.Archive), ceilingMiB(p.Guest.Expanded), grant.Transaction, class, log})
 		}
 		write(w, map[string]any{"maintenance": on, "unlocked": s.Write.Available(), "profiles": rows}, err)
 		return

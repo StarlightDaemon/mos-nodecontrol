@@ -122,3 +122,27 @@ export const learned = plan => {
   if (/locked/.test(plan.blocked || '')) return { unlocked: false };
   return plan.blocked ? null : { unlocked: true };
 };
+
+// Why the last start on a server failed (OL-064): the agent sends one fixed
+// word and, for an LXC container, where LXC's own log is on that server. The
+// page shows plain words and the place to look, never any log text.
+const START_WORDS = {
+  gate: "MOS NodeControl's start check refused it (this server does not own the workload)",
+  config: 'LXC could not read its settings',
+  network: 'its network device could not be set up',
+  rootfs: 'its root filesystem or a mount could not be set up',
+  exited: 'a container stopped right after it started',
+  unhealthy: "a container's health check failed",
+  oom: 'a container ran out of memory',
+  missing: 'Docker created no container for it',
+  unknown: 'the reason is not one MOS NodeControl recognises',
+};
+const SAFE_PATH = /^\/[A-Za-z0-9_./-]{1,512}$/;
+export const startFailure = row => {
+  if (!row?.start_failure) return null;
+  const words = START_WORDS[row.start_failure] || START_WORDS.unknown;
+  const where = row.kind === 'lxc'
+    ? (SAFE_PATH.test(row.start_log || '') && !row.start_log.includes('..') ? `LXC's log: ${row.start_log}` : '')
+    : `Docker's record: docker compose -p compose_${row.name} ps -a`;
+  return { words, where };
+};

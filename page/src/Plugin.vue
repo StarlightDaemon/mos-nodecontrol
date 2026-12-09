@@ -521,6 +521,14 @@
               <strong>{{ item.name }}</strong> · {{ movePhase(item.phase) }} · to {{ nodeLabel(item.destination) }}
             </div>
           </template>
+          <template v-if="startFailures.length">
+            <h4 class="mt-3">Workloads that did not start on {{ nodeLabel(currentID) }}</h4>
+            <p>The last start by MOS NodeControl failed. Look on {{ nodeLabel(currentID) }} for the details.</p>
+            <div v-for="item in startFailures" :key="'start-'+item.id" class="mt-2 nc-start-failure">
+              <strong>{{ item.name }}</strong> ({{ kindWord(item.kind) }}) · {{ startFailure(item).words }}
+              <div v-if="startFailure(item).where" class="text-caption"><code>{{ startFailure(item).where }}</code></div>
+            </div>
+          </template>
           <details v-if="selected==='local' && controls.unlocked && !httpsLink && controls.profiles.length" class="mt-2">
             <summary>Move storage limits</summary>
             <p>Increase the limits on {{ nodeLabel(currentID) }} for a prepared workload. A move uses the limits approved on both servers.</p>
@@ -604,7 +612,7 @@
 
 <script setup>
 import { administer, taskSubmitter } from './operator.js';
-import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, operationWord, planFrom, stateWord, summary } from './moveplan.js';
+import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, operationWord, planFrom, startFailure, stateWord, summary } from './moveplan.js';
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import ActivityView from './ActivityView.vue';
 import AlertsCard from './AlertsCard.vue';
@@ -1296,6 +1304,8 @@ const moveRecords = computed(() => (controls.value?.profiles || []).filter(p => 
 const movesToResume = computed(() => moveRecords.value.filter(p => !['transferred', 'cleaned'].includes(p.phase)));
 const movesRetained = computed(() => moveRecords.value.filter(p => p.phase === 'transferred'));
 const movesCleaned = computed(() => moveRecords.value.filter(p => p.phase === 'cleaned'));
+// Workloads whose last start on the chosen server failed (OL-064).
+const startFailures = computed(() => (controls.value?.profiles || []).filter(p => startFailure(p)));
 // Start, stop and restart sit on the rows of the chosen server only, while it answers and allows them.
 const actsOn = source => source.live && source.id === currentID.value && !!controls.value?.unlocked && !httpsLink;
 const movePhase = phase => ({
