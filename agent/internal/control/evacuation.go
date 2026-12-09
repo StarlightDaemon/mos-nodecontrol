@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/google/uuid"
@@ -99,6 +100,29 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 			}
 		}
 	}
+	// Placement rules (D-067): a workload whose rule the destination does
+	// not meet stays here, is named, and does not stop the others.
+	var left []string
+	kept := owners[:0:0]
+	for _, p := range owners {
+		if err := s.checkRule(ctx, p.Kind+"/"+p.Name, q.Destination); err != nil {
+			left = append(left, p.Name+" ("+err.Error()+")")
+			if err := progress(25, p.Name+" not moved: "+err.Error()); err != nil {
+				return err
+			}
+			continue
+		}
+		kept = append(kept, p)
+	}
+	owners = kept
+	notMoved := ""
+	if len(left) > 0 {
+		word := "workloads"
+		if len(left) == 1 {
+			word = "workload"
+		}
+		notMoved = fmt.Sprintf(" Finished with %d %s not moved: %s.", len(left), word, strings.Join(left, "; "))
+	}
 	var reserved migration.Reservations
 	var refused int
 	for _, p := range owners {
@@ -116,7 +140,7 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 		return fmt.Errorf("Placement checks failed for %d. No new moves started", refused)
 	}
 	if !execute {
-		return progress(95, fmt.Sprintf("Planned moves: %d. Excluded: %d.", len(owners), excluded))
+		return progress(95, fmt.Sprintf("Planned moves: %d. Excluded: %d.", len(owners), excluded)+notMoved)
 	}
 	if len(interrupted) == 0 {
 		if err := maintenance(); err != nil {
@@ -134,5 +158,5 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 			return err
 		}
 	}
-	return progress(95, fmt.Sprintf("Evacuation finished with %d recovered, %d moved and %d excluded.", len(interrupted), len(owners), excluded))
+	return progress(95, fmt.Sprintf("Evacuation finished with %d recovered, %d moved and %d excluded.", len(interrupted), len(owners), excluded)+notMoved)
 }

@@ -118,6 +118,12 @@ func run(args []string) int {
 			return usage()
 		}
 		return query("/suggestions", true)
+	case "placement":
+		// Placement tags and workload rules (D-067); read-only.
+		if len(args) != 1 {
+			return usage()
+		}
+		return query("/placement", true)
 	case "storage":
 		// Disk health and parity of this server, or of every paired server.
 		switch {
@@ -160,7 +166,7 @@ func run(args []string) int {
 }
 
 func usage() int {
-	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | activity [local|cluster] [--since CURSOR] | storage [local|cluster] | suggestions | alerts | version")
+	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | activity [local|cluster] [--since CURSOR] | storage [local|cluster] | suggestions | placement | alerts | version")
 	return 2
 }
 

@@ -80,6 +80,12 @@ type desktopRequest struct {
 	// Tell: with remove, also send a removal notice to the other linked
 	// servers (D-066).
 	Tell bool
+	// Placement tags and rules (D-067): tags-set takes Tags; rule-set takes
+	// Ref ("kind/name"), Needs and Avoid.
+	Tags  []string
+	Ref   string
+	Needs []string
+	Avoid []string
 }
 
 func (c *challenges) open(packet sealed) (desktopRequest, error) {
@@ -252,6 +258,20 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 			s.ReloadPeers()
 		}
 		write(w, out, err)
+		return
+	case "tags-set":
+		tags, e := s.saveTags(req.Tags)
+		if e == nil {
+			s.audit(audit.TagsChanged, audit.Administrator, "", auditList(tags))
+		}
+		write(w, map[string]any{"tags": tags}, e)
+		return
+	case "rule-set":
+		rule, e := s.saveRule(req.Ref, req.Needs, req.Avoid)
+		if e == nil {
+			s.audit(audit.RuleChanged, audit.Administrator, req.Ref, shortDetail(ruleWords(rule)))
+		}
+		write(w, rule, e)
 		return
 	case "link-hints":
 		hints, e := s.LinkHints(r.Context())

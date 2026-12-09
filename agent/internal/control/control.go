@@ -259,6 +259,8 @@ func (s *Service) Peer(actor string, w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown peer", 403)
 	case "/v1/control/command":
 		s.command(actor, false, w, r)
+	case "/v1/control/tags":
+		s.answerTags(w, r)
 	case "/v1/control/links":
 		s.answerLinks(actor, w, r)
 	case "/v1/control/removal-notice":

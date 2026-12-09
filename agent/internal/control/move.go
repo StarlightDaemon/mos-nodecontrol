@@ -234,6 +234,14 @@ func (s *Service) move(ctx context.Context, workload, dest, txn string, progress
 		return e
 	}
 	g := migration.Grant{Transaction: txn, Workload: workload, Source: s.NodeID(), Destination: dest, Epoch: epoch + 1}
+	if phase == "owner" {
+		// A new move: the placement rule is checked before anything is
+		// recorded or fenced (D-067). A move already under way is finished
+		// whatever the rule says now.
+		if e := s.checkRule(ctx, a.p.Kind+"/"+a.p.Name, dest); e != nil {
+			return e
+		}
+	}
 	if phase != "owner" {
 		if prior.Destination != dest || prior.Source != s.NodeID() {
 			return migration.ErrAuthority
@@ -595,6 +603,9 @@ func (s *Service) preview(ctx context.Context, q Command, txn string, reserved *
 	}
 	if phase != "owner" {
 		return "", migration.ErrAuthority
+	}
+	if e := s.checkRule(ctx, a.p.Kind+"/"+a.p.Name, q.Destination); e != nil {
+		return "", e
 	}
 	g := migration.Grant{Workload: q.Workload, Transaction: txn, Source: s.NodeID(), Destination: q.Destination, Epoch: epoch + 1}
 	guest := a.p.Guest

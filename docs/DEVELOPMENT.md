@@ -467,3 +467,10 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 - `control/links.go`: signed control requests `links` and `removal-notice`, sealed actions `link-hints` and `suggestion-dismiss`, `remove` with `tell`, `link-suggestions.json`, `GET /suggestions`, `nodecontrol-ctl suggestions`; audit kinds `removal-suggested` and `removal-dismissed`.
 - Page: **Known to linked servers** under Pairing; suggestions and the "also tell" box under Linked servers.
 - Verified locally, offline: the eight gates; new tests listed in TESTING.md. No existing test changed. Not run on a MOS server.
+
+### 2026-12-08 · FEATURES 7: placement tags and workload rules (F-09, OL-048, D-067)
+
+- `control/tags.go`: `tags.json`, `workload-rules.json`, sealed actions `tags-set` and `rule-set`, signed control request `tags`, `GET /placement`, `nodecontrol-ctl placement`; the check in the plan (`planFacts.Tags`), `preview`, the start of a new move and evacuation; audit kinds `tags-changed` and `rule-changed`.
+- Page: **Placement tags** card under Moves; excluded destinations greyed with the reason (`page/src/tags.js`).
+- Verified locally, offline: the eight gates; new tests listed in TESTING.md. No existing test changed. Not run on a MOS server.
+

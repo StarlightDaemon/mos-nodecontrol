@@ -1,0 +1,320 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
+)
+
+// Placement tags and rules (F-09, D-067). A server's tags say what it has
+// ("ssd", "gpu", "ups"); a workload's rules say which tags its destination
+// needs and which it must avoid. A rule only refuses or warns: it never
+// starts, stops or moves anything, never widens what a move profile allows,
+// and does not touch fences, epochs or the start gate.
+
+const (
+	TagsFile  = "tags.json"
+	RulesFile = "workload-rules.json"
+	MaxTags   = 16
+	maxRules  = 256
+)
+
+var tagPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,23}$`)
+
+// Rule is one workload's placement rule.
+type Rule struct {
+	Needs []string `json:"needs"`
+	Avoid []string `json:"avoid"`
+}
+
+type tagsFile struct {
+	Version int      `json:"version"`
+	Tags    []string `json:"tags"`
+}
+
+type rulesFile struct {
+	Version int             `json:"version"`
+	Rules   map[string]Rule `json:"rules"`
+}
+
+var tagsMu sync.Mutex
+
+// CleanTags checks a list of tags: each matches the pattern, no repeats, at
+// most MaxTags; sorted.
+func CleanTags(in []string) ([]string, error) {
+	out := []string{}
+	for _, t := range in {
+		t = strings.TrimSpace(t)
+		if t == "" {
+			continue
+		}
+		if !tagPattern.MatchString(t) {
+			return nil, fmt.Errorf("%q is not a tag: use lower-case letters, digits and -, at most 24 characters", t)
+		}
+		if !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	if len(out) > MaxTags {
+		return nil, fmt.Errorf("at most %d tags", MaxTags)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// cleanReceived keeps the valid tags of a list from another server.
+func cleanReceived(in []string) []string {
+	out := []string{}
+	for _, t := range in {
+		if tagPattern.MatchString(t) && !slices.Contains(out, t) && len(out) < MaxTags {
+			out = append(out, t)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func readJSON(path string, limit int64, v any) error {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return json.NewDecoder(http.MaxBytesReader(nil, f, limit)).Decode(v)
+}
+
+func writeJSON(dir, name string, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, "."+name+"-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), filepath.Join(dir, name))
+}
+
+// ReadTags returns this server's tags; none when the file is missing or
+// damaged.
+func ReadTags(dir string) []string {
+	var f tagsFile
+	if dir == "" || readJSON(filepath.Join(dir, TagsFile), 8<<10, &f) != nil {
+		return []string{}
+	}
+	return cleanReceived(f.Tags)
+}
+
+func (s *Service) saveTags(tags []string) ([]string, error) {
+	clean, err := CleanTags(tags)
+	if err != nil {
+		return nil, err
+	}
+	tagsMu.Lock()
+	defer tagsMu.Unlock()
+	return clean, writeJSON(s.Config.StateDir, TagsFile, tagsFile{Version: 1, Tags: clean})
+}
+
+func (s *Service) rules() map[string]Rule {
+	var f rulesFile
+	out := map[string]Rule{}
+	if readJSON(filepath.Join(s.Config.StateDir, RulesFile), 256<<10, &f) != nil {
+		return out
+	}
+	for ref, r := range f.Rules {
+		if workloadRef(ref) && len(out) < maxRules {
+			out[ref] = Rule{Needs: cleanReceived(r.Needs), Avoid: cleanReceived(r.Avoid)}
+		}
+	}
+	return out
+}
+
+var refPattern = regexp.MustCompile(`^(lxc|compose)/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+func workloadRef(ref string) bool { return refPattern.MatchString(ref) }
+
+// saveRule stores a workload's rule; an empty rule removes it.
+func (s *Service) saveRule(ref string, needs, avoid []string) (Rule, error) {
+	if !workloadRef(ref) {
+		return Rule{}, errors.New("choose an LXC container or a Compose project on this server")
+	}
+	n, err := CleanTags(needs)
+	if err != nil {
+		return Rule{}, err
+	}
+	a, err := CleanTags(avoid)
+	if err != nil {
+		return Rule{}, err
+	}
+	for _, t := range n {
+		if slices.Contains(a, t) {
+			return Rule{}, fmt.Errorf("%q cannot be both needed and avoided", t)
+		}
+	}
+	tagsMu.Lock()
+	defer tagsMu.Unlock()
+	all := s.rules()
+	if len(n) == 0 && len(a) == 0 {
+		delete(all, ref)
+	} else {
+		if _, ok := all[ref]; !ok && len(all) >= maxRules {
+			return Rule{}, fmt.Errorf("at most %d workloads can have rules", maxRules)
+		}
+		all[ref] = Rule{Needs: n, Avoid: a}
+	}
+	return Rule{Needs: n, Avoid: a}, writeJSON(s.Config.StateDir, RulesFile, rulesFile{Version: 1, Rules: all})
+}
+
+// ruleWords describes a rule for the activity record: fixed words, tags.
+func ruleWords(r Rule) string {
+	if len(r.Needs) == 0 && len(r.Avoid) == 0 {
+		return "none"
+	}
+	parts := []string{}
+	if len(r.Needs) > 0 {
+		parts = append(parts, "needs "+strings.Join(r.Needs, ","))
+	}
+	if len(r.Avoid) > 0 {
+		parts = append(parts, "avoid "+strings.Join(r.Avoid, ","))
+	}
+	return strings.Join(parts, " ")
+}
+
+// unmet says why tags do not meet a rule, "" when they do. tags nil means
+// the destination did not report its tags.
+func unmet(r Rule, tags []string) string {
+	if len(r.Needs) == 0 && len(r.Avoid) == 0 {
+		return ""
+	}
+	if tags == nil {
+		return "the destination does not report placement tags (offline, or an older MOS NodeControl), so the rule counts as not met"
+	}
+	var missing, avoided []string
+	for _, t := range r.Needs {
+		if !slices.Contains(tags, t) {
+			missing = append(missing, t)
+		}
+	}
+	for _, t := range r.Avoid {
+		if slices.Contains(tags, t) {
+			avoided = append(avoided, t)
+		}
+	}
+	parts := []string{}
+	if len(missing) > 0 {
+		parts = append(parts, "the destination lacks "+strings.Join(missing, ", "))
+	}
+	if len(avoided) > 0 {
+		parts = append(parts, "the destination has "+strings.Join(avoided, ", ")+", which this workload avoids")
+	}
+	return strings.Join(parts, "; ")
+}
+
+type tagsAnswer struct {
+	Tags []string `json:"tags"`
+}
+
+// answerTags answers a linked server's signed tags request.
+func (s *Service) answerTags(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	write(w, tagsAnswer{Tags: ReadTags(s.Config.StateDir)}, nil)
+}
+
+// destinationTags asks a destination for its tags; nil when it cannot say.
+func (s *Service) destinationTags(ctx context.Context, dest string) []string {
+	var a tagsAnswer
+	if err := s.rpc(ctx, dest, "tags", struct{}{}, &a); err != nil || a.Tags == nil {
+		return nil
+	}
+	return cleanReceived(a.Tags)
+}
+
+// checkRule refuses a move whose workload has a rule the destination does
+// not meet. Workloads without a rule are not asked about.
+func (s *Service) checkRule(ctx context.Context, ref, dest string) error {
+	r, ok := s.rules()[ref]
+	if !ok {
+		return nil
+	}
+	if why := unmet(r, s.destinationTags(ctx, dest)); why != "" {
+		return errors.New("placement rule not met: " + why)
+	}
+	return nil
+}
+
+// auditList is a tag list for the activity record.
+func auditList(tags []string) string {
+	if len(tags) == 0 {
+		return "none"
+	}
+	return shortDetail(strings.Join(tags, ","))
+}
+
+// shortDetail keeps a detail within the activity record's 120 characters.
+func shortDetail(v string) string {
+	if len(v) > 116 {
+		v = strings.TrimRight(v[:116], " ,") + "..."
+	}
+	return v
+}
+
+// PlacementView is what the page reads: this server's tags, its workload
+// rules, and each linked server's tags (null when it did not say).
+type PlacementView struct {
+	Tags    []string            `json:"tags"`
+	Rules   map[string]Rule     `json:"rules"`
+	Servers map[string][]string `json:"servers"`
+}
+
+// ServePlacement answers GET /placement on the local socket. Linked servers
+// are asked for their tags with signed requests, 5 seconds at most.
+func (s *Service) ServePlacement(w http.ResponseWriter, r *http.Request) {
+	out := PlacementView{Tags: ReadTags(s.Config.StateDir), Rules: s.rules(), Servers: map[string][]string{}}
+	peers, err := federation.Peers(s.Config.StateDir)
+	if err != nil {
+		write(w, nil, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, p := range peers {
+		wg.Add(1)
+		go func(id string) {
+			defer wg.Done()
+			tags := s.destinationTags(ctx, id)
+			mu.Lock()
+			out.Servers[id] = tags
+			mu.Unlock()
+		}(p.NodeID)
+	}
+	wg.Wait()
+	write(w, out, nil)
+}

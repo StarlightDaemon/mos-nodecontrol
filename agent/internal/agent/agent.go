@@ -354,6 +354,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 			_ = json.NewEncoder(w).Encode(watch.View())
 		})
 		m.HandleFunc("GET /suggestions", ops.ServeSuggestions)
+		m.HandleFunc("GET /placement", ops.ServePlacement)
 		m.HandleFunc("GET /desktop/challenge", ops.Challenge)
 		m.HandleFunc("POST /desktop", ops.Desktop)
 		m.HandleFunc("POST /browser", ops.Browser)

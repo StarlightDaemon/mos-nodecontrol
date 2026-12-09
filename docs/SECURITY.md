@@ -69,6 +69,8 @@ The history behind the charts is saved on each server's own pool since 2026-12-0
 
 Since 2026-12-08 (unreleased) paired servers can also read each other's storage health (`GET /v1/storage`, enrolled keys only, read-only): disk names, models, temperatures, sector and error counts and power-on hours, each pool's SnapRAID last sync, scrub and check, and a pool-full forecast. Disk serial numbers are read from MOS's disk-monitor files only to tell the disks apart on the server itself and are never sent. The pool-usage record behind the forecast stays on the server's own pool, readable by root only.
 
+A linked server can ask for this server's placement tags (D-067), a short list of words an administrator set here, signed by this server's root process; they decide whether moves may come here and are never used to start or move anything.
+
 A linked server can also ask for the list of servers this one is linked to (node IDs, host names, key fingerprints, addresses), only when its administrator chooses **Ask linked servers**, and can leave a suggestion to remove a third server when its administrator asks it to tell the others. Neither adds or removes a link; both must be signed by that server's root process (D-066).
 
 If you turn on the offline notice (Manage → Notifications, off by default), the server also asks each paired server once a minute whether it is there. The answer holds the node ID and whether that server sends offline notices, nothing else. See [ALERTS.md](ALERTS.md).

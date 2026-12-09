@@ -108,6 +108,9 @@ type planFacts struct {
 	PortsInUse   []string `json:"ports_in_use"`
 	Compose      string   `json:"compose,omitempty"` // refusal of the destination Compose mapping; "" when it passed
 	Prepared     bool     `json:"prepared,omitempty"`
+	// Tags are the destination's placement tags (D-067); missing from an
+	// older destination, which a rule then counts as not met.
+	Tags []string `json:"tags"`
 }
 
 var portPattern = regexp.MustCompile(`^(tcp|udp)/[0-9]{1,5}$`)
@@ -603,6 +606,7 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 			}
 		}
 	}
+	f.Tags = ReadTags(s.Config.StateDir)
 	return f, nil
 }
 
@@ -745,6 +749,18 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 	}
 	p.DestinationPool = facts.Pool
 	p.Checks = planChecks(facts.Reasons, facts, p)
+	if rule, ok := s.rules()[q.Kind+"/"+q.Name]; ok {
+		var tags []string
+		if facts.Tags != nil {
+			tags = cleanReceived(facts.Tags)
+		}
+		why := unmet(rule, tags)
+		detail := ruleWords(rule)
+		if why != "" {
+			detail += ": " + why
+		}
+		p.Checks = append(p.Checks, Check{"The destination meets the workload's placement rule", why == "", detail})
+	}
 	for _, port := range facts.PortsInUse {
 		if slices.Contains(p.portsWanted, port) {
 			p.Ties = append(p.Ties, Tie{"local", "published port " + port + ", already in use on the destination",

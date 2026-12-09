@@ -543,3 +543,17 @@ Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegati
 - **The page.** The box that sends notices is off by default, so the existing Remove link and its confirmation are unchanged unless it is ticked; with it, the confirmation says the others are told and the outcome says how many took the notice.
 - **Not built:** joining two existing groups in one step (two-step trust, which one wrong or taken-over server would turn into enrolment across the group), and passing on a third server's address change.
 - No existing test changed.
+
+## D-067 Placement tags and workload rules only refuse (F-09)
+
+Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegation; revisit after lab results.
+
+- **Tags.** At most 16 per server, each lower-case letters, digits and `-`, at most 24 characters. Set only through the sealed administrator session on that server (`tags-set`), stored in `tags.json` in the state folder (root only), recorded as `tags-changed`.
+- **Rules.** For a workload on the server that owns it: `needs` and `avoid`, the same tag format, never the same tag in both; stored in `workload-rules.json` beside the move profiles, not in them, so the profile format does not change; set with `rule-set`, recorded as `rule-changed` (subject `kind/name`). An empty rule removes it. At most 256 workloads with rules.
+- **Where the check runs.** The move plan (the destination's signed plan answer now carries its tags; the plan shows "The destination meets the workload's placement rule" and is not ready when it fails), the source's `preview`, and the start of a new move before the move intent is recorded or anything is fenced. A move already under way is finished whatever the rule says now. A signed control request `tags` (signed-only) gives the destination's tags; a destination that does not answer it, or an older version, counts as "not met" and the reason says so.
+- **Evacuation.** A workload whose rule the destination does not meet stays where it is; the others are checked and moved as before; the task ends with "Finished with N workload(s) not moved: name (reason); …".
+- **The page.** A **Placement tags** card under Manage → Moves for this server's tags and its workloads' rules, the tags of each linked server, and in the automatic move list each excluded destination stays, greyed, with the reason. The page reads `GET /placement` on the local socket (also `nodecontrol-ctl placement`), which asks each linked server for its tags with signed requests. Rules are shown in the move list only for this server's own workloads; for a workload on another server the plan's check still shows it.
+- **Departure from the plan:** the plan put tags in the metrics hardware facts for display. They are not there: the metrics facts come from the network process, which does not read the state folder; the page reads them through the local root route instead.
+- **A rule never** starts, stops or moves anything, never widens what a move profile allows, and does not touch fences, epochs or the start gate. Pair rules ("keep together", "never together") are not built: they need a view of the whole group when deciding, which is how rules silently blocked maintenance in Proxmox.
+- No existing test changed.
+

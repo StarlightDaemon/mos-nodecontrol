@@ -474,6 +474,32 @@
         </template>
       </v-card-text>
     </v-card>
+    <!-- Placement tags and rules (D-067): a rule only refuses a destination; it moves nothing. -->
+    <v-card v-if="report.node_id && placement" :hidden="sub !== 'controls'" class="mt-4 nc-placement">
+      <v-card-title>Placement tags</v-card-title>
+      <v-card-text>
+        <p>Tags say what a server has, such as ssd, gpu or ups. A workload's rule says which tags its destination needs and which it must avoid. A move or an evacuation to a server that does not meet the rule is refused before anything stops; nothing is ever moved because of a rule.</p>
+        <p v-if="message && messageWhere === 'placement'" class="nc-outcome" :role="messageRefused ? 'alert' : 'status'">{{ message }}</p>
+        <p>Tags of {{ serverName }}: {{ tagsText(placement.tags) }}</p>
+        <template v-if="!httpsLink">
+          <label>Tags of {{ serverName }} (lower-case letters, digits and -, separated by commas) <input :value="tagsDraft" @input="tagsDraft = $event.target.value" placeholder="ssd, ups" /></label>
+          <v-btn size="small" :disabled="busy" @click="saveTags">Save tags</v-btn>
+        </template>
+        <h4 class="mt-3">Tags of linked servers</h4>
+        <ul><li v-for="row in peers" :key="row.peer.node_id">{{ nodeLabel(row.peer.node_id) }}: {{ Array.isArray(placement.servers?.[row.peer.node_id]) ? tagsText(placement.servers[row.peer.node_id]) : 'not reported (not answering, or an older MOS NodeControl)' }}</li></ul>
+        <h4 class="mt-3">Workload rules on {{ serverName }}</h4>
+        <ul v-if="ruleRows.length"><li v-for="[ref, rule] in ruleRows" :key="ref">{{ ref }}: {{ ruleWords(rule) }}</li></ul>
+        <p v-else>No workload has a rule.</p>
+        <template v-if="!httpsLink">
+          <label>Workload <select :value="ruleRef" @change="chooseRule($event.target.value)"><option value="" disabled>Select workload</option>
+            <option v-for="item in ruleItems" :key="item.ref" :value="item.ref">{{ item.label }}</option></select></label>
+          <label>Needs <input :value="needsDraft" @input="needsDraft = $event.target.value" placeholder="ssd" /></label>
+          <label>Avoids <input :value="avoidDraft" @input="avoidDraft = $event.target.value" placeholder="" /></label>
+          <v-btn size="small" :disabled="busy || !ruleRef" @click="saveRule">Save rule</v-btn>
+        </template>
+      </v-card-text>
+    </v-card>
+
     <v-card v-if="report.node_id && report.resources" :hidden="sub !== 'alerts'" class="mt-4">
       <v-card-title>Notifications</v-card-title>
       <v-card-text><AlertsCard :query="query" :admin="admin" /></v-card-text>
@@ -511,6 +537,7 @@ import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowR
 import ActivityView from './ActivityView.vue';
 import AlertsCard from './AlertsCard.vue';
 import { hintsNote, removedText, suggestionText } from './links.js';
+import { parseTags, ruleWords, tagsText, withRule } from './tags.js';
 import { createActivityStore, describe as describeActivity, notes as activityNotes } from './activity.js';
 import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
@@ -967,6 +994,41 @@ const removeNode = (peer, name) => setup(async () => {
   const result=await admin('remove',tell?{pin:peer.fingerprint,tell:true}:{pin:peer.fingerprint}); await refresh();
   setupMessage.value=removedText(result, here, there, tell);
 }, 'linked');
+// Placement tags and rules (D-067).
+const placement = ref(null);
+const tagsDraft = ref('');
+const ruleRef = ref('');
+const needsDraft = ref('');
+const avoidDraft = ref('');
+const readPlacement = async () => {
+  try {
+    const first = !placement.value;
+    placement.value = await query('placement');
+    if (first) tagsDraft.value = (placement.value.tags || []).join(', ');
+  } catch { placement.value = null; }
+};
+const ruleRows = computed(() => Object.entries(placement.value?.rules || {}).sort(([a], [b]) => a.localeCompare(b)));
+const ruleItems = computed(() => movable(localWorkloads.value?.items || []).map(item => ({ ref: item.kind + '/' + item.name, label: item.label })));
+const chooseRule = ref_ => {
+  ruleRef.value = ref_;
+  const rule = placement.value?.rules?.[ref_] || {};
+  needsDraft.value = (rule.needs || []).join(', ');
+  avoidDraft.value = (rule.avoid || []).join(', ');
+};
+const placementSetup = fn => setup(async () => {
+  try { await fn(); messageRefused.value = false; } catch (e) { message.value = e.message; messageRefused.value = true; }
+  messageWhere.value = 'placement';
+  await readPlacement();
+});
+const saveTags = () => placementSetup(async () => {
+  const result = await admin('tags-set', { tags: parseTags(tagsDraft.value) });
+  tagsDraft.value = (result.tags || []).join(', ');
+  message.value = `Tags of ${serverName.value} saved: ${tagsText(result.tags)}.`;
+});
+const saveRule = () => placementSetup(async () => {
+  const result = await admin('rule-set', { ref: ruleRef.value, needs: parseTags(needsDraft.value), avoid: parseTags(avoidDraft.value) });
+  message.value = `Rule for ${ruleRef.value} saved: ${ruleWords(result)}.`;
+});
 // Hints: servers the linked servers are linked to (D-066).
 const hints = ref([]);
 const hintsShown = ref('');
@@ -1010,8 +1072,12 @@ const destinationState = ref({});
 const movableItems = computed(() => movable(actionItems.value));
 const moveItem = computed(() => movableItems.value.find(item => item.kind+'/'+item.name === moveKey.value));
 const moveTargets = computed(() => [report.value.node_id, ...peers.value.map(p => p.peer.node_id)].filter(id => id && id !== currentID.value));
-const moveChoices = computed(() => destinationChoices(moveTargets.value,
-  id => id === report.value.node_id || !!peers.value.find(p => p.peer.node_id === id)?.reachable, destinationState.value, nodeLabel));
+const moveChoices = computed(() => {
+  const choices = destinationChoices(moveTargets.value,
+    id => id === report.value.node_id || !!peers.value.find(p => p.peer.node_id === id)?.reachable, destinationState.value, nodeLabel);
+  // Rules are kept on the server that owns the workload: shown here for this server's own workloads.
+  return selected.value === 'local' && placement.value ? withRule(choices, placement.value.rules?.[moveKey.value], placement.value.servers) : choices;
+});
 const moveChoice = computed(() => moveChoices.value.find(choice => choice.id === moveDestination.value));
 // The plan stays on screen after the task detail moves on to the move itself.
 const movePlan = ref(null);
@@ -1241,6 +1307,7 @@ const refresh = async () => {
         if (report.value.node_id) await loadNetwork();
         await readControls();
         if (report.value.node_id) await readSuggestions();
+        if (report.value.node_id) await readPlacement();
       }
     } else {
       peers.value = [];

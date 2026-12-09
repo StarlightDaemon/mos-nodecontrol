@@ -62,13 +62,19 @@ const (
 	// dismissed such a suggestion. Neither removes anything.
 	RemovalSuggested = "removal-suggested"
 	RemovalDismissed = "removal-dismissed"
+	// TagsChanged: an administrator changed this server's placement tags;
+	// Detail lists them or says "none". RuleChanged: an administrator
+	// changed a workload's placement rule; Subject is the workload
+	// ("kind/name"), Detail the rule in fixed words (D-067).
+	TagsChanged = "tags-changed"
+	RuleChanged = "rule-changed"
 )
 
 var kinds = map[string]bool{PairingRequested: true, PairingApproved: true, PairingDeclined: true, PairingCancelled: true,
 	PeerAdded: true, PeerRemoved: true, PairingLocked: true, PairingUnlocked: true, IntroductionRefused: true,
 	ControlsEnabled: true, ControlsDisabled: true, ProfileApproved: true, AddressChanged: true,
 	AlertRaised: true, AlertCleared: true, AlertSettings: true, PairingAutoLock: true, ControlRefused: true, ControlUnsigned: true, Task: true,
-	RemovalSuggested: true, RemovalDismissed: true}
+	RemovalSuggested: true, RemovalDismissed: true, TagsChanged: true, RuleChanged: true}
 
 // Actors. An entry never names a MOS user: the record says an administrator
 // acted on this server, not which account (DECISIONS D-027).

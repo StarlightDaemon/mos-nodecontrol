@@ -102,6 +102,9 @@ export function describe(entry, names = {}) {
   if (entry.kind === 'removal-suggested') {
     return { title: `${subjectName(entry.detail, names) || 'A linked server'} removed its link to ${subjectName(entry.subject, names) || 'a server'}`, note: 'a suggestion to remove it here too; nothing was removed here' };
   }
+  // Placement tags and rules (D-067).
+  if (entry.kind === 'tags-changed') return { title: 'Placement tags of this server changed', note: entry.detail === 'none' ? 'no tags' : (entry.detail || '').split(',').join(', ') };
+  if (entry.kind === 'rule-changed') return { title: `Placement rule for ${entry.subject || 'a workload'} changed`, note: entry.detail === 'none' ? 'rule removed' : entry.detail || '' };
   if (entry.kind === 'removal-dismissed') return { title: `Suggestion to remove ${subjectName(entry.subject, names) || 'a server'} dismissed`, note: 'the link stays' };
   if (entry.kind === 'control-refused' && !entry.subject) return { title: 'Refused a control message in a linked server\'s name', note: DETAILS[entry.detail] || entry.detail || '' };
   const title = TITLES[entry.kind] || entry.kind;

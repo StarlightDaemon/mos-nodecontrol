@@ -87,6 +87,7 @@ Since 0.9.16 (D-041). TLS between two servers ends in the network processes, so 
 | A request or answer with a signature that does not verify | Refused. There is no falling back to "unsigned". |
 | Anything unsigned in the name of a server that has signed before | Refused, request or answer, whatever it asks. Also refused: that node ID under another key. |
 | An unsigned request from a server that has never signed (0.9.15 or older): `placement`, `compose-placement`, `prepare`, `commit` | Always refused. These make this server take a placement or a workload. |
+| An unsigned request, from any server, for `plan-facts`, `links`, `removal-notice` (D-066) or `tags` (D-067) | Always refused. These are newer than 0.9.15: a server that sends them also signs, so an unsigned one is made up. |
 | Other unsigned requests from a server that has never signed | Handled as 0.9.15 handled them. |
 | An unsigned answer from a server that has never signed, to `command` or `disconnect` | Accepted. It reports on that server's own tasks and decides nothing about a move. |
 | An unsigned answer to anything else (`preflight`, `plan-placement`, `prepare`, `commit`, `verify-activation`, `placement`, `compose-placement`, `placement-proof`) | Refused: "the other server does not sign its control messages; update MOS NodeControl on it first". |

@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Placement tags and workload rules (F-09).** Under **Manage → Moves → Placement tags**, give servers tags such as `ssd` or `gpu`, and workloads rules: tags the destination needs or must avoid. A move to a server that does not meet the rule is refused before anything stops, and that server stays in the move list, greyed, with the reason. An evacuation moves the other workloads and names each one left behind. Console: `nodecontrol-ctl placement` (D-067).
+
 - **Servers your linked servers know, and removing a server everywhere (OL-027).** **Manage → Pairing → Ask linked servers** lists servers linked to one of your linked servers but not to this one, with the normal **Pair** (the code is still compared on that server). Under **Linked servers**, the new box **When I remove a link, also tell the other linked servers** makes the other servers show "Remove it here too?" with **Remove link** and **Dismiss**. Nothing is added or removed on another server until its administrator chooses. Console: `nodecontrol-ctl suggestions` (D-066).
 
 - **Documentation: who can read the page's figures, and which address a server picks (OL-035, OL-026).** MOS's own source shows that only a MOS administrator can run the plugin's queries, so the read-only queries keep needing no extra session (D-064). A server with several LAN addresses still asks instead of guessing when its address changes (D-065). No change in behaviour.
