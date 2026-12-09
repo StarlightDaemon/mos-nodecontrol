@@ -144,6 +144,8 @@ MOS passes the notification on through whatever providers the administrator has 
 
 ## F-04 Cluster activity timeline and audit
 
+> **The rest built on 2026-12-08 (D-060):** console link changes are recorded and the timeline is in the downloaded report.
+>
 > **Built on 2026-12-05, brought forward before 1.0 by the maintainer.** What was decided while building is in D-027; what is left is in OL-044. The text below is the original plan.
 
 **What it does.** One timeline, on any server, of what happened across the cluster:

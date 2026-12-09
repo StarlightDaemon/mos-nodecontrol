@@ -230,7 +230,18 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 			collector.AddWarning("Privilege separation is switched off in the settings (\"privsep\": false): the part of the agent that talks to the network runs as root. Use this for diagnosis only.")
 		}
 	}
-	reloadPeers := nw.Reload
+	// Link changes made at the console wait in the state folder until the
+	// agent takes them into the record (D-060): now, and at every reload
+	// the console asks for.
+	takeConsole := func() {
+		if n, err := activity.TakePending(cfg.StateDir); err != nil {
+			log.Warn("console changes could not be recorded", "err", err)
+		} else if n > 0 {
+			log.Info("console changes recorded", "count", n)
+		}
+	}
+	takeConsole()
+	reloadPeers := func() { takeConsole(); nw.Reload() }
 	jobs := tasks.NewService(cfg, func(ctx context.Context) (string, error) {
 		observations, err := nw.Observe(ctx)
 		if err != nil {

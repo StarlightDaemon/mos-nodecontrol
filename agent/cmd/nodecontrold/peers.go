@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"io"
 	"net/http"
 	"os"
@@ -52,10 +53,12 @@ func peers(args []string, input io.Reader, out io.Writer) error {
 		if err := federation.Accept(cfg.StateDir, args[1], strings.TrimSpace(s.Text()), time.Now()); err != nil {
 			return err
 		}
+		note(out, cfg.StateDir, audit.PeerAdded, args[1], "invitation")
 	case len(args) == 2 && args[0] == "revoke":
 		if err := federation.Revoke(cfg.StateDir, args[1]); err != nil {
 			return err
 		}
+		note(out, cfg.StateDir, audit.PeerRemoved, args[1], "console")
 	case len(args) == 1 && args[0] == "list":
 		list, err := federation.Peers(cfg.StateDir)
 		if err != nil {
@@ -72,4 +75,13 @@ func peers(args []string, input io.Reader, out io.Writer) error {
 		return fmt.Errorf("trust update saved; listener reload requires a running agent: %w", err)
 	}
 	return nil
+}
+
+// note leaves the change for the agent's activity record (DECISIONS D-060).
+// The change itself is already saved; a note that cannot be written is
+// reported and does not undo it.
+func note(out io.Writer, dir, kind, pin, detail string) {
+	if err := audit.AppendPending(dir, kind, pin, detail, time.Now()); err != nil {
+		fmt.Fprintln(out, "The change is saved, but not recorded in the Activity view:", err)
+	}
 }

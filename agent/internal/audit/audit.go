@@ -179,22 +179,31 @@ func (l *Log) Detach() {
 
 // Add records one entry. Entries outside the vocabulary are dropped.
 func (l *Log) Add(kind, actor, subject, detail string) {
+	l.addAt(time.Time{}, kind, actor, subject, detail)
+}
+
+// addAt records one entry with the given time (zero: now) and reports
+// whether it was kept.
+func (l *Log) addAt(at time.Time, kind, actor, subject, detail string) bool {
 	if len(detail) > maxDetail {
 		detail = detail[:maxDetail]
 	}
 	e, ok := Clean(Entry{Kind: kind, Actor: actor, Subject: subject, Detail: detail})
 	if !ok {
-		return
+		return false
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e.Time = l.Now().UTC().Format(time.RFC3339)
+	if at.IsZero() {
+		at = l.Now()
+	}
+	e.Time = at.UTC().Format(time.RFC3339)
 	if l.backend != nil {
 		if l.backend.AppendAudit(e) == nil {
 			if l.added++; l.added%100 == 0 {
 				_ = l.backend.PruneAudit(l.Now().Add(-MaxAge), MaxRows)
 			}
-			return
+			return true
 		}
 		// The pool refused the write: keep the entry in memory rather than
 		// lose it; it is written when storage is attached again.
@@ -205,6 +214,7 @@ func (l *Log) Add(kind, actor, subject, detail string) {
 	if len(l.mem) > MemoryRows {
 		l.mem = l.mem[len(l.mem)-MemoryRows:]
 	}
+	return true
 }
 
 // Answer is what a reader gets.

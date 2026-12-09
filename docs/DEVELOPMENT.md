@@ -432,3 +432,10 @@ First milestone of a run through the open loops the maintainer had rated (26 ite
 - Reviewed as a stranger's change. The page only offers a reload (an info line with **Reload the page**); it never reloads by itself, so a running task or an open confirmation is never cut off. The fixed-name build passes `make test-artifact` and the size check. The fallback for an older destination is safe: the destination's helper validates the settings before it creates any folder, so the refused first placement leaves nothing behind.
 - Fixed: a note could hold a C1 control character or U+2028/U+2029. LXC reads only `\n` as a line end, but Python's `splitlines()` (the plugin's own reader, on a later move from the destination) breaks at those too, so the tail of a note would have been read as a setting (still checked against the allowed settings, but it must never get that far). Notes now refuse them (`NOTE_TEXT` in `runtime/provision.py`; `tests/provision_notes_test.py`).
 - Not tested here: the retry without notes against a real older destination (only `withoutNotes` itself has a unit test).
+### 2026-12-08 · FEATURES 1: the rest of the activity timeline (OL-044, D-060)
+
+First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, workspace only), which builds the after-1.0 features and the ideas on hold under the maintainer's delegation of 2026-12-08.
+
+- `nodecontrold peers accept|revoke` append a note to `activity-pending.jsonl` in the state folder (`agent/internal/audit/pending.go`); the agent takes the notes into the record with their own times and the actor `console` at start and on every links reload, then removes the file. Only `peer-added` and `peer-removed` are accepted from it, through the usual vocabulary check.
+- **Download cluster report (JSON)** includes `activity`: the merged timeline and the notes about servers that did not answer.
+- Verified locally, offline: the eight gates; new tests `agent/internal/audit/pending_test.go`, `agent/cmd/nodecontrold/peers_activity_test.go`, `page/tests/report.mjs`. No existing test changed. Not run on a MOS server.

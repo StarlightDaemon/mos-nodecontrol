@@ -483,7 +483,7 @@ import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices,
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import ActivityView from './ActivityView.vue';
 import AlertsCard from './AlertsCard.vue';
-import { createActivityStore } from './activity.js';
+import { createActivityStore, describe as describeActivity, notes as activityNotes } from './activity.js';
 import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
 import { RANGES, createPoller, createStore, query, shownRange } from './metrics.js';
@@ -1213,6 +1213,16 @@ const refresh = async () => {
   }
 };
 
+// The timeline for the downloaded report (D-060): every server's own record,
+// merged as the Activity view merges it, asked for afresh so it is complete.
+const reportActivity=async()=>{
+  try {
+    const store=createActivityStore();
+    const servers=store.apply(await query('activity','cluster'));
+    return {notes:activityNotes(servers),servers:servers.map(({id,hostname,local,reachable,supported,persistent})=>({id,name:hostname,local,reachable,supported,persistent})),
+      entries:store.rows().map(e=>{const d=describeActivity(e,serverNames.value);return {time:e.time,server:e.server,server_id:e.node,kind:e.kind,actor:e.actor,subject:e.subject,detail:e.detail,text:d.title,note:d.note || undefined};})};
+  } catch (e) { return {error:e.message}; }
+};
 const downloadReport=async()=>{
   await refresh();
   const inventory=snapshot=>({inventory_status:snapshot?.status || 'unavailable',workloads:(snapshot?.items || []).map(({kind,name,state,compose})=>({kind,name,state,compose}))});
@@ -1221,7 +1231,8 @@ const downloadReport=async()=>{
     peers:peers.value.map(p=>({id:p.peer.node_id,name:p.node?.hostname,status:p.node?.status,reachable:p.reachable,last_seen:p.last_seen,observed_at:p.node?.observed_at,...inventory(p.node?.workloads)})),
     peer_error:peersError.value || undefined,task_node:currentID.value,task_error:taskError.value || undefined,
     migrations:(controls.value?.profiles || []).map(({id,name,kind,phase,destination,transaction})=>({id,name,kind,phase,destination,transaction})),
-    tasks:tasks.value.map(({id,operation,state,progress,updated_at})=>({id,operation,state,progress,updated_at}))};
+    tasks:tasks.value.map(({id,operation,state,progress,updated_at})=>({id,operation,state,progress,updated_at})),
+    activity:await reportActivity()};
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
   const a=document.createElement('a');a.href=url;const host=(report.value.hostname || report.value.node_id || 'local').replace(/[^a-zA-Z0-9_.-]/g,'_');
   a.download=`mos-nodecontrol-${host}-${data.observed_at.replace(/:/g,'-')}.json`;a.click();
