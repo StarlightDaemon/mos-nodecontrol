@@ -22,7 +22,9 @@ A server can send a MOS notification when a paired server stops answering or ans
 
 A reading that cannot be taken (for example a machine without a temperature sensor) raises nothing. The time windows are fixed; only the limits are settings.
 
-**Task results.** "Tell me when a task on this server finishes or fails" sends one notice for every task that ends on this server (a start, stop, restart, move, evacuation or recovery): "succeeded" with normal priority, "failed" with high priority, each with the task's number. It is the same notice the older `notifyTasks` key of the settings file turns on; either one is enough, and the key keeps working. It starts no check between servers and has no cool-down: one task, one notice.
+**Priorities.** MOS's notifier passes `normal`, `warning` and `alert` on to e-mail and push providers unless you chose other levels in MOS's notification settings. MOS NodeControl uses `warning` when an alert starts (a server not answering, a pool filling up, a CPU or memory limit, the pool missing, a storage notice), `normal` when it ends and for the test notification and finished tasks, and `alert` for a failed task. Before HARDENING H5 a failed task was sent as `high`, which MOS shows on its page but does not pass on by default.
+
+**Task results.** "Tell me when a task on this server finishes or fails" sends one notice for every task that ends on this server (a start, stop, restart, move, evacuation or recovery): "succeeded" with normal priority, "failed" with alert priority, each with the task's number. It is the same notice the older `notifyTasks` key of the settings file turns on; either one is enough, and the key keeps working. It starts no check between servers and has no cool-down: one task, one notice.
 
 ## Where to set it
 

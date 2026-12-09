@@ -273,8 +273,12 @@ type Engine struct {
 	// alert in the activity record. Self returns this server's node ID and
 	// host name.
 	Notify func(title, message string) error
-	Audit  func(kind, actor, subject, detail string)
-	Self   func() (node, host string)
+	// NotifyWarning sends a notice that an alert started (a server not
+	// answering, a pool filling up), with MOS's "warning" priority. Nil
+	// means Notify.
+	NotifyWarning func(title, message string) error
+	Audit         func(kind, actor, subject, detail string)
+	Self          func() (node, host string)
 
 	mu       sync.Mutex
 	settings Settings
@@ -344,7 +348,11 @@ func (e *Engine) say(last *time.Time, now time.Time, message string) bool {
 		return false
 	}
 	*last = now
-	_ = e.Notify(title, message)
+	if e.NotifyWarning != nil {
+		_ = e.NotifyWarning(title, message)
+	} else {
+		_ = e.Notify(title, message)
+	}
 	return true
 }
 

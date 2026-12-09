@@ -714,3 +714,7 @@ Chosen by the HARDENING build agent on 2026-12-09 (platform review B3, F3).
 - **Check:** before `source-check`, `adopt`, `quarantine`, `target-check` and `activate` of an LXC container, the main process looks for `mos-api_cli lxc:backup|lxc:snapshot <name>` in `/proc/*/cmdline`, then reads `active_operation` through the MOS session. Either one refuses the step, naming the operation; it never waits and never overrides. Without the session, or with an answer it cannot read, it refuses as well: LXC moves now need the session, as Compose moves already did through `CheckStack`.
 - **Limit:** a MOS operation that starts after the check and before the step runs is not seen (a window of under a second); the start check and the renamed settings file still keep the container from running twice.
 - No existing test changed.
+
+## D-079 Notice priorities follow what MOS forwards
+
+Chosen by the HARDENING build agent on 2026-12-09 (platform review B5). mos-notify passes `normal`, `warning` and `alert` to providers when the user chose no levels (mos-notify `main.go` `levelAllowed`, pinned commit in `references/`), and the `notify` wrapper documents the same three. A failed task is `alert`; a started alert is `warning`; its end, a finished task, a pairing request and the test notice are `normal`. MOS's API validator lists `high|normal|low` (platform review Q7); the notifier is what decides delivery, so its set is used. To confirm on a server: a failed task reaches a configured provider. No existing test changed.

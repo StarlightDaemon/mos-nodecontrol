@@ -188,7 +188,10 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	watch := alerts.New()
 	watch.Audit = activity.Add
 	watch.Notify = func(title, message string) error {
-		return mos.NotifyMessage(runCtx, opts.NotifySocket, title, message, "normal")
+		return mos.NotifyMessage(runCtx, opts.NotifySocket, title, message, mos.PriorityNormal)
+	}
+	watch.NotifyWarning = func(title, message string) error {
+		return mos.NotifyMessage(runCtx, opts.NotifySocket, title, message, mos.PriorityWarning)
 	}
 	watch.Self = func() (string, string) {
 		r := collector.Report()

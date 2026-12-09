@@ -7,12 +7,23 @@ import (
 	"time"
 )
 
+// Priorities that MOS's notifier forwards to e-mail and push providers when
+// the user has not chosen levels (mos-notify main.go levelAllowed: normal,
+// warning, alert; "high" is not among them). The notify wrapper documents
+// the same three (mos-rootfs usr/local/bin/notify).
+const (
+	PriorityNormal  = "normal"
+	PriorityWarning = "warning"
+	PriorityAlert   = "alert"
+)
+
 // Notify uses the documented MOS service's local Unix stream. Task details
 // stay in the journal since the operator can configure external providers.
+// A failed task is an alert, so it reaches the operator's providers.
 func Notify(parent context.Context, socket, id, operation, state string) error {
-	priority := "normal"
+	priority := PriorityNormal
 	if state == "failed" {
-		priority = "high"
+		priority = PriorityAlert
 	}
 	return NotifyMessage(parent, socket, "MOS NodeControl", operation+" "+state+" (task "+id+")", priority)
 }
