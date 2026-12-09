@@ -23,6 +23,11 @@ func TestPlanSuggestsADestination(t *testing.T) {
 	planHost(t, b, "2048000", map[string]string{"lo": "00:00:00:00:00:00", "br0": "02:00:00:00:00:b1"}, map[string]string{}, nil)
 	planHost(t, c, "3072000", map[string]string{"lo": "00:00:00:00:00:00", "br0": "02:00:00:00:00:c1"}, map[string]string{}, nil)
 	q := Command{Node: a.id.NodeID, Operation: "plan", Kind: "lxc", Name: "guest", Destination: b.id.NodeID}
+	// The first signed request records the signer, and each server's task
+	// store opens on its pool by itself; after that a plan writes nothing.
+	_, err := a.s.makePlan(context.Background(), q)
+	must(t, err)
+	waitFor(t, func() bool { _, err := c.s.Jobs.Busy(); return err == nil })
 	before := listTree(t, c.s.Config.PoolMountPath())
 	p, err := a.s.makePlan(context.Background(), q)
 	must(t, err)

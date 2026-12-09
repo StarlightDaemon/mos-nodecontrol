@@ -500,5 +500,6 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 ### 2026-12-08 · FEATURES 12: standby copies, design note (F-02, OL-042, D-072)
 
 - Not built: `docs/proposals/F-02-standby-design-note.md` records why (Docker restart policies at daemon start after a power cut) and what a later design needs.
-- Verified locally, offline: the eight gates (documents only). No code or test changed.
+- Also: `agent/internal/control/suggest_test.go` (new in item 8) waited too little for the other server's task store to open on its pool and failed once under `-race`; it now waits as `plan_test.go` does (recorded in D-068).
+- Verified locally, offline: the eight gates. No other code or test changed.
 
