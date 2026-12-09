@@ -106,6 +106,7 @@ test-page:
 	cd page && node tests/naming.mjs
 	cd page && node tests/pagereload.mjs
 	cd page && node tests/report.mjs
+	cd page && node tests/alertsgrace.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp

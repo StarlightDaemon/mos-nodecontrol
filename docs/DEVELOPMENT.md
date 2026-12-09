@@ -439,3 +439,9 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 - `nodecontrold peers accept|revoke` append a note to `activity-pending.jsonl` in the state folder (`agent/internal/audit/pending.go`); the agent takes the notes into the record with their own times and the actor `console` at start and on every links reload, then removes the file. Only `peer-added` and `peer-removed` are accepted from it, through the usual vocabulary check.
 - **Download cluster report (JSON)** includes `activity`: the merged timeline and the notes about servers that did not answer.
 - Verified locally, offline: the eight gates; new tests `agent/internal/audit/pending_test.go`, `agent/cmd/nodecontrold/peers_activity_test.go`, `page/tests/report.mjs`. No existing test changed. Not run on a MOS server.
+
+### 2026-12-08 · FEATURES 2: optional start-up grace for offline notices (OL-041, D-061)
+
+- `alerts.Settings.Grace` (`grace` in `alerts.json`, left out while off): a server not reached since watching began is announced after `StartupGrace` (10 minutes) instead of 3 checks; the notice says how many checks were missed. A box at the end of Notifications.
+- The prepared patch in the workspace (`testing/alerts-startup-grace/`) is applied behind the choice, so the existing rule and its tests are unchanged.
+- Verified locally, offline: the eight gates; new tests `agent/internal/alerts/grace_test.go`, `page/tests/alertsgrace.mjs`. Not run on a MOS server.

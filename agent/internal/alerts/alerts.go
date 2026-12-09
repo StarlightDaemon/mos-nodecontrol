@@ -30,6 +30,12 @@ const (
 	// row, and back after Goods answers in a row.
 	Misses = 3
 	Goods  = 2
+	// StartupGrace applies when the administrator chose it (Settings.Grace,
+	// D-061): a paired server that has not answered once since this server
+	// began watching (agent start, or the notice turned on) is announced only
+	// after this long without an answer, not after Misses checks, so a start
+	// while the network or the other servers are still coming up stays quiet.
+	StartupGrace = 10 * time.Minute
 	// Cooldown is the least time between two notices about the same thing.
 	Cooldown = time.Hour
 	// handover is how long a server that is not the sender keeps an
@@ -70,6 +76,10 @@ type Settings struct {
 	// it did up to 0.9.15. The older notifyTasks key of the settings file
 	// asks for the same and still works.
 	Tasks bool `json:"tasks,omitempty"`
+	// Grace: wait StartupGrace before calling a server offline that has not
+	// answered since watching began (D-061). Left out when off, so the file
+	// keeps the form older versions read.
+	Grace bool `json:"grace,omitempty"`
 }
 
 // Words describes the settings for the activity record, in fixed words and
@@ -92,7 +102,16 @@ func (s Settings) Words() string {
 		send = SendAuto
 	}
 	return "servers " + onOff(s.Peers) + ", sender " + send + ", pool " + limit(s.PoolPercent) + ", cpu " + limit(s.CPUTemp) +
-		", memory " + limit(s.MemoryPercent) + ", pool missing " + onOff(s.PoolMissing) + ", tasks " + onOff(s.Tasks)
+		", memory " + limit(s.MemoryPercent) + ", pool missing " + onOff(s.PoolMissing) + ", tasks " + onOff(s.Tasks) + grace(s.Grace)
+}
+
+// grace is said only when on, so the words of settings without it stay as
+// they were.
+func grace(on bool) string {
+	if on {
+		return ", grace on"
+	}
+	return ""
 }
 
 // Normal returns s with defaults filled in, or an error that says which
@@ -216,6 +235,7 @@ type peerState struct {
 	node, host string
 	state      string // "", "online", "offline"
 	misses     int
+	missSince  time.Time // first check of the current run of misses
 	goods      int
 	alerts     bool
 	since      time.Time // of the current state
@@ -355,8 +375,17 @@ func (e *Engine) peersTick(now time.Time, self, host string, results []Peer) {
 				p.pending, p.pendingAt = "back", now
 			}
 		} else {
+			if p.misses == 0 {
+				p.missSince = now
+			}
 			p.misses, p.goods = p.misses+1, 0
-			if p.state != "offline" && p.misses >= Misses {
+			// With the start-up grace chosen, a server never reached since
+			// watching began waits StartupGrace instead of Misses checks.
+			due := p.state != "offline"
+			if e.settings.Grace && p.state == "" && now.Sub(p.missSince) < StartupGrace {
+				due = false
+			}
+			if due && p.misses >= Misses {
 				p.state, p.since = "offline", now
 				p.pending, p.pendingAt = "offline", now
 			}
@@ -385,7 +414,7 @@ func (e *Engine) peersTick(now time.Time, self, host string, results []Peer) {
 		}
 		if p.pending == "offline" {
 			e.Audit(audit.AlertRaised, audit.Server, pin, "server offline")
-			p.told = e.say(&p.noticed, now, fmt.Sprintf("%s is not answering. %s has not reached it for %d checks in a row.", name, host, Misses))
+			p.told = e.say(&p.noticed, now, fmt.Sprintf("%s is not answering. %s has not reached it for %d checks in a row.", name, host, p.misses))
 		} else {
 			e.Audit(audit.AlertCleared, audit.Server, pin, "server offline")
 			// The good news is sent whenever the bad news was.

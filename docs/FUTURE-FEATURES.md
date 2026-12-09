@@ -42,7 +42,7 @@ Each plan has to keep the project's fixed rules:
 
 ## F-01 Alerts when nobody is watching
 
-**Status: brought forward and built on 2026-12-05, before 1.0** (D-030). What was built is described in [ALERTS.md](ALERTS.md); the plan below is kept as written. Differences from the plan: no periodic repeat while something stays wrong, and task results stay with the older `notifyTasks` setting.
+**Status: brought forward and built on 2026-12-05, before 1.0** (D-030). What was built is described in [ALERTS.md](ALERTS.md); the plan below is kept as written. Differences from the plan: no periodic repeat while something stays wrong, and task results stay with the older `notifyTasks` setting. **2026-12-08 (D-061):** the start-up grace is a choice under Notifications, off by default; a daily repeat for a long outage stays out.
 
 **What it does.** A server sends a MOS notification when:
 - a paired server stops answering, or comes back;

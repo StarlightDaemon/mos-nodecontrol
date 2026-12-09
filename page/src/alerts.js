@@ -8,7 +8,7 @@ export const LIMITS = [
 ];
 
 export function fromSettings(settings = {}) {
-  const form = { peers: !!settings.peers, send: ['always', 'never'].includes(settings.send) ? settings.send : 'auto', pool_missing: !!settings.pool_missing, tasks: !!settings.tasks };
+  const form = { peers: !!settings.peers, send: ['always', 'never'].includes(settings.send) ? settings.send : 'auto', pool_missing: !!settings.pool_missing, tasks: !!settings.tasks, grace: !!settings.grace };
   const on = {}, values = {};
   for (const limit of LIMITS) {
     const value = Number(settings[limit.key]) || 0;
@@ -24,6 +24,7 @@ export function toSettings(form, on, values) {
   const out = { peers: !!form.peers, send: form.send, pool_missing: !!form.pool_missing };
   // Left out while off, so the settings keep the form a 0.9.15 agent knows.
   if (form.tasks) out.tasks = true;
+  if (form.grace) out.grace = true; // D-061, also left out while off
   for (const limit of LIMITS) {
     if (!on[limit.key]) { out[limit.key] = 0; continue; }
     const value = Number(values[limit.key]);

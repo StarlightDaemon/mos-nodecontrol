@@ -41,6 +41,15 @@
         <p class="nc-hint">Tasks include preparing, starting, stopping, restarting and moving a workload. The notice comes from the server that ran the task.</p>
       </fieldset>
 
+      <fieldset class="nc-limits">
+        <legend>Linked servers after a start</legend>
+        <label class="nc-check">
+          <input type="checkbox" :checked="form.grace" :disabled="!form.peers" @change="form.grace = $event.target.checked">
+          <span>After this server starts, wait 10 minutes before calling a linked server offline</span>
+        </label>
+        <p class="nc-hint">For servers that start together, for example after a power cut: a linked server that has not answered since this server started is called offline only after 10 minutes without an answer. A server that was answering and then stops is still called offline after three missed answers.</p>
+      </fieldset>
+
       <div class="nc-actions">
         <button type="button" class="nc-primary" :disabled="busy" @click="save">Save notification settings</button>
         <button type="button" :disabled="busy" @click="test">Send test notification</button>

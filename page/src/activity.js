@@ -44,7 +44,7 @@ const ALERTS = {
 };
 // The agent writes the notification settings as short fixed words
 // ("servers on, sender auto, pool 90, …"); the list says them in full.
-const SETTING = { servers: 'linked servers', sender: 'sender', pool: 'pool limit', cpu: 'CPU limit', memory: 'memory limit', 'pool missing': 'pool not mounted', tasks: 'task results' };
+const SETTING = { servers: 'linked servers', sender: 'sender', pool: 'pool limit', cpu: 'CPU limit', memory: 'memory limit', 'pool missing': 'pool not mounted', tasks: 'task results', grace: 'wait 10 minutes after a start' };
 const UNIT = { pool: ' %', cpu: ' °C', memory: ' %' };
 export function settingsWords(detail) {
   return String(detail || '').split(', ').filter(Boolean).map(part => {
