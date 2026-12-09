@@ -456,3 +456,8 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 - New package `agent/internal/storage`: smartd state files, SnapRAID logs and results, the pool record `storage-history.json` and the forecast. Enrolled route `GET /v1/storage`, helper route `GET /storage`, local route `GET /storage/{scope}`, `nodecontrol-ctl storage`.
 - Notices `parity_days` and `forecast` in `alerts.Settings` (left out while off); **Storage health** card on the Cluster view and two choices under Notifications.
 - Verified locally, offline: the eight gates; new tests listed in TESTING.md. No existing test changed. Not run on a MOS server.
+
+### 2026-12-08 · FEATURES 5: decisions on OL-035 and OL-026 (D-064, D-065)
+
+- Docs only. Read-only queries keep no administrator check of their own: MOS's router-level role check refuses non-administrators first. A server with several LAN addresses keeps asking instead of guessing. Both loops move to "Needs a real MOS node".
+- Verified: the eight gates (no code changed).

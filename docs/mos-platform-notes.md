@@ -137,7 +137,7 @@ This plugin therefore sets `widget: true` and exposes `./Widget`, and adds nothi
 | MOS's own Dashboard figures (CPU load, memory, network counters) come from mos-api functions `getCpuLoad`, `getMemoryLoad` and `getNetworkDynamicCounters`. Read only to keep this plugin's numbers comparable; the plugin samples `/proc` and `/sys` itself and does not call them. | mos-api `src/services/system.service.js` |
 | A pool is mounted at `/mnt/<pool name>`. | mos-api `src/services/mos.service.js` L963, L1040 to L1041 |
 | The member disks of a mergerfs pool are mounted under `/var/mergerfs/`, not under `/mnt/`. Remote shares are mounted two levels down, at `/mnt/remotes/<server>/<share>`. | mos-api `src/services/mos.service.js` L1072 to L1095 |
-| The plugin query route has no role check of its own in the routes file; middleware applied where the router is mounted was not read (OL-035). | mos-api `src/routes/plugins.routes.js` L152 |
+| The plugin query route has no role check of its own in the routes file, but every request under `/api/v1/mos/…` first passes the router mounted at `/api/v1/mos`, which begins with `checkRole(['admin'])`: a user who is not an administrator is refused before the plugin runs (D-064; to confirm on a server, OL-035). | mos-api `src/routes/plugins.routes.js` L152; `src/index.js` L176 to L181; `src/routes/mos.routes.js` L673 |
 
 The plugin lists as pools the filesystems mounted exactly one level under `/mnt/`, skipping tmpfs, overlay and network filesystems.
 

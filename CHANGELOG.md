@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Documentation: who can read the page's figures, and which address a server picks (OL-035, OL-026).** MOS's own source shows that only a MOS administrator can run the plugin's queries, so the read-only queries keep needing no extra session (D-064). A server with several LAN addresses still asks instead of guessing when its address changes (D-065). No change in behaviour.
+
 - **Storage health on the Cluster view (OL-046).** A new **Storage health** card shows, for every server that answers, each disk's temperature and sector counts as MOS's disk monitor last recorded them, each SnapRAID pool's last sync, scrub and check, and when each pool will be full at its rate of the last two weeks. It reads only what MOS already records, never wakes a sleeping disk and never shows or sends serial numbers. **Manage → Notifications** has two new choices, off by default: a pool with parity that has had no successful sync for a number of days, and a pool expected to be full within 14 days. Console: `nodecontrol-ctl storage` (D-063).
 
 - **Metrics export: choose how often the file is written (OL-045).** The new optional setting `metricsExportSeconds` (15 to 3600, default 60) in `settings.json` sets how often the Prometheus export file is written, so the pool's disks can sleep between writes. There will be no HTTP `/metrics` endpoint: it would open a new port for numbers the file already gives (D-062).

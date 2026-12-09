@@ -71,7 +71,7 @@ Since 2026-12-08 (unreleased) paired servers can also read each other's storage 
 
 If you turn on the offline notice (Manage → Notifications, off by default), the server also asks each paired server once a minute whether it is there. The answer holds the node ID and whether that server sends offline notices, nothing else. See [ALERTS.md](ALERTS.md).
 
-Anyone who can open the MOS WebUI page of one server sees these numbers for all paired servers. Whether a MOS user who is not an administrator can read them through MOS's plugin query interface has not been tested on a real server (as with the existing status and server list).
+Anyone who can open the MOS WebUI page of one server sees these numbers for all paired servers. A MOS user who is not an administrator cannot: MOS refuses every request under `/api/v1/mos/`, the plugin query interface included, to anyone but an administrator, before the plugin runs (read from MOS's source, D-064; still to be seen once on a real server).
 
 ## Lock pairing when you are done
 

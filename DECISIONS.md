@@ -516,3 +516,19 @@ Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegati
 - **Notices.** MOS already notifies about SMART changes and about a SnapRAID run that fails, so the plugin sends no disk notice. Two optional notices, off by default and left out of `alerts.json` while off: `parity_days` (1 to 90: a pool with parity has had no successful sync for that long; unknown, so silent, while no sync is known or an operation runs) and `forecast` (a pool expected to be full within 14 days). Condition keys `parity-<pool>` and `forecast-<pool>`, record details `parity` and `pool forecast`.
 - **Not done:** disk temperature history, per-disk I/O, unsynced-change counts (they need `snapraid diff`, a command that spins up every disk), and a separate Storage tab: the card sits on the Cluster view.
 - No existing test changed.
+
+## D-064 Read-only queries keep no administrator check of their own; MOS refuses other users first (OL-035)
+
+Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegation, from MOS's source; revisit if the lab shows a non-administrator getting an answer.
+
+- **The fact.** MOS mounts `/api/v1/mos` (with token check) before `/api/v1/mos/plugins` (mos-api `src/index.js` L176 to L181), and the router behind `/api/v1/mos` begins with `router.use(checkRole(['admin']))`, with no route before it (`src/routes/mos.routes.js` L673). Express passes every request under `/api/v1/mos/…` through that router first, so `POST /api/v1/mos/plugins/query`, the only way the page runs `nodecontrol-ctl`, is refused for a user who is not an administrator before the plugin runs. The note in [mos-platform-notes.md](docs/mos-platform-notes.md) that left this open is updated.
+- **Decision.** No change: `status`, `peers`, `workloads`, `tasks`, `metrics`, `activity`, `alerts` and `storage` stay readable without the sealed administrator session. Adding that check would take the queries away from the root console (the MOS query runner and a root shell reach the same socket) and cost two queries and a token check on every page refresh, for no gain. Every action still needs the sealed session.
+- **Left:** one check on a server with a non-administrator account (OL-035 under "Needs a real MOS node"). The optional setting designed on 2026-12-06 is built only if that check ever gets an answer.
+
+## D-065 A server with several LAN addresses keeps asking instead of guessing (OL-026)
+
+Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegation; revisit after lab results.
+
+- Address changes between paired servers were built in 0.9.15 (D-028). The question left was which address a server with several LAN addresses takes when its saved one goes away. The rule stays as built: the one private address on the interface with the lowest-metric default route; with several addresses there, two default routes of equal metric or none, nothing is chosen, the old address is kept, the page says so and an administrator chooses ([PAIRING.md](docs/PAIRING.md) "Cluster address"). A wrong guess would announce an address the other servers then check and adopt, which is worse than a clear message.
+- Passing on a third server's address (one server telling others where a server it knows moved) stays out: it would let a server change another server's entry. OL-027's hints enrol nothing and change no address.
+- OL-026 moves to "Needs a real MOS node": what is left is seeing it on servers.

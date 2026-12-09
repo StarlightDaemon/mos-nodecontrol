@@ -171,7 +171,7 @@ Below the Versions card the Cluster view shows **Storage health** (D-063): one b
 
 ## Limits and what is open
 
-- Not run on MOS: whether the frontend in 0.6.3-stable shows plugin Dashboard cards at all (OL-034), and what a non-admin MOS user can read through the plugin query API (OL-035).
+- Not run on MOS: whether the frontend in 0.6.3-stable shows plugin Dashboard cards at all (OL-034), and whether a non-admin MOS user is refused by the plugin query API, as MOS's source says (OL-035, D-064).
 - History is saved to the pool since 2026-12-05 (D-031); a server without a pool still loses it on restart. Not yet seen surviving a reboot on a real server (OL-045).
 - The charts' temperature covers the CPU only. Disk temperatures and sector counts are on the **Storage health** card, as MOS's disk monitor last recorded them, without history (D-063). Per-disk I/O, GPU and fan readings are not collected ([ROADMAP](ROADMAP.md)).
 - Pool detection reads mounts, not MOS's pool list; an unusual layout could show a non-pool mount under `/mnt/` or miss a pool mounted elsewhere.
