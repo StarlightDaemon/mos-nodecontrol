@@ -114,6 +114,7 @@ test-page:
 	cd page && node tests/remote.mjs
 	cd page && node tests/rolling.mjs
 	cd page && node tests/wake.mjs
+	cd page && node tests/deploy.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp

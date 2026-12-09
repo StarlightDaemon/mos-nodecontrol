@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Deploy one Compose project to several servers (F-12).** Under **Manage → Linked servers**, send a Compose definition to chosen servers; each must allow it under **Manage → This server** (off by default). Each copy is its own workload (D-073).
+
 - **Standby copies (F-02) are not built**, and a design note explains why: after a power cut, Docker restarts containers before MOS NodeControl could check that no other server took the workload over (D-072, `docs/proposals/F-02-standby-design-note.md`).
 
 - **Wake a linked server (F-08).** Under **Manage → Linked servers**, a server that has not answered for a minute can be woken with one Wake-on-LAN packet. The MAC address is learned from the server itself and kept on this server only (D-071).

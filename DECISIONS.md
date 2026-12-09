@@ -609,3 +609,16 @@ Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegati
 - **The path it does not hold for:** Docker's own restart policies when the Docker daemon starts after an unclean shutdown, and the MOS Docker watchdog starting or rebuilding child containers. The permission file is still present after a power cut, so Docker starts the container before MOS starts plugins and before the agent can ask the holder whether a recovery happened. Removing the file after every start would make ordinary crash restarts and starts from MOS's Docker page fail.
 - **So:** a design note, `docs/proposals/F-02-standby-design-note.md`, with the design that would have been built and what a later one needs (a start gate MOS itself provides, the MOS boot order). No code, no tests. Moves and evacuation stay the supported way before planned downtime.
 
+## D-073 Deploying one Compose project to several servers (F-12)
+
+Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegation; revisit after lab results.
+
+- **Each copy is its own workload with its own owner.** MOS NodeControl does not keep the copies in step afterwards and never moves one onto another; a later move of one copy is an ordinary move.
+- **On the receiver:** off until a signed-in MOS administrator there ticks **Allow linked servers to deploy Compose projects here** (`deploy-allowed.json`, root only); workload controls must be on. A name in use as a MOS Compose project, a MOS template, or a move profile here is refused. The project is created with MOS's own `POST /api/v1/docker/mos/compose/stacks` (the adapter's `SetStack`, with automatic updates off and no boot autostart), so MOS stays the source of truth.
+- **Start only if asked.** MOS's create always pulls the images and starts the project (mos-api `src/services/dockercompose.service.js` L833, L942-L949); there is no create-without-start. When no start was asked for, the receiver stops the project through MOS right after. Departure from the plan's wording ("starts it only if the administrator asked"): the project runs for the moment between MOS's create and the stop; the page and OPERATOR.md say so.
+- **Size: 16 KiB, not 64 KiB.** The page's sealed request to its own agent is at most 32 KiB (an existing limit kept unchanged), and the definition is sent inside it as JSON. Departure from the plan's 64 KiB, recorded here.
+- **Once per request.** Each server gets its own signed `deploy` request with a fresh request ID; the receiver keeps the last 256 IDs and their answers in `deploy-requests.json` and answers a repeat from the record.
+- **In the background.** MOS answers only after downloading images, and the page's call through MOS ends after 10 seconds, so the sending agent sends to one server after another in the background (one deploy at a time) and the page reads progress with `nodecontrol-ctl deploy` (root route `GET /deploy`). A server that gives no answer may still have created the project: the page says to look there before sending again.
+- **No secrets travel:** no `.env` and no other file; recorded as `deploy-allowed`, `deploy-sent` and `deploy-received` without the definition.
+- No existing test changed.
+

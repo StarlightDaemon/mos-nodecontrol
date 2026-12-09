@@ -372,6 +372,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		m.HandleFunc("GET /suggestions", ops.ServeSuggestions)
 		m.HandleFunc("GET /placement", ops.ServePlacement)
 		m.HandleFunc("GET /remote-maintenance", ops.ServeRemote)
+		m.HandleFunc("GET /deploy", ops.ServeDeploy)
 		m.HandleFunc("GET /desktop/challenge", ops.Challenge)
 		m.HandleFunc("POST /desktop", ops.Desktop)
 		m.HandleFunc("POST /browser", ops.Browser)

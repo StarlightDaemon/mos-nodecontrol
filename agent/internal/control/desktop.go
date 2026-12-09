@@ -90,6 +90,18 @@ type desktopRequest struct {
 	// takes Remote.
 	Allow  *RemoteAllowed
 	Remote *RemoteSend
+	// Compose deploy (D-073): deploy-allow takes On; deploy-send takes
+	// Deploy.
+	On     bool
+	Deploy *DeploySend
+}
+
+// DeploySend is one Compose deploy an administrator sends from the page.
+type DeploySend struct {
+	Nodes []string
+	Name  string
+	YAML  string
+	Start bool
 }
 
 // RemoteSend is one remote action an administrator sends from the page.
@@ -274,6 +286,21 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 	case "wake":
 		if err = s.wake(r.Context(), req.ID); err == nil {
 			write(w, map[string]any{"sent": true}, nil)
+			return
+		}
+	case "deploy-allow":
+		if err = s.saveDeployAllowed(req.On); err == nil {
+			words := "deploys from linked servers off"
+			if req.On {
+				words = "deploys from linked servers on"
+			}
+			s.audit(audit.DeployAllowed, audit.Administrator, "", words)
+		}
+	case "deploy-send":
+		if req.Deploy == nil {
+			err = errors.New("the deploy is missing from the request")
+		} else if err = s.sendDeploy(req.Deploy.Nodes, req.Deploy.Name, req.Deploy.YAML, req.Deploy.Start); err == nil {
+			write(w, map[string]any{"sending": true}, nil)
 			return
 		}
 	case "remote-allow":

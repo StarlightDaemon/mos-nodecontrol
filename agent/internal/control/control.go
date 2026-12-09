@@ -51,6 +51,8 @@ type Service struct {
 	// remote holds remote-maintenance tickets and the one action being sent (D-069).
 	remote remoteState
 	wakes  wakeBook
+	// deploys is the Compose deploy being sent, or the last one (D-073).
+	deploys deployState
 	// Wake asks the network side to send one magic packet on the cluster
 	// interface; Offline says how long a linked server has not answered
 	// (false when that cannot be told). Both set by the agent (D-071).
@@ -271,6 +273,8 @@ func (s *Service) Peer(actor string, w http.ResponseWriter, r *http.Request) {
 		s.answerTicket(actor, w, r)
 	case "/v1/control/maintenance":
 		s.receiveRemote(actor, w, r)
+	case "/v1/control/deploy":
+		s.receiveDeploy(actor, w, r)
 	case "/v1/control/tags":
 		s.answerTags(w, r)
 	case "/v1/control/links":

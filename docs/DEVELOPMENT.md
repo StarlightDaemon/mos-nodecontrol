@@ -503,3 +503,9 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 - Also: `agent/internal/control/suggest_test.go` (new in item 8) waited too little for the other server's task store to open on its pool and failed once under `-race`; it now waits as `plan_test.go` does (recorded in D-068).
 - Verified locally, offline: the eight gates. No other code or test changed.
 
+### 2026-12-08 · FEATURES 13: Compose deploy to several servers (F-12, OL-051, D-073)
+
+- `control/deploy.go`: signed request `deploy` (once per request ID), sealed actions `deploy-allow` and `deploy-send` (sent in the background), root route `GET /deploy`, ctl `deploy`; audit kinds `deploy-allowed`, `deploy-sent`, `deploy-received`.
+- Page: `deploy.js`; an allow block in This server and a deploy block in Linked servers.
+- Verified locally, offline: the eight gates; new tests listed in TESTING.md. No existing test changed. Not run on a MOS server.
+

@@ -278,6 +278,13 @@
             <v-btn size="small" :disabled="busy" @click="saveAllow">Save</v-btn>
           </template>
         </div>
+        <!-- Compose deploys from linked servers (D-073): off until turned on here. -->
+        <div v-if="report.node_id && deployState" class="mt-3 nc-deploy-allow">
+          <h4>Compose projects from linked servers</h4>
+          <p>{{ allowText(deployState.allowed) }} It needs workload controls on here.</p>
+          <label v-if="!httpsLink"><input type="checkbox" :checked="deployDraft" @change="deployDraft = $event.target.checked"> Allow linked servers to deploy Compose projects here</label>
+          <v-btn v-if="!httpsLink" size="small" :disabled="busy" @click="saveDeployAllow">Save</v-btn>
+        </div>
       </v-card-text>
     </v-card>
     </div>
@@ -309,6 +316,20 @@
             <v-btn size="small" :disabled="busy" @click="sendRemote('restart')">Restart {{ remoteRow.name }}</v-btn>
             <v-btn size="small" :disabled="busy" @click="sendRemote('shutdown')">Shut down {{ remoteRow.name }}</v-btn>
           </template>
+        </details>
+        <!-- Compose deploy to several servers (D-073). -->
+        <details v-if="!httpsLink && remoteTargets.length && deployState" class="nc-deploy">
+          <summary>Deploy a Compose project to linked servers</summary>
+          <p>Each chosen server creates the project through its own MOS, if it allows it (Manage → This server on that server). Each copy is then its own workload. At most 16 KiB; no .env file is sent, so put no secrets in it.</p>
+          <label>Project name <input :value="deployName" @input="deployName = $event.target.value"></label>
+          <label>Compose definition <textarea rows="8" :value="deployYAML" @input="deployYAML = $event.target.value"></textarea></label>
+          <label v-for="row in remoteTargets" :key="row.id"><input type="checkbox" :checked="deployNodes.includes(row.id)" @change="toggleDeployNode(row.id, $event.target.checked)"> {{ row.name }}</label>
+          <label><input type="checkbox" :checked="deployStart" @change="deployStart = $event.target.checked"> Start it after creating</label>
+          <v-btn size="small" :disabled="busy || deployState.running" @click="sendDeploy">Deploy</v-btn>
+          <p v-if="deployState.running">Sending {{ deployState.name }}: {{ deployState.waiting.length }} server(s) still to answer.</p>
+          <ul v-if="deployState.results.length" class="nc-deploy-results">
+            <li v-for="item in deployState.results" :key="item.node">{{ resultText(item, nodeLabel(item.node)) }}</li>
+          </ul>
         </details>
         <label v-if="!httpsLink && linkedRows.length > 1" class="nc-tell"><input type="checkbox" :checked="tellOthers" @change="tellOthers = $event.target.checked"> When I remove a link, also tell the other linked servers (each shows a suggestion and removes nothing by itself)</label>
         <v-table v-if="linkedRows.length" density="compact" class="nc-stack nc-many nc-linked">
@@ -570,6 +591,7 @@ import { hintsNote, removedText, suggestionText } from './links.js';
 import { parseTags, ruleWords, tagsText, withRule } from './tags.js';
 import { suggestionLines } from './workloadusage.js';
 import { allowWords, confirmTexts, remoteOutcome, runningCount } from './remote.js';
+import { allowText, confirmText as deployConfirm, definitionProblem, resultText } from './deploy.js';
 import { createActivityStore, describe as describeActivity, notes as activityNotes } from './activity.js';
 import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
@@ -1062,6 +1084,38 @@ const sendRemote = action => setup(async () => {
   const answer = await admin('remote-send', { remote: { node: row.id, action, version: action === 'update' ? version : '', running } });
   setupMessage.value = remoteOutcome(answer, row.name);
 }, 'linked');
+// Compose deploys (D-073).
+const deployState = ref(null);
+const deployDraft = ref(false);
+const deployName = ref('');
+const deployYAML = ref('');
+const deployNodes = ref([]);
+const deployStart = ref(false);
+const readDeploy = async () => {
+  try {
+    const was = deployState.value;
+    const got = await query('deploy');
+    deployState.value = got && typeof got.allowed === 'boolean' ? { ...got, waiting: got.waiting || [], results: got.results || [] } : null;
+    if (!deployState.value) return;
+    if (!was || was.allowed !== deployState.value.allowed) deployDraft.value = deployState.value.allowed;
+  } catch { deployState.value = null; }
+};
+const toggleDeployNode = (id, on) => { deployNodes.value = on ? [...new Set([...deployNodes.value, id])] : deployNodes.value.filter(n => n !== id); };
+const saveDeployAllow = () => setup(async () => {
+  await admin('deploy-allow', { on: deployDraft.value });
+  deployState.value = null;
+  await readDeploy();
+  setupMessage.value = 'Saved. ' + allowText(deployState.value?.allowed);
+}, 'server');
+const sendDeploy = () => setup(async () => {
+  const problem = definitionProblem(deployName.value, deployYAML.value, deployNodes.value);
+  if (problem) throw new Error(problem);
+  const names = deployNodes.value.map(id => nodeLabel(id));
+  if (!globalThis.confirm(deployConfirm(deployName.value, names, deployStart.value))) return;
+  await admin('deploy-send', { deploy: { nodes: [...deployNodes.value], name: deployName.value, yaml: deployYAML.value, start: deployStart.value } });
+  await readDeploy();
+  setupMessage.value = `Sending ${deployName.value} to ${names.join(', ')}. The answers appear below as each server finishes (MOS downloads the images first).`;
+}, 'linked');
 // The rolling update's step 2 (D-070): item 9's update, asked twice.
 const rollingUpdate = async (id, version) => {
   const row = peers.value.find(p => p.peer.node_id === id);
@@ -1386,6 +1440,7 @@ const refresh = async () => {
         if (report.value.node_id) await readSuggestions();
         if (report.value.node_id) await readPlacement();
         if (report.value.node_id) await readRemote();
+        if (report.value.node_id) await readDeploy();
       }
     } else {
       peers.value = [];

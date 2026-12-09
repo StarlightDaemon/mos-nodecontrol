@@ -80,6 +80,11 @@ const (
 	// WakeSent: an administrator sent a Wake-on-LAN packet to a linked
 	// server (Subject: its node ID; D-071).
 	WakeSent = "wake-sent"
+	// DeployAllowed, DeploySent, DeployReceived: Compose deploys between
+	// linked servers (D-073). Subject: the other server's node ID.
+	DeployAllowed  = "deploy-allowed"
+	DeploySent     = "deploy-sent"
+	DeployReceived = "deploy-received"
 )
 
 var kinds = map[string]bool{PairingRequested: true, PairingApproved: true, PairingDeclined: true, PairingCancelled: true,
@@ -87,7 +92,7 @@ var kinds = map[string]bool{PairingRequested: true, PairingApproved: true, Pairi
 	ControlsEnabled: true, ControlsDisabled: true, ProfileApproved: true, AddressChanged: true,
 	AlertRaised: true, AlertCleared: true, AlertSettings: true, PairingAutoLock: true, ControlRefused: true, ControlUnsigned: true, Task: true,
 	RemovalSuggested: true, RemovalDismissed: true, TagsChanged: true, RuleChanged: true,
-	RemoteAllowed: true, RemoteSent: true, RemoteReceived: true, WakeSent: true}
+	RemoteAllowed: true, RemoteSent: true, RemoteReceived: true, WakeSent: true, DeployAllowed: true, DeploySent: true, DeployReceived: true}
 
 // Actors. An entry never names a MOS user: the record says an administrator
 // acted on this server, not which account (DECISIONS D-027).
