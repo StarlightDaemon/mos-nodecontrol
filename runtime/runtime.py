@@ -671,6 +671,9 @@ class Runtime:
             self.permit = transfers / (p["id"] + ".permit")
             self.permit_io = self.stage / self.permit.name
             self.project = self.definition.parent.name
+            # Compose names MOS's project after this folder, in lower case (compose_plan.project_name).
+            require(re.fullmatch(r"compose_[a-z0-9][a-z0-9_-]{0,62}", self.project),
+                    "Compose stack names with capital letters or dots are not supported; give the stack a lower-case name in MOS")
             self.compose_bin = ["docker-compose"] if shutil.which("docker-compose") else ["docker", "compose"]
 
     def lxc_base(self):

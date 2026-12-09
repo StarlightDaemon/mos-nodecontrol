@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime"))
-from compose_plan import deployment, project_spec, Refusal
+from compose_plan import deployment, no_project_name, project_name, project_spec, Refusal
 import os
 import tempfile
 
@@ -45,6 +45,20 @@ class ComposePlan(unittest.TestCase):
                 packet=copy.deepcopy(spec)
                 packet["services"]["web"]["volumes"][0]["source"]=path
                 with self.assertRaises(Refusal):deployment(packet,remote,permit,images.append)
+
+
+    def test_project_name_is_the_one_mos_uses(self):
+        # HARDENING H6 (platform review D3): MOS's Compose derives the project
+        # from the folder compose_<stack>, in lower case.
+        for name in ("app", "my-app", "a_1", "0x"):
+            self.assertEqual(project_name(name), "compose_" + name)
+        for name in ("MyApp", "APP", "my.app", "-app", "app/x", ""):
+            with self.assertRaisesRegex(Refusal, "lower-case name|not supported"):
+                project_name(name)
+        no_project_name(b"services:\n  web:\n    image: x\n    container_name: name\n")
+        for text in (b"name: other\nservices: {}\n", b"services: {}\nname : x\n"):
+            with self.assertRaisesRegex(Refusal, "top-level name"):
+                no_project_name(text)
 
 
 if __name__=="__main__":

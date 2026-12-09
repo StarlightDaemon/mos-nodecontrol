@@ -118,6 +118,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	defer lock.Close()
 
 	collector := health.NewCollector(cfg, time.Now())
+	if err := control.HelperPython(); err != nil {
+		collector.AddWarning(err.Error())
+	}
 	for _, w := range cfg.Warnings {
 		collector.AddWarning(w)
 	}
@@ -140,6 +143,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	logBackoff := opts.InitialBackoff
 	for _, w := range cfg.Warnings {
 		log.Warn(w)
+	}
+	if err := control.HelperPython(); err != nil {
+		log.Warn(err.Error())
 	}
 
 	// Background work (identity, pairing, discovery, scans) ends with runCtx.

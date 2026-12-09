@@ -13,6 +13,10 @@ A migration eligibility decision must record MOS and agent versions at both ends
 
 The 0.0.2 rough-test package contains both native adapters. Runtime prerequisites include Python 3.9 or later and the system nobody account for archive import, GNU tar with ACL/xattr support, zstd, findmnt, Linux renameat2 and the relevant LXC or Docker Compose commands. Compose requires config JSON output and up --wait support. The agent and CLI remain static Go executables. The full build uses a root-run agent and helper. Validate the actual guest binaries, filesystems and MOS routes during rough testing. Since 0.9.8 the plugin asks MOS to install `zstd` and `acl` itself through its root `packages` list (installed with the plugin and again at every boot), because MOS 0.6.3-stable ships without them.
 
+**Python 3** (`/usr/bin/python3`) runs the three move helpers. MOS does not list it among its own packages; in MOS 0.6.4 it comes with Debian's `yq`, which MOS does list (mos-rootfs `chroot-script.sh` L22 to L27). The plugin checks for it: the install and boot hooks warn when it is missing, the agent reports it as a warning in its health report, and adopting, preparing and moving workloads are refused with a message that names it. Everything else (the page, pairing, start checks) works without it. It is not added to the `packages` list, which would make the plugin download it at every boot on a MOS that dropped it (a decision for the maintainer, D-080).
+
+**Compose stack names** must be lower case (`a` to `z`, digits, `-`, `_`) to be moved. MOS runs Compose in `compose_<stack>` without naming the project, so Compose names it after the folder in lower case; MOS accepts capitals in stack names. A stack named `MyApp` would be one project to MOS and another to the plugin, so it is refused, and so is a top-level `name:` in its `compose.yaml`.
+
 ## Adding a MOS version
 
 The plugin starts only on the MOS versions it names (D-003). When MOS publishes a new version, a plugin release has to add it. The list is one line, in the file `SUPPORTED_MOS` at the repository root, for example `0.6.3-stable 0.6.4-stable`.

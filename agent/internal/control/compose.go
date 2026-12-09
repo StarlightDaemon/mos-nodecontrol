@@ -43,7 +43,10 @@ func (s *Service) composeFiles(ctx context.Context, p composePlacement, side, da
 	if e != nil {
 		return files, e
 	}
-	cmd := exec.CommandContext(ctx, "/usr/bin/python3", "-I", "/usr/lib/mos-nodecontrol/compose_plan.py")
+	if e := HelperPython(); e != nil {
+		return files, e
+	}
+	cmd := exec.CommandContext(ctx, Python, "-I", "/usr/lib/mos-nodecontrol/compose_plan.py")
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
 	var log bytes.Buffer

@@ -29,6 +29,16 @@ nodecontrol_bin() { echo "${NODECONTROL_BIN:-/usr/bin/nodecontrold}"; }
 nodecontrol_run_dir() { echo "${NODECONTROL_RUN_DIR:-/run/mos-nodecontrol}"; }
 nodecontrol_pidfile() { echo "$(nodecontrol_run_dir)/nodecontrold.pid"; }
 nodecontrol_supported_mos() { echo "${NODECONTROL_SUPPORTED_MOS:-0.6.3-stable 0.6.4-stable}"; }
+nodecontrol_python() { echo "${NODECONTROL_PYTHON:-/usr/bin/python3}"; }
+
+# Warns only: MOS ships Python 3 as a dependency of another package, not for
+# its own sake. Without it the agent still runs and keeps every start check,
+# and refuses to adopt, prepare or move workloads (platform review D4).
+nodecontrol_check_python() {
+  [[ -x "$(nodecontrol_python)" ]] ||
+    nodecontrol_warn "Python 3 is missing at $(nodecontrol_python): adopting, preparing and moving workloads will be refused until it is present"
+  return 0
+}
 
 # start-stop-daemon is not always on PATH on MOS.
 nodecontrol_ssd() {
@@ -264,16 +274,19 @@ nodecontrol_stop_agent() {
 
 pre_install() {
   nodecontrol_check_mos || return 1
+  nodecontrol_check_python
   nodecontrol_say "MOS version check passed"
 }
 
 install() {
   nodecontrol_check_mos || return 1
+  nodecontrol_check_python
   nodecontrol_start_agent
 }
 
 mos_start() {
   nodecontrol_check_mos || return 1
+  nodecontrol_check_python
   nodecontrol_start_agent
 }
 

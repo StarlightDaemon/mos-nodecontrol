@@ -25,6 +25,27 @@ def identifier(value):
     return value
 
 
+def project_name(name):
+    """The project name MOS's own Compose commands give the stack.
+
+    MOS runs docker-compose in <appdata>/compose_<stack> without -p (mos-api
+    src/services/dockercompose.service.js L733, L1566 to L1567), so Compose
+    names the project after that folder, in lower case. MOS allows capitals in
+    stack names (L263 to L275). Only names that are already lower case give the
+    same project on both sides, so the plugin's -p always addresses MOS's project.
+    """
+    require(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", name),
+            "Compose stack names with capital letters or dots are not supported: MOS's Compose names the project "
+            "in lower case, so the plugin and MOS would address different projects; give the stack a lower-case name in MOS")
+    return "compose_" + name
+
+
+def no_project_name(original):
+    """A top-level name: would override the folder name for MOS, but not for the plugin's -p."""
+    require(not re.search(rb"(?m)^name[ \t]*:", original),
+            "a top-level name: in compose.yaml is not supported: MOS's Compose would use it as the project name and the plugin would not")
+
+
 def safe_relative(value):
     require(isinstance(value, str) and len(value) <= 512, "invalid bind mapping")
     path = PurePosixPath(value)
@@ -139,6 +160,7 @@ def deployment(spec, data, permit, inspect_image):
 
 def plan(q):
     name, uid=identifier(q["name"]),q["id"]
+    project_name(name)
     require(re.fullmatch(r"[a-f0-9-]{36}",uid),"invalid workload")
     pool=canonical(q["pool"])
     require(run(["findmnt","-n","-o","FSTYPE","--mountpoint",str(pool)],capture=True)=="ext4","mounted ext4 pool required")
@@ -169,6 +191,7 @@ def plan(q):
     template=state/"templates"/(uid+".yaml")
     if q["side"]=="source":
         original=private_file(held_appdir.io/"compose.yaml")
+        no_project_name(original)
         require(len(original)<=65536 and b"$" not in original and not re.search(
             rb"(?im)^\s*(?:include|extends|env_file|environment|secrets|configs|build)\s*:",original),
             "variable expansion, build inputs and environment settings require separate handling")

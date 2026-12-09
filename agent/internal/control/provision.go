@@ -63,7 +63,10 @@ func (s *Service) localPlacement(ctx context.Context, side, peer string, p lxcPl
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/python3", "-I", "/usr/lib/mos-nodecontrol/provision.py")
+	if err := HelperPython(); err != nil {
+		return p, err
+	}
+	cmd := exec.CommandContext(ctx, Python, "-I", "/usr/lib/mos-nodecontrol/provision.py")
 	cmd.Stdin = bytes.NewReader(b)
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
 	var log bytes.Buffer

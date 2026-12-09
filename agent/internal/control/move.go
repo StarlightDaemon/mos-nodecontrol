@@ -153,6 +153,9 @@ func (r runtimeAdapter) invoke(op string, g migration.Grant, out any, verifiedAr
 	if r.s.native != nil {
 		return r.s.native(r, op, g, out)
 	}
+	if e := HelperPython(); e != nil {
+		return e
+	}
 	if r.p.Kind == "compose" && (op == "source-check" || op == "target-check" || op == "adopt" || op == "quarantine" || op == "activate") {
 		real, e := filepath.EvalSymlinks(r.p.Template)
 		if e != nil || real != r.p.Template {
@@ -190,7 +193,7 @@ func (r runtimeAdapter) invoke(op string, g migration.Grant, out any, verifiedAr
 	if e != nil {
 		return e
 	}
-	cmd := exec.CommandContext(r.ctx, "/usr/bin/python3", "-I", "/usr/lib/mos-nodecontrol/runtime.py", op)
+	cmd := exec.CommandContext(r.ctx, Python, "-I", "/usr/lib/mos-nodecontrol/runtime.py", op)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.ExtraFiles = files

@@ -121,6 +121,11 @@ rm -f "$NODECONTROL_MOS_RELEASE"
 if msg=$(hook nodecontrol_check_mos 2>&1 >/dev/null); then fail "unknown MOS accepted"; else pass "unknown MOS returns non-zero"; fi
 check "unknown MOS message" grep -q 'cannot determine' <<<"$msg"
 
+echo "== a missing Python 3 is named, and only warned about"
+if msg=$(NODECONTROL_PYTHON=$T/no-python3 hook nodecontrol_check_python 2>&1); then pass "missing Python 3 does not fail the hook"; else fail "missing Python 3 failed the hook"; fi
+check "the warning names Python 3 and what is refused" grep -q "Python 3 is missing at $T/no-python3: adopting, preparing and moving workloads will be refused" <<<"$msg"
+check "present Python 3 is silent" test -z "$(NODECONTROL_PYTHON=/bin/sh hook nodecontrol_check_python 2>&1)"
+
 echo "== hooks refuse on an unsupported MOS and start nothing"
 write_release '{"mos":{"version":"0.9.0","channel":"stable"}}'
 for h in pre_install install mos_start plugin_update; do
