@@ -538,17 +538,24 @@ func (o *Overview) dialer() func(context.Context, string, string) (net.Conn, err
 // hello fetches and verifies the signed announcement of the server at
 // endpoint. A nonempty pin must match its key.
 func (o *Overview) hello(ctx context.Context, endpoint, pin string, connect time.Duration) (Found, error) {
+	found, _, err := o.helloName(ctx, endpoint, pin, connect)
+	return found, err
+}
+
+// helloName is hello that also returns the node ID named in the server's TLS
+// certificate (its common name).
+func (o *Overview) helloName(ctx context.Context, endpoint, pin string, connect time.Duration) (Found, string, error) {
 	target, err := netip.ParseAddrPort(endpoint)
 	if err != nil || LANEndpoint(endpoint) != nil {
-		return Found{}, errors.New("expected a private LAN address")
+		return Found{}, "", errors.New("expected a private LAN address")
 	}
 	self, err := o.keys().Public()
 	if err != nil {
-		return Found{}, err
+		return Found{}, "", err
 	}
 	c, err := o.pairTLS(pin)
 	if err != nil {
-		return Found{}, err
+		return Found{}, "", err
 	}
 	dial := o.dialer()
 	client := http.Client{Transport: &http.Transport{TLSClientConfig: c, DisableKeepAlives: true,
@@ -562,26 +569,27 @@ func (o *Overview) hello(ctx context.Context, endpoint, pin string, connect time
 		}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+endpoint+"/v1/pair/hello", nil)
 	if err != nil {
-		return Found{}, err
+		return Found{}, "", err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return Found{}, err
+		return Found{}, "", err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxPacket+1))
 	if err != nil || resp.StatusCode != http.StatusOK {
-		return Found{}, errors.New("no announcement")
+		return Found{}, "", errors.New("no announcement")
 	}
 	found, err := verifyAnnouncement(raw, self, time.Now())
 	if err != nil {
-		return Found{}, err
+		return Found{}, "", err
 	}
 	announced, _ := netip.ParseAddrPort(found.Endpoint)
-	if key, _, _, err := peerKey(resp.TLS); err != nil || key != found.Fingerprint || announced.Addr() != target.Addr() {
-		return Found{}, errors.New("announcement does not match the server that sent it")
+	key, _, name, err := peerKey(resp.TLS)
+	if err != nil || key != found.Fingerprint || announced.Addr() != target.Addr() {
+		return Found{}, "", errors.New("announcement does not match the server that sent it")
 	}
-	return found, nil
+	return found, name, nil
 }
 
 func peerKey(cs *tls.ConnectionState) (string, ed25519.PublicKey, string, error) {

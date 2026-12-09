@@ -302,6 +302,15 @@ func (p *Pairing) handleIntroduce(w http.ResponseWriter, r *http.Request) {
 		pairFail(w, http.StatusConflict, "rejected")
 		return
 	}
+	if reason := p.confirmIntroduced(r.Context(), in.Peer); reason != "" {
+		p.mu.Lock()
+		p.event("introduction", "%s offered to link this server with %s, but that server did not confirm its server ID and key itself (%s), so they are not linked. To link them, choose Pair next to %s.", via, host, reason, host)
+		p.mu.Unlock()
+		p.o.audit(audit.IntroductionRefused, audit.Peer, in.Peer.Fingerprint, "identity not confirmed")
+		p.Log("introduction refused", "node_id", in.Peer.NodeID, "fingerprint", in.Peer.Fingerprint, "introduced_by", caller.Fingerprint, "reason", reason)
+		pairFail(w, http.StatusConflict, "unconfirmed")
+		return
+	}
 	result := "accepted"
 	already, err := p.o.registry().AddIntroduced(Peer{NodeID: in.Peer.NodeID, Fingerprint: in.Peer.Fingerprint, Endpoint: in.Peer.Endpoint,
 		IntroducedBy: caller.Fingerprint, Added: p.Now().Unix()})
@@ -322,6 +331,55 @@ func (p *Pairing) handleIntroduce(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	pairReply(w, map[string]string{"result": result})
+}
+
+// confirmTimeout bounds the receiver's own check of an introduced server. It
+// stays below the introducer's five seconds for the whole introduction.
+const confirmTimeout = 3 * time.Second
+
+// confirmIntroduced checks an introduced server with that server itself
+// before its node ID is tied to its key here. The introducer's word alone is
+// not enough, because node IDs are not derived from keys: a server it
+// introduces must answer at the introduced address, over TLS pinned to the
+// introduced key, with a certificate and a signed announcement that both name
+// the introduced node ID and address. Nothing else known here may contradict
+// it: no enrolled server at that address, and no announcement heard on the
+// network for that node ID under another key. It returns "" when confirmed,
+// otherwise a short reason. A key that is already enrolled here is not
+// checked again: nothing new would be tied to it.
+func (p *Pairing) confirmIntroduced(ctx context.Context, in Peer) string {
+	peers, err := Peers(p.o.dir)
+	if err != nil {
+		return "the list of linked servers cannot be read"
+	}
+	if _, enrolled := peers[in.Fingerprint]; enrolled {
+		return ""
+	}
+	addr := netip.MustParseAddrPort(in.Endpoint).Addr()
+	for _, other := range peers {
+		if ap, err := netip.ParseAddrPort(other.Endpoint); err == nil && ap.Addr() == addr {
+			return "its address belongs to a server already linked here"
+		}
+	}
+	if d := p.o.Discovery; d != nil {
+		for _, f := range d.List() {
+			if f.NodeID == in.NodeID && f.Fingerprint != in.Fingerprint {
+				return "another server announces that server ID with a different key"
+			}
+		}
+	}
+	one, cancel := context.WithTimeout(ctx, confirmTimeout)
+	defer cancel()
+	found, name, err := p.o.helloName(one, in.Endpoint, in.Fingerprint, confirmTimeout)
+	switch {
+	case err != nil:
+		return "it did not answer with the introduced key"
+	case found.Fingerprint != in.Fingerprint || found.NodeID != in.NodeID || name != in.NodeID:
+		return "it answered with another server ID"
+	case found.Endpoint != in.Endpoint:
+		return "it answered with another address"
+	}
+	return ""
 }
 
 // ServerView is one row of "Servers on this network".

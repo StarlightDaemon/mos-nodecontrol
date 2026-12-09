@@ -685,3 +685,13 @@ Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegati
 - A witness only gives a two-server group a third vote. Votes matter only for automatic failover, which D-024 and the main rule rule out: every move and every recovery is started and confirmed by an administrator.
 - So a design note, `docs/proposals/F-11-witness-design-note.md`, records what a later design would need (a vote-only agent, fencing without the lost server's help, quorum loss behaviour, epochs, tests on three machines). No code, no tests.
 
+
+## D-076 An introduced server confirms its own node ID before it is recorded
+
+Chosen by the HARDENING build agent on 2026-12-09; the maintainer chose this option on 2026-12-09.
+
+- **Why:** node IDs are random, not derived from keys, so an introduction's node ID was the introducer's word. A node ID is tied for good to the first key it is enrolled with (D-041), so it must not be tied on someone else's word.
+- **Check:** before an introduced key that is not yet enrolled is added, the receiver fetches `/v1/pair/hello` from the introduced address over TLS pinned to the introduced key. The certificate's name and the signed announcement must give the introduced node ID, and the announcement the introduced address. Refused as well: an address that belongs to a server already linked here, and a node ID that discovery has heard announced with another key. Refused introductions answer `409 unconfirmed`, are shown on the page and recorded as `introduction-refused` ("identity not confirmed"); nothing is written to `node-keys.json`.
+- **Cost:** an introduced server that is off is not linked; the introducer retries as before, and pairing directly always works. The check takes at most 3 seconds, inside the introducer's 5.
+- **Not chosen:** recording introduced keys without their node ID until they sign (larger change to the registry), or node IDs derived from keys (breaks every existing cluster).
+- No existing test changed.
