@@ -57,7 +57,7 @@
       <button v-for="tab in TABS" :key="tab.id" type="button" role="tab" :aria-selected="view === tab.id" @click="chooseView(tab.id)">{{ tab.label }}</button>
     </div>
 
-    <ClusterView v-if="view === 'cluster'" :nodes="nodes" :range="shown" :workloads="workloadCounts" :end="observedAt" :ready="metricsReady" :error="metricsError"
+    <ClusterView v-if="view === 'cluster'" :nodes="nodes" :range="shown" :workloads="workloadCounts" :end="observedAt" :ready="metricsReady" :error="metricsError" :query="query"
                  @open="openNode" @range="chooseRange" @manage="openPairing" />
     <NodeView v-else-if="view === 'node'" :nodes="nodes" :selected="nodeChoice" :range="shown" :inventories="inventoryByNode" :end="observedAt" :error="metricsError"
               @select="openNode" @range="chooseRange" @manage="openWorkloads" />

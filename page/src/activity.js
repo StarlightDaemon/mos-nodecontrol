@@ -40,12 +40,14 @@ const ALERTS = {
   'cpu temperature': ['CPU temperature is over the limit', 'CPU temperature is back under the limit'],
   memory: ['Memory use is over the limit', 'Memory use is back under the limit'],
   'pool missing': ['The selected pool is not mounted', 'The selected pool is mounted again'],
+  parity: ['A pool has had no successful parity sync for too long', 'A pool has a recent parity sync again'],
+  'pool forecast': ['A pool is expected to be full within 14 days', 'A pool is no longer expected to fill within 14 days'],
   'test notification': ['Test notification sent', 'Test notification sent'],
 };
 // The agent writes the notification settings as short fixed words
 // ("servers on, sender auto, pool 90, …"); the list says them in full.
-const SETTING = { servers: 'linked servers', sender: 'sender', pool: 'pool limit', cpu: 'CPU limit', memory: 'memory limit', 'pool missing': 'pool not mounted', tasks: 'task results', grace: 'wait 10 minutes after a start' };
-const UNIT = { pool: ' %', cpu: ' °C', memory: ' %' };
+const SETTING = { servers: 'linked servers', sender: 'sender', pool: 'pool limit', cpu: 'CPU limit', memory: 'memory limit', 'pool missing': 'pool not mounted', tasks: 'task results', grace: 'wait 10 minutes after a start', parity: 'parity sync limit', forecast: 'pool forecast' };
+const UNIT = { pool: ' %', cpu: ' °C', memory: ' %', parity: ' days' };
 export function settingsWords(detail) {
   return String(detail || '').split(', ').filter(Boolean).map(part => {
     const cut = part.lastIndexOf(' ');
@@ -80,6 +82,10 @@ export function describe(entry, names = {}) {
       const name = subjectName(entry.subject, names);
       return { title: `${name} ${ended ? 'is answering again' : 'is not answering'}`, note: ended ? 'alert ended' : 'alert' };
     }
+    // Storage notices name their pool in the subject: "parity-tank".
+    const pool = /^(parity|forecast)-([A-Za-z0-9][A-Za-z0-9._-]{0,31})$/.exec(entry.subject || '');
+    if (pool && entry.detail === 'parity') return { title: ended ? `Pool ${pool[2]} has a recent parity sync again` : `Pool ${pool[2]} has had no successful parity sync for too long`, note: ended ? 'alert ended' : 'alert' };
+    if (pool && entry.detail === 'pool forecast') return { title: ended ? `Pool ${pool[2]} is no longer expected to fill within 14 days` : `Pool ${pool[2]} is expected to be full within 14 days`, note: ended ? 'alert ended' : 'alert' };
     const words = ALERTS[entry.detail];
     if (words) return { title: words[ended ? 1 : 0], note: entry.detail === 'test notification' ? '' : ended ? 'alert ended' : 'alert' };
   }

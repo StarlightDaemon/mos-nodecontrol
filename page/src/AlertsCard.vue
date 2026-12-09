@@ -42,6 +42,25 @@
       </fieldset>
 
       <fieldset class="nc-limits">
+        <legend>Storage on this server</legend>
+        <div class="nc-limit">
+          <label class="nc-check">
+            <input type="checkbox" :checked="form.parity" @change="form.parity = $event.target.checked">
+            <span>{{ PARITY.label }}</span>
+          </label>
+          <label class="nc-number" :aria-label="PARITY.label + ' limit'">
+            <input type="number" inputmode="numeric" :min="PARITY.min" :max="PARITY.max" :disabled="!form.parity" :value="form.parity_days" @input="form.parity_days = $event.target.value">
+            <span>{{ PARITY.unit }}</span>
+          </label>
+        </div>
+        <label class="nc-check">
+          <input type="checkbox" :checked="form.forecast" @change="form.forecast = $event.target.checked">
+          <span>A pool is expected to be full within 14 days</span>
+        </label>
+        <p class="nc-hint">MOS already sends its own notices about disk health and about a SnapRAID run that fails. These two add what MOS does not watch. The forecast draws a line through the pool’s use over the last two weeks, once it has a week of readings.</p>
+      </fieldset>
+
+      <fieldset class="nc-limits">
         <legend>Linked servers after a start</legend>
         <label class="nc-check">
           <input type="checkbox" :checked="form.grace" :disabled="!form.peers" @change="form.grace = $event.target.checked">
@@ -67,7 +86,7 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
-import { LIMITS, fromSettings, toSettings, watchState } from './alerts.js';
+import { LIMITS, PARITY, fromSettings, toSettings, watchState } from './alerts.js';
 
 const props = defineProps({
   query: { type: Function, required: true },

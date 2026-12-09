@@ -80,6 +80,12 @@ type Settings struct {
 	// answered since watching began (D-061). Left out when off, so the file
 	// keeps the form older versions read.
 	Grace bool `json:"grace,omitempty"`
+	// ParityDays: notify when a pool with SnapRAID parity has had no
+	// successful sync for this many days; Forecast: notify when a pool will
+	// be full within ForecastDays at its recent rate (D-063). Both left out
+	// when off.
+	ParityDays int  `json:"parity_days,omitempty"`
+	Forecast   bool `json:"forecast,omitempty"`
 }
 
 // Words describes the settings for the activity record, in fixed words and
@@ -102,7 +108,7 @@ func (s Settings) Words() string {
 		send = SendAuto
 	}
 	return "servers " + onOff(s.Peers) + ", sender " + send + ", pool " + limit(s.PoolPercent) + ", cpu " + limit(s.CPUTemp) +
-		", memory " + limit(s.MemoryPercent) + ", pool missing " + onOff(s.PoolMissing) + ", tasks " + onOff(s.Tasks) + grace(s.Grace)
+		", memory " + limit(s.MemoryPercent) + ", pool missing " + onOff(s.PoolMissing) + ", tasks " + onOff(s.Tasks) + grace(s.Grace) + storageWords(s)
 }
 
 // grace is said only when on, so the words of settings without it stay as
@@ -133,12 +139,15 @@ func (s Settings) Normal() (Settings, error) {
 	if s.MemoryPercent != 0 && (s.MemoryPercent < 50 || s.MemoryPercent > 99) {
 		return s, errors.New("the memory limit must be between 50 and 99 percent, or empty for no notice")
 	}
+	if s.ParityDays != 0 && (s.ParityDays < 1 || s.ParityDays > 90) {
+		return s, errors.New("the parity sync limit must be between 1 and 90 days, or empty for no notice")
+	}
 	return s, nil
 }
 
 // Local reports whether any limit on this server's own readings is set.
 func (s Settings) Local() bool {
-	return s.PoolPercent != 0 || s.CPUTemp != 0 || s.MemoryPercent != 0 || s.PoolMissing
+	return s.PoolPercent != 0 || s.CPUTemp != 0 || s.MemoryPercent != 0 || s.PoolMissing || s.ParityDays != 0 || s.Forecast
 }
 
 // Any reports whether there is anything to check at all.
@@ -209,6 +218,8 @@ type Reading struct {
 	TempKnown   bool
 	Memory      float64 // percent in use
 	MemoryKnown bool
+	// Storage is each pool's parity and forecast, when a storage notice is on.
+	Storage []PoolStorage
 }
 
 // Active is one alert that is raised now, for the page.
@@ -321,7 +332,7 @@ func (e *Engine) wanted(key string) bool {
 	case "pool-missing":
 		return e.settings.PoolMissing
 	}
-	return false
+	return e.wantedStorage(key)
 }
 
 const title = "MOS NodeControl"
@@ -502,6 +513,7 @@ func (e *Engine) localTick(now time.Time, host string, r Reading) {
 	check("pool-missing", s.PoolMissing, true, r.PoolMissing, MissingWindow, "pool missing",
 		fmt.Sprintf("The selected pool of %s is not mounted.", host),
 		fmt.Sprintf("The selected pool of %s is mounted again.", host))
+	e.storageTick(now, host, r.Storage, check)
 }
 
 // Test sends one notice right away and records it, so an administrator can

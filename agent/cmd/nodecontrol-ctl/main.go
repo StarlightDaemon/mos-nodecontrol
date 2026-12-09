@@ -112,6 +112,15 @@ func run(args []string) int {
 			return usage()
 		}
 		return query(path, true)
+	case "storage":
+		// Disk health and parity of this server, or of every paired server.
+		switch {
+		case len(args) == 1:
+			return query("/storage/cluster", true)
+		case len(args) == 2 && (args[1] == "local" || args[1] == "cluster"):
+			return query("/storage/"+args[1], true)
+		}
+		return usage()
 	case "pairing":
 		if len(args) != 1 {
 			return usage()
@@ -145,7 +154,7 @@ func run(args []string) int {
 }
 
 func usage() int {
-	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | activity [local|cluster] [--since CURSOR] | alerts | version")
+	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | activity [local|cluster] [--since CURSOR] | storage [local|cluster] | alerts | version")
 	return 2
 }
 

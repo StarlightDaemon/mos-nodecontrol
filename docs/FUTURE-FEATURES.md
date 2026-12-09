@@ -206,6 +206,8 @@ It can be filtered by server, workload, kind and time, and exported with the clu
 
 ## F-06 Storage health across the cluster
 
+> **Built on 2026-12-08 (D-063)** as a **Storage health** card on the Cluster view, from MOS's own smartd and SnapRAID files (choice (a), read as files, no credential), with a pool-usage record on the pool for the forecast and two optional notices. Unsynced-change counts are left out: they need `snapraid diff`, which spins up every disk. The plan below is kept as written.
+
 **What it does.** A **Storage** view across all servers:
 - each disk's health (SMART overall result, reallocated and pending sectors, temperature, power-on hours);
 - each pool's parity state on SnapRAID pools (last sync, last scrub, unsynced changes);

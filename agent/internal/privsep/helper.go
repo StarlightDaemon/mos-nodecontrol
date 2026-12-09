@@ -22,6 +22,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/storage"
 )
 
 // Limits on what the network process may send.
@@ -71,6 +72,8 @@ type Helper struct {
 	// Activity reads this server's activity record; Audit adds to it.
 	Activity func(epoch string, since uint64) audit.Answer
 	Audit    func(kind, actor, subject, detail string)
+	// Storage reads this server's storage report (package storage).
+	Storage func() storage.Answer
 	// Assigned lists the private addresses this server has now. With it, a
 	// paired server may replace a cluster address it no longer has.
 	Assigned func() ([]string, error)
@@ -136,6 +139,7 @@ func (h *Helper) Handler() http.Handler {
 	m.HandleFunc("PUT /state/address", h.saveAddress)
 	m.HandleFunc("POST /notify", h.notify)
 	m.HandleFunc("GET /activity", h.activity)
+	m.HandleFunc("GET /storage", h.storage)
 	m.HandleFunc("POST /audit", h.report)
 	m.HandleFunc("/control/", h.control)
 	return m
@@ -504,6 +508,14 @@ func (h *Helper) activity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, h.Activity(q.Get("epoch"), since))
+}
+
+func (h *Helper) storage(w http.ResponseWriter, _ *http.Request) {
+	if h.Storage == nil {
+		refuse(w, http.StatusNotFound, "no storage report")
+		return
+	}
+	reply(w, h.Storage())
 }
 
 // reportable lists the activity entries the network process may write, and

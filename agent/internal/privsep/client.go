@@ -23,6 +23,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/health"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/storage"
 )
 
 // Client is the network process's side of the helper channel. It implements
@@ -346,6 +347,21 @@ func (c *Client) Activity(epoch string, since uint64) audit.Answer {
 	out := audit.Answer{Entries: []audit.Entry{}}
 	if raw, err := c.call(ctx, http.MethodGet, "/activity?"+q.Encode(), nil, 1<<20); err == nil {
 		_ = json.Unmarshal(raw, &out)
+	}
+	return out
+}
+
+// Storage is federation.Overview.Storage. A failed call gives the empty
+// report, which the page shows as "not read yet".
+func (c *Client) Storage() storage.Answer {
+	ctx, cancel := short(context.Background())
+	defer cancel()
+	out := storage.Answer{SMART: "none", Disks: []storage.Disk{}, Pools: []storage.Pool{}, History: "none"}
+	if raw, err := c.call(ctx, http.MethodGet, "/storage", nil, 256<<10); err == nil {
+		var got storage.Answer
+		if json.Unmarshal(raw, &got) == nil {
+			out = storage.Clean(got)
+		}
 	}
 	return out
 }

@@ -59,6 +59,7 @@
       </v-card>
     </div>
     <VersionsCard :nodes="nodes" />
+    <StorageCard v-if="query" :query="query" />
     <p v-if="nodes.length === 1 && ready" class="nc-hint mt-4">
       Only this server so far. To add your other MOS servers, choose
       <button type="button" class="nc-link" @click="$emit('manage')">Pair servers</button>.
@@ -70,6 +71,7 @@
 import { computed, ref } from 'vue';
 import LineChart from './LineChart.vue';
 import VersionsCard from './VersionsCard.vue';
+import StorageCard from './StorageCard.vue';
 import { METRICS, RANGES, clock, column, dateTime, offeredRanges, shownRange, dash, duration, facts, load, name, pct, rate, state, summary, temp, usage, ago, POOL_HINT } from './metrics.js';
 
 const poolHint = POOL_HINT;
@@ -82,6 +84,8 @@ const props = defineProps({
   end: { type: Number, default: 0 },
   ready: { type: Boolean, default: true },
   error: { type: String, default: '' },
+  // Asks the agent; with it the storage health card is shown (D-063).
+  query: { type: Function, default: null },
 });
 defineEmits(['open', 'range', 'manage']);
 

@@ -261,6 +261,7 @@ func (n *netSide) Routes(m *http.ServeMux, ready func() error) {
 	m.HandleFunc("GET /metrics/{scope}", n.overview.ServeMetrics)
 	m.HandleFunc("GET /metrics/{scope}/{id}", n.overview.ServeMetrics)
 	m.HandleFunc("GET /activity/{scope}", n.overview.ServeActivity)
+	m.HandleFunc("GET /storage/{scope}", n.overview.ServeStorage)
 	// Read-only discovery and pairing state for the page: public LAN data.
 	state := func(w http.ResponseWriter, _ *http.Request) {
 		if n.opts.Identified() {

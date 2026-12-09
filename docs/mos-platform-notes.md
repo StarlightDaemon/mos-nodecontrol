@@ -182,6 +182,15 @@ Read from public source at refs that match MOS 0.6.4-stable: mos-rootfs tag `0.6
 | Compose stacks start at boot from `<appdata>/compose_<stack>` when their `compose-containers` entry has `autostart: true` (`docker-compose -f compose.yaml -f mos.override.yaml up -d`). Line 46 of that script tests `$stack` where `$STACK` seems meant, so at boot the override (and its `mos.backend=compose` label) may be left out. | mos-rootfs `rootfs_files/usr/local/bin/mos-docker_autostart` L35 to L54 | The plugin's Compose gate is a bind of the permit file inside `compose.yaml` itself, so it holds with or without the override. The plugin does not rely on the MOS labels on a stack started at boot. The suspected bug is unconfirmed (OL-069). |
 | `mos-docker-watchdog` acts only on containers labelled `mos.backend=docker` that use another container's network (`container:<parent>`). When the parent starts normally it starts every such child whose `autostart` is true in `/var/lib/docker/mos/containers`; when the parent is recreated it recreates the children. It ignores Compose containers. | mos-docker-watchdog `docker_watchdog.go` L129, L194 to L198, L531 to L560, L1100 to L1158 | Nothing today: the plugin moves Compose projects, never single Docker containers. A future single-container move must set `autostart` to false in that index when it fences a container (OL-066). |
 
+## Storage health sources (read 2026-12-08, D-063)
+
+Same refs as the section above (mos-rootfs `a4f919d`, mos-api `d4455cf`). Nothing here was tried on a server.
+
+| Fact | Source | What the plugin does with it |
+|---|---|---|
+| MOS runs smartd with `-n standby,q` on every disk and keeps its state in `/var/lib/smartmontools/smartd.<model>-<serial>.<ata|nvme|scsi>.state`; MOS's own SMART page reads these files ("no disk wakeup") and splits the name at its last hyphen. Hyphens inside the model and serial are written as underscores. | mos-api `src/services/smart.service.js` L12, L338, L601 to L640, L717 to L729, L1363, L1396 | Reads the same files every 30 minutes: attributes 5, 9, 187, 190/194, 197, 198, 199 and `ata-error-count`. Finds the kernel name by comparing with `/dev/disk/by-id`; keeps no serial. |
+| `mos-snapraid <pool> <op>` creates `/run/snapraid/<pool>.socket` while it runs, writes the output to `/var/log/snapraid/<pool>-<op>` (RAM), judges a sync or scrub by `msg:fatal:` and `summary:exit:error`, writes a check's result as JSON (`errors`, `errors_unrecoverable`, `status`, `time`) to `/boot/config/snapraid/<pool>.results`, and with "preserve logs" renames the log to `<pool>-<date>-<op>`. A pool with parity has `/boot/config/snapraid/<pool>.conf`. | mos-rootfs `rootfs_files/usr/local/bin/mos-snapraid` L14 to L25, L75 to L91, L104 to L164 | Reads these (never writes): running, last sync and scrub with their outcome, last successful sync, last check. Keeps the last ones seen in its own record, since the logs go at reboot. |
+
 ## MOS 0.6.4 (checked 2026-12-05)
 
 Checked from public sources only, for the 0.9.14 compatibility release:

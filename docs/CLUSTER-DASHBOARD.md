@@ -165,11 +165,15 @@ Since 2026-12-06 (D-034) the page and the Dashboard card are laid out for a phon
 - **Browser versions.** Container queries need Chrome or Edge 105, Safari 16.0 (iOS 16.0) or Firefox 110, or later (all released in 2022 and early 2023). On an older browser the `@container` rules are ignored and the plain rules apply, which are the phone layout: the page still works at any width, just narrower than it could be on a large screen (one column, tables as stacked rows). `min()` in the grid sizes needs Chrome 79, Safari 11.1 or Firefox 75.
 - **Checked locally** by rendering every view from made-up data in headless Firefox at 320, 360, 390, 768 and 1280 px, light and dark, with stand-ins for MOS's Vuetify components (see `docs/TESTING.md`). How MOS's own WebUI frames the plugin on a phone has not been seen yet (OL-053).
 
+## Storage health
+
+Below the Versions card the Cluster view shows **Storage health** (D-063): one block per server with a table of disks (kernel name, model, temperature, sector counts, when MOS's disk monitor last read it) and a table of pools (SnapRAID last sync, scrub and check; when the pool will be full at its rate of the last two weeks). A line above the blocks counts disks that need attention and pools that may be full within 14 days. The page asks `nodecontrol-ctl storage cluster` when the view opens and every 5 minutes while it stays open; each server reads MOS's files every 30 minutes. Nothing wakes a disk and no serial number is shown.
+
 ## Limits and what is open
 
 - Not run on MOS: whether the frontend in 0.6.3-stable shows plugin Dashboard cards at all (OL-034), and what a non-admin MOS user can read through the plugin query API (OL-035).
 - History is saved to the pool since 2026-12-05 (D-031); a server without a pool still loses it on restart. Not yet seen surviving a reboot on a real server (OL-045).
-- Temperature covers the CPU only. Disk temperatures, SMART, per-disk I/O, GPU and fan readings are not collected ([ROADMAP](ROADMAP.md)).
+- The charts' temperature covers the CPU only. Disk temperatures and sector counts are on the **Storage health** card, as MOS's disk monitor last recorded them, without history (D-063). Per-disk I/O, GPU and fan readings are not collected ([ROADMAP](ROADMAP.md)).
 - Pool detection reads mounts, not MOS's pool list; an unusual layout could show a non-pool mount under `/mnt/` or miss a pool mounted elsewhere.
 
 ## Copying a page as text

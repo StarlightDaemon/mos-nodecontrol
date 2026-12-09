@@ -67,6 +67,8 @@ Only paired servers can ask (`GET /v1/metrics`, enrolled keys only; everyone els
 
 The history behind the charts is saved on each server's own pool since 2026-12-05 (readable by root only) and is never sent anywhere except as chart points to paired servers. An optional file with the server's own readings for outside monitoring is off by default and opens no port; see [CLUSTER-DASHBOARD.md](CLUSTER-DASHBOARD.md).
 
+Since 2026-12-08 (unreleased) paired servers can also read each other's storage health (`GET /v1/storage`, enrolled keys only, read-only): disk names, models, temperatures, sector and error counts and power-on hours, each pool's SnapRAID last sync, scrub and check, and a pool-full forecast. Disk serial numbers are read from MOS's disk-monitor files only to tell the disks apart on the server itself and are never sent. The pool-usage record behind the forecast stays on the server's own pool, readable by root only.
+
 If you turn on the offline notice (Manage → Notifications, off by default), the server also asks each paired server once a minute whether it is there. The answer holds the node ID and whether that server sends offline notices, nothing else. See [ALERTS.md](ALERTS.md).
 
 Anyone who can open the MOS WebUI page of one server sees these numbers for all paired servers. Whether a MOS user who is not an administrator can read them through MOS's plugin query interface has not been tested on a real server (as with the existing status and server list).

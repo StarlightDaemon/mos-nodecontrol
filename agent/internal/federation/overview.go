@@ -17,6 +17,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/health"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/storage"
 )
 
 // Node exposes an allowlist of public inventory fields to a mutually enrolled
@@ -63,6 +64,9 @@ type Overview struct {
 	// Audit adds one entry to it (kind, actor, subject, detail: package audit).
 	Activity func(epoch string, since uint64) audit.Answer
 	Audit    func(kind, actor, subject, detail string)
+	// Storage returns this server's storage report (package storage); nil
+	// means the listener has no /v1/storage route, like an older version.
+	Storage func() storage.Answer
 	// Alerting reports whether this server sends notices about other
 	// servers (package alerts); nil means it does not.
 	Alerting func() bool
@@ -126,6 +130,9 @@ func (o *Overview) PeerHandler() http.Handler {
 	}
 	if o.Activity != nil {
 		enrolled.HandleFunc("GET /v1/activity", o.handleActivity)
+	}
+	if o.Storage != nil {
+		enrolled.HandleFunc("GET /v1/storage", o.handleStorage)
 	}
 	if o.Control != nil {
 		enrolled.HandleFunc("/v1/control/", func(w http.ResponseWriter, r *http.Request) {

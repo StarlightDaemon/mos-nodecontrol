@@ -13,6 +13,10 @@ A server can send a MOS notification when a paired server stops answering or ans
 | The CPU runs hot | a limit from 40 to 110 °C | at or over the limit for 5 minutes | 2 checks in a row under the limit |
 | Memory is nearly used up | a limit from 50 to 99 % | at or over the limit for 10 minutes | 2 checks in a row under the limit |
 | The selected pool is not mounted | on or off | missing for 2 minutes | 2 checks in a row with the pool mounted |
+| A pool's parity is stale | a number of days from 1 to 90 (`parity_days`) | a pool with SnapRAID parity has had no successful sync for that long | 2 checks in a row with a recent successful sync |
+| A pool will soon be full | on or off (`forecast`) | the forecast says the pool is full within 14 days | 2 checks in a row without that forecast |
+
+**Storage notices (D-063).** Both read the Storage health report, which MOS's files feed every 30 minutes; they are off by default and left out of `alerts.json` while off. MOS already sends its own notices about disk health and about a SnapRAID run that fails, so these add only what MOS does not watch. No sync known yet (MOS keeps its SnapRAID logs in RAM, so none after a reboot until the plugin's own record has one) and an operation that is running raise nothing. The forecast needs a week of readings on a pool that holds plugin storage.
 
 **What "full" means for a pool.** The same percentage the page shows: space in use out of the space that can be used, as `df` prints it. Space the filesystem keeps back for the system (5 % on ext4 by default) counts on neither side, so 100 % is the point where the next write fails. Up to 0.9.15 that reserve was counted as used; on such a filesystem a limit set then is now reached slightly later (with a 5 % reserve and a limit of 90 %: when 9.5 % of the pool's size is still available instead of 10 %), and means "this share of the usable space is gone" (D-038). While the pools are not read yet just after a boot there is no figure, and nothing is raised or ended.
 

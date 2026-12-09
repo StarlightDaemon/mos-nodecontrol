@@ -63,6 +63,7 @@ func RunNetwork(ctx context.Context, spec networkSpec, helper, serve *privsep.Li
 	overview.Local, overview.MetricsFrom = client.Node, client.Metrics
 	overview.Saved, overview.Control = client.Saved, client.Control
 	overview.Activity, overview.Audit = client.Activity, client.Audit
+	overview.Storage = client.Storage
 	overview.Alerting = func() bool { return client.Facts().Alerts }
 	overview.Address = func() string { return federation.ListenAddress(spec.Dir, spec.PeerListen) }
 	if opts.Network != nil {

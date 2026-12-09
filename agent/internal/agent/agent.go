@@ -37,6 +37,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/logging"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/metrics"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/storage"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/tasks"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/version"
 )
@@ -81,6 +82,8 @@ type Options struct {
 	// saves and two metrics export files (tests).
 	HistoryEvery time.Duration
 	ExportEvery  time.Duration
+	// StorageRoot replaces "/" for the storage report's files (tests).
+	StorageRoot string
 	// plainPools says the pools are plain folders, not mounted filesystems
 	// (tests).
 	plainPools bool
@@ -201,6 +204,33 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	}
 	loadAlerts()
 	identified := func() bool { return collector.Report().NodeID != nil }
+	// Storage health (D-063): read from MOS's own files every half hour.
+	// The small pool record is written only into a state folder on a
+	// mounted pool.
+	disks := storage.New(storage.Options{
+		Root: opts.StorageRoot,
+		Pools: func() ([]metrics.Pool, bool) {
+			cur := sampler.Current()
+			if cur == nil {
+				return nil, true
+			}
+			return cur.Pools, cur.PoolsPending
+		},
+		StateDir: func() string { return cfg.StateDir },
+		Writable: func() bool {
+			if !identified() || cfg.StatePoolRoot() == "" {
+				return false
+			}
+			if opts.plainPools {
+				return true
+			}
+			ok, err := mos.IsMountPoint(cfg.MountInfoPath, cfg.StatePoolRoot())
+			return err == nil && ok
+		},
+		Warn: func(msg string, err error) { log.Warn(msg, "err", err) },
+	})
+	storageDone := make(chan struct{})
+	go func() { defer close(storageDone); disks.Run(runCtx) }()
 	// The network side: in this process, or in the unprivileged network
 	// process when the agent was started with the split (docs/PRIVSEP.md).
 	var nw network
@@ -208,11 +238,13 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	if opts.Split {
 		split = newSplitNetwork(cfg, opts, log, collector, overview, notify, watch.Sending)
 		split.helper.Activity, split.helper.Audit = answer, activity.Add
+		split.helper.Storage = disks.Answer
 		split.audit = activity.Add
 		nw = split
 	} else {
 		overview.UseDialer(opts.Dial)
 		overview.Activity, overview.Audit = answer, activity.Add
+		overview.Storage = disks.Answer
 		overview.Alerting = watch.Sending
 		overview.Registry = auditedRegistry{federation.FileRegistry{Dir: cfg.StateDir}, activity.Add}
 		nw = newNetSide(ctx, runCtx, overview, netOptions{
@@ -412,6 +444,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 			var reading *alerts.Reading
 			if s.Local() {
 				reading = alertReading(collector.Report(), sampler.Current())
+				if s.ParityDays != 0 || s.Forecast {
+					reading.Storage = storageReading(disks.Answer())
+				}
 			}
 			var peers []alerts.Peer
 			if s.Peers && identified() {
@@ -529,6 +564,7 @@ loop:
 	<-initDone
 	<-jobsDone
 	<-samplerDone
+	<-storageDone
 	<-alertsDone
 	<-autoLockDone
 	<-keeperDone

@@ -367,7 +367,7 @@ func (s *splitNetwork) proxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *splitNetwork) Routes(m *http.ServeMux, ready func() error) {
-	for _, route := range []string{"GET /federation", "GET /metrics/{scope}", "GET /metrics/{scope}/{id}", "GET /discovery", "POST /discovery/query", "GET /pairing", "GET /activity/{scope}"} {
+	for _, route := range []string{"GET /federation", "GET /metrics/{scope}", "GET /metrics/{scope}/{id}", "GET /discovery", "POST /discovery/query", "GET /pairing", "GET /activity/{scope}", "GET /storage/{scope}"} {
 		m.HandleFunc(route, s.proxy)
 	}
 	m.HandleFunc("POST /pair", func(w http.ResponseWriter, r *http.Request) {
