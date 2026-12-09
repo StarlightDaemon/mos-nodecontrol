@@ -4,6 +4,7 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **The page names workloads and servers instead of showing their IDs (OL-065).** Task texts, move checks and activity lines show the workload's and the server's name, with the ID as hover text. "Accepting workloads" and "Workload controls locked" are now two lines, each saying what it means. The Workloads tables no longer repeat the server in a column, since each table is already for one server. Records and the console keep the IDs.
 - **Containers that share a network are not split by a move.** A Compose project with a service that uses another container's network, or a project whose container is the network of a container that stays behind, is refused in the plan and the move check, with both containers named. Before, the first case had a general refusal and the second was not noticed.
 - **Witness device (F-11) is not built.** A design note explains why: a witness only adds a vote, and votes matter only for automatic failover, which MOS NodeControl does not do (D-075, `docs/proposals/F-11-witness-design-note.md`).
 

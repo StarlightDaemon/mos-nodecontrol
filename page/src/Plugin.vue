@@ -389,7 +389,7 @@
             <option v-for="row in peers.filter(p => p.reachable)" :key="row.peer.node_id" :value="row.peer.node_id">{{ nodeLabel(row.peer.node_id) }}</option>
           </select></label>
           <p v-if="controlError" role="alert">Could not read workload controls on {{ nodeLabel(currentID) }}: {{ controlError }}</p>
-          <p v-if="controls">{{ controls.maintenance ? 'Maintenance mode' : 'Accepting workloads' }} · Workload controls {{ controls.unlocked ? 'enabled' : 'locked' }} on {{ nodeLabel(currentID) }}</p>
+          <p v-for="state in serverStates(controls, nodeLabel(currentID))" :key="state.key" :class="'nc-state nc-state-' + state.key"><strong>{{ state.title }}</strong> · <small>{{ state.note }}</small></p>
           <p v-if="controls && !controls.unlocked" class="nc-hint">{{ selected === 'local' ? `To start, stop or move workloads on ${serverName}, choose Enable workload controls under This server.` : `To start, stop or move workloads on ${nodeLabel(currentID)}, enable workload controls on ${nodeLabel(currentID)} itself.` }}</p>
         </template>
         <div v-for="source in inventories" :key="source.id" class="mb-3 nc-source">
@@ -398,9 +398,9 @@
           <p v-if="source.data.status !== 'ok'">{{ $t('plugin_nodecontrol.inventory_' + source.data.status, { server: nodeLabel(source.id) }) }} {{ source.data.unavailable?.join(', ') }}</p>
           <p v-else-if="!source.data.items.length">{{ $t('plugin_nodecontrol.empty_workloads') }}</p>
           <v-table v-if="source.data.items.length" density="compact" class="nc-stack">
-            <thead><tr><th>Server</th><th>{{ $t('plugin_nodecontrol.kind') }}</th><th>{{ $t('plugin_nodecontrol.name') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>Compose</th><th>Actions</th></tr></thead>
+            <thead><tr><th class="nc-sr">Server</th><th>{{ $t('plugin_nodecontrol.kind') }}</th><th>{{ $t('plugin_nodecontrol.name') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>Compose</th><th>Actions</th></tr></thead>
             <tbody><template v-for="item in filtered(source)" :key="item.kind + '/' + item.name"><tr>
-              <td data-label="Server">{{ nodeLabel(source.id) }}</td>
+              <td data-label="Server" class="nc-sr">{{ nodeLabel(source.id) }}</td>
               <td :data-label="$t('plugin_nodecontrol.kind')">{{ kindWord(item.kind) }}</td><td :data-label="$t('plugin_nodecontrol.name')">{{ item.name }}</td><td :data-label="$t('plugin_nodecontrol.status')">{{ item.state }}</td><td data-label="Compose">{{ item.compose || dash }}</td>
               <td data-label="Actions" class="nc-wide"><template v-if="actsOn(source)">
                 <v-btn v-for="verb in ['start','stop','restart']" :key="verb" size="small" variant="text" :aria-label="VERBS[verb] + ' ' + item.name + ' on ' + nodeLabel(currentID)"
@@ -496,7 +496,7 @@
         </select></label>
         <p v-if="controlError" role="alert">Could not read workload controls on {{ nodeLabel(currentID) }}: {{ controlError }}</p>
         <template v-if="controls">
-          <p>{{ controls.maintenance ? 'Maintenance mode' : 'Accepting workloads' }} · Workload controls {{ controls.unlocked ? 'enabled' : 'locked' }} on {{ nodeLabel(currentID) }}</p>
+          <p v-for="state in serverStates(controls, nodeLabel(currentID))" :key="state.key" :class="'nc-state nc-state-' + state.key"><strong>{{ state.title }}</strong> · <small>{{ state.note }}</small></p>
           <p v-if="message && messageWhere === 'moves'" class="nc-outcome" :role="messageRefused ? 'alert' : 'status'">{{ message }}</p>
           <template v-if="movesToResume.length">
             <h4 class="mt-3">Moves to resume</h4>
@@ -600,7 +600,7 @@
         <p v-if="detailError" role="status">Could not read the task detail on {{ nodeLabel(currentID) }}: {{ detailError }}</p>
         <div v-if="detail">
           <strong>{{ operationWord(detail.operation) }} · requested by {{ actorWord(detail.actor) }}</strong>
-          <ul><li v-for="(event,i) in detail.events" :key="i">{{ event.time }} · {{ eventText(event.detail) }}</li></ul>
+          <ul><li v-for="(event,i) in detail.events" :key="i">{{ event.time }} · <span v-for="(part,j) in namedParts(eventText(event.detail), idName)" :key="j" :title="part.title">{{ part.text }}</span></li></ul>
           <v-btn v-if="detail.state === 'queued' && !httpsLink" @click="submit({operation:'cancel',name:detail.id})">Cancel queued task</v-btn>
         </div>
         <p v-if="message && messageWhere === 'tasks'" class="nc-outcome" :role="messageRefused ? 'alert' : 'status'">{{ message }}</p>
@@ -612,7 +612,7 @@
 
 <script setup>
 import { administer, taskSubmitter } from './operator.js';
-import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, operationWord, planFrom, startFailure, stateWord, summary } from './moveplan.js';
+import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, namedParts, namedText, operationWord, planFrom, serverStates, startFailure, stateWord, summary } from './moveplan.js';
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import ActivityView from './ActivityView.vue';
 import AlertsCard from './AlertsCard.vue';
@@ -753,6 +753,10 @@ const serverNames = computed(() => {
   const names = {};
   if (report.value.public_key_fingerprint) names[report.value.public_key_fingerprint] = report.value.hostname || 'this server';
   for (const row of peers.value) if (row.peer?.fingerprint && row.node?.hostname) names[row.peer.fingerprint] = row.node.hostname;
+  // Server and workload IDs as names (OL-065 note 1); the ID stays as hover text.
+  if (report.value.node_id && report.value.hostname) names[report.value.node_id] = report.value.hostname;
+  for (const row of peers.value) if (row.peer?.node_id && row.node?.hostname) names[row.peer.node_id] = row.node.hostname;
+  for (const p of controls.value?.profiles || []) if (p.id && p.name && !names[p.id]) names[p.id] = p.name;
   return names;
 });
 const syncPoller = () => {
@@ -883,6 +887,13 @@ const nodeLabel = id => {
   if (id===report.value.node_id) return report.value.hostname || globalThis.location?.hostname || id;
   const peer=peers.value.find(p=>p.peer.node_id===id);
   return peer?.node?.hostname || peer?.peer.endpoint || id;
+};
+// The name this page shows for a server or workload ID, or '' (OL-065).
+const idName = id => {
+  const server = nodeLabel(id);
+  if (server && server !== id) return server;
+  const profile = (controls.value?.profiles || []).find(p => p.id === id);
+  return profile?.name || '';
 };
 const filtered = row => row.data.items.filter(item => [row.id,nodeLabel(row.id),item.name,item.kind,kindWord(item.kind),item.state,item.compose].join(' ').toLowerCase().includes(filter.value.trim().toLowerCase()));
 const admin = (action, fields) => administer(query, action, fields);
@@ -1274,7 +1285,7 @@ const suggested = computed(() => suggestionLines(movePlan.value, nodeLabel));
 const planWaiting = computed(() => {
   if (!planTask.value || movePlan.value) return '';
   if (detail.value?.id !== planTask.value) return 'Planning the move…';
-  if (['failed','interrupted','cancelled'].includes(detail.value.state)) return 'The plan could not be made: ' + (detail.value.events?.at(-1)?.detail || detail.value.state);
+  if (['failed','interrupted','cancelled'].includes(detail.value.state)) return 'The plan could not be made: ' + namedText(detail.value.events?.at(-1)?.detail || detail.value.state, idName);
   return 'Planning the move…';
 });
 const chooseMove = (key, dest) => {

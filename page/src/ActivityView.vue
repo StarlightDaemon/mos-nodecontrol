@@ -18,7 +18,7 @@
       <li v-for="row in shown" :key="row.node + ':' + row.seq">
         <time :datetime="row.time">{{ when(row.time) }}</time>
         <span class="nc-where">{{ row.server }}</span>
-        <strong>{{ describe(row, names).title }}</strong>
+        <strong :title="names[row.subject] ? row.subject : undefined">{{ describe(row, names).title }}</strong>
         <small>{{ byline(row) }}</small>
       </li>
     </ol>

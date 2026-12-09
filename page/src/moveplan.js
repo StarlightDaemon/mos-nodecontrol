@@ -146,3 +146,39 @@ export const startFailure = row => {
     : `Docker's record: docker compose -p compose_${row.name} ps -a`;
   return { words, where };
 };
+
+// Text the agent wrote names servers and workloads by ID (OL-065 note 1).
+// What a person reads shows the name this page already shows elsewhere; the
+// ID stays as the part's title (hover text). Records keep the IDs: only the
+// display changes, and no name from another server is trusted beyond the
+// display this page already gives it.
+const ID_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+export const namedParts = (text, nameOf = () => '') => {
+  const value = typeof text === 'string' ? text : String(text ?? '');
+  const parts = [];
+  let last = 0;
+  for (const m of value.matchAll(ID_TEXT)) {
+    const name = nameOf(m[0]);
+    if (!name || name === m[0]) continue;
+    if (m.index > last) parts.push({ text: value.slice(last, m.index) });
+    parts.push({ text: name, title: m[0] });
+    last = m.index + m[0].length;
+  }
+  if (last < value.length || !parts.length) parts.push({ text: value.slice(last) });
+  return parts;
+};
+export const namedText = (text, nameOf) => namedParts(text, nameOf).map(p => p.text).join('');
+
+// "Accepting workloads · Workload controls locked" read as one contradiction
+// (OL-065 note 2). Two separate facts, each with what it means (D-047 words).
+export const serverStates = (controls, server) => {
+  if (!controls) return [];
+  return [
+    controls.maintenance
+      ? { key: 'incoming', title: `Maintenance mode on ${server}`, note: `${server} takes no incoming moves, and MOS NodeControl starts nothing new on it.` }
+      : { key: 'incoming', title: `Takes incoming moves on ${server}`, note: `${server} is not in maintenance: linked servers can move workloads to it.` },
+    controls.unlocked
+      ? { key: 'controls', title: `Workload controls enabled on ${server}`, note: `Starting, stopping and moving workloads on ${server} from this page is switched on.` }
+      : { key: 'controls', title: `Workload controls locked on ${server}`, note: `Starting, stopping and moving workloads on ${server} from this page is switched off.` },
+  ];
+};

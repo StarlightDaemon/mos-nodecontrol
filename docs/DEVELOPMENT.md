@@ -536,3 +536,7 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 - Every way MOS 0.6.4 can start a container is now in `docs/mos-platform-notes.md` with file and line, and why a fenced source stays stopped. Gap found: OL-070 (restoring an older MOS backup or snapshot).
 - Tests: `tests/sharednet_test.py` (both directions, by name, full and short ID; pairs on one side pass; hostile names; preparation; the source check through the move fixture), `agent/internal/control/sharednet_test.go`. D-050.
 - Not tried on a MOS server.
+
+### 2026-12-09 · Page notes from the lab (POSTLAB M3, OL-065)
+
+The page now shows names where it showed IDs: task events, move checks and activity lines resolve a workload or server ID to its name from data the page already has (`namedParts` and `namedText` in `page/src/moveplan.js`) and keep the ID as hover text; an ID with no known name is shown as it is. "Accepting workloads" and "Workload controls locked" are two separate lines with their meaning (`serverStates`); the phrase "Workload controls locked on ‹server›" stays, because copied texts and existing tests use it. The Server column of the per-server Workloads tables is hidden on screen (class `nc-sr`) but kept in the markup, so copied tables and existing tests keep their column order. Desktop layout only: phone layout work is frozen (OL-053). Test: `page/tests/pagenames.mjs`. D-051.

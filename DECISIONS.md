@@ -496,6 +496,15 @@ Chosen by the build agent on 2026-12-08; revisit after lab results.
 - **Names in messages.** A name is shown only if it fits Docker's name syntax; otherwise the message says "another container". No other text from `docker inspect` is used.
 - **Start paths.** Every way MOS 0.6.4 can start a container is listed with file and line in `docs/mos-platform-notes.md`. One gap: restoring a MOS backup or snapshot taken before preparation (OL-070), documented as an operator rule; not buildable in the plugin.
 
+## D-051 The page shows names, the records keep IDs (OL-065)
+
+Chosen by the build agent on 2026-12-09; revisit after lab results.
+
+- **Names on the page.** Task texts, move checks and activity lines replace a workload or server ID the page knows with its name, and keep the ID as hover text. An ID the page cannot name is shown as it is.
+- **IDs in records.** Activity and task records, the console and copied diagnostics keep the IDs: an ID identifies a workload across servers, a name can repeat or change.
+- **Two states, two lines.** "Accepting workloads" and "Workload controls locked" are shown as separate lines, each with what it means; the second keeps its wording because copied texts use it.
+- **Server column.** Hidden on screen in the per-server Workloads tables but kept in the markup, so copied tables keep their columns. Desktop layout only (OL-053).
+
 ## D-060 The rest of F-04: console changes are recorded, and the timeline is in the report (OL-044)
 
 Chosen by the FEATURES build agent on 2026-12-08, from the maintainer's delegation of the same day ("decide the best course and do the thing"); revisit after lab results.
