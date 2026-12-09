@@ -85,6 +85,11 @@ const (
 	DeployAllowed  = "deploy-allowed"
 	DeploySent     = "deploy-sent"
 	DeployReceived = "deploy-received"
+	// TerminalAllowed, TerminalSent, TerminalReceived: the cluster
+	// terminal's read-only commands (D-074). Subject: the other server.
+	TerminalAllowed  = "terminal-allowed"
+	TerminalSent     = "terminal-sent"
+	TerminalReceived = "terminal-received"
 )
 
 var kinds = map[string]bool{PairingRequested: true, PairingApproved: true, PairingDeclined: true, PairingCancelled: true,
@@ -92,7 +97,7 @@ var kinds = map[string]bool{PairingRequested: true, PairingApproved: true, Pairi
 	ControlsEnabled: true, ControlsDisabled: true, ProfileApproved: true, AddressChanged: true,
 	AlertRaised: true, AlertCleared: true, AlertSettings: true, PairingAutoLock: true, ControlRefused: true, ControlUnsigned: true, Task: true,
 	RemovalSuggested: true, RemovalDismissed: true, TagsChanged: true, RuleChanged: true,
-	RemoteAllowed: true, RemoteSent: true, RemoteReceived: true, WakeSent: true, DeployAllowed: true, DeploySent: true, DeployReceived: true}
+	RemoteAllowed: true, RemoteSent: true, RemoteReceived: true, WakeSent: true, DeployAllowed: true, DeploySent: true, DeployReceived: true, TerminalAllowed: true, TerminalSent: true, TerminalReceived: true}
 
 // Actors. An entry never names a MOS user: the record says an administrator
 // acted on this server, not which account (DECISIONS D-027).

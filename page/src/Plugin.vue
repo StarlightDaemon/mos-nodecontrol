@@ -278,6 +278,13 @@
             <v-btn size="small" :disabled="busy" @click="saveAllow">Save</v-btn>
           </template>
         </div>
+        <!-- Read-only commands from linked servers (D-074): off until turned on here. -->
+        <div v-if="report.node_id && terminalState" class="mt-3 nc-terminal-allow">
+          <h4>Read-only commands from linked servers</h4>
+          <p>{{ terminalAllowText(terminalState.allowed) }}</p>
+          <label v-if="!httpsLink"><input type="checkbox" :checked="terminalDraft" @change="terminalDraft = $event.target.checked"> Allow linked servers to run read-only commands here</label>
+          <v-btn v-if="!httpsLink" size="small" :disabled="busy" @click="saveTerminalAllow">Save</v-btn>
+        </div>
         <!-- Compose deploys from linked servers (D-073): off until turned on here. -->
         <div v-if="report.node_id && deployState" class="mt-3 nc-deploy-allow">
           <h4>Compose projects from linked servers</h4>
@@ -316,6 +323,20 @@
             <v-btn size="small" :disabled="busy" @click="sendRemote('restart')">Restart {{ remoteRow.name }}</v-btn>
             <v-btn size="small" :disabled="busy" @click="sendRemote('shutdown')">Shut down {{ remoteRow.name }}</v-btn>
           </template>
+        </details>
+        <!-- Cluster terminal (D-074): named read-only commands, never free text. -->
+        <details v-if="!httpsLink && linkedRows.length && terminalState" class="nc-terminal">
+          <summary>Read-only commands on linked servers</summary>
+          <p>Choose a command and run it on one linked server or on all of them. Each server must allow it (Manage → This server on that server). Only these named commands exist; nothing typed is run.</p>
+          <label>Command <select :value="terminalCommand" @change="terminalCommand = $event.target.value">
+            <option v-for="c in terminalState.commands" :key="c.name" :value="c.name">{{ c.name }}: {{ c.shows }}</option></select></label>
+          <label>On <select :value="terminalTarget" @change="terminalTarget = $event.target.value"><option value="">All linked servers</option>
+            <option v-for="row in linkedRows.filter(r => r.id)" :key="row.id" :value="row.id">{{ row.name }}</option></select></label>
+          <v-btn size="small" :disabled="busy" @click="runTerminal">Run</v-btn>
+          <div v-for="run in terminalRuns" :key="run.at" class="nc-terminal-run">
+            <h5>{{ run.title }}</h5>
+            <template v-for="r in run.results" :key="r.node"><p>{{ nodeLabel(r.node) }}</p><pre>{{ terminalResult(r) }}</pre></template>
+          </div>
         </details>
         <!-- Compose deploy to several servers (D-073). -->
         <details v-if="!httpsLink && remoteTargets.length && deployState" class="nc-deploy">
@@ -592,6 +613,7 @@ import { parseTags, ruleWords, tagsText, withRule } from './tags.js';
 import { suggestionLines } from './workloadusage.js';
 import { allowWords, confirmTexts, remoteOutcome, runningCount } from './remote.js';
 import { allowText, confirmText as deployConfirm, definitionProblem, resultText } from './deploy.js';
+import { allowText as terminalAllowText, KEEP as TERMINAL_KEEP, resultText as terminalResult, runTitle } from './terminal.js';
 import { createActivityStore, describe as describeActivity, notes as activityNotes } from './activity.js';
 import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
@@ -1084,6 +1106,32 @@ const sendRemote = action => setup(async () => {
   const answer = await admin('remote-send', { remote: { node: row.id, action, version: action === 'update' ? version : '', running } });
   setupMessage.value = remoteOutcome(answer, row.name);
 }, 'linked');
+// Cluster terminal (D-074).
+const terminalState = ref(null);
+const terminalDraft = ref(false);
+const terminalCommand = ref('status');
+const terminalTarget = ref('');
+const terminalRuns = ref([]);
+const readTerminal = async () => {
+  try {
+    const got = await query('terminal');
+    const was = terminalState.value;
+    terminalState.value = got && typeof got.allowed === 'boolean' && Array.isArray(got.commands) ? got : null;
+    if (terminalState.value && (!was || was.allowed !== got.allowed)) terminalDraft.value = got.allowed;
+  } catch { terminalState.value = null; }
+};
+const saveTerminalAllow = () => setup(async () => {
+  await admin('terminal-allow', { on: terminalDraft.value });
+  terminalState.value = null;
+  await readTerminal();
+  setupMessage.value = 'Saved. ' + terminalAllowText(terminalState.value?.allowed);
+}, 'server');
+const runTerminal = () => setup(async () => {
+  const command = terminalCommand.value, target = terminalTarget.value;
+  const results = await admin('terminal', { terminal: command, nodes: target ? [target] : [] });
+  const title = runTitle(command, target ? nodeLabel(target) : 'all linked servers');
+  terminalRuns.value = [{ at: Date.now() + Math.random(), title, results: Array.isArray(results) ? results : [] }, ...terminalRuns.value].slice(0, TERMINAL_KEEP);
+}, 'linked');
 // Compose deploys (D-073).
 const deployState = ref(null);
 const deployDraft = ref(false);
@@ -1441,6 +1489,7 @@ const refresh = async () => {
         if (report.value.node_id) await readPlacement();
         if (report.value.node_id) await readRemote();
         if (report.value.node_id) await readDeploy();
+        if (report.value.node_id) await readTerminal();
       }
     } else {
       peers.value = [];

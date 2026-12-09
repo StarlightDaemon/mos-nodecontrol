@@ -321,6 +321,8 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	}
 	ops.ReloadPeers = reloadPeers
 	ops.Wake, ops.Offline = nw.Wake, offlineFor(nw)
+	ops.Storage = disks.Answer
+	ops.Activity = func(limit int) []audit.Entry { return activity.Since("", 0, limit).Entries }
 	macsDone := make(chan struct{})
 	go func() { defer close(macsDone); ops.KeepMACs(runCtx) }()
 	if split != nil {
@@ -373,6 +375,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		m.HandleFunc("GET /placement", ops.ServePlacement)
 		m.HandleFunc("GET /remote-maintenance", ops.ServeRemote)
 		m.HandleFunc("GET /deploy", ops.ServeDeploy)
+		m.HandleFunc("GET /terminal", ops.ServeTerminal)
 		m.HandleFunc("GET /desktop/challenge", ops.Challenge)
 		m.HandleFunc("POST /desktop", ops.Desktop)
 		m.HandleFunc("POST /browser", ops.Browser)

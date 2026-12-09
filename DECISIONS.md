@@ -622,3 +622,13 @@ Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegati
 - **No secrets travel:** no `.env` and no other file; recorded as `deploy-allowed`, `deploy-sent` and `deploy-received` without the definition.
 - No existing test changed.
 
+## D-074 The cluster terminal runs named read-only commands only (OL-056)
+
+Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegation; revisit after lab results.
+
+- **Threat model first** (`docs/THREAT-MODEL.md`, a table row and a dated entry). Free-form commands are not built: a command typed on one server and run as root on another would make every linked server's administrator, and anyone who takes over one server's root process, root on all of them, which no signature can fix; run unprivileged, most useful commands would fail.
+- **The commands:** `status`, `versions`, `uptime`, `memory`, `pools`, `disks`, `workloads`, `tasks`, `log`. Each name maps on the receiving server to Go code that reads what the agent already reads (its own node report, `/proc/uptime`, the disk health answer, MOS's workload list, the task store, the newest 20 activity entries). No shell, no program, no path, no argument.
+- **On the receiver:** off until a signed-in MOS administrator there ticks **Allow linked servers to run read-only commands here** (`terminal-allowed.json`, root only). Signed request `terminal`, at most one a second from each sender (refused with 429 otherwise), output plain text without control characters, at most 4 KiB. Recorded as `terminal-received` with the command name.
+- **On the sender:** the sealed action `terminal` sends one command to one linked server or to all at once (6-second limit, inside MOS's 10-second limit for the page's call) and returns each server's answer or error under its node ID; recorded as `terminal-sent` per server. The page panel (Manage → Linked servers) has a command list and a server list, no text field, and keeps the last five runs in memory only.
+- No existing test changed.
+

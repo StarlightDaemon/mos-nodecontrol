@@ -80,6 +80,8 @@ MOS passes the notification on through whatever providers the administrator has 
 
 ## F-02 Standby copies and "Recover here"
 
+**2026-12-08 (D-072): not built.** After a power cut, Docker's own restart policies start containers before any start gate of this plugin can ask the holder; see the [design note](proposals/F-02-standby-design-note.md). The design below stays as the record of what was planned.
+
 **What it does.**
 - **Standby copies.** For workloads the administrator picks, a server sends a compressed copy on a schedule to a chosen second server (for example nightly, or every 6 hours). The copy is kept there, blocked from starting, and owns nothing. The page shows each copy's age and size.
 - **Recover here.** If the original server is lost, an administrator on the server holding the copy chooses **Recover here**. The page says how old the copy is (that is how much data will be lost), shows when the original was last seen, and requires a typed confirmation that the original server is powered off or disconnected. Only then does the copy become the running workload.
@@ -255,6 +257,8 @@ Considered on 2026-12-05 and **not planned now**, by the maintainer's choice. Th
 | F-10 | Per-workload usage and destination suggestions | CPU, memory and disk per container and stack; suggest which server has room | Makes the evacuation capacity check accurate | Roadmap idea "per-workload CPU and memory". **Built 2026-12-08 (D-068):** CPU and memory per container and project in the Node view, and a ranked destination suggestion in the move plan; disk use per workload and history not built | OL-049 |
 | F-11 | Witness device | A small always-on machine as a vote-only peer, giving a two-server group a third vote | Needed only if automatic failover is ever built | Described in D-024 §5; not scheduled | OL-050 |
 | F-12 | Deploy one stack to several servers | Push one Compose definition to chosen servers, like Portainer's Edge Stacks | One place to roll out the same service | Moves the project towards orchestration; each copy must be its own workload with its own owner. **Built 2026-12-08 (D-073):** off by default on each receiver; created through MOS's own Compose API; copies are not kept in step | OL-051 |
+
+Not an idea from this list, but asked for on 2026-12-06 and built on 2026-12-08: the **cluster terminal** (OL-056, D-074), as nine named read-only commands, never free-form commands.
 
 ---
 

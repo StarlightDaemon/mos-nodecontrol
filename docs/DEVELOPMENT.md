@@ -509,3 +509,9 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 - Page: `deploy.js`; an allow block in This server and a deploy block in Linked servers.
 - Verified locally, offline: the eight gates; new tests listed in TESTING.md. No existing test changed. Not run on a MOS server.
 
+### 2026-12-08 · FEATURES 14: cluster terminal (OL-056, D-074)
+
+- Threat model first (THREAT-MODEL.md). `control/terminal.go`: nine named read-only commands, signed request `terminal`, sealed actions `terminal-allow` and `terminal`, root route `GET /terminal`, ctl `terminal`; audit kinds `terminal-allowed`, `terminal-sent`, `terminal-received`.
+- Page: `terminal.js`; an allow block in This server and a command panel in Linked servers.
+- Verified locally, offline: the eight gates; new tests listed in TESTING.md. No existing test changed. Not run on a MOS server.
+

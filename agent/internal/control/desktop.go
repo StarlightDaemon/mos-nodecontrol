@@ -94,6 +94,10 @@ type desktopRequest struct {
 	// Deploy.
 	On     bool
 	Deploy *DeploySend
+	// Cluster terminal (D-074): terminal-allow takes On; terminal takes
+	// Terminal (the command name) and Nodes (none: every linked server).
+	Terminal string
+	Nodes    []string
 }
 
 // DeploySend is one Compose deploy an administrator sends from the page.
@@ -288,6 +292,18 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 			write(w, map[string]any{"sent": true}, nil)
 			return
 		}
+	case "terminal-allow":
+		if err = s.saveTerminalAllowed(req.On); err == nil {
+			words := "read-only commands from linked servers off"
+			if req.On {
+				words = "read-only commands from linked servers on"
+			}
+			s.audit(audit.TerminalAllowed, audit.Administrator, "", words)
+		}
+	case "terminal":
+		answer, e := s.sendTerminal(r.Context(), req.Terminal, req.Nodes)
+		write(w, answer, e)
+		return
 	case "deploy-allow":
 		if err = s.saveDeployAllowed(req.On); err == nil {
 			words := "deploys from linked servers off"

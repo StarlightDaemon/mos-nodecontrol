@@ -103,6 +103,9 @@ export function describe(entry, names = {}) {
     return { title: `${subjectName(entry.detail, names) || 'A linked server'} removed its link to ${subjectName(entry.subject, names) || 'a server'}`, note: 'a suggestion to remove it here too; nothing was removed here' };
   }
   // Remote maintenance (D-069): subject is the other server's node ID.
+  if (entry.kind === 'terminal-sent') return { title: `Read-only command sent to ${names[entry.subject] || entry.subject || 'a linked server'}`, note: entry.detail || '' };
+  if (entry.kind === 'terminal-received') return { title: `Read-only command from ${names[entry.subject] || entry.subject || 'a linked server'}`, note: entry.detail || '' };
+  if (entry.kind === 'terminal-allowed') return { title: 'Read-only commands from linked servers changed', note: entry.detail || '' };
   if (entry.kind === 'deploy-sent') return { title: `Compose project sent to ${names[entry.subject] || entry.subject || 'a linked server'}`, note: entry.detail || '' };
   if (entry.kind === 'deploy-received') return { title: `Compose project from ${names[entry.subject] || entry.subject || 'a linked server'}`, note: entry.detail || '' };
   if (entry.kind === 'deploy-allowed') return { title: 'Compose deploys from linked servers changed', note: entry.detail || '' };

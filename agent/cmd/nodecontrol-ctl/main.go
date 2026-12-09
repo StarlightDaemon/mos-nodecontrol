@@ -131,6 +131,13 @@ func run(args []string) int {
 			return usage()
 		}
 		return query("/deploy", true)
+	case "terminal":
+		// The cluster terminal (D-074): whether linked servers may run the
+		// read-only commands here, and the list of commands; read-only.
+		if len(args) != 1 {
+			return usage()
+		}
+		return query("/terminal", true)
 	case "placement":
 		// Placement tags and workload rules (D-067); read-only.
 		if len(args) != 1 {
@@ -179,7 +186,7 @@ func run(args []string) int {
 }
 
 func usage() int {
-	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | activity [local|cluster] [--since CURSOR] | storage [local|cluster] | suggestions | placement | remote | deploy | alerts | version")
+	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | activity [local|cluster] [--since CURSOR] | storage [local|cluster] | suggestions | placement | remote | deploy | terminal | alerts | version")
 	return 2
 }
 

@@ -23,6 +23,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/storage"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/tasks"
 	"github.com/google/uuid"
 )
@@ -53,6 +54,11 @@ type Service struct {
 	wakes  wakeBook
 	// deploys is the Compose deploy being sent, or the last one (D-073).
 	deploys deployState
+	// terminal spaces commands from each sender (D-074); Storage and
+	// Activity feed its disks and log commands, set by the agent.
+	terminal terminalGate
+	Storage  func() storage.Answer
+	Activity func(limit int) []audit.Entry
 	// Wake asks the network side to send one magic packet on the cluster
 	// interface; Offline says how long a linked server has not answered
 	// (false when that cannot be told). Both set by the agent (D-071).
@@ -273,6 +279,8 @@ func (s *Service) Peer(actor string, w http.ResponseWriter, r *http.Request) {
 		s.answerTicket(actor, w, r)
 	case "/v1/control/maintenance":
 		s.receiveRemote(actor, w, r)
+	case "/v1/control/terminal":
+		s.receiveTerminal(actor, w, r)
 	case "/v1/control/deploy":
 		s.receiveDeploy(actor, w, r)
 	case "/v1/control/tags":
