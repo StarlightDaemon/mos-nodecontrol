@@ -25,7 +25,7 @@ Each plan has to keep the project's fixed rules:
 | ID | Feature | Size | Depends on | Open loop |
 |---|---|---|---|---|
 | F-01 | [Alerts when nobody is watching](#f-01-alerts-when-nobody-is-watching) | Medium | F-04 for its record; a D-021 exception | OL-041 |
-| F-02 | [Standby copies and "Recover here"](#f-02-standby-copies-and-recover-here) | Large | 1.0 moves accepted; F-04; a decision on the boot-time start check | OL-042 |
+| F-02 | [Standby copies and "Recover here"](#f-02-standby-copies-and-recover-here) | Large | 1.0 moves accepted; F-04; a decision on the boot-time start check. **2026-12-08 (D-072):** not built; [design note](proposals/F-02-standby-design-note.md): Docker restart policies at daemon start are a start path no gate of this plugin covers | OL-042 |
 | F-03 | [Version and update coordinator](#f-03-version-and-update-coordinator) | Medium | Evacuation accepted (lab step 7) | OL-043 |
 | F-04 | [Cluster activity timeline and audit](#f-04-cluster-activity-timeline-and-audit) | Small to medium | Nothing new | OL-044 |
 | F-05 | [Saved history and metrics export](#f-05-saved-history-and-metrics-export) | Medium | Nothing new | OL-045 |

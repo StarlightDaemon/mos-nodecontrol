@@ -497,3 +497,8 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 - Page: **Wake ‹server›** in Linked servers for servers silent a minute.
 - Verified locally, offline: the eight gates; new tests listed in TESTING.md; no packet sent. No existing test changed. Not run on a MOS server.
 
+### 2026-12-08 · FEATURES 12: standby copies, design note (F-02, OL-042, D-072)
+
+- Not built: `docs/proposals/F-02-standby-design-note.md` records why (Docker restart policies at daemon start after a power cut) and what a later design needs.
+- Verified locally, offline: the eight gates (documents only). No code or test changed.
+

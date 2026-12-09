@@ -48,7 +48,7 @@ Stable for everyday use on MOS 0.6.3-stable, amd64: all of the above, two identi
 | F-05 | Saved metrics history on the selected pool, and export to outside monitoring. **Brought forward and built on 2026-12-05** (D-031: 7 and 90 days, a file export without a port); waits for a check on real servers. |
 | F-06 | Storage health across the cluster: SMART, SnapRAID parity state, pool-full forecast. **Built on 2026-12-08** (D-063) from MOS's own files; waits for a check on real servers. |
 | F-03 | Version and update coordinator: versions of every server, MOS support warnings, guided rolling updates. **Phase 1 (versions at a glance) brought forward and built on 2026-12-06** (D-033); phases 2 and 3 (a guided rolling update; the update itself through MOS) built on 2026-12-08 (D-070). |
-| F-02 | Standby copies of chosen workloads and "Recover here" when a server is lost |
+| F-02 | Standby copies of chosen workloads and "Recover here" when a server is lost. **2026-12-08 (D-072):** not built; a [design note](proposals/F-02-standby-design-note.md) says which MOS start path a start gate cannot cover (Docker restart policies after a power cut). |
 
 **Built on 2026-12-08 from ideas on hold or open items** (each waits for a check on real servers): link hints and removal suggestions (OL-027, D-066); placement tags and workload rules (F-09, D-067); per-workload CPU and memory, and destination suggestions in the move plan (F-10, D-068); remote maintenance of a linked server: update MOS NodeControl, restart, shut down (OL-057, D-069); Wake-on-LAN for a linked server (F-08, D-071).
 

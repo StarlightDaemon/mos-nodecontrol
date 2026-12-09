@@ -600,3 +600,11 @@ Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegati
 - **What the page says:** "Wake packet sent", never "woken", until the server answers. Waking starts no workload by itself; MOS's own autostart and the start gate apply as at any boot.
 - No existing test changed.
 
+## D-072 Standby copies and Recover here are not built: one start path has no gate (F-02)
+
+Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegation; revisit when MOS offers a start gate for Docker.
+
+- **The condition.** The plan built F-02 only if the boot-time start check could be made sound against MOS's own start paths. It holds for LXC (the pre-start hook runs before every start) and for starts of Compose projects that go through MOS NodeControl (the permission-file bind).
+- **The path it does not hold for:** Docker's own restart policies when the Docker daemon starts after an unclean shutdown, and the MOS Docker watchdog starting or rebuilding child containers. The permission file is still present after a power cut, so Docker starts the container before MOS starts plugins and before the agent can ask the holder whether a recovery happened. Removing the file after every start would make ordinary crash restarts and starts from MOS's Docker page fail.
+- **So:** a design note, `docs/proposals/F-02-standby-design-note.md`, with the design that would have been built and what a later one needs (a start gate MOS itself provides, the MOS boot order). No code, no tests. Moves and evacuation stay the supported way before planned downtime.
+
