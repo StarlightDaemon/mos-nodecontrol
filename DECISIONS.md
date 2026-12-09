@@ -632,3 +632,10 @@ Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegati
 - **On the sender:** the sealed action `terminal` sends one command to one linked server or to all at once (6-second limit, inside MOS's 10-second limit for the page's call) and returns each server's answer or error under its node ID; recorded as `terminal-sent` per server. The page panel (Manage → Linked servers) has a command list and a server list, no text field, and keeps the last five runs in memory only.
 - No existing test changed.
 
+## D-075 No witness device: a vote without automatic failover decides nothing (F-11)
+
+Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegation, as the plan asked; revisit only if automatic failover is ever chosen.
+
+- A witness only gives a two-server group a third vote. Votes matter only for automatic failover, which D-024 and the main rule rule out: every move and every recovery is started and confirmed by an administrator.
+- So a design note, `docs/proposals/F-11-witness-design-note.md`, records what a later design would need (a vote-only agent, fencing without the lost server's help, quorum loss behaviour, epochs, tests on three machines). No code, no tests.
+

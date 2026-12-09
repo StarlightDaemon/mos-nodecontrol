@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Witness device (F-11) is not built.** A design note explains why: a witness only adds a vote, and votes matter only for automatic failover, which MOS NodeControl does not do (D-075, `docs/proposals/F-11-witness-design-note.md`).
+
 - **Read-only commands on linked servers (cluster terminal).** Under **Manage → Linked servers**, run one of nine named read-only commands (status, versions, uptime, memory, pools, disks, workloads, tasks, log) on one linked server or all, each answer under its name. Each server must allow it; there is no free-form command (D-074).
 
 - **Deploy one Compose project to several servers (F-12).** Under **Manage → Linked servers**, send a Compose definition to chosen servers; each must allow it under **Manage → This server** (off by default). Each copy is its own workload (D-073).

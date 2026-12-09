@@ -515,3 +515,8 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 - Page: `terminal.js`; an allow block in This server and a command panel in Linked servers.
 - Verified locally, offline: the eight gates; new tests listed in TESTING.md. No existing test changed. Not run on a MOS server.
 
+### 2026-12-08 · FEATURES 15: witness device, design note (F-11, OL-050, D-075)
+
+- Not built, by plan: `docs/proposals/F-11-witness-design-note.md`.
+- Verified locally, offline: the eight gates (documents only). No code or test changed.
+

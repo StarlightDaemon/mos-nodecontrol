@@ -62,7 +62,7 @@ Stable for everyday use on MOS 0.6.3-stable, amd64: all of the above, two identi
 - A NodeControl entry in the MOS sidebar (needs a change in MOS itself)
 - GPU and fan readings, per-disk activity
 
-**On hold** (not now): a witness device. See [FUTURE-FEATURES.md](FUTURE-FEATURES.md#ideas-on-hold).
+**On hold** (not now): a witness device ([design note](proposals/F-11-witness-design-note.md), D-075). See [FUTURE-FEATURES.md](FUTURE-FEATURES.md#ideas-on-hold).
 
 **Out of scope for the 1.x series:** automatic failover, consensus clustering, live migration and hardware passthrough.
 

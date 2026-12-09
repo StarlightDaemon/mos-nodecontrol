@@ -89,7 +89,7 @@ Considered on 2026-12-05 and not planned now, by the maintainer's choice. Short 
 
 | ID | Idea | Status |
 |---|---|---|
-| OL-050 | F-11 Witness device for a two-server group (D-024 §5). | On hold; matters only if automatic failover is ever built. |
+| OL-050 | F-11 Witness device for a two-server group (D-024 §5). | On hold; matters only if automatic failover is ever built. **2026-12-08 (D-075):** ends as a design note, [proposals/F-11-witness-design-note.md](proposals/F-11-witness-design-note.md): votes decide only automatic failover, which D-024 rules out. |
 
 F-07 (self-repairing membership) stays under its existing loops OL-026 and OL-027.
 
