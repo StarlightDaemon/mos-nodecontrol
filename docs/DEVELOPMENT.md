@@ -552,3 +552,16 @@ First what the network process reads today: only its folder in RAM (`/run/mos-no
 ### 2026-12-09 · Identity fields bound to the signing key, audited (POSTLAB M6)
 
 Every place where the agent or the network process takes a server ID, fingerprint, address, introducer or a move's source or destination from a request was traced to the check that ties it to the authenticating key (TLS certificate or control signature) and to the pinned key in the registry. The result is the table "Identity fields and the key that sent them" in THREAT-MODEL. Four places had no test and got one in `agent/internal/control/identitybinding_test.go` (no existing test file changed). The places still without a test are named in the table.
+
+### 2026-12-09 · Hardening from the platform review and the identity audit (HARDENING H1 to H9)
+
+Each milestone was merged into `main` on its own after the eight local gates and hosted CI. Nothing was released; everything is under `## Unreleased`.
+
+- **H1, introductions (D-076).** The receiver confirms an introduced server's node ID with that server itself (TLS pinned to the introduced key, certificate name and signed announcement), refuses an address that belongs to a linked server and a node ID announced under another key. `agent/internal/federation/introduce.go` `confirmIntroduced`; tests `introduce_confirm_test.go`.
+- **H2, start check after uninstall and for copies (D-077, review F1 and F2).** The start check script tries the installed decision program, then a copy kept in `<state>/authority/nodecontrold`, and refuses with a reason without either; it names the container and `may-start` compares it with `LXC_NAME`. Old checks are rewritten at agent start. `nodecontrold gates` lists them. `agent/internal/migration/gate.go`, `runtime/runtime.py` `gate_script`.
+- **H4, MOS operations (D-078, review B3).** LXC move steps are refused while MOS backs up, restores, snapshots or clones the container (its `active_operation`, and `mos-api_cli` found in `/proc`). LXC moves now need the MOS session.
+- **H5, notice priorities (D-079, review B5).** Failed task `alert`, started alert `warning`.
+- **H6, Python 3 and Compose project names (D-080, review D4 and D3).** A missing `/usr/bin/python3` is named; stack names must be lower case, and a top-level `name:` is refused.
+- **H7, the rest of the review.** OS update notice (F7), waits page → ctl → agent of 10, 9 and 7 seconds (F5), uninstall and permit documentation (B2, §4). Items left open: OL-072.
+- **H8:** OL-070 design note in the maintainer's workspace; no code.
+- Not tried on a MOS server: any of it (see TESTING, "What local tests do not show").

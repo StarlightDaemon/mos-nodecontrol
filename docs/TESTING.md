@@ -76,6 +76,7 @@ CI (`.github/workflows/ci.yml`) runs `make test`, builds the package and runs `m
 
 - The real change of user for the network process (it needs root), its view of MOS's filesystem as that user, and MOS's boot and stop with two processes (OL-029). Whether MOS's kernel has Landlock, so that the network process is confined (OL-063), is shown only by `network_confinement` on a MOS server.
 - A real failed start, a real shared-network pair refused, and a renamed plugin folder refused, on a MOS server (OL-064, OL-066, OL-062).
+- HARDENING (2026-12-09), only on a MOS server: an introduction refused and a real one confirmed between three servers; a gated container after uninstalling (owned one starts, fenced one stays stopped, `nodecontrold gates`); a MOS backup restored under another name refused; a move refused while MOS backs up the container (page and `mos-api_cli`); a failed task reaching a configured notification provider; `/usr/bin/python3` and `docker-compose --version` on MOS; the OS update notice.
 
 - Anything that happens inside MOS: that MOS accepts the `.deb`, runs the hooks as expected, runs `nodecontrol-ctl` through its query API, or loads the page.
 - The page in a browser. It compiles and is packaged; it has not been rendered.
