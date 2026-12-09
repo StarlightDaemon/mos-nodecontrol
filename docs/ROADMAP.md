@@ -28,7 +28,7 @@ Goal: install from GitHub and test every feature on real MOS 0.6.3-stable server
 ### Release candidate: 0.99.x
 
 - All seven beta steps accepted on real servers.
-- **Privilege separation:** the network-facing part of the agent no longer runs as root; only a narrow local helper does. **Built, released in 0.9.15** ([PRIVSEP.md](PRIVSEP.md)); still to be accepted on real servers (the change of user, MOS's boot with two processes, an update from 0.9.14).
+- **Privilege separation:** the network-facing part of the agent no longer runs as root; only a narrow local helper does. **Built, released in 0.9.15** ([PRIVSEP.md](PRIVSEP.md)); still to be accepted on real servers (the change of user, MOS's boot with two processes, an update from 0.9.14). Since then, unreleased on `main`: the network process confines itself to its own folder with Landlock where the kernel has it (OL-063), and every identity field in a request is tied to the key that sent it (THREAT-MODEL).
 - Install, update and uninstall through the MOS Hub accepted, including updating while a move is unresolved.
 - Survives a MOS OS update with its identity and fences intact.
 - Documentation matches tested behaviour.
