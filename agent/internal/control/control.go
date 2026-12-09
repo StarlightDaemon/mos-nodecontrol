@@ -48,7 +48,9 @@ type Service struct {
 	Federation *federation.Overview
 	Write      *inventory.Adapter
 	Jobs       *tasks.Service
-	NodeID     func() string
+	// remote holds remote-maintenance tickets and the one action being sent (D-069).
+	remote remoteState
+	NodeID func() string
 	// Serialize changes to local workload discovery, maintenance and activation.
 	clientFor    func(string) (*http.Client, string, error)
 	native       func(runtimeAdapter, string, migration.Grant, any) error
@@ -259,6 +261,10 @@ func (s *Service) Peer(actor string, w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown peer", 403)
 	case "/v1/control/command":
 		s.command(actor, false, w, r)
+	case "/v1/control/maintenance-ticket":
+		s.answerTicket(actor, w, r)
+	case "/v1/control/maintenance":
+		s.receiveRemote(actor, w, r)
 	case "/v1/control/tags":
 		s.answerTags(w, r)
 	case "/v1/control/links":

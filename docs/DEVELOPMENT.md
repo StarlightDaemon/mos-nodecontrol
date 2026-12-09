@@ -480,3 +480,9 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 - Page: CPU and memory columns in the Node view's workload list; the suggestion under the plan's checks (`page/src/workloadusage.js`).
 - Verified locally, offline: the eight gates; new tests listed in TESTING.md. No existing test changed. Not run on a MOS server: the control group paths are from the move plan (D-045) and still unconfirmed there.
 
+### 2026-12-08 · FEATURES 9: remote maintenance (OL-057, D-069)
+
+- `control/remote.go`: settings, tickets, the receiver's checks, the 10-second wait and the MOS call, the sender; `inventory/maintenance.go`: MOS's update and power routes; `tasks/busy.go`; signed-only `maintenance-ticket` and `maintenance`; sealed actions `remote-allow` and `remote-send`; `GET /remote-maintenance`, `nodecontrol-ctl remote`; audit kinds `remote-allowed`, `remote-sent`, `remote-received`.
+- Page: **Maintenance from linked servers** under This server; **Maintenance of a linked server** under Linked servers (`page/src/remote.js`).
+- Verified locally, offline: the eight gates; new tests listed in TESTING.md, MOS faked in process. No existing test changed. Not run on a MOS server.
+

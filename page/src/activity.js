@@ -102,6 +102,10 @@ export function describe(entry, names = {}) {
   if (entry.kind === 'removal-suggested') {
     return { title: `${subjectName(entry.detail, names) || 'A linked server'} removed its link to ${subjectName(entry.subject, names) || 'a server'}`, note: 'a suggestion to remove it here too; nothing was removed here' };
   }
+  // Remote maintenance (D-069): subject is the other server's node ID.
+  if (entry.kind === 'remote-allowed') return { title: 'Maintenance from linked servers changed', note: entry.detail || '' };
+  if (entry.kind === 'remote-sent') return { title: `Maintenance sent to ${names[entry.subject] || entry.subject || 'a linked server'}`, note: entry.detail || '' };
+  if (entry.kind === 'remote-received') return { title: `Maintenance asked by ${names[entry.subject] || entry.subject || 'a linked server'}`, note: entry.detail || '' };
   // Placement tags and rules (D-067).
   if (entry.kind === 'tags-changed') return { title: 'Placement tags of this server changed', note: entry.detail === 'none' ? 'no tags' : (entry.detail || '').split(',').join(', ') };
   if (entry.kind === 'rule-changed') return { title: `Placement rule for ${entry.subject || 'a workload'} changed`, note: entry.detail === 'none' ? 'rule removed' : entry.detail || '' };

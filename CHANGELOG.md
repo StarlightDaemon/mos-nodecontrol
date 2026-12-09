@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Maintenance of a linked server (OL-057).** From **Manage → Linked servers**, update MOS NodeControl on another server, restart it or shut it down, through that server's own MOS. Each action is off until an administrator on that server turns it on under **Manage → This server**; the page asks twice and names the server and its running workloads; that server checks again and records it. A MOS system update is not offered (D-069).
+
 - **CPU and memory per workload, and a suggested destination (F-10).** The Node view's workload list shows each container's and project's CPU and memory, read every 10 seconds from the kernel ("—" when not read). The move plan names the linked server it would pick, with what each would keep free after the move and why others are left out; the choice stays with you (D-068).
 
 - **Placement tags and workload rules (F-09).** Under **Manage → Moves → Placement tags**, give servers tags such as `ssd` or `gpu`, and workloads rules: tags the destination needs or must avoid. A move to a server that does not meet the rule is refused before anything stops, and that server stays in the move list, greyed, with the reason. An evacuation moves the other workloads and names each one left behind. Console: `nodecontrol-ctl placement` (D-067).

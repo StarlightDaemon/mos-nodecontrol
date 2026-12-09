@@ -86,6 +86,18 @@ type desktopRequest struct {
 	Ref   string
 	Needs []string
 	Avoid []string
+	// Remote maintenance (D-069): remote-allow takes Allow; remote-send
+	// takes Remote.
+	Allow  *RemoteAllowed
+	Remote *RemoteSend
+}
+
+// RemoteSend is one remote action an administrator sends from the page.
+type RemoteSend struct {
+	Node    string
+	Action  string
+	Version string
+	Running int
 }
 
 func (c *challenges) open(packet sealed) (desktopRequest, error) {
@@ -258,6 +270,20 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 			s.ReloadPeers()
 		}
 		write(w, out, err)
+		return
+	case "remote-allow":
+		if req.Allow == nil {
+			err = errors.New("the remote maintenance settings are missing from the request")
+		} else if err = s.saveRemote(*req.Allow); err == nil {
+			s.audit(audit.RemoteAllowed, audit.Administrator, "", req.Allow.words())
+		}
+	case "remote-send":
+		if req.Remote == nil {
+			write(w, nil, errors.New("the remote action is missing from the request"))
+			return
+		}
+		answer, e := s.sendRemote(r.Context(), req.Remote.Node, req.Remote.Action, req.Remote.Version, req.Remote.Running)
+		write(w, answer, e)
 		return
 	case "tags-set":
 		tags, e := s.saveTags(req.Tags)

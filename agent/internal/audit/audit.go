@@ -68,13 +68,23 @@ const (
 	// ("kind/name"), Detail the rule in fixed words (D-067).
 	TagsChanged = "tags-changed"
 	RuleChanged = "rule-changed"
+	// Remote maintenance (D-069). RemoteAllowed: an administrator changed
+	// which remote actions this server takes (Detail in fixed words).
+	// RemoteSent: an administrator here sent one to a linked server
+	// (Subject: its node ID; Detail: action and outcome). RemoteReceived: a
+	// linked server asked this server for one, or this server handed it to
+	// MOS (Subject: the sender's node ID).
+	RemoteAllowed  = "remote-allowed"
+	RemoteSent     = "remote-sent"
+	RemoteReceived = "remote-received"
 )
 
 var kinds = map[string]bool{PairingRequested: true, PairingApproved: true, PairingDeclined: true, PairingCancelled: true,
 	PeerAdded: true, PeerRemoved: true, PairingLocked: true, PairingUnlocked: true, IntroductionRefused: true,
 	ControlsEnabled: true, ControlsDisabled: true, ProfileApproved: true, AddressChanged: true,
 	AlertRaised: true, AlertCleared: true, AlertSettings: true, PairingAutoLock: true, ControlRefused: true, ControlUnsigned: true, Task: true,
-	RemovalSuggested: true, RemovalDismissed: true, TagsChanged: true, RuleChanged: true}
+	RemovalSuggested: true, RemovalDismissed: true, TagsChanged: true, RuleChanged: true,
+	RemoteAllowed: true, RemoteSent: true, RemoteReceived: true}
 
 // Actors. An entry never names a MOS user: the record says an administrator
 // acted on this server, not which account (DECISIONS D-027).

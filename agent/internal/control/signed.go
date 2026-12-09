@@ -73,7 +73,10 @@ var signedOnly = map[string]bool{"placement": true, "compose-placement": true, "
 	"links": true, "removal-notice": true,
 	// tags (D-067): a destination's placement tags decide whether a move
 	// may go there, so they must come from its root process.
-	"tags": true}
+	"tags": true,
+	// maintenance-ticket and maintenance (D-069) end in MOS restarting,
+	// shutting down or updating: only ever signed.
+	"maintenance-ticket": true, "maintenance": true}
 
 // Answers that may come without a signature from a server that has never
 // signed (0.9.15 or older): they report on that server's own workloads and

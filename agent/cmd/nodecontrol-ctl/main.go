@@ -118,6 +118,12 @@ func run(args []string) int {
 			return usage()
 		}
 		return query("/suggestions", true)
+	case "remote":
+		// Which remote maintenance actions this server takes (D-069); read-only.
+		if len(args) != 1 {
+			return usage()
+		}
+		return query("/remote-maintenance", true)
 	case "placement":
 		// Placement tags and workload rules (D-067); read-only.
 		if len(args) != 1 {
@@ -166,7 +172,7 @@ func run(args []string) int {
 }
 
 func usage() int {
-	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | activity [local|cluster] [--since CURSOR] | storage [local|cluster] | suggestions | placement | alerts | version")
+	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | activity [local|cluster] [--since CURSOR] | storage [local|cluster] | suggestions | placement | remote | alerts | version")
 	return 2
 }
 

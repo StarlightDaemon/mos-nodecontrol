@@ -267,6 +267,17 @@
         <p v-if="setupMessage && setupWhere === 'server'" class="nc-outcome" role="status">{{ setupMessage }}</p>
         <v-btn v-if="report.node_id" variant="text" :disabled="loading" @click="downloadReport">Download cluster report (JSON)</v-btn>
         <p v-if="syncSummary" aria-live="polite">{{ syncSummary }}</p>
+        <!-- Remote maintenance (D-069): each action off until turned on here. -->
+        <div v-if="report.node_id && remoteAllow" class="mt-3 nc-remote-allow">
+          <h4>Maintenance from linked servers</h4>
+          <p>{{ allowWords(remoteAllow) }} Each needs workload controls on here, and is refused while a move or a task is unfinished.</p>
+          <template v-if="!httpsLink">
+            <label><input type="checkbox" :checked="allowDraft.update" @change="allowDraft = { ...allowDraft, update: $event.target.checked }"> Update MOS NodeControl (MOS's own plugin update, to the exact version asked)</label>
+            <label><input type="checkbox" :checked="allowDraft.restart" @change="allowDraft = { ...allowDraft, restart: $event.target.checked }"> Restart this server</label>
+            <label><input type="checkbox" :checked="allowDraft.shutdown" @change="allowDraft = { ...allowDraft, shutdown: $event.target.checked }"> Shut down this server</label>
+            <v-btn size="small" :disabled="busy" @click="saveAllow">Save</v-btn>
+          </template>
+        </div>
       </v-card-text>
     </v-card>
     </div>
@@ -286,6 +297,19 @@
             </template>
           </p>
         </div>
+        <!-- Remote maintenance (D-069): one action, one server, asked twice. -->
+        <details v-if="!httpsLink && remoteTargets.length" class="nc-remote">
+          <summary>Maintenance of a linked server</summary>
+          <p>Update MOS NodeControl, restart or shut down a linked server through its own MOS. The server must allow it (Manage → This server on that server) and have workload controls on. A MOS update is not offered: do it on that server's own MOS page.</p>
+          <label>Server <select :value="remoteNode" @change="remoteNode = $event.target.value"><option value="" disabled>Select server</option>
+            <option v-for="row in remoteTargets" :key="row.id" :value="row.id">{{ row.name }}</option></select></label>
+          <template v-if="remoteRow">
+            <p>{{ remoteRow.name }}: MOS NodeControl {{ remoteRow.plugin || 'unknown' }} (this server: {{ report.plugin_version }}) · {{ runningCount(remoteRow.node) }} running</p>
+            <v-btn v-if="remoteRow.plugin && report.plugin_version && remoteRow.plugin !== report.plugin_version" size="small" :disabled="busy" @click="sendRemote('update')">Update MOS NodeControl on {{ remoteRow.name }} to {{ report.plugin_version }}</v-btn>
+            <v-btn size="small" :disabled="busy" @click="sendRemote('restart')">Restart {{ remoteRow.name }}</v-btn>
+            <v-btn size="small" :disabled="busy" @click="sendRemote('shutdown')">Shut down {{ remoteRow.name }}</v-btn>
+          </template>
+        </details>
         <label v-if="!httpsLink && linkedRows.length > 1" class="nc-tell"><input type="checkbox" :checked="tellOthers" @change="tellOthers = $event.target.checked"> When I remove a link, also tell the other linked servers (each shows a suggestion and removes nothing by itself)</label>
         <v-table v-if="linkedRows.length" density="compact" class="nc-stack nc-many nc-linked">
           <thead><tr>
@@ -544,6 +568,7 @@ import AlertsCard from './AlertsCard.vue';
 import { hintsNote, removedText, suggestionText } from './links.js';
 import { parseTags, ruleWords, tagsText, withRule } from './tags.js';
 import { suggestionLines } from './workloadusage.js';
+import { allowWords, confirmTexts, remoteOutcome, runningCount } from './remote.js';
 import { createActivityStore, describe as describeActivity, notes as activityNotes } from './activity.js';
 import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
@@ -1000,6 +1025,31 @@ const removeNode = (peer, name) => setup(async () => {
   const result=await admin('remove',tell?{pin:peer.fingerprint,tell:true}:{pin:peer.fingerprint}); await refresh();
   setupMessage.value=removedText(result, here, there, tell);
 }, 'linked');
+// Remote maintenance (D-069).
+const remoteAllow = ref(null);
+const allowDraft = ref({ update: false, restart: false, shutdown: false });
+const readRemote = async () => {
+  try {
+    remoteAllow.value = await query('remote');
+    allowDraft.value = { ...remoteAllow.value };
+  } catch { remoteAllow.value = null; }
+};
+const saveAllow = () => setup(async () => {
+  await admin('remote-allow', { allow: { ...allowDraft.value } });
+  await readRemote();
+  setupMessage.value = 'Saved. ' + allowWords(remoteAllow.value);
+}, 'server');
+const remoteNode = ref('');
+const remoteTargets = computed(() => linkedRows.value.filter(row => row.id && row.node));
+const remoteRow = computed(() => remoteTargets.value.find(row => row.id === remoteNode.value) || null);
+const sendRemote = action => setup(async () => {
+  const row = remoteRow.value;
+  if (!row) return;
+  const running = runningCount(row.node), version = report.value.plugin_version;
+  for (const question of confirmTexts(action, row.name, running, version)) if (!globalThis.confirm(question)) return;
+  const answer = await admin('remote-send', { remote: { node: row.id, action, version: action === 'update' ? version : '', running } });
+  setupMessage.value = remoteOutcome(answer, row.name);
+}, 'linked');
 // Placement tags and rules (D-067).
 const placement = ref(null);
 const tagsDraft = ref('');
@@ -1315,6 +1365,7 @@ const refresh = async () => {
         await readControls();
         if (report.value.node_id) await readSuggestions();
         if (report.value.node_id) await readPlacement();
+        if (report.value.node_id) await readRemote();
       }
     } else {
       peers.value = [];
