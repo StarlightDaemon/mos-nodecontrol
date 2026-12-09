@@ -133,6 +133,11 @@ for h in pre_install install mos_start plugin_update; do
 done
 check "no agent was started" test ! -e "$PIDFILE"
 check "mos_osupdate only reports" hook mos_osupdate
+printf '#!/bin/sh\nprintf "%%s|" "$@" >"%s"\n' "$T/notified" >"$T/fake-notify"
+chmod 0755 "$T/fake-notify"
+check "mos_osupdate reports even with a failing notifier" env NODECONTROL_NOTIFY=/bin/false bash --norc --noprofile -c '. "$1"; mos_osupdate' _ "$FUNCS"
+NODECONTROL_NOTIFY=$T/fake-notify hook mos_osupdate >/dev/null 2>&1
+check "mos_osupdate sends a MOS warning naming the supported versions" grep -q '^-t|MOS NodeControl|-m|MOS is being updated. MOS NodeControl supports MOS 0.6.3-stable 0.6.4-stable. .*stay stopped after the restart.*|-p|warning|$' "$T/notified"
 
 echo "== runtime ownership checks"
 write_release "$SUPPORTED"

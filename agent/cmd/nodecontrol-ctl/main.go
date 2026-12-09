@@ -73,7 +73,9 @@ func run(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		// Below MOS's 10 seconds for the page's query, above the agent's 7
+		// for pairing, so the agent's answer arrives (platform review F5).
+		ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
 		defer cancel()
 		b, _ := json.Marshal(payload)
 		out, err := health.RequestBody(ctx, cfg.SocketPath(), "POST", path, "", bytes.NewReader(b))

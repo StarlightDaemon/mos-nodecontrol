@@ -4,6 +4,9 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **A MOS update warns about the start checks.** When MOS updates itself it now gets a notice from MOS NodeControl naming the MOS versions it supports, and saying that on another version the LXC containers it adopted or moved stay stopped after the restart until a release supports that version.
+- **Pairing answers reach the page.** The waits from the page down to the agent now get shorter at each step (MOS 10 seconds, `nodecontrol-ctl` 9, the agent 7), so a slow pairing request ends with the agent's own answer instead of a general timeout.
+- **Documentation:** what stays after an uninstall and how to remove it all ([INSTALL.md](docs/INSTALL.md#uninstalling)); what the "bind source path does not exist" error means for a Compose stack that was moved away ([TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)).
 - **A missing Python 3 is named.** The move helpers need `/usr/bin/python3`, which MOS ships only because another package needs it. The install and boot hooks now warn when it is missing, the health report shows a warning, and adopting, preparing and moving are refused with a message that names it, instead of failing halfway with "no such file".
 - **Compose stacks are addressed by the same project name MOS uses.** A stack whose name has capital letters, or whose `compose.yaml` has a top-level `name:`, is refused for moves: MOS's Compose would name the project differently from the plugin. Lower-case stacks, which every earlier move used, are unchanged.
 - **Failed tasks now reach e-mail and push notifications.** A failed task is sent to MOS with the priority `alert` instead of `high`, which MOS's notifier did not pass on to providers by default. An alert that starts (a server not answering, a pool filling up) is sent as `warning`, its end and everything else as `normal` ([ALERTS.md](docs/ALERTS.md)).

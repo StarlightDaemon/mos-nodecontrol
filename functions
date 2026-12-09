@@ -296,10 +296,22 @@ plugin_update() {
   nodecontrol_start_agent
 }
 
+# MOS's notification wrapper (mos-rootfs usr/local/bin/notify). Best effort.
+nodecontrol_notify() {
+  local n
+  n=${NODECONTROL_NOTIFY:-/usr/local/bin/notify}
+  [[ -x "$n" ]] && "$n" -t "MOS NodeControl" -m "$1" -p warning >/dev/null 2>&1
+  return 0
+}
+
 # Reports only. After an OS update the agent keeps running and nothing it
-# protects is released; it is the operator's call whether to act.
+# protects is released; it is the operator's call whether to act. MOS calls
+# this during its update, before the restart, without the new version
+# (mos-rootfs usr/local/bin/mos-os_update L326 to L337), so the notice says
+# what happens if that version is not supported (platform review F7).
 mos_osupdate() {
   nodecontrol_check_mos || nodecontrol_warn "review compatibility before relying on this plugin"
+  nodecontrol_notify "MOS is being updated. MOS NodeControl supports MOS $(nodecontrol_supported_mos). If the new MOS version is not one of them, the LXC containers it adopted or moved stay stopped after the restart, and the plugin does not start, until a MOS NodeControl release supports that version."
   return 0
 }
 

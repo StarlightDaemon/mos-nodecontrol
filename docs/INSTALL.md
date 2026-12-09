@@ -63,6 +63,8 @@ To see the start checks before you uninstall, run in the MOS terminal:
 
 Each line gives a workload ID, its container name, `may-start-here=yes` (this server owns it) or `no`, and the form of the check. To free a container this server owns from the plugin for good, remove its `lxc.hook.pre-start` line from its settings file in MOS's LXC folder after uninstalling. Never do that for a line that says `may-start-here=no`: that container runs on another server.
 
+**To remove everything** after uninstalling (only when you will not use MOS NodeControl on this server again, and after the step above for every container this server owns): delete the folder `.mos-nodecontrol` on the pool you chose, the folder `/boot/optional/mos-nodecontrol` and the file `/boot/optional/mos-nodecontrol-location.json`. Any start check still left in a container's settings file then refuses every start of that container ("the start check program is missing"). The folder also holds retained copies of moved workloads; look inside before deleting. Installing again afterwards starts a new server with a new ID, which must be paired again.
+
 ## Settings file
 
 Most servers never edit it. Every key, its default and the rules are in [SETTINGS.md](SETTINGS.md).

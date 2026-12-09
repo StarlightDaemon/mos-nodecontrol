@@ -377,7 +377,9 @@ func (s *Service) pairing(w http.ResponseWriter, r *http.Request, req desktopReq
 		if req.Action == "pair" {
 			action = "request"
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+		// 7 seconds, as without split mode: inside nodecontrol-ctl's 9 and
+		// MOS's 10, so the page gets this answer (platform review F5).
+		ctx, cancel := context.WithTimeout(r.Context(), 7*time.Second)
 		defer cancel()
 		out, err := s.Network.Pair(ctx, action, req.ID, req.Address, req.Pin, req.Endpoint)
 		write(w, out, err)
