@@ -487,6 +487,15 @@ Chosen by the build agent on 2026-12-08; revisit after lab results.
 - **What crosses.** The helper's message is fixed text, the class word, its plain words and the log path (built from the configured state folder and the workload ID). The helper also writes the class word alone to `startlogs/<id>.start`; the agent reports it in the workload controls status (`start_failure`, `start_log`) only if it is one of the known words, and the page maps it to its own words. The rule that no native output crosses the helper boundary is unchanged.
 - **Bound.** With `-l ERROR`, a running container adds lines only when LXC itself reports an error. The log is not truncated while the container runs; the next attempt replaces it.
 
+## D-050 Containers that share a network: refuse across the move boundary, both ways (OL-066)
+
+Chosen by the build agent on 2026-12-08; revisit after lab results.
+
+- **What is refused.** A Compose service with `network_mode: container:<x>` or `service:<x>` (refused at preparation with both names; before, it fell under the general "setting outside the portability profile" refusal), and any container on the source server whose network mode is `container:<y>` where `<y>` is a container of the project being moved, by name, full ID or an ID prefix of at least 12 hex characters (refused in the automatic plan, at preparation and in the source check at move time, before anything is stopped). A `service:` pair inside one project is refused too: moving pairs together is not built in this milestone.
+- **Why both directions.** The child that moves without its parent would not start on the destination; the child that stays without its parent is left without a network, and MOS's Docker watchdog acts on such pairs. Neither breaks the main rule by itself, but a half-moved pair is a state the plugin should never create.
+- **Names in messages.** A name is shown only if it fits Docker's name syntax; otherwise the message says "another container". No other text from `docker inspect` is used.
+- **Start paths.** Every way MOS 0.6.4 can start a container is listed with file and line in `docs/mos-platform-notes.md`. One gap: restoring a MOS backup or snapshot taken before preparation (OL-070), documented as an operator rule; not buildable in the plugin.
+
 ## D-060 The rest of F-04: console changes are recorded, and the timeline is in the report (OL-044)
 
 Chosen by the FEATURES build agent on 2026-12-08, from the maintainer's delegation of the same day ("decide the best course and do the thing"); revisit after lab results.

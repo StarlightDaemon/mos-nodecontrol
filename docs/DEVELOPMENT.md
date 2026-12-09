@@ -528,3 +528,11 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 - The LXC source line for a refused pre-start hook is `src/lxc/start.c` L1037 (`lxc_init`), cited in `docs/mos-platform-notes.md` with the log format (D-049).
 - Tests: `tests/startfailure_test.py` (every class; a fake `lxc-start` script that writes known and hostile lines; the log replaced and the class cleared after a good start; a Compose failure with hostile `docker inspect` text), `agent/internal/control/startfailure_test.go`, `page/tests/startfailure.mjs`.
 - Not tried on a MOS server: a real failed start, and LXC's log file behaviour with `-d` there.
+
+### 2026-12-08 · Containers that share a network (POSTLAB M2, OL-066)
+
+- Before: a Compose service with `network_mode` was refused only by the general key list of `runtime/compose_plan.py` ("setting outside the graphical portability profile"); a container outside the project that used a project container's network was not checked at all, neither in the plan nor in the source check.
+- Now: `check_shared_networks` in `runtime/runtime.py` refuses both directions with both names. It runs in `compose_plan.py` (plan and preparation, source side) and in `compose_check` on the source (the move check, before anything is stopped). `project_spec` names the parent of a `network_mode` service. The plan shows it as a local tie (`composeTie`, `agent/internal/control/plan.go`).
+- Every way MOS 0.6.4 can start a container is now in `docs/mos-platform-notes.md` with file and line, and why a fenced source stays stopped. Gap found: OL-070 (restoring an older MOS backup or snapshot).
+- Tests: `tests/sharednet_test.py` (both directions, by name, full and short ID; pairs on one side pass; hostile names; preparation; the source check through the move fixture), `agent/internal/control/sharednet_test.go`. D-050.
+- Not tried on a MOS server.

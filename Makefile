@@ -127,6 +127,7 @@ test-runtime: check-test-tmp
 	python3 -I -B tests/provision_test.py
 	python3 -I -B tests/provision_notes_test.py
 	python3 -I -B tests/startfailure_test.py
+	python3 -I -B tests/sharednet_test.py
 	python3 -I -B tests/compose_plan_test.py
 
 test-artifact:

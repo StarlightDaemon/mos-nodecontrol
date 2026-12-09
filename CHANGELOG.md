@@ -4,6 +4,7 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Containers that share a network are not split by a move.** A Compose project with a service that uses another container's network, or a project whose container is the network of a container that stays behind, is refused in the plan and the move check, with both containers named. Before, the first case had a general refusal and the second was not noticed.
 - **Witness device (F-11) is not built.** A design note explains why: a witness only adds a vote, and votes matter only for automatic failover, which MOS NodeControl does not do (D-075, `docs/proposals/F-11-witness-design-note.md`).
 
 - **Read-only commands on linked servers (cluster terminal).** Under **Manage → Linked servers**, run one of nine named read-only commands (status, versions, uptime, memory, pools, disks, workloads, tasks, log) on one linked server or all, each answer under its name. Each server must allow it; there is no free-form command (D-074).

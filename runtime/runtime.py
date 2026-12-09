@@ -521,6 +521,63 @@ def compose_start_class(states):
     return "unknown"
 
 
+# Containers that share a network (OL-066, D-050). A container that uses
+# another container's network (`--network container:<x>`, Compose's
+# `network_mode: container:<x>` or `service:<x>`) cannot run without it. If
+# only one of such a pair moved, the one left behind would lose its network,
+# and MOS's Docker watchdog acts on such pairs (docs/mos-platform-notes.md).
+# The move check refuses both directions and names both containers.
+CONTAINER_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}")
+
+
+def shown_name(name):
+    """A container name for a refusal: Docker's name syntax, else a fixed word."""
+    name = name[1:] if isinstance(name, str) and name.startswith("/") else name
+    return name if isinstance(name, str) and CONTAINER_NAME.fullmatch(name) else "another container"
+
+
+def shared_network_target(mode):
+    """The container named by `container:<x>` (or Compose's `service:<x>`), else None."""
+    if isinstance(mode, str) and mode.startswith(("container:", "service:")):
+        return mode.partition(":")[2]
+    return None
+
+
+def check_shared_networks(members, containers):
+    """`members` maps the project's container IDs to names; `containers` is
+    `docker inspect` of every container on this server. Refuse when one side
+    of a shared network is in the project and the other is not."""
+    names = {shown_name(n): cid for cid, n in members.items() if shown_name(n) != "another container"}
+
+    def member(ref):
+        """The project container `ref` names (by name, full ID or an ID prefix of
+        at least 12 hex characters), or None."""
+        if ref in members:
+            return ref
+        if ref in names:
+            return names[ref]
+        if len(ref) >= 12 and re.fullmatch(r"[a-f0-9]+", ref):
+            return next((cid for cid in members if cid.startswith(ref)), None)
+        return None
+
+    for obj in containers:
+        cid = obj.get("Id", "")
+        target = shared_network_target((obj.get("HostConfig") or {}).get("NetworkMode"))
+        if target is None:
+            continue
+        parent_id = member(target)
+        inside, parent_inside = cid in members, parent_id is not None
+        if inside == parent_inside:
+            continue
+        child = shown_name(obj.get("Name"))
+        parent = shown_name(members[parent_id]) if parent_inside else shown_name(target)
+        if inside:
+            raise Refusal(f"container {child} in this project uses the network of {parent}, which is not part of the move; "
+                          "a container that shares another container's network cannot be moved without it")
+        raise Refusal(f"container {child} on this server uses the network of {parent} in this project; "
+                      "moving the project would leave it without a network")
+
+
 class Runtime:
     def __init__(self, request):
         self.p = p = request["profile"]
@@ -727,8 +784,10 @@ class Runtime:
         require(managed or ordinary, "explicit persistent mappings required")
         if source:
             members = set(self.project_containers())
+            inspected = []
             for cid in run(["docker", "ps", "-aq", "--no-trunc"], capture=True).splitlines():
                 obj = json.loads(run(["docker", "inspect", cid], capture=True))[0]
+                inspected.append(obj)
                 for m in obj.get("Mounts", []):
                     path = Path(m["Source"]).resolve()
                     if m["Type"] == "volume":
@@ -741,6 +800,8 @@ class Runtime:
                         require(str(path) in managed or path == self.permit, "runtime has an unenumerated volume")
                     else:
                         require(not (str(path) in managed or path.is_relative_to(self.data) or self.data.is_relative_to(path)), "another container shares workload data")
+            # A container on either side of a shared network (OL-066, D-050).
+            check_shared_networks({o.get("Id", ""): o.get("Name", "") for o in inspected if o.get("Id") in members}, inspected)
 
         return ordinary
 

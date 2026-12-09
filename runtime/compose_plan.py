@@ -12,7 +12,7 @@ import shutil
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from runtime import CHANGED, PRIVATE, Refusal, Tree, canonical, private_file, require, run
+from runtime import CHANGED, PRIVATE, Refusal, Tree, canonical, check_shared_networks, private_file, require, run, shared_network_target, shown_name
 
 
 def check_keys(obj, keys):
@@ -56,6 +56,12 @@ def project_spec(model, data, permit, name):
     for k, original in model["services"].items():
         svc = copy.deepcopy(original)
         identifier(k)
+        # Another container's network (OL-066, D-050): refused with both names,
+        # also for a service of the same project, since the pair is not moved
+        # as one in this version.
+        target = shared_network_target(svc.get("network_mode"))
+        require(target is None, f"container {k} in this project uses the network of {shown_name(target or '')}; "
+                "a container that shares another container's network cannot be moved without it")
         check_keys(svc, {"image", "networks", "restart", "ports", "volumes"})
         require(svc.pop("networks", {"default": None}) in ({"default": None}, {"default": {}}, ["default"]),
                 "service requires a custom network")
@@ -172,6 +178,13 @@ def plan(q):
         model=json.loads(run([*tool,"--env-file","/dev/null","--project-directory",str(appdir),"-p","compose_"+name,
                               "-f",str(definition),"config","--no-interpolate","--format","json"],capture=True))
         spec=project_spec(model,data,permit,name)
+        # A container outside the project that uses a project container's
+        # network would lose it (OL-066, D-050).
+        project="compose_"+name
+        members=run(["docker","ps","-aq","--no-trunc","--filter","label=com.docker.compose.project="+project],capture=True).splitlines()
+        inspected=[json.loads(run(["docker","inspect",cid],capture=True))[0]
+                   for cid in run(["docker","ps","-aq","--no-trunc"],capture=True).splitlines()]
+        check_shared_networks({o.get("Id",""):o.get("Name","") for o in inspected if o.get("Id") in members},inspected)
         for svc in spec["services"].values():
             image=svc["image"]
             require(isinstance(image,str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/@:-]{0,254}",image),"invalid source image")

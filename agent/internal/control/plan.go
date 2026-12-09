@@ -439,6 +439,8 @@ func composeTie(reason string) Tie {
 		return Tie{"local", "a port published on one address of this server", "publish the port on all addresses, or on 127.0.0.1", true}
 	case strings.Contains(r, "unexpected"), strings.Contains(r, "environment"), strings.Contains(r, "variable"):
 		return Tie{"local", "a setting such as host networking, devices, privileges, environment files or variables", "remove it from the project", true}
+	case strings.Contains(r, "uses the network of"):
+		return Tie{"local", r, "keep both containers on one server: change the other container, or remove the shared network; moving such a pair together is not built (OL-066)", true}
 	case strings.Contains(r, "registry digest"):
 		return Tie{"setting", "an image that is not pinned to one registry digest", "pull the image from a registry so it has one digest", true}
 	}
