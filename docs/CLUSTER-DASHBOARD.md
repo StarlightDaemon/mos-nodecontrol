@@ -65,7 +65,8 @@ Once a minute the agent writes this server's own current readings to that file i
 
 - The folder must already exist, belong to root and be writable only by root, and no part of the path may be a link. Otherwise nothing is written and the agent's log says why. The file itself is readable by everyone.
 - It is written only while that pool is mounted, and through a temporary file, so a reader never sees half a file.
-- A write a minute keeps that pool's disks awake.
+- A write a minute keeps that pool's disks awake. To write less often, set `metricsExportSeconds` (15 to 3600, default 60; D-062), for example `"metricsExportSeconds": 900` for every 15 minutes.
+- There is no HTTP `/metrics` endpoint and none is planned: it would be a new listening port on the server for numbers this file already gives node_exporter (D-062).
 - The file holds no addresses, interface names or paths. Pool names are in it.
 
 **Cost, measured** (development machine, Intel i7-8650U, Go 1.24.4): one sample takes 54 µs and allocates nothing (the files stay open and are re-read in place); the once-a-minute refresh takes 145 µs. A 10-minute run used 17.65 ms of CPU time, 0.0029 % of one core, and the process grew by 540 kB. Targets were under 0.1 % and under 2 MB. Reproduce with `go test -bench . ./internal/metrics` and `NC_SOAK=10m go test -run TestSoak -timeout 15m ./internal/metrics`.

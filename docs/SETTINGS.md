@@ -30,6 +30,7 @@ Most servers never need to edit it. Everything an administrator normally changes
 | `privsepUser` | number | `60931` | Numeric user and group of the network process, 1 to 4294967294. See [PRIVSEP.md](PRIVSEP.md). |
 | `saveHistory` | true/false | `true` | `false`: chart history is kept in memory only. See [CLUSTER-DASHBOARD.md](CLUSTER-DASHBOARD.md). |
 | `historySaveMinutes` | number | `10` | Minutes between two saves of the chart history, 1 to 1440. `0` counts as absent. |
+| `metricsExportSeconds` | number | `60` | Seconds between two writes of the export file, 15 to 3600. `0` counts as absent. A longer interval lets the pool's disks sleep. See [CLUSTER-DASHBOARD.md](CLUSTER-DASHBOARD.md). |
 | `metricsExportFile` | text | none | Full path of a `.prom` file in a folder on a pool that receives this server's readings once a minute. Empty: nothing is written. See [CLUSTER-DASHBOARD.md](CLUSTER-DASHBOARD.md). |
 
 A test (`agent/internal/config/optional_test.go`) loads a file with no keys and a file with unknown keys and checks every default above, and fails when the agent reads a key that this table does not list.

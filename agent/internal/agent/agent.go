@@ -719,7 +719,7 @@ func keepHistory(ctx context.Context, cfg *config.Config, sampler *metrics.Sampl
 	}
 	var save, export <-chan time.Time
 	if cfg.MetricsExportFile != "" {
-		t := time.NewTicker(every(opts.ExportEvery, time.Minute))
+		t := time.NewTicker(every(opts.ExportEvery, exportEvery(cfg.MetricsExportEvery)))
 		defer t.Stop()
 		export = t.C
 	}
@@ -780,4 +780,13 @@ func keepHistory(ctx context.Context, cfg *config.Config, sampler *metrics.Sampl
 			say(&lastExport, "writing the metrics export file", metrics.WriteExport(target, data))
 		}
 	}
+}
+
+// exportEvery is the configured interval of the export file, a minute when
+// the configuration does not say (D-062).
+func exportEvery(d time.Duration) time.Duration {
+	if d <= 0 {
+		return time.Minute
+	}
+	return d
 }

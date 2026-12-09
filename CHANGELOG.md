@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Metrics export: choose how often the file is written (OL-045).** The new optional setting `metricsExportSeconds` (15 to 3600, default 60) in `settings.json` sets how often the Prometheus export file is written, so the pool's disks can sleep between writes. There will be no HTTP `/metrics` endpoint: it would open a new port for numbers the file already gives (D-062).
+
 - **Notifications: optional wait after a start (OL-041).** **Manage → Notifications** has a new choice, **After this server starts, wait 10 minutes before calling a linked server offline**. With it, servers that start together after a power cut no longer send an "is not answering" notice followed by "is answering again" for a server that only needed longer to come up. A server that was answering and then stops is still announced after three missed answers. Off by default; nothing changes unless you choose it (D-061).
 
 - **"Component could not be loaded" after an update is gone.** MOS keeps a plugin's entry file in the open browser tab's memory. After an update, that old entry asked for page files whose names held a content hash, and the update had deleted them, so MOS showed "Component could not be loaded" until the page was reloaded. The page's files now have fixed names, so they still exist after an update. When the page in a tab is older than the plugin installed on the server, the page now says so and offers **Reload the page**.

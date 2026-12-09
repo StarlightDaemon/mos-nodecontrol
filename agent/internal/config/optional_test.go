@@ -88,19 +88,20 @@ func TestEachKeyAloneLeavesTheOthersAtTheirDefaults(t *testing.T) {
 		value string
 		apply func(*Config)
 	}{
-		"stateDir":            {`"/srv/nodecontrol"`, func(c *Config) { c.StateDir = "/srv/nodecontrol" }},
-		"logPool":             {`"tank"`, func(c *Config) { c.LogPool = "tank" }},
-		"peerListen":          {`"10.0.0.5:9443"`, func(c *Config) { c.PeerListen = "10.0.0.5:9443" }},
-		"mosAPIBase":          {`"http://127.0.0.1:8080/api/v1"`, func(c *Config) { c.MOSAPIBase = "http://127.0.0.1:8080/api/v1" }},
-		"notifyTasks":         {`true`, func(c *Config) { c.NotifyTasks = true }},
-		"discovery":           {`false`, func(c *Config) { c.Discovery = false }},
-		"acceptIntroductions": {`false`, func(c *Config) { c.AcceptIntroductions = false }},
-		"longPairingCode":     {`true`, func(c *Config) { c.LongPairingCode = true }},
-		"privsep":             {`false`, func(c *Config) { c.Privsep = false }},
-		"privsepUser":         {`61000`, func(c *Config) { c.PrivsepUser = 61000 }},
-		"saveHistory":         {`false`, func(c *Config) { c.SaveHistory = false }},
-		"historySaveMinutes":  {`60`, func(c *Config) { c.HistorySaveEvery = 60 * 60 * 1e9 }},
-		"metricsExportFile":   {`"/mnt/tank/metrics/nodecontrol.prom"`, func(c *Config) { c.MetricsExportFile = "/mnt/tank/metrics/nodecontrol.prom" }},
+		"stateDir":             {`"/srv/nodecontrol"`, func(c *Config) { c.StateDir = "/srv/nodecontrol" }},
+		"logPool":              {`"tank"`, func(c *Config) { c.LogPool = "tank" }},
+		"peerListen":           {`"10.0.0.5:9443"`, func(c *Config) { c.PeerListen = "10.0.0.5:9443" }},
+		"mosAPIBase":           {`"http://127.0.0.1:8080/api/v1"`, func(c *Config) { c.MOSAPIBase = "http://127.0.0.1:8080/api/v1" }},
+		"notifyTasks":          {`true`, func(c *Config) { c.NotifyTasks = true }},
+		"discovery":            {`false`, func(c *Config) { c.Discovery = false }},
+		"acceptIntroductions":  {`false`, func(c *Config) { c.AcceptIntroductions = false }},
+		"longPairingCode":      {`true`, func(c *Config) { c.LongPairingCode = true }},
+		"privsep":              {`false`, func(c *Config) { c.Privsep = false }},
+		"privsepUser":          {`61000`, func(c *Config) { c.PrivsepUser = 61000 }},
+		"saveHistory":          {`false`, func(c *Config) { c.SaveHistory = false }},
+		"historySaveMinutes":   {`60`, func(c *Config) { c.HistorySaveEvery = 60 * 60 * 1e9 }},
+		"metricsExportFile":    {`"/mnt/tank/metrics/nodecontrol.prom"`, func(c *Config) { c.MetricsExportFile = "/mnt/tank/metrics/nodecontrol.prom" }},
+		"metricsExportSeconds": {`900`, func(c *Config) { c.MetricsExportEvery = 900 * 1e9 }},
 	}
 	for _, key := range settingsKeys() {
 		one, ok := cases[key]

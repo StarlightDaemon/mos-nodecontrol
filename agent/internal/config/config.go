@@ -95,6 +95,9 @@ type Settings struct {
 	// readings in the Prometheus text format once a minute. Empty (the
 	// default) writes nothing (D-031).
 	MetricsExportFile string `json:"metricsExportFile,omitempty"`
+	// MetricsExportSeconds is how often the export file is written
+	// (default 60, 15 to 3600; D-062).
+	MetricsExportSeconds int `json:"metricsExportSeconds,omitempty"`
 	// StateDir overrides where the node identity is kept.
 	StateDir string `json:"stateDir"`
 	// LogPool is the name of the pool whose mount should receive log files.
@@ -121,6 +124,9 @@ type Config struct {
 	SaveHistory       bool
 	HistorySaveEvery  time.Duration
 	MetricsExportFile string
+	// MetricsExportEvery: how often the export file is written (default a
+	// minute).
+	MetricsExportEvery time.Duration
 	// Privsep is true unless the settings switch it off; PrivsepUser is the
 	// network process's numeric user and group.
 	Privsep        bool
@@ -149,6 +155,7 @@ func Defaults() *Config {
 		Privsep:             true,
 		SaveHistory:         true,
 		HistorySaveEvery:    10 * time.Minute,
+		MetricsExportEvery:  time.Minute,
 		PrivsepUser:         DefaultPrivsepUser,
 		StateDir:            DefaultStateDir,
 		RunDir:              DefaultRunDir,
@@ -201,6 +208,12 @@ func Load(getenv func(string) string) (*Config, error) {
 			c.HistorySaveEvery = time.Duration(s.HistorySaveMinutes) * time.Minute
 		}
 		c.MetricsExportFile = s.MetricsExportFile
+		if s.MetricsExportSeconds != 0 {
+			if s.MetricsExportSeconds < 15 || s.MetricsExportSeconds > 3600 {
+				return nil, fmt.Errorf("settings file %s: metricsExportSeconds must be between 15 and 3600", c.SettingsPath)
+			}
+			c.MetricsExportEvery = time.Duration(s.MetricsExportSeconds) * time.Second
+		}
 		if s.Privsep != nil {
 			c.Privsep = *s.Privsep
 		}

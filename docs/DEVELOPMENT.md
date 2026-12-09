@@ -445,3 +445,8 @@ First item of the FEATURES run (`docs/plans/2026-12-08-FEATURES-handoff.md`, wor
 - `alerts.Settings.Grace` (`grace` in `alerts.json`, left out while off): a server not reached since watching began is announced after `StartupGrace` (10 minutes) instead of 3 checks; the notice says how many checks were missed. A box at the end of Notifications.
 - The prepared patch in the workspace (`testing/alerts-startup-grace/`) is applied behind the choice, so the existing rule and its tests are unchanged.
 - Verified locally, offline: the eight gates; new tests `agent/internal/alerts/grace_test.go`, `page/tests/alertsgrace.mjs`. Not run on a MOS server.
+
+### 2026-12-08 · FEATURES 3: export interval, no HTTP endpoint (OL-045, D-062)
+
+- `metricsExportSeconds` (15 to 3600, default 60) sets how often the export file is written; `config.MetricsExportEvery`. Decided not to build an HTTP `/metrics` endpoint.
+- Verified locally, offline: the eight gates; new tests `agent/internal/config/exportinterval_test.go`, `agent/internal/agent/exportinterval_test.go`. Not run on a MOS server.

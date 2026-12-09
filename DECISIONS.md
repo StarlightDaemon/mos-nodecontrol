@@ -495,3 +495,12 @@ Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegati
 - **What it changes.** Only servers in the state "not yet reached since watching began". Once a server has answered, the 3-check rule applies again, also with the choice on. The notice says how many checks were missed (with the grace, 11 or more). It needs the offline notice on; the box is disabled otherwise.
 - **Not done:** a daily repeat for a long outage. One notice when it starts and one when it ends is what keeps notices worth reading (D-030).
 - **Tests.** `agent/internal/alerts/grace_test.go` (the prepared tests from the workspace, run with the choice on, plus the 3-check rule without it, a later outage with it, and the file and words); `page/tests/alertsgrace.mjs`. No existing test changed.
+
+## D-062 No HTTP metrics endpoint; the export interval is a setting (OL-045)
+
+Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegation; revisit after lab results.
+
+- **No `/metrics` endpoint.** D-031 left it as its own decision. It is not built: it would be a new listening port on every server that turns it on, with its own question of who may read it (an open port shows every number to the LAN; a protected one needs credentials in a scraper), for exactly the numbers the export file already gives to node_exporter's textfile collector, which anyone running Prometheus usually has. The plugin's rule of no new ports and no outward connections stays whole. Revisit only if someone shows a monitoring setup that cannot read a file.
+- **The export interval is a setting.** D-031 asked whether it should be one, because a write a minute keeps the pool's disks awake. `"metricsExportSeconds"` in `settings.json`: 15 to 3600, default 60 (unchanged), `0` counts as absent, a value outside the range stops the agent with a message like every other setting. Read at start.
+- **Not done:** a page switch for the export (settings stay in the file, D-031), cluster-wide export from one server.
+- **Existing test touched:** `agent/internal/config/optional_test.go` gets one case for the new key. That test is built to fail until every settings key has a case ("add one with a value that is not its default"); the case adds a check and weakens none.
