@@ -25,6 +25,7 @@ type remoteBox struct {
 	mu      sync.Mutex
 	lxc     string        // MOS's container list
 	slow    time.Duration // how long MOS's update check takes
+	onCheck func()        // runs while MOS's update check is answered
 	records func() string
 }
 
@@ -50,8 +51,14 @@ func newRemoteBox(t *testing.T) *remoteBox {
 			body, _ = io.ReadAll(r.Body)
 		}
 		x.mu.Lock()
-		lxc, slow := x.lxc, x.slow
+		lxc, slow, onCheck := x.lxc, x.slow, x.onCheck
 		x.mu.Unlock()
+		if onCheck != nil && r.URL.Path == "/api/v1/mos/plugins/updatecheck" {
+			onCheck()
+			x.mu.Lock()
+			lxc = x.lxc
+			x.mu.Unlock()
+		}
 		out := `[]` // every other list MOS is asked for is empty
 		if r.Method != "GET" {
 			out = `{}`
@@ -137,12 +144,12 @@ func TestRemoteMaintenanceRefusals(t *testing.T) {
 	must(t, x.b.s.ledger().Fence(g, noRuntime{}))
 	refused("a move of guest is unfinished here")
 	must(t, os.Remove(filepath.Join(x.b.s.Config.StateDir, "profiles.json")))
-	// A move to this server receiving its archive.
-	transfers := filepath.Join(x.b.s.Config.PoolMountPath(), ".mos-nodecontrol", "transfers")
-	must(t, os.MkdirAll(transfers, 0o700))
-	must(t, os.WriteFile(filepath.Join(transfers, "abc.incoming"), nil, 0o600))
-	refused("a move to this server is receiving its data")
-	must(t, os.Remove(filepath.Join(transfers, "abc.incoming")))
+	// A move or another workload change running here (a move to this
+	// server receiving its data among them; remote_move_test.go goes
+	// through a real one).
+	x.b.s.runtimeMu.Lock()
+	refused("a move or another workload change is in progress here")
+	x.b.s.runtimeMu.Unlock()
 	// A queued task.
 	x.b.s.Jobs.CanExecute = func() bool { return false }
 	if _, err := x.b.s.Jobs.Enqueue("console", uuid.NewString(), "status", "{}"); err != nil {
@@ -226,6 +233,8 @@ func TestRemoteUpdateWithASlowUpdateCheck(t *testing.T) {
 		t.Fatalf("sender's record: %q", last)
 	}
 	// The receiver saw the sender stop waiting and did nothing.
+	// (After the wait the check is not cut short by the sender: an update
+	// check that runs out of time then says so; remoteCheck's own branch.)
 	waitFor(t, func() bool {
 		return strings.Contains(x.records(), "update refused: the sending server stopped waiting")
 	})

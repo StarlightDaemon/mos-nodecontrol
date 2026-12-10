@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -276,29 +275,7 @@ func (s *Service) remoteCheck(ctx context.Context, q RemoteRequest, quick bool) 
 	if s.Write == nil || !s.Write.Authorized(ctx) {
 		return "workload controls are off on this server; MOS's own " + q.Action + " needs them", false
 	}
-	profiles, err := s.profiles()
-	if err != nil {
-		return "the move records could not be read", false
-	}
-	for _, p := range profiles {
-		phase, _, _, err := s.ledger().Status(p.ID)
-		if err != nil {
-			return "the move records could not be read", false
-		}
-		if phase != "" && phase != "owner" && !migration.TransferComplete(phase) {
-			return "a move of " + p.Name + " is unfinished here", false
-		}
-	}
-	if s.incomingTransfer() {
-		return "a move to this server is receiving its data", false
-	}
-	if s.Jobs != nil {
-		busy, err := s.Jobs.Busy()
-		if err != nil || busy {
-			return "a task is queued or running here", false
-		}
-	}
-	if why := s.mosBusy(ctx); why != "" {
+	if why := s.remoteBusy(ctx); why != "" {
 		return why, false
 	}
 	if s.Federation == nil || s.Federation.Inventory == nil {
@@ -339,8 +316,11 @@ func (s *Service) remoteCheck(ctx context.Context, q RemoteRequest, quick bool) 
 		}
 		list, err := s.Write.PluginUpdateCheck(check)
 		if err != nil {
-			if ctx.Err() != nil {
+			if ctx.Err() != nil && quick {
 				return "the sending server stopped waiting for the answer", false
+			}
+			if ctx.Err() != nil {
+				return "MOS's update check did not answer in time", false
 			}
 			if quick && check.Err() != nil {
 				return "", true
@@ -386,19 +366,37 @@ func (s *Service) mosBusy(ctx context.Context) string {
 	return ""
 }
 
-// incomingTransfer reports whether a move is receiving its archive here: the
-// destination writes no ledger entry until the archive is in.
-func (s *Service) incomingTransfer() bool {
-	entries, err := os.ReadDir(filepath.Join(s.Config.PoolMountPath(), ".mos-nodecontrol", "transfers"))
-	if err != nil {
-		return false
+// remoteBusy returns why this server is busy for a remote action, "" when
+// it is not: a move or other workload change running here (every one holds
+// runtimeMu, including a move to this server while it receives its data,
+// which has no move record yet), a move stopped half way, a queued task, or
+// MOS working on a container. These checks are quick, so they are made once
+// more right before MOS is asked.
+func (s *Service) remoteBusy(ctx context.Context) string {
+	if !s.runtimeMu.TryLock() {
+		return "a move or another workload change is in progress here"
 	}
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".incoming") {
-			return true
+	s.runtimeMu.Unlock()
+	profiles, err := s.profiles()
+	if err != nil {
+		return "the move records could not be read"
+	}
+	for _, p := range profiles {
+		phase, _, _, err := s.ledger().Status(p.ID)
+		if err != nil {
+			return "the move records could not be read"
+		}
+		if phase != "" && phase != "owner" && !migration.TransferComplete(phase) {
+			return "a move of " + p.Name + " is unfinished here"
 		}
 	}
-	return false
+	if s.Jobs != nil {
+		busy, err := s.Jobs.Busy()
+		if err != nil || busy {
+			return "a task is queued or running here"
+		}
+	}
+	return s.mosBusy(ctx)
 }
 
 // remoteAct waits 10 seconds, so the answer and the records get out, makes
@@ -430,7 +428,13 @@ func (s *Service) remoteAct(actor string, q RemoteRequest) {
 	time.Sleep(wait)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if why, _ := s.remoteCheck(ctx, q, false); why != "" {
+	why, _ := s.remoteCheck(ctx, q, false)
+	if why == "" {
+		// MOS's update check can take long: anything that started while
+		// it ran is seen here, right before MOS is asked.
+		why = s.remoteBusy(ctx)
+	}
+	if why != "" {
 		s.audit(audit.RemoteReceived, audit.Server, actor, auditSafe(action+" not carried out: "+why))
 		return
 	}
