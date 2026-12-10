@@ -82,7 +82,7 @@ func TestRemoteMaintenanceIsOffSignedCheckedAndRecorded(t *testing.T) {
 		return out
 	}
 	// Off by default.
-	if got := send("restart", "", 1); got.Accepted || !strings.Contains(got.Message, "restart the server from linked servers is off on this server") {
+	if got := send("restart", "", 1); got.Accepted || !strings.Contains(got.Message, "this server takes no restart from linked servers; an administrator allows it under Manage → This server → Maintenance from linked servers") {
 		t.Fatalf("off by default: %+v", got)
 	}
 	// An administrator on b turns restart and update on.
@@ -109,7 +109,7 @@ func TestRemoteMaintenanceIsOffSignedCheckedAndRecorded(t *testing.T) {
 	}
 	waitFor(t, func() bool { return contains(mosB.seen(), `POST /api/v1/mos/plugins/update {"plugin":"nodecontrol"}`) })
 	waitFor(t, func() bool { return b.s.remotePending() == "" })
-	if got := send("restart", "", 1); !got.Accepted || !strings.Contains(got.Message, "starts in 10 seconds") {
+	if got := send("restart", "", 1); !got.Accepted || !strings.Contains(got.Message, "accepted; the restart starts in 10 seconds if every check still passes then") {
 		t.Fatalf("restart: %+v", got)
 	}
 	waitFor(t, func() bool { return contains(mosB.seen(), "POST /api/v1/system/power/reboot {}") })
@@ -131,7 +131,7 @@ func TestRemoteMaintenanceIsOffSignedCheckedAndRecorded(t *testing.T) {
 	gotB := strings.Join(recorded(recordB), "\n")
 	for _, want := range []string{
 		"remote-allowed:administrator::update on, restart on, shutdown off",
-		"remote-received:peer:" + a.id.NodeID + ":restart refused: restart the server from linked servers is off on this server",
+		"remote-received:peer:" + a.id.NodeID + ":restart refused: this server takes no restart from linked servers",
 		"remote-received:peer:" + a.id.NodeID + ":update to 0.9.20 accepted",
 		"remote-received:server:" + a.id.NodeID + ":update handed to MOS",
 		"remote-received:server:" + a.id.NodeID + ":restart handed to MOS",

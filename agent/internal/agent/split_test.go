@@ -36,6 +36,18 @@ type memLAN struct {
 	listeners map[string]*memListener
 	members   map[netip.Addr]*memPacket
 	blocked   map[string]bool
+	silent    map[string]bool
+}
+
+// silence makes an endpoint never answer, as a server that is powered off:
+// a connection attempt waits until the caller gives up.
+func (l *memLAN) silence(endpoint string, on bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.silent == nil {
+		l.silent = map[string]bool{}
+	}
+	l.silent[endpoint] = on
 }
 
 // block makes an endpoint unreachable (or reachable again), as a server
@@ -98,7 +110,12 @@ func (l *memLAN) dial(from netip.Addr) func(context.Context, string, string) (ne
 		if l.blocked[addr] {
 			ln = nil
 		}
+		silent := l.silent[addr]
 		l.mu.Unlock()
+		if silent {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
 		if ln == nil {
 			return nil, errors.New("connection refused")
 		}

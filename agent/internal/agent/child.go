@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -137,7 +138,21 @@ func RunNetwork(ctx context.Context, spec networkSpec, helper, serve *privsep.Li
 		_ = json.NewEncoder(w).Encode(results)
 	})
 	m.HandleFunc("GET /observe", func(w http.ResponseWriter, r *http.Request) {
-		observations, err := side.Observe(r.Context())
+		// within: how long the main process still waits, in milliseconds.
+		// The observation ends then and answers with what it has; a server
+		// that has not answered by then is not reachable.
+		ctx := r.Context()
+		if v := r.URL.Query().Get("within"); v != "" {
+			ms, err := strconv.Atoi(v)
+			if err != nil || ms < 1 || ms > 3000 {
+				http.Error(w, "invalid time limit", http.StatusBadRequest)
+				return
+			}
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, time.Duration(ms)*time.Millisecond)
+			defer cancel()
+		}
+		observations, err := side.Observe(ctx)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return

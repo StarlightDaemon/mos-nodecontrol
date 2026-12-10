@@ -286,6 +286,13 @@ func (s *splitNetwork) call(ctx context.Context, method, path string, body []byt
 	return out, nil
 }
 
+// observeMargin is the time kept back for the network process's answer to
+// arrive; minObserve is the least it is given.
+const (
+	observeMargin = 250 * time.Millisecond
+	minObserve    = 100 * time.Millisecond
+)
+
 // Reload refreshes the network process's copies of the registry, the address
 // and the lock, then has it follow them.
 func (s *splitNetwork) Reload() {
@@ -298,7 +305,15 @@ func (s *splitNetwork) Reload() {
 }
 
 func (s *splitNetwork) Observe(ctx context.Context) ([]federation.Observation, error) {
-	raw, err := s.call(ctx, http.MethodGet, "/observe", nil, 16<<20)
+	path := "/observe"
+	if deadline, ok := ctx.Deadline(); ok {
+		// The network process answers with what it has a little before this
+		// process stops waiting, so one server that does not answer leaves
+		// the others reported (CANDFIX round 3, R-03).
+		within := max(time.Until(deadline)-observeMargin, minObserve)
+		path += "?within=" + strconv.FormatInt(within.Milliseconds(), 10)
+	}
+	raw, err := s.call(ctx, http.MethodGet, path, nil, 16<<20)
 	if err != nil {
 		return nil, err
 	}

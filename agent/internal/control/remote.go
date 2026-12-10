@@ -186,6 +186,24 @@ type RemoteAnswer struct {
 	Message  string `json:"message"`
 }
 
+// remoteThings names each action as a thing.
+var remoteThings = map[string]string{remoteUpdate: "update of MOS NodeControl", remoteReboot: "restart", remoteHalt: "shutdown"}
+
+// remoteNoun names an action with an article: "a restart", or with the,
+// "the restart".
+func remoteNoun(action string, the bool) string {
+	noun := remoteThings[action]
+	switch {
+	case noun == "":
+		return "an unknown action"
+	case the:
+		return "the " + noun
+	case action == remoteUpdate:
+		return "an " + noun
+	}
+	return "a " + noun
+}
+
 func remoteWord(action string) string {
 	switch action {
 	case remoteUpdate:
@@ -221,7 +239,7 @@ func (s *Service) receiveRemote(actor string, w http.ResponseWriter, r *http.Req
 		return
 	}
 	if p := s.remotePending(); p != "" {
-		refuse("this server accepted " + remoteWord(p) + " a moment ago and has not started it yet")
+		refuse("this server accepted " + remoteNoun(p, false) + " a moment ago and has not started it yet")
 		return
 	}
 	why, slow := s.remoteCheck(r.Context(), q, true)
@@ -239,7 +257,7 @@ func (s *Service) receiveRemote(actor string, w http.ResponseWriter, r *http.Req
 	if st.pending != "" {
 		p := st.pending
 		st.mu.Unlock()
-		refuse("this server accepted " + remoteWord(p) + " a moment ago and has not started it yet")
+		refuse("this server accepted " + remoteNoun(p, false) + " a moment ago and has not started it yet")
 		return
 	}
 	st.pending = q.Action
@@ -249,7 +267,7 @@ func (s *Service) receiveRemote(actor string, w http.ResponseWriter, r *http.Req
 		detail = "update to " + q.Version + " accepted"
 	}
 	s.audit(audit.RemoteReceived, audit.Peer, actor, detail)
-	msg := "accepted; " + remoteWord(q.Action) + " starts in 10 seconds if every check still passes then"
+	msg := "accepted; " + remoteNoun(q.Action, true) + " starts in 10 seconds if every check still passes then"
 	if slow {
 		msg = "accepted; MOS's update check is slow here, so it is made again before the update, which starts in 10 seconds at the earliest if the check offers " + q.Version + "; this server's activity record says what happened"
 	}
@@ -264,16 +282,25 @@ func (s *Service) remotePending() string {
 	return s.remote.pending
 }
 
+// remoteSettings returns why this server's settings refuse the action now:
+// not allowed from linked servers, or workload controls off.
+func (s *Service) remoteSettings(ctx context.Context, action string) string {
+	if !s.remoteAllowed().allows(action) {
+		return "this server takes no " + remoteThings[action] + " from linked servers; an administrator allows it under Manage → This server → Maintenance from linked servers"
+	}
+	if s.Write == nil || !s.Write.Authorized(ctx) {
+		return "workload controls are off on this server; MOS's own " + action + " needs them"
+	}
+	return ""
+}
+
 // remoteCheck returns why a remote action cannot run here, "" when it can.
 // It is made when the request arrives and again right before MOS is asked.
 // With quick, MOS's update check gets remoteQuick to answer; when it takes
 // longer, slow is true and the update is checked again before it runs.
 func (s *Service) remoteCheck(ctx context.Context, q RemoteRequest, quick bool) (why string, slow bool) {
-	if !s.remoteAllowed().allows(q.Action) {
-		return remoteWord(q.Action) + " from linked servers is off on this server; an administrator turns it on under Manage → This server", false
-	}
-	if s.Write == nil || !s.Write.Authorized(ctx) {
-		return "workload controls are off on this server; MOS's own " + q.Action + " needs them", false
+	if why := s.remoteSettings(ctx, q.Action); why != "" {
+		return why, false
 	}
 	if why := s.remoteBusy(ctx); why != "" {
 		return why, false
@@ -367,16 +394,36 @@ func (s *Service) mosBusy(ctx context.Context) string {
 }
 
 // remoteBusy returns why this server is busy for a remote action, "" when
-// it is not: a move or other workload change running here (every one holds
-// runtimeMu, including a move to this server while it receives its data,
-// which has no move record yet), a move stopped half way, a queued task, or
-// MOS working on a container. These checks are quick, so they are made once
-// more right before MOS is asked.
+// it is not: a move stopped half way, a queued task, MOS working on a
+// container, or a move or other workload change running here (every one
+// holds runtimeMu, including a move to this server while it receives its
+// data, which has no move record yet). These checks are quick, so they are
+// made once more right before MOS is asked. The lock is tested first, so a
+// running move refuses at once instead of waiting for its records, and
+// last, after MOS's container list, so a move that starts while MOS
+// answers is seen.
 func (s *Service) remoteBusy(ctx context.Context) string {
-	if !s.runtimeMu.TryLock() {
-		return "a move or another workload change is in progress here"
+	moving := func() bool {
+		if !s.runtimeMu.TryLock() {
+			return true
+		}
+		s.runtimeMu.Unlock()
+		return false
 	}
-	s.runtimeMu.Unlock()
+	const busy = "a move or another workload change is in progress here"
+	if moving() {
+		return busy
+	}
+	if why := s.remoteRecords(ctx); why != "" {
+		return why
+	}
+	if moving() {
+		return busy
+	}
+	return ""
+}
+
+func (s *Service) remoteRecords(ctx context.Context) string {
 	profiles, err := s.profiles()
 	if err != nil {
 		return "the move records could not be read"
@@ -430,8 +477,11 @@ func (s *Service) remoteAct(actor string, q RemoteRequest) {
 	defer cancel()
 	why, _ := s.remoteCheck(ctx, q, false)
 	if why == "" {
-		// MOS's update check can take long: anything that started while
-		// it ran is seen here, right before MOS is asked.
+		// MOS's update check can take long: a setting changed or anything
+		// started while it ran is seen here, right before MOS is asked.
+		why = s.remoteSettings(ctx, action)
+	}
+	if why == "" {
 		why = s.remoteBusy(ctx)
 	}
 	if why != "" {

@@ -26,6 +26,7 @@ type remoteBox struct {
 	lxc     string        // MOS's container list
 	slow    time.Duration // how long MOS's update check takes
 	onCheck func()        // runs while MOS's update check is answered
+	onList  func()        // runs while MOS's container list is answered
 	records func() string
 }
 
@@ -51,8 +52,11 @@ func newRemoteBox(t *testing.T) *remoteBox {
 			body, _ = io.ReadAll(r.Body)
 		}
 		x.mu.Lock()
-		lxc, slow, onCheck := x.lxc, x.slow, x.onCheck
+		lxc, slow, onCheck, onList := x.lxc, x.slow, x.onCheck, x.onList
 		x.mu.Unlock()
+		if onList != nil && r.Method == "GET" && r.URL.Path == "/api/v1/lxc/containers" {
+			onList()
+		}
 		if onCheck != nil && r.URL.Path == "/api/v1/mos/plugins/updatecheck" {
 			onCheck()
 			x.mu.Lock()
@@ -172,7 +176,7 @@ func TestRemoteMaintenanceChecksAgainBeforeActing(t *testing.T) {
 		t.Fatalf("restart: %+v %v", got, err)
 	}
 	// A second action while the first waits.
-	if got, err := x.send(t, remoteHalt); err != nil || got.Accepted || !strings.Contains(got.Message, "accepted restart the server a moment ago") {
+	if got, err := x.send(t, remoteHalt); err != nil || got.Accepted || !strings.Contains(got.Message, "this server accepted a restart a moment ago and has not started it yet") {
 		t.Fatalf("second action: %+v %v", got, err)
 	}
 	x.set(`[{"name":"guest","state":"RUNNING","active_operation":"backup"}]`, 0)
@@ -186,7 +190,7 @@ func TestRemoteMaintenanceChecksAgainBeforeActing(t *testing.T) {
 	}
 	must(t, x.b.s.saveRemote(RemoteAllowed{}))
 	x.idle(t)
-	if len(x.mos.seen()) != 0 || !strings.Contains(x.records(), "shutdown not carried out: shut down the server from linked servers is off") {
+	if len(x.mos.seen()) != 0 || !strings.Contains(x.records(), "shutdown not carried out: this server takes no shutdown from linked servers") {
 		t.Fatalf("acted after the action was turned off:\n%v\n%s", x.mos.seen(), x.records())
 	}
 	// With nothing in the way it is handed to MOS.
