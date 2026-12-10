@@ -467,6 +467,9 @@ func (s *Service) sendRemote(ctx context.Context, node, action, version string, 
 	var t ticketAnswer
 	if err := s.rpc(ctx, node, "maintenance-ticket", struct{}{}, &t); err != nil {
 		s.audit(audit.RemoteSent, audit.Administrator, node, auditSafe(action+" not sent: "+err.Error()))
+		if errors.Is(err, errOlderPeer) {
+			return RemoteAnswer{}, err
+		}
 		return RemoteAnswer{}, fmt.Errorf("the server could not be asked (%v); it may run an older MOS NodeControl", err)
 	}
 	var a RemoteAnswer

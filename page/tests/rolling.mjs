@@ -59,4 +59,9 @@ await findAll(card.root, x => typeof x.onClick === 'function' && text(x).trim() 
 assert.equal(store.get(KEY), '');
 assert.match(text(card.root), /Start a rolling update of 1 server to 0\.9\.20/);
 card.app.unmount();
+// A server that does not answer is named on the card (CANDFIX round 2, R-12).
+card = mount(RollingCard, { props: { nodes: [...nodes, n('e', 'nas-e', '0.9.17', { reachable: false })], remote: async () => '' } });
+assert.match(text(card.root), /Not answering, so not in the checklist: nas-e\. Update it when it answers, or start again then\./);
+assert.match(text(card.root), /Start a rolling update of 1 server to 0\.9\.20/, 'the server that does not answer is not counted');
+card.app.unmount();
 console.log('PASS rolling update on the Cluster view');

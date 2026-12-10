@@ -300,6 +300,8 @@ Decided during the 2026-12-05 long run. Default chosen 2026-12-05 by Heath; revi
 - **The export also keeps disks awake** (a write a minute). That is the price of fresh numbers and is stated where the setting is described. *Revisit* whether the interval should be a setting.
 - **Not built:** an HTTP `/metrics` endpoint (a new port needs its own decision), cluster-wide export from one server, a switch for these settings on the page.
 
+D-032 was never assigned: no decision with that number exists in the repository or its history (checked 2026-12-10).
+
 ## D-033 Versions at a glance (F-03 phase 1 brought forward)
 
 Decided during the 2026-12-05 long run. Default chosen 2026-12-05 by Heath; revisit after lab results. Built as described in `docs/CLUSTER-DASHBOARD.md` ("Versions").
@@ -588,7 +590,7 @@ Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegati
 Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegation; revisit after lab results.
 
 - **The rule.** Every link is still made by a pairing approved on both servers and removed by an administrator on the server that removes it. What this adds only saves typing and spreads the word.
-- **Hints.** A new signed control request `links` (in the signed-only list, so the answer comes from the other server's root process) returns that server's links except the asker. The asking server offers a server linked there and not here, with the servers that know it, and the normal **Pair**: the pairing request with that key and address, and its code compared on that server. It leaves out itself, every key or node ID already linked, a node ID recorded as a signer under another key (D-041), and any address that is not a private literal. Asked only when an administrator chooses **Ask linked servers** (a sealed administrator action, `link-hints`); nothing is cached.
+- **Hints.** A new signed control request `links` (in the signed-only list, so the answer comes from the other server's root process) returns that server's links except the asker. The asking server offers a server linked there and not here, with the servers that know it, and the normal **Pair**: the pairing request with that key and address, and its code compared on that server. It leaves out itself, every key or node ID already linked, a node ID recorded as a signer under another key (D-041), and any address that is not a private literal. Asked only when an administrator chooses **Ask linked servers** (a sealed administrator action, `link-hints`); the links themselves are not kept (only each server's Wake-on-LAN address from the same answer is, in `peer-macs.json`, D-071).
 - **Removal suggestions.** `remove` takes `tell`; with it the server sends each remaining linked server a signed `removal-notice` naming the removed server. A receiver stores it only about a server linked there that is not itself, at most 32 in `link-suggestions.json` (root only, mode 600), one per sender and server, and records `removal-suggested` (subject: the removed key, detail: the sender's key). **Dismiss** (`suggestion-dismiss`) records `removal-dismissed`; **Remove link** is the normal removal and drops the suggestion. Read-only on the console: `nodecontrol-ctl suggestions` (`GET /suggestions` on the local socket, main process).
 - **The page.** The box that sends notices is off by default, so the existing Remove link and its confirmation are unchanged unless it is ticked; with it, the confirmation says the others are told and the outcome says how many took the notice.
 - **Not built:** joining two existing groups in one step (two-step trust, which one wrong or taken-over server would turn into enrolment across the group), and passing on a third server's address change.
@@ -606,7 +608,7 @@ Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegati
 - **Departure from the plan:** the plan put tags in the metrics hardware facts for display. They are not there: the metrics facts come from the network process, which does not read the state folder; the page reads them through the local root route instead.
 - **Changed 2026-12-10 (CANDFIX round 2, R-03, R-11):** a placement read observes every linked server once (1.5 seconds at most), then asks only those that answer for their tags, all within 3 seconds; before, each server's check observed all of them again, and one server that was off used up the time so every server read "not reported". When a read fails the page keeps the last answer and says when it was read.
 - **A rule never** starts, stops or moves anything, never widens what a move profile allows, and does not touch fences, epochs or the start gate. Pair rules ("keep together", "never together") are not built: they need a view of the whole group when deciding, which is how rules silently blocked maintenance in Proxmox.
-- No existing test changed.
+- No existing test changed when this was first built; the changes noted above came with their own test changes.
 
 ## D-068 Per-workload usage from control groups; a suggestion is advice (F-10)
 
@@ -632,7 +634,7 @@ Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegati
 - **Changed 2026-12-09 (M-01, M-08, CANDFIX F4):** the receiver also refuses while MOS works on any LXC container (its list's `active_operation`, or `mos-api_cli lxc:backup|lxc:snapshot`), while a move to it is receiving its archive (an `.incoming` file in `transfers/`), and while an action it accepted is still waiting; one accepted action at a time. After the 10 seconds it runs every check again and records "not carried out: …" when one fails. It waits at most 4 seconds for MOS's update check before answering (a slower check is made again before the update, and the answer says so); the sender waits at most 8 seconds, inside the page's 9, and records "sent, no answer: it may still be carried out" when no answer came; the receiver refuses when the sender stopped waiting. At most 2 open tickets per sender (16 in all). The page keeps that server's buttons off for two minutes after "accepted".
 - **Changed 2026-12-10 (CANDFIX round 2, R-01, R-02):** "a move to this server is receiving its data" is decided in memory, not from `.incoming` files, which stay after every move (OL-073) and so refused every later action: a remote action is refused while any move step or other workload change runs here (they all hold the same lock). After the wait, and after MOS's update check, which can be slow, the quick checks (that lock, unfinished moves, tasks, MOS working on a container) are made once more right before MOS is asked. An update check that runs out of time after the wait is recorded as that, not as the sender having stopped waiting.
 - **Departure from the plan:** the setting sits under Manage → This server as planned; the send controls are a block under Manage → Linked servers, not buttons in each row, so the existing rows and their tests stay unchanged.
-- No existing test changed.
+- No existing test changed when this was first built; the changes noted above came with their own test changes.
 
 ## D-070 The rolling update is a checklist in the browser; the update goes through MOS (F-03 phases 2 and 3)
 
@@ -652,7 +654,7 @@ Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegati
 - **The MAC address.** Each server reports the MAC address of its cluster interface (the interface holding its cluster address, read from `/sys/class/net`) to its linked servers only inside the signed `links` answer (D-066): never in metrics, logs, exports or the Activity view. The asking root process keeps the last one per linked server in `peer-macs.json` (root only); servers no longer linked are dropped at the next write. It is refreshed whenever an administrator asks for link hints. A server must have answered once with this version for its address to be known. **Changed 2026-12-09 (M-10, CANDFIX F7):** the hourly refresh is removed, so nothing asks linked servers on a timer, as D-066 and D-021 say; the address is learned only when an administrator chooses **Ask linked servers** while that server answers, and **Wake** without a learned address says to do that. **Changed 2026-12-10 (CANDFIX round 2, R-04):** **Ask linked servers** sits under Manage → Pairing and is hidden while pairing is locked, the recommended state, so the addresses could not be learned then. A **Learn wake addresses** action just above the list of linked servers runs the same signed `links` request and is shown whatever the pairing lock; **Wake**'s message names it. Still only when an administrator acts.
 - **Waking.** An administrator clicks **Wake** (sealed action `wake`) for a linked server that has not answered for at least a minute (from the network side's observation; never seen since start counts as long). The root process asks the network process (`POST /wake` on the network channel, a MAC address only) to send one magic packet to the cluster interface's IPv4 broadcast address, UDP port 9, from an ordinary socket with `SO_BROADCAST` (no new right, nothing listens). At most one packet every 30 seconds per server. Recorded as `wake-sent` without the MAC address.
 - **What the page says:** "Wake packet sent", never "woken", until the server answers. Waking starts no workload by itself; MOS's own autostart and the start gate apply as at any boot.
-- No existing test changed.
+- No existing test changed when this was first built; the changes noted above came with their own test changes.
 
 ## D-072 Standby copies and Recover here are not built: one start path has no gate (F-02)
 
@@ -675,7 +677,7 @@ Chosen by the FEATURES build agent on 2026-12-08 under the maintainer's delegati
 - **Once per request.** Each server gets its own signed `deploy` request with a fresh request ID; the receiver keeps the last 256 IDs and their answers in `deploy-requests.json` and answers a repeat from the record.
 - **In the background.** MOS answers only after downloading images, and the page's call through MOS ends after 10 seconds, so the sending agent sends to one server after another in the background (one deploy at a time) and the page reads progress with `nodecontrol-ctl deploy` (root route `GET /deploy`). A server that gives no answer may still have created the project: the page says to look there before sending again.
 - **No secrets travel:** no `.env` and no other file; recorded as `deploy-allowed`, `deploy-sent` and `deploy-received` without the definition.
-- No existing test changed.
+- No existing test changed when this was first built; the changes noted above came with their own test changes.
 
 ## D-074 The cluster terminal runs named read-only commands only (OL-056)
 
@@ -704,7 +706,7 @@ Chosen by the HARDENING build agent on 2026-12-09; the maintainer chose this opt
 - **Cost:** an introduced server that is off is not linked; the introducer retries as before, and pairing directly always works. The check takes at most 3 seconds, inside the introducer's 5.
 - **Not chosen:** recording introduced keys without their node ID until they sign (larger change to the registry), or node IDs derived from keys (breaks every existing cluster).
 - **Changed 2026-12-09 (M-07, CANDFIX F6):** in split mode (the default) the root helper now accepts the activity entry "introduction refused: identity not confirmed" from the network process, only with that kind; before, it dropped the entry and only the page's event list showed the refusal.
-- No existing test changed.
+- No existing test changed when this was first built; the changes noted above came with their own test changes.
 
 ## D-077 The LXC start check keeps deciding after an uninstall, and names its container
 
@@ -723,9 +725,9 @@ Chosen by the HARDENING build agent on 2026-12-09 (platform review B3, F3).
 
 - **What MOS shows:** an in-memory mark per container while MOS backs it up, restores it, snapshots it or clones it; `GET /lxc/containers` shows it as `active_operation`, and MOS's own start and stop refuse meanwhile (mos-api `src/services/lxc.service.js` L48, L373 to L390, L458 to L494). MOS's command-line tool runs the same code in its own process (mos-rootfs `usr/local/bin/mos-api_cli` L184 to L224), so a backup started there is not in the API's list.
 - **Check:** before `source-check`, `adopt`, `quarantine`, `target-check` and `activate` of an LXC container, the main process looks for `mos-api_cli lxc:backup|lxc:snapshot <name>` in `/proc/*/cmdline`, then reads `active_operation` through the MOS session. Either one refuses the step, naming the operation; it never waits and never overrides. Without the session, or with an answer it cannot read, it refuses as well: LXC moves now need the session, as Compose moves already did through `CheckStack`.
-- **Limit:** a MOS operation that starts after the check and before the step runs is not seen (a window of under a second); the start check and the renamed settings file still keep the container from running twice.
+- **Limit:** a MOS operation that starts after the check and before the step runs is not seen (a window of under a second); the start check and the renamed settings file still keep the container from running twice. MOS's snapshot from its page also stops the container before `lxc-snapshot` and starts it after (mos-api `lxc.service.js` `createSnapshot`); that stop and the gaps between its commands name no tool, so a move step can begin there, and MOS's snapshot then fails; never two copies (CANDFIX round 2, R-07). The read-only `lxc-snapshot -n <name> -L`, which MOS runs to list snapshots, counts as busy too: short refusals, failing closed.
 - **Changed 2026-12-09 (M-02, M-03, M-04, CANDFIX F5):** an `lxc-snapshot` or `lxc-copy` command line that names the container (`-n`, `--name`, and for a copy `-N`, `--newname`) refuses the step too: MOS's `createSnapshot` from its page sets no `active_operation`. The source check runs again right before the fence is recorded, so a refusal comes while the container still runs and is still owned on the source, not inside quarantine. When the main inventory session is locked, the workload-controls session is asked; with neither, `activate` says that the destination owns the container and does not start it yet, that it stays stopped on both servers, and to resume the move on the source (a resume repeats the commit, which the ledger accepts again).
-- No existing test changed.
+- No existing test changed when this was first built; the changes noted above came with their own test changes.
 
 ## D-079 Notice priorities follow what MOS forwards
 

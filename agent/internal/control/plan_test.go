@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -296,10 +294,8 @@ func listTree(t *testing.T, root string) string {
 
 func TestPlanOldDestination(t *testing.T) {
 	a := newPeer(t, 1)
-	srv := httptest.NewServer(http.NotFoundHandler())
-	t.Cleanup(srv.Close)
+	olderServer(a, 404, "404 page not found") // a stand-in transport, no port
 	dest := "22222222-2222-4222-8222-222222222222"
-	a.s.clientFor = func(string) (*http.Client, string, error) { return srv.Client(), srv.URL + "/v1/control/", nil }
 	if err := a.s.rpc(context.Background(), dest, "plan-facts", planAsk{}, &planFacts{}); !errors.Is(err, errOldPlanner) {
 		t.Fatalf("old destination: %v", err)
 	}

@@ -121,9 +121,16 @@ func TestMoveChecksTheSourceAgainBeforeTheFence(t *testing.T) {
 	}
 	cmd, err := json.Marshal(Command{Operation: "move", Workload: workload, Destination: b.id.NodeID})
 	must(t, err)
-	err = a.s.Execute(context.Background(), tasks.Task{ID: uuid.NewString(), Actor: b.id.NodeID}, string(cmd), func(int, string) error { return nil })
+	var lines []string
+	err = a.s.Execute(context.Background(), tasks.Task{ID: uuid.NewString(), Actor: b.id.NodeID}, string(cmd), func(_ int, line string) error { lines = append(lines, line); return nil })
 	if err == nil || !strings.Contains(err.Error(), "MOS is running a backup of container guest") {
 		t.Fatalf("move during a backup that started after the first check: %v", err)
+	}
+	// The task record does not say starts were being denied (R-09).
+	for _, line := range lines {
+		if strings.Contains(line, "denying source starts") {
+			t.Fatalf("progress before the refusal: %q", lines)
+		}
 	}
 	if strings.Join(ops, ",") != "source-check,source-check" {
 		t.Fatalf("source steps %v", ops)

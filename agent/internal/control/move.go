@@ -374,9 +374,6 @@ func (s *Service) move(ctx context.Context, workload, dest, txn string, progress
 			return errors.New("destination did not approve placement")
 		}
 	}
-	if e := progress(25, "denying source starts and quarantining workload"); e != nil {
-		return e
-	}
 	s.runtimeMu.Lock()
 	if phase == "owner" {
 		// Check again right before the fence: a MOS backup or snapshot may
@@ -384,6 +381,10 @@ func (s *Service) move(ctx context.Context, workload, dest, txn string, progress
 		// container keeps running; refused inside quarantine, after the
 		// fence, it would run nowhere (candidate review M-02).
 		e = a.run("source-check", g, nil)
+	}
+	if e == nil {
+		// Only now: a refusal above must not read as starts being denied.
+		e = progress(25, "denying source starts and quarantining workload")
 	}
 	if e == nil {
 		e = s.writeAuthority(ctx, dest)

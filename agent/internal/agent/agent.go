@@ -883,6 +883,22 @@ func exportEvery(d time.Duration) time.Duration {
 	return d
 }
 
+// bootRoot is MOS's boot device (a variable for tests).
+var bootRoot = "/boot"
+
+// underBoot says whether dir is on the boot device, after following links.
+func underBoot(dir string) bool {
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	root := bootRoot
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real
+	}
+	rel, err := filepath.Rel(root, filepath.Clean(dir))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+}
+
 // keepGates brings this server's LXC start checks up to date: checks written
 // by older versions are rewritten in the current form (which names the
 // container and still decides after an uninstall), and the decision program
@@ -890,6 +906,13 @@ func exportEvery(d time.Duration) time.Duration {
 // check; a failure is logged and leaves the checks as they were, which still
 // refuse a start this server may not make.
 func keepGates(dir, program string, log *slog.Logger) {
+	if underBoot(dir) {
+		// MOS makes /boot non-executable at boot, so checks there cannot
+		// run anyway; nothing is written to the boot device (P-01; the
+		// runtime helper refuses LXC steps there too).
+		log.Warn("LXC start checks left as found: the state folder is on the boot device; finish setup on a pool")
+		return
+	}
 	if program == "" {
 		program = migration.InstalledProgram
 	}

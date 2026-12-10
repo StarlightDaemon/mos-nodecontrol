@@ -2,11 +2,23 @@ package control
 
 import (
 	"context"
+	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+// olderServer answers every request as a 0.9.20 server answers one it does
+// not know, through a stand-in transport: no network port is used.
+func olderServer(a testPeer, code int, body string) {
+	client := &http.Client{Transport: browserMOS(func(r *http.Request) (*http.Response, error) {
+		if r.Body != nil {
+			_, _ = io.Copy(io.Discard, r.Body)
+		}
+		return &http.Response{StatusCode: code, Header: http.Header{"Content-Type": {"text/plain; charset=utf-8"}}, Body: io.NopCloser(strings.NewReader(body + "\n")), Request: r}, nil
+	})}
+	a.s.clientFor = func(string) (*http.Client, string, error) { return client, "https://older.invalid/v1/control/", nil }
+}
 
 // A linked server on 0.9.20 or older passes a request it does not know to
 // its move handler: 404, or 409 "local write authority locked" when its
@@ -27,13 +39,30 @@ func TestAnOlderServerIsNamedAsOlder(t *testing.T) {
 		{404, "404 page not found", "tags", "runs an older MOS NodeControl"},
 		{409, "something else", "deploy", "peer refused: something else"},
 	} {
-		old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, c.body, c.code) }))
-		a.s.clientFor = func(string) (*http.Client, string, error) { return old.Client(), old.URL + "/v1/control/", nil }
+		olderServer(a, c.code, c.body)
 		var out map[string]any
 		err := a.s.rpc(context.Background(), b.id.NodeID, c.path, struct{}{}, &out)
-		old.Close()
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Fatalf("%s %d %q: %v", c.path, c.code, c.body, err)
 		}
+	}
+}
+
+// A deploy to an older server says so, and not that the project may still
+// have been created there (CANDFIX round 2, R-12).
+func TestDeployToAnOlderServer(t *testing.T) {
+	a, b := newPeer(t, 1), newPeer(t, 2)
+	link(t, a, b)
+	olderServer(a, 409, "local write authority locked")
+	must(t, a.s.sendDeploy([]string{b.id.NodeID}, "web", testYAML, false))
+	var results []DeployResult
+	waitFor(t, func() bool {
+		a.s.deploys.mu.Lock()
+		defer a.s.deploys.mu.Unlock()
+		results = append([]DeployResult(nil), a.s.deploys.Results...)
+		return !a.s.deploys.Running
+	})
+	if len(results) != 1 || results[0].Created || !strings.Contains(results[0].Message, "runs an older MOS NodeControl") || strings.Contains(results[0].Message, "may still have been created") {
+		t.Fatalf("results: %+v", results)
 	}
 }
