@@ -78,7 +78,8 @@ func TestMoveStepsAskMOSFirst(t *testing.T) {
 	must(t, err)
 	mos.set(`[{"name":"guest","active_operation":"backup"}]`)
 	for _, op := range lxcSteps {
-		if err := r.run(op, migration.Grant{}, nil); err == nil || err.Error() != "MOS is running a backup of container guest; try the move again when it has finished" {
+		if err := r.run(op, migration.Grant{}, nil); err == nil || !strings.Contains(err.Error(), "MOS is running a backup of container guest; try the move again when it has finished") ||
+			(op != "activate" && err.Error() != "MOS is running a backup of container guest; try the move again when it has finished") {
 			t.Fatalf("%s during a MOS backup: %v", op, err)
 		}
 	}
@@ -86,7 +87,7 @@ func TestMoveStepsAskMOSFirst(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Join(a.s.procRoot, "77"), 0o700))
 	must(t, os.WriteFile(filepath.Join(a.s.procRoot, "77", "cmdline"), []byte("node\x00/usr/local/bin/mos-api_cli\x00lxc:snapshot\x00guest\x00"), 0o600))
 	for _, op := range lxcSteps {
-		if err := r.run(op, migration.Grant{}, nil); err == nil || !strings.HasPrefix(err.Error(), "MOS is running lxc:snapshot for container guest") {
+		if err := r.run(op, migration.Grant{}, nil); err == nil || !strings.Contains(err.Error(), "MOS is running lxc:snapshot for container guest") {
 			t.Fatalf("%s during a command-line snapshot: %v", op, err)
 		}
 	}

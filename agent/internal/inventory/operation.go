@@ -105,7 +105,10 @@ func (a *Adapter) lxcOperations(ctx context.Context) ([]operationRow, error) {
 }
 
 // CLIOperation looks for MOS's own command-line tool working on the LXC
-// container name. mos-api_cli runs the LXC service in its own process
+// container name, or for lxc-snapshot or lxc-copy naming it: MOS's page
+// takes a snapshot with lxc-snapshot without marking the container (its
+// createSnapshot sets no active_operation; candidate review M-04), and a
+// copy reads the container the same way. mos-api_cli runs the LXC service in its own process
 // (mos-rootfs usr/local/bin/mos-api_cli: lxc:backup L184 to L203,
 // lxc:snapshot L205 to L224), so its operations are not in the API's list
 // above. procRoot is "/proc" on a server. It returns the command, or "".
@@ -132,6 +135,9 @@ func cliOperation(procRoot, name string) (string, string) {
 			continue
 		}
 		args := strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00")
+		if target, tool := lxcTool(args, name); tool != "" {
+			return target, tool
+		}
 		for i, arg := range args {
 			if filepath.Base(arg) != "mos-api_cli" {
 				continue
@@ -144,6 +150,44 @@ func cliOperation(procRoot, name string) (string, string) {
 				return target, args[i+1]
 			}
 			break
+		}
+	}
+	return "", ""
+}
+
+// lxcTool returns the container an lxc-snapshot or lxc-copy command line
+// names (with -n, --name, or for a copy also -N, --newname) and the tool,
+// when it is name or name is "". The tool may be run through a shell or
+// another program, so every argument is looked at.
+func lxcTool(args []string, name string) (string, string) {
+	for i, arg := range args {
+		tool := filepath.Base(arg)
+		if tool != "lxc-snapshot" && tool != "lxc-copy" {
+			continue
+		}
+		flags := []string{"-n", "--name"}
+		if tool == "lxc-copy" {
+			flags = append(flags, "-N", "--newname")
+		}
+		for j := i + 1; j < len(args); j++ {
+			for _, flag := range flags {
+				value, ok := "", false
+				switch {
+				case args[j] == flag && j+1 < len(args):
+					value, ok = args[j+1], true
+				case strings.HasPrefix(args[j], flag+"=") && strings.HasPrefix(flag, "--"):
+					value, ok = strings.TrimPrefix(args[j], flag+"="), true
+				case len(flag) == 2 && strings.HasPrefix(args[j], flag) && len(args[j]) > 2:
+					value, ok = args[j][2:], true
+				}
+				if !ok || (name != "" && value != name) {
+					continue
+				}
+				if !workloadName.MatchString(value) {
+					value = "(a container)"
+				}
+				return value, tool
+			}
 		}
 	}
 	return "", ""

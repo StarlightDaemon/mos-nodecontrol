@@ -65,8 +65,9 @@ func (s *Service) profiles() ([]Profile, error) {
 }
 
 // mosIdle refuses while MOS is working on the LXC container: a backup,
-// restore, snapshot or clone started from MOS's page (its active_operation)
-// or from MOS's command-line tool. It does not wait (platform review B3).
+// restore, snapshot or clone started from MOS's page (its active_operation),
+// from MOS's command-line tool, or an lxc-snapshot or lxc-copy run that names
+// the container. It does not wait (platform review B3).
 func (s *Service) mosIdle(ctx context.Context, name string) error {
 	root := s.procRoot
 	if root == "" {
@@ -76,6 +77,12 @@ func (s *Service) mosIdle(ctx context.Context, name string) error {
 		return fmt.Errorf("MOS is running %s for container %s; try the move again when it has finished", op, name)
 	}
 	op, err := s.Federation.Inventory.LXCOperation(ctx, name)
+	if err != nil && s.Write != nil {
+		// The session that unlocks workload controls can ask too.
+		if other, again := s.Write.LXCOperation(ctx, name); again == nil {
+			op, err = other, nil
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -171,6 +178,11 @@ func (r runtimeAdapter) invoke(op string, g migration.Grant, out any, verifiedAr
 	}
 	if r.p.Kind == "lxc" && (op == "source-check" || op == "target-check" || op == "adopt" || op == "quarantine" || op == "activate") {
 		if e := r.s.mosIdle(r.ctx, r.p.Name); e != nil {
+			if op == "activate" {
+				// Ownership has passed: the container stays stopped on both
+				// servers until the move is resumed (candidate review M-03).
+				return fmt.Errorf("this server owns container %s now but does not start it yet: %w. It stays stopped on both servers; when this is fixed, resume the move on the source server", r.p.Name, e)
+			}
 			return e
 		}
 	}
@@ -366,7 +378,17 @@ func (s *Service) move(ctx context.Context, workload, dest, txn string, progress
 		return e
 	}
 	s.runtimeMu.Lock()
-	if e = s.writeAuthority(ctx, dest); e == nil {
+	if phase == "owner" {
+		// Check again right before the fence: a MOS backup or snapshot may
+		// have started while the destination was asked. Refused here, the
+		// container keeps running; refused inside quarantine, after the
+		// fence, it would run nowhere (candidate review M-02).
+		e = a.run("source-check", g, nil)
+	}
+	if e == nil {
+		e = s.writeAuthority(ctx, dest)
+	}
+	if e == nil {
 		e = ledger.Fence(g, a)
 	}
 	s.runtimeMu.Unlock()
