@@ -22,10 +22,10 @@ class Provision(unittest.TestCase):
     def test_mos_notes_cross(self):
         # MOS's description and web-UI link cross; the list position does not.
         notes = ("#container_order=3\n#container_description=  Media server  \n"
-                 "#container_description=a later line MOS ignores\n#container_webui=http://[IP]:8096\n")
+                 "#container_description=a later line MOS ignores\n#container_webui=http://[ADDRESS]:8096\n")
         template = self.prepare_pair("veth", "br0", head=notes)
         lines = template.splitlines()
-        self.assertEqual(lines[:3], ["#container_description=Media server", "#container_webui=http://[IP]:8096",
+        self.assertEqual(lines[:3], ["#container_description=Media server", "#container_webui=http://[ADDRESS]:8096",
                                      "lxc.include = /usr/share/lxc/config/common.conf"])
         self.assertNotIn("container_order", template)
         self.assertNotIn("later line", template)
@@ -37,10 +37,17 @@ class Provision(unittest.TestCase):
         self.assertNotIn("container_description", template)
         self.assertEqual(template.splitlines()[0], "lxc.include = /usr/share/lxc/config/common.conf")
 
+    def test_script_web_link_stays_behind(self):
+        # Only an http:// or https:// web link crosses (candidate review C-02); the move goes on without another.
+        for link in ("javascript:fetch('/x')", "data:text/html,x"):
+            template = self.prepare_pair("veth", "br0", head="#container_description=Media\n#container_webui=" + link + "\n")
+            self.assertNotIn("container_webui", template)
+            self.assertEqual(template.splitlines()[0], "#container_description=Media")
+
     def test_notes_validated_on_destination(self):
         base = {"lxc.include": "/usr/share/lxc/config/common.conf", "lxc.net.0.type": "veth",
                 "lxc.net.0.link": "br0", "lxc.net.0.hwaddr": "02:00:00:00:00:01"}
-        p.validate({**base, "#container_description": "Media server", "#container_webui": "http://[IP]:8096"})
+        p.validate({**base, "#container_description": "Media server", "#container_webui": "http://[ADDRESS]:8096"})
         for bad in ({"#container_description": "two\nlines"}, {"#container_webui": "x" * 257},
                     {"#container_description": ""}, {"#container_description": " padded"}, {"#container_order": "3"},
                     {"#lxc.net.0.type": "veth"}):

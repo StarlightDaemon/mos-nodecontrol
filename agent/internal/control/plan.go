@@ -372,12 +372,27 @@ type lxcFacts struct {
 	memory           uint64
 }
 
+// webLink is the web link MOS NodeControl carries to the destination
+// (runtime/provision.py WEB_LINK): http:// or https:// only, because MOS
+// opens it with window.open.
+var webLink = regexp.MustCompile(`^https?://[A-Za-z0-9\[\]._~:/?#@!$&'()*+,;=%-]{1,248}$`)
+
 // lxcTies sorts what binds a container to its server, from its configuration.
 func lxcTies(config []byte) lxcFacts {
 	var f lxcFacts
 	sc := bufio.NewScanner(strings.NewReader(string(config)))
+	link := false
 	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
+		raw := sc.Text()
+		if v, ok := strings.CutPrefix(raw, "#container_webui="); ok && !link {
+			// MOS reads the first such line, trimmed.
+			link = true
+			if v = strings.TrimSpace(v); v != "" && !webLink.MatchString(v) {
+				f.ties = append(f.ties, Tie{"setting", "a web link in MOS that is not an http:// or https:// address",
+					"it is left behind: the container moves without it; set the link again in MOS on the destination", false})
+			}
+		}
+		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}

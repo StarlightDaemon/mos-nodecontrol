@@ -451,3 +451,25 @@ func TestPlanCompose(t *testing.T) {
 		t.Fatalf("source refusal: %+v", p.Ties)
 	}
 }
+
+// A web link that is not http:// or https:// is left behind by preparation;
+// the plan says so without refusing (candidate review C-02).
+func TestPlanSaysAScriptWebLinkStaysBehind(t *testing.T) {
+	base := "lxc.net.0.link = br0\nlxc.net.0.hwaddr = 02:00:00:00:00:07\n"
+	for link, behind := range map[string]bool{"http://[ADDRESS]:8096": false, "https://media.example/": false, "": false,
+		"javascript:alert(1)": true, "data:text/html,x": true, "Media": true} {
+		f := lxcTies([]byte("#container_webui=" + link + "\n#container_webui=http://later\n" + base))
+		got := false
+		for _, tie := range f.ties {
+			if strings.Contains(tie.What, "web link") {
+				got = true
+				if tie.Refused {
+					t.Fatalf("%q: the link refuses the move", link)
+				}
+			}
+		}
+		if got != behind || len(f.ties) != map[bool]int{true: 1, false: 0}[behind] {
+			t.Fatalf("%q: ties %+v", link, f.ties)
+		}
+	}
+}

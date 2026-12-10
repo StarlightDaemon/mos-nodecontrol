@@ -22,8 +22,22 @@ class Notes(unittest.TestCase):
                     p.validate({**BASE, key: value})
 
     def test_plain_text_and_other_scripts_pass(self):
-        for value in ("Media server", "Jellyfin · Mediathek", "http://[IP]:8096/web/", "a=b; c=d", "x" * 256):
-            p.validate({**BASE, "#container_description": value, "#container_webui": value})
+        for value in ("Media server", "Jellyfin · Mediathek", "http://[ADDRESS]:8096/web/", "a=b; c=d", "x" * 256):
+            p.validate({**BASE, "#container_description": value})
+        for link in ("http://[ADDRESS]:8096/web/", "https://media.example/x?a=1&b=2#top", "http://10.0.0.5:8080", "https://[fd00::5]:8443/"):
+            p.validate({**BASE, "#container_webui": link})
+
+    def test_web_link_is_http_or_https_only(self):
+        # MOS opens the link with window.open on the destination (candidate review C-02).
+        bad = ("javascript:alert(1)", "JavaScript:alert(1)", "data:text/html,<b>x</b>", "vbscript:x", "file:///etc/passwd",
+               "Media server", "http://a b", "http://x\"onmouseover", "http://<x>", "//example/x", "http://" + "x" * 249)
+        for link in bad:
+            with self.assertRaises(p.Refusal, msg=link):
+                p.validate({**BASE, "#container_webui": link})
+            # The destination drops such a link instead of refusing the move.
+            self.assertEqual(p.validate(p.carried_notes({**BASE, "#container_webui": link, "#container_description": "Media"})),
+                             {**BASE, "#container_description": "Media"})
+        self.assertEqual(p.carried_notes({**BASE, "#container_webui": "http://[ADDRESS]:80"})["#container_webui"], "http://[ADDRESS]:80")
 
     def test_too_long_or_c1_refused(self):
         for value in ("x" * 257, "a\x9bb", "a\x7fb", "a\tb"):

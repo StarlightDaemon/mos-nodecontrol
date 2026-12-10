@@ -40,10 +40,24 @@ FIELDS = {
 # on a later move from the destination) breaks a line at them, so a note must
 # never hold one, or its tail could be read as a setting.
 NOTE_TEXT = r"[^\x00-\x1f\x7f-\x9f\u2028\u2029]{1,256}"
+# MOS opens the web link with window.open (mos-frontend src/views/lxc.vue,
+# showWebui), so only an http:// or https:// address is carried: any other
+# scheme could run script in MOS's page on the destination. URL characters
+# only; MOS's [ADDRESS] placeholder fits. agent/internal/control/plan.go
+# webLink holds the same pattern.
+WEB_LINK = r"https?://[A-Za-z0-9\[\]._~:/?#@!$&'()*+,;=%-]{1,248}"
 NOTES = {
     "#container_description": NOTE_TEXT,
-    "#container_webui": NOTE_TEXT,
+    "#container_webui": WEB_LINK,
 }
+
+
+def carried_notes(fields):
+    """The fields with every note that does not fit NOTES left out: a note is
+    only a label, never a reason to refuse a move (a destination drops what a
+    source sent that it would not carry itself)."""
+    return {k: v for k, v in fields.items()
+            if k not in NOTES or (isinstance(v, str) and re.fullmatch(NOTES[k], v) and v == v.strip())}
 
 
 def validate(fields):
@@ -135,7 +149,7 @@ def provision(q):
         container = tree.open(directory)
         fields = read_fields(container.io / "config", name, container.io / "rootfs", state / "authority" / (uid + ".hook"))
     else:
-        fields = validate(q["fields"])
+        fields = validate(carried_notes(q["fields"]) if isinstance(q["fields"], dict) else q["fields"])
     check_lxc_network(fields)
     if not source:
         try:
