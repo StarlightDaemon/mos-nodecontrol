@@ -17,7 +17,7 @@ What this plugin relies on in MOS, with the source each fact comes from. Read th
 
 Line numbers below refer to those commits. "mos-api" means `src/services/plugins.service.js` unless a file is named.
 
-The mos-api commit is the repository head on the day of reading, not necessarily the code inside a 0.6.3-stable image. Whether the two match is unverified (OL-012).
+The mos-api commit is the repository head on the day of reading, not necessarily the code inside a 0.6.3-stable image. Whether the two match is unverified (OL-012). For MOS 0.6.4 the refs read are listed in "MOS 0.6.4 source facts" below (mos-rootfs and mos-frontend by exact tag, mos-api `d4455cf` by date). The plugin-installer lines cited here are unchanged at `d4455cf` (L969 to L1004, L1373 to L1384, L1508 and L1575 agree), so this section also holds for 0.6.4.
 
 ## How a plugin is installed
 
@@ -57,13 +57,13 @@ Related: MOS treats the first release GitHub lists as "latest" (`getReleases` L6
 2. runs `dpkg --purge <package>` (L1520 to L1527);
 3. **deletes the whole `/boot/optional/plugins/<name>/` folder and `/var/www/mos-plugins/<name>/`** (L1541 to L1547) and the cache.
 
-So anything kept inside the plugin's own folder is lost on uninstall. The node identity must live elsewhere. The default is `/boot/optional/mos-nodecontrol`, a sibling of `plugins/` (DECISIONS D-006). The boot script iterates only `/boot/optional/plugins/*` (L53), so a sibling folder is not mistaken for a plugin. Whether anything else in MOS touches other `/boot/optional` entries is unverified (OL-002).
+So anything kept inside the plugin's own folder is lost on uninstall. The node identity must live elsewhere. The default is `/boot/optional/mos-nodecontrol`, a sibling of `plugins/` (DECISIONS D-006). The boot script iterates only `/boot/optional/plugins/*` (L53), so a sibling folder is not mistaken for a plugin. Nothing else in MOS reads it either: at mos-rootfs `a4f919d` the only `/boot/optional` entries MOS reads are `scripts/`, `packages/`, `drivers`, the system-file folders `modprobe.d`, `ld.so.conf.d`, `sysctl.d` and `udev`, and `plugins/` (`rootfs_files/init`, `usr/local/bin/mos-start`, `etc/init.d/installplugins-mos`, `etc/init.d/stop-mos`); the API reads `plugins` and `drivers`. Read 2026-12-08 (OL-002). How the boot device's filesystem affects file modes is under "Boot sequence".
 
 **4. Install from a local file.** Not through the API. `installPlugin` accepts only a Hub template path under `/var/mos/hub/repositories` and a tag, and always downloads from the repository host (L671 to L691, L784 to L834). Two other routes exist:
 - A self-hosted Gitea instance works as a repository host, because every non-GitHub host is treated as Gitea (L354 to L382, L453 to L455). That needs a server, which is the maintainer's call.
-- Side-loading by hand: the boot script needs only `/boot/optional/plugins/<name>/template.json` and a `<X.Y.Z>/` folder holding the `.deb` and `functions` (boot script L51 to L92). `dist/mos-nodecontrol-<X.Y.Z>-release.tar.gz` has exactly that layout. This is an inference from reading the scripts and is not yet tested on a node (OL-001).
+- Side-loading by hand: the boot script needs only `/boot/optional/plugins/<name>/template.json` and a `<X.Y.Z>/` folder holding the `.deb` and `functions` (boot script L51 to L92). `dist/mos-nodecontrol-<X.Y.Z>-release.tar.gz` has exactly that layout. Extracting that tarball by hand is not yet tested on a node (OL-001), but the one-command installer writes the same layout, and that layout installs, boots and updates on test servers.
 
-**5. MOS version.** `/etc/mos-release.json` (mos-api `src/services/mos.service.js` L5775, `getCurrentRelease` L5772 onward). The API accepts a nested `{"mos": {"version", "channel"}}` object or flat top-level keys, and builds `"<version>-<channel>"` with any suffix after a dot dropped from the channel (`alpha.4` becomes `alpha`) (L5840 to L5871). So `0.6.3` with channel `stable` is `0.6.3-stable`. The agent and `functions` read the file the same way. The raw file's exact shape was not seen, only how the API parses it (OL-003).
+**5. MOS version.** `/etc/mos-release.json` (mos-api `src/services/mos.service.js` L5775, `getCurrentRelease` L5772 onward). The API accepts a nested `{"mos": {"version", "channel"}}` object or flat top-level keys, and builds `"<version>-<channel>"` with any suffix after a dot dropped from the channel (`alpha.4` becomes `alpha`) (L5840 to L5871). So `0.6.3` with channel `stable` is `0.6.3-stable`. The agent and `functions` read the file the same way. **The file's shape (closed OL-003, 2026-12-08):** it is written when the MOS image is built (mos-rootfs `a4f919d` `mos-json`, the final `jq -n` block) with exactly two top-level keys: `mos` (`version`, `build`, `recommended_kernel`, `channel`, `frontend`, `api`, `security_notice`) and `base` (a long list of package versions). 0.6.3 and 0.6.4 have the same keys. MOS's own scripts read only `.mos.version` and `.mos.channel` (`usr/local/bin/mos-start` L337, `mos-os_update` L7); the flat layout the API and the plugin also accept is never written. The file is far over 16 KiB, so the plugin's fallback reader for a server without `jq` would refuse it; MOS ships `jq`, so the normal path is taken.
 
 **6. Hub repository format.** From mos-docs `docs/MOS-Hub/Creating-Your-Own-MOS-Hub-Repository.md` (L15 to L50, L113 to L126, L436 to L520) and mos-api `src/services/hub.service.js` (`_findInvalidField` L858 to L879):
 - `maintainer.json` at the root; required for the repository to be recognised. Fields `maintainer` and `donation`, both strings.
@@ -78,6 +78,7 @@ So anything kept inside the plugin's own folder is lost on uninstall. The node i
 `updatePlugins` (L1199 to L1415) downloads the new `.deb` and source tarball, copies `functions`, `plugin.config.js` and the `.deb` into a new `<tag>/` folder, runs `dpkg -i`, then `plugin_update`, then deletes the old tag folder. Differences from install that matter:
 - **`pre_install` does not run on update.**
 - `settings.json` and `staticfiles/` are not copied on update (L1336). New settings keys in a later release will not reach existing nodes; the agent must treat every key as optional.
+- The extra `packages` list **is** installed on update (L1371), as on install (L985).
 - Updates are keyed by the folder name under `/boot/optional/plugins` (L1137 to L1170), so they work with the plugin id `nodecontrol`.
 
 ## Plugin name
@@ -90,10 +91,14 @@ The Debian package keeps the name `mos-nodecontrol`. MOS reads the package name 
 
 ## Boot sequence
 
+**Where it runs (mos-rootfs `a4f919d`, read 2026-12-08, OL-011).** `mos-start` runs, in order: SSH (L546), the operator's pre-start script (L549), **`install_plugins` (L550, which is `/etc/init.d/installplugins-mos start`, L101 to L103)**, then `mount_disks` (L553), Docker (L566), LXC (L567), the API (L570) and nginx (L571). So every plugin's `mos_start` runs before pools are mounted and before Docker, LXC, the API and the web server. No other caller of `installplugins-mos` was found; its `stop` action does nothing (L102), and the shutdown script `stop-mos` calls no plugin hook, so the agent is ended by the system's general shutdown.
+
+**`/boot` file modes.** MOS mounts the boot device by label and supports vfat, ext4, btrfs and xfs (`init` L14 to L66). A vfat boot device is mounted with `dmask=77,fmask=177` (`init` L50), so files read as 0600 and folders as 0700; on ext4, btrfs and xfs MOS runs `chmod -R 600 /boot` at each boot (`init` L38 to L41), so files and folders become 0600. The agent's key and state checks accept both (no group or other bits). Anything placed under `/boot` that must stay executable, or be read by a non-root process, would be reset at boot. The LXC start checks are kept in the plugin's folder on the selected pool (`.mos-nodecontrol/authority/`, INSTALL.md "Uninstalling"), not under `/boot`. Which type the test servers use is not recorded (OL-002).
+
 The boot script is `/etc/init.d/installplugins-mos` (mos-rootfs; it requires only `$local_fs`, L6 to L11). For each directory in `/boot/optional/plugins/*` it (L51 to L92):
 1. chooses the newest `X.Y.Z` folder (L54);
 2. runs `dpkg -i` on the `.deb` there (L56 to L62), so **the package is reinstalled at every boot** from a fresh RAM root;
-3. downloads and installs extra apt packages, if a `packages/packages` list exists (L64 to L72; needs network and may fail);
+3. downloads and installs extra apt packages, if a `packages/packages` list exists (L64 to L72; needs network and may fail). Before the loop, MOS refreshes the package index once if any plugin has such a list (L25 to L28, 20 s limit). Per plugin: download 60 s, `dpkg -i` 30 s, `dpkg --configure -a` 15 s. Downloaded packages stay in the plugin's `packages/` folder, so a boot without network installs the copies already there. All of this runs before `mos_start` and before the pools mount, so this plugin's `packages` list (`zstd`, `acl`) can hold up the rest of MOS's boot by at most about two minutes when the network is slow or missing (see INSTALL.md);
 4. runs `mos_start` from `functions` as `timeout -s KILL 300 bash -c '... mos_start' 2>&1 | logger` (L74 to L81). The function must exist or the step is skipped (exit 100 is ignored, L82 to L87).
 
 Consequences built into this plugin:
@@ -101,7 +106,8 @@ Consequences built into this plugin:
 - The network may not be up; the agent never needs it in 0.0.1.
 - Plugins are processed one after another, so a slow `mos_start` delays the others.
 - `dpkg -i` runs the package's maintainer scripts at every boot. This plugin ships only a quick `prerm`.
-- A `mos_start_after_services` hook exists in MOS (it is on the list of hooks MOS refuses to run through `executefunction`, L1575). The boot script above does not call it. Where it is called from is not known (OL-011); this plugin does not use it.
+- `mos_start_after_services` is called by `start_autostart_plugins` (mos-rootfs `usr/local/bin/mos-start` L517 to L531), started in the background as the last step of boot (L575), with no time limit, only for the newest `X.Y.Z` folder, its output logged as "MOS Plugins: <name>". This plugin does not define it (OL-011; using it is optional, OL-072).
+- `mos_osupdate` is called with the **kernel** version, and only by an update that replaces the kernel: `mos-os_update` L323 to L337 (argument `$KERNEL`) and `mos-kernel_update` L223 to L224. It runs in a subshell of the updater on the old system, before the restart, so the release file it could read is still the old one. An update that keeps the kernel never calls it. This plugin's `mos_osupdate` only sends a notice naming the supported versions; the real check is `mos_start` at the next boot.
 
 ## Query API (how the page talks to the agent)
 
@@ -116,7 +122,7 @@ Plugin functions other than the lifecycle hooks can be run with `executefunction
 
 ## Frontend: sidebar, plugin pages and Dashboard cards
 
-Read at the mos-frontend commit above. Which frontend version ships in MOS 0.6.3-stable is not verified (OL-034).
+Read at the mos-frontend commit above, tag `0.1.350`, which is the frontend MOS 0.6.4-stable ships (named in its release file and shown on its Dashboard; the card was seen there, OL-034). MOS 0.6.3-stable ships `0.1.339`, which was not read.
 
 | Fact | Source |
 |---|---|
@@ -147,9 +153,9 @@ The plugin lists as pools the filesystems mounted exactly one level under `/mnt/
 - `install` and `pre_install` have a 60 second limit; `plugin_update` 10 minutes; `uninstall` 10 minutes.
 - `functions` is sourced by several callers, so it has only function definitions (`tests/functions_test.sh` checks).
 
-## Facts reported by the maintainer (not checked against source)
+## Facts reported by the maintainer
 
-These come from the maintainer's observations of live MOS 0.6.3-stable nodes, recorded in the scaffold handoff. They are constraints, not verified here:
+These come from the maintainer's observations of live MOS 0.6.3-stable nodes, recorded in the scaffold handoff. **Checked against mos-rootfs `a4f919d` on 2026-12-08:** the root filesystem rebuilt at boot and `/var/log` on tmpfs (`init` L268; `/tmp` not seen there), `/boot` mounted from a labelled device (`init` L14 to L66), MOS based on Devuan 6 (the release file's `base` list), and `/boot/config` read and written by MOS's own scripts. Still as reported, not checked: device names changing between boots, a pool's `id` differing between nodes, and `start-stop-daemon` not being on `PATH`.
 - The root filesystem runs in RAM; `/var/log` and `/tmp` are tmpfs; `/boot` and pools under `/mnt/<pool>` persist.
 - `/boot/config` is MOS-owned; this plugin never writes there (the agent refuses a state directory inside it).
 - Device names change between boots; pools are identified by name and carry a different `id` on each node.
@@ -220,5 +226,5 @@ Checked from public sources only, for the 0.9.14 compatibility release:
 - mos-frontend 0.1.339 to 0.1.350 (18 commits) changes `src/views/dashboard.vue`, but no lines that load plugin widgets.
 - A 0.6.4 `/etc/mos-release.json` keeps the nested `mos` object with `version` and `channel`, plus other fields and a `base` list (first 300 characters seen on a test server).
 
-Not checked: whether the code inside the 0.6.4 image matches these repository commits (OL-012), the full 0.6.4 release file, and behaviour on a running 0.6.4 server. Accepting 0.6.4 in the version checks does not prove the plugin works there.
+Not checked: whether the code inside the 0.6.4 image matches these repository commits (OL-012), and behaviour on a running 0.6.4 server. The full 0.6.4 release file has since been read from MOS's build sources (OL-003, closed 2026-12-08; see "How a plugin is installed", item 5). Accepting 0.6.4 in the version checks does not prove the plugin works there.
 

@@ -41,6 +41,10 @@ It ends with `MOS NodeControl <version> is running and staged for boot.` Then do
   /usr/bin/plugins/nodecontrol-ctl status
   ```
 
+## Extra packages and boot time
+
+MOS NodeControl asks MOS to install two small Debian packages, `zstd` and `acl`, which moves use (the `packages` file in the repository). MOS downloads them at install and update and installs them again at every boot, from copies it keeps in the plugin's folder. At boot this happens early, before MOS mounts the pools and starts Docker, LXC and its web interface: MOS refreshes its package list (up to 20 seconds) and then, for this plugin, tries a download (up to 60 seconds) and installs the kept copies (up to 45 seconds). When the network is slow or missing at boot, this can hold up the rest of MOS's boot by up to about two minutes. MOS's own time limits end each step, and the kept copies still install without the network. The limits are in MOS's boot script `/etc/init.d/installplugins-mos`.
+
 ## Going back to an older version
 
 **Before you install 0.9.8 or an earlier release on a server that is paired, remove its links first** (**Remove link** on each linked server under **Manage → Linked servers**), and pair again afterwards. Releases since 0.9.9 keep the list of paired servers in a newer form that 0.9.8 and earlier cannot read. Going back to 0.9.9 or later needs nothing.
