@@ -45,6 +45,56 @@ var deployName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,62}$`)
 // (runtime/compose_plan.py no_project_name holds the same pattern).
 var topLevelName = regexp.MustCompile(`(?m)^(?:\x{FEFF})?["']?name["']?[ \t]*:`)
 
+// topLevelKey is the one form a top-level line may take: a plain key at
+// the start of the line, then a colon and a space or the line end.
+var topLevelKey = regexp.MustCompile(`^([a-z][a-z0-9_-]*|x-[A-Za-z0-9_.-]+):(?:[ \t]|$)`)
+
+const topLevelShape = "the Compose definition's top level must be plain keys at the start of a line, with LF or CRLF line ends (no {…} or JSON form, indented top level, ?, tags, anchors, merge keys or quoted keys there): another form could carry a top-level name:, which Compose would use as the project name"
+
+// composeTopLevel says why the top level of a Compose file is not accepted,
+// "" when it is. YAML has many ways to write a key, and a text search cannot
+// know them all, so only one shape is accepted: every line at the start of
+// a line is a plain key other than name (runtime/compose_plan.py
+// no_project_name and page/src/deploy.js apply the same rule).
+func composeTopLevel(y string) string {
+	if topLevelName.MatchString(y) {
+		return "a top-level name: in the Compose definition is not accepted: Compose would use it as the project name, which could be another project's"
+	}
+	y = strings.TrimPrefix(y, "\ufeff")
+	if strings.ContainsAny(y, "\u0085\u2028\u2029\ufeff") {
+		return topLevelShape
+	}
+	keys := 0
+	for _, line := range strings.Split(y, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if strings.Contains(line, "\r") {
+			return topLevelShape
+		}
+		rest := strings.TrimLeft(line, " \t")
+		if rest == "" || strings.HasPrefix(rest, "#") {
+			continue
+		}
+		if line[0] == ' ' {
+			if keys == 0 {
+				return topLevelShape
+			}
+			continue
+		}
+		if keys == 0 && strings.TrimRight(line, " ") == "---" {
+			continue
+		}
+		m := topLevelKey.FindStringSubmatch(line)
+		if m == nil {
+			return topLevelShape
+		}
+		if m[1] == "name" {
+			return "a top-level name: in the Compose definition is not accepted: Compose would use it as the project name, which could be another project's"
+		}
+		keys++
+	}
+	return ""
+}
+
 // deployProblem says why a project name and definition cannot be deployed,
 // or "".
 func deployProblem(name, yaml string) string {
@@ -54,10 +104,7 @@ func deployProblem(name, yaml string) string {
 	if !validYAML(yaml) {
 		return "the Compose definition must be 1 byte to 16 KiB of text"
 	}
-	if topLevelName.MatchString(yaml) {
-		return "a top-level name: in the Compose definition is not accepted: Compose would use it as the project name, which could be another project's"
-	}
-	return ""
+	return composeTopLevel(yaml)
 }
 
 type deployFile struct {

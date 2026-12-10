@@ -61,6 +61,37 @@ class ComposePlan(unittest.TestCase):
             with self.assertRaisesRegex(Refusal, "top-level name"):
                 no_project_name(text)
 
+    def test_only_one_top_level_shape(self):
+        # CANDFIX round 2, R-05: YAML forms a text search let through, each
+        # read by Compose as a top-level name.
+        for text in (b" name: compose_web\n services:\n  web:\n   image: x\n",
+                     b"{name: compose_web, services: {web: {image: x}}}\n",
+                     b'{"name": "compose_web", "services": {}}\n',
+                     b"? name\n: compose_web\nservices: {}\n",
+                     b"!!str name: compose_web\nservices: {}\n",
+                     b"&a name: compose_web\nservices: {}\n",
+                     b'"n\\x61me": compose_web\nservices: {}\n',
+                     b'"\\u006eame": compose_web\nservices: {}\n',
+                     b"<<: {name: compose_web}\nservices: {}\n",
+                     b"x-ext: &ext {name: compose_web}\n<<: *ext\nservices: {}\n",
+                     b"services: {}\rname: compose_web\r",
+                     "services: {}\u0085name: compose_web\n".encode(),
+                     "services: {}\u2028name: compose_web\n".encode(),
+                     "services: {}\u2029name: compose_web\n".encode(),
+                     b"--- {name: compose_web}\n",
+                     b"services: {}\n---\nname: compose_web\n",
+                     b"%YAML 1.2\n---\nname: compose_web\n",
+                     b"\tname: compose_web\n",
+                     b"services: {}\n# \xff not UTF-8\n"):
+            with self.assertRaisesRegex(Refusal, "top-level name"):
+                no_project_name(text)
+        for text in (b"# a comment\n---\nservices:\n  web:\n    image: x\n    labels:\n      name: x\n",
+                     b"services:\r\n  web:\r\n    image: x\r\n",
+                     b"\xef\xbb\xbfservices: {web: {image: x}}\nvolumes: {}\n",
+                     b"x-common: &c\n  restart: always\nservices:\n  web:\n    <<: *c\n    image: x\n",
+                     b"services:\n  web:\n    image: x\n    command: |\n      echo name: x\n"):
+            no_project_name(text)
+
 
 if __name__=="__main__":
     unittest.main()

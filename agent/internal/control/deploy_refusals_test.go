@@ -136,3 +136,47 @@ func TestDeployAndTerminalNeedASignature(t *testing.T) {
 		t.Fatalf("unsigned terminal: %d %s", code, msg)
 	}
 }
+
+// Every YAML form the review found that a text search let through, each
+// read by Compose as a top-level name: (CANDFIX round 2, R-05). The agent
+// accepts only plain top-level keys at the start of a line.
+var hiddenNames = []string{
+	" name: compose_web\n services:\n  web:\n   image: x\n", // indented top level
+	"{name: compose_web, services: {web: {image: x}}}\n",    // flow root
+	"{\"name\": \"compose_web\", \"services\": {}}\n",       // JSON root
+	"? name\n: compose_web\nservices: {}\n",                 // explicit key
+	"!!str name: compose_web\nservices: {}\n",               // tag on the key
+	"&a name: compose_web\nservices: {}\n",                  // anchor on the key
+	"\"n\\x61me\": compose_web\nservices: {}\n",             // escaped quoted key
+	"\"\\u006eame\": compose_web\nservices: {}\n",           // escaped quoted key
+	"<<: {name: compose_web}\nservices: {}\n",               // merge key
+	"x-ext: &ext {name: compose_web}\n<<: *ext\nservices: {}\n",
+	"services: {}\rname: compose_web\r",      // bare CR
+	"services: {}\u0085name: compose_web\n",  // NEL
+	"services: {}\u2028name: compose_web\n",  // line separator
+	"services: {}\u2029name: compose_web\n",  // paragraph separator
+	"--- {name: compose_web}\n",              // flow root after the marker
+	"services: {}\n---\nname: compose_web\n", // a second document
+	"%YAML 1.2\n---\nname: compose_web\n",    // directive
+	"\tname: compose_web\n",                  // tab
+}
+
+func TestComposeTopLevelShape(t *testing.T) {
+	for _, y := range hiddenNames {
+		if why := deployProblem("app", y); !strings.Contains(why, "top-level name:") {
+			t.Errorf("accepted %q: %q", y, why)
+		}
+	}
+	for _, y := range []string{
+		testYAML,
+		"# a comment\n---\nservices:\n  web:\n    image: x\n    labels:\n      name: x\n",
+		"services:\r\n  web:\r\n    image: x\r\n",
+		"\ufeffservices: {web: {image: x}}\nvolumes: {}\n",
+		"x-common: &c\n  restart: always\nservices:\n  web:\n    <<: *c\n    image: x\n",
+		"services:\n  web:\n    image: x\n    command: |\n      echo name: x\n",
+	} {
+		if why := deployProblem("app", y); why != "" {
+			t.Errorf("refused %q: %s", y, why)
+		}
+	}
+}

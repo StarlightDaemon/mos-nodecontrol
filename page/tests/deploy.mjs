@@ -14,6 +14,16 @@ for (const yaml of ['name: other\nservices: {}\n', 'services: {}\n"name": other\
   assert.equal(definitionProblem('web', yaml, ['n']), 'Remove the top-level name: line: the project name comes from the name above.', yaml);
 }
 assert.equal(definitionProblem('web', 'services:\n  web:\n    container_name: x\n    labels:\n      name: x\n', ['n']), '', 'an indented name: is not the project name');
+// Forms a text search let through (CANDFIX round 2, R-05): the page refuses
+// them as the agent does.
+for (const yaml of [' name: compose_web\n services: {}\n', '{name: compose_web, services: {}}\n', '{"name": "compose_web"}\n', '? name\n: compose_web\n',
+  '!!str name: compose_web\n', '&a name: compose_web\n', '"n\\x61me": compose_web\n', '<<: {name: compose_web}\n', 'services: {}\rname: compose_web\r',
+  'services: {}\u0085name: x\n', 'services: {}\u2028name: x\n', 'services: {}\u2029name: x\n', '--- {name: x}\n', 'services: {}\n---\nname: x\n', '\tname: x\n']) {
+  assert.match(definitionProblem('web', yaml, ['n']), /top-level name:/, JSON.stringify(yaml));
+}
+for (const yaml of ['# c\n---\nservices:\n  web:\n    image: x\n', 'services:\r\n  web:\r\n    image: x\r\n', 'x-c: &c\n  restart: always\nservices:\n  web:\n    <<: *c\n']) {
+  assert.equal(definitionProblem('web', yaml, ['n']), '', JSON.stringify(yaml));
+}
 assert.equal(definitionProblem('web', '', ['n']), 'Paste a Compose definition (compose.yaml).');
 assert.equal(definitionProblem('web', 'a'.repeat(16 * 1024 + 1), ['n']), 'The Compose definition is too long: at most 16 KiB can be sent.');
 assert.equal(definitionProblem('web', 'services: {}', []), 'Choose at least one linked server.');

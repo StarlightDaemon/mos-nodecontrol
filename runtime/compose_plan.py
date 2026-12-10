@@ -40,10 +40,45 @@ def project_name(name):
     return "compose_" + name
 
 
+TOP_LEVEL_KEY = re.compile(r"([a-z][a-z0-9_-]*|x-[A-Za-z0-9_.-]+):(?:[ \t]|$)")
+TOP_LEVEL_SHAPE = ("compose.yaml's top level must be plain keys at the start of a line, with LF or CRLF line ends "
+                   "(no {...} or JSON form, indented top level, ?, tags, anchors, merge keys or quoted keys there): "
+                   "another form could carry a top-level name:, which MOS's Compose would use as the project name and the plugin would not")
+
+
 def no_project_name(original):
-    """A top-level name: would override the folder name for MOS, but not for the plugin's -p."""
-    require(not re.search(rb"(?m)^(?:\xef\xbb\xbf)?[\"']?name[\"']?[ \t]*:", original),
-            "a top-level name: in compose.yaml is not supported: MOS's Compose would use it as the project name and the plugin would not")
+    """A top-level name: would override the folder name for MOS, but not for the plugin's -p.
+
+    YAML has many ways to write a key, so only one top-level shape is
+    accepted: every line at the start of a line is a plain key other than
+    name (agent/internal/control/deploy.go composeTopLevel is the same rule).
+    """
+    name_refusal = "a top-level name: in compose.yaml is not supported: MOS's Compose would use it as the project name and the plugin would not"
+    require(not re.search(rb"(?m)^(?:\xef\xbb\xbf)?[\"']?name[\"']?[ \t]*:", original), name_refusal)
+    try:
+        text = original.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Refusal(TOP_LEVEL_SHAPE)
+    if text.startswith("\ufeff"):
+        text = text[1:]
+    require(not any(c in text for c in "\u0085\u2028\u2029\ufeff"), TOP_LEVEL_SHAPE)
+    keys = 0
+    for line in text.split("\n"):
+        if line.endswith("\r"):
+            line = line[:-1]
+        require("\r" not in line, TOP_LEVEL_SHAPE)
+        rest = line.lstrip(" \t")
+        if not rest or rest.startswith("#"):
+            continue
+        if line[0] == " ":
+            require(keys, TOP_LEVEL_SHAPE)
+            continue
+        if not keys and line.rstrip(" ") == "---":
+            continue
+        m = TOP_LEVEL_KEY.match(line)
+        require(m, TOP_LEVEL_SHAPE)
+        require(m.group(1) != "name", name_refusal)
+        keys += 1
 
 
 def safe_relative(value):
