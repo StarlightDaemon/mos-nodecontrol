@@ -80,7 +80,7 @@ func TestConfinementKeepsTheNetworkProcessInItsFolder(t *testing.T) {
 	if landlockABI() <= 0 {
 		t.Skip("this kernel has no Landlock; the network process runs unconfined and says so")
 	}
-	base := t.TempDir()
+	base := testutil.TempDir(t)
 	dir := filepath.Join(base, "r-net")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)

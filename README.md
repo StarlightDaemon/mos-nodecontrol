@@ -114,7 +114,7 @@ Read-only, run in the MOS terminal:
 <summary><b>Updating and removing</b></summary>
 
 - **Update:** MOS's plugin update check offers new releases. Identity, pairings and settings are kept.
-- **Uninstall:** from the MOS plugin list. The node's identity stays on the pool, so reinstalling brings back the same node. To retire a server, remove it from its peers first.
+- **Uninstall:** from the MOS plugin list. The node's identity stays on the pool, so reinstalling brings back the same node. The LXC start checks stay too and keep deciding, so a container this server gave away does not start here again ([INSTALL.md](docs/INSTALL.md#uninstalling) says what stays and how to remove it all). To retire a server, remove it from its peers first.
 
 </details>
 

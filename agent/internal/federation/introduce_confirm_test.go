@@ -3,6 +3,7 @@ package federation
 import (
 	"net/http"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
@@ -32,15 +33,22 @@ func TestIntroductionOfAnotherServersIDIsRefusedAndTheRealServerCanStillLink(t *
 	pair(t, b, a)
 	// nas-a turns hostile and names nas-c's node ID, which nas-b has not
 	// enrolled, with a key it holds (nas-d's here).
-	for name, body := range map[string][]byte{
-		"at the key holder's own address": introBody(t, c.id.NodeID, d, d.endpoint),
-		"at the real server's address":    introBody(t, c.id.NodeID, d, c.endpoint),
-		"at an address nobody answers":    introBody(t, c.id.NodeID, d, ep4(40)),
-		"at the introducer's address":     introBody(t, c.id.NodeID, d, netip.AddrPortFrom(ip4(5), 9444).String()),
+	for name, c_ := range map[string]struct {
+		body   []byte
+		reason string
+	}{
+		"at the key holder's own address": {introBody(t, c.id.NodeID, d, d.endpoint), "(it answered with another server ID)"},
+		"at the real server's address":    {introBody(t, c.id.NodeID, d, c.endpoint), "(it did not answer with the introduced key)"},
+		"at an address nobody answers":    {introBody(t, c.id.NodeID, d, ep4(40)), "(it did not answer with the introduced key)"},
+		"at the introducer's address":     {introBody(t, c.id.NodeID, d, netip.AddrPortFrom(ip4(5), 9444).String()), "(its address belongs to a server already linked here)"},
 	} {
-		status, raw := rawCall(t, a, b, http.MethodPost, "/v1/peers/introduce", body)
+		status, raw := rawCall(t, a, b, http.MethodPost, "/v1/peers/introduce", c_.body)
 		if status != http.StatusConflict {
 			t.Fatalf("%s: %d %s", name, status, raw)
+		}
+		// Each case is refused for its own reason (candidate review T7).
+		if _, _, events := b.view.Pair.View(); len(events) == 0 || !strings.Contains(events[len(events)-1].Message, c_.reason) {
+			t.Fatalf("%s: not refused %s: %+v", name, c_.reason, events)
 		}
 		if _, ok := b.peers()[d.id.Fingerprint]; ok {
 			t.Fatalf("%s: the key was enrolled", name)
@@ -105,4 +113,21 @@ func TestHonestIntroductionIsConfirmedAndTied(t *testing.T) {
 		t.Fatal("an introduction was enrolled without the server's own answer:", status)
 	}
 	notBound(t, b, e.id.NodeID)
+}
+
+// A key already linked here is not checked again: introducing it changes
+// nothing, even while that server does not answer (candidate review T7).
+func TestIntroducingALinkedServerAgainChangesNothing(t *testing.T) {
+	l := newLAN()
+	a, b, c := newLANNode(t, l, "nas-a", 5).start(), newLANNode(t, l, "nas-b", 6).start(), newLANNode(t, l, "nas-c", 7).start()
+	pair(t, b, a)
+	pair(t, c, b)
+	kept := b.peers()[c.id.Fingerprint]
+	status, raw := rawCall(t, a, b, http.MethodPost, "/v1/peers/introduce", introBody(t, c.id.NodeID, c, ep4(41)))
+	if status != http.StatusOK || !strings.Contains(string(raw), "already") {
+		t.Fatalf("%d %s", status, raw)
+	}
+	if got := b.peers()[c.id.Fingerprint]; got.Endpoint != kept.Endpoint || got.NodeID != kept.NodeID {
+		t.Fatalf("the linked server changed: %+v, was %+v", got, kept)
+	}
 }

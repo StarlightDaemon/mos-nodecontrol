@@ -101,13 +101,13 @@ func TestDeployRefusesWhatCouldReachAnotherProject(t *testing.T) {
 	// Twenty refusals for one reason make one entry, and none of them is
 	// kept in the request record.
 	n := 0
-	for _, e := range *recordB {
+	for _, e := range recorded(recordB) {
 		if strings.HasPrefix(e, "deploy-received:") && strings.Contains(e, "workload controls are off") {
 			n++
 		}
 	}
 	if n != 1 {
-		t.Fatalf("%d entries for one repeated refusal:\n%s", n, strings.Join(*recordB, "\n"))
+		t.Fatalf("%d entries for one repeated refusal:\n%s", n, strings.Join(recorded(recordB), "\n"))
 	}
 	var done requestsFile
 	_ = readJSON(filepath.Join(b.s.Config.StateDir, deployRequests), 256<<10, &done)

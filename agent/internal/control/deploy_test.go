@@ -140,7 +140,7 @@ func TestDeployIsOffSignedOnceAndRecordedOnBothSides(t *testing.T) {
 		}
 	}
 	// Recorded on both sides, without the definition.
-	ra, rb := strings.Join(*recordA, "\n"), strings.Join(*recordB, "\n")
+	ra, rb := strings.Join(recorded(recordA), "\n"), strings.Join(recorded(recordB), "\n")
 	if !strings.Contains(ra, "deploy-sent:administrator:"+b.id.NodeID+":web created") || !strings.Contains(ra, "deploy-sent:administrator:"+c.id.NodeID+":web refused") {
 		t.Fatalf("record a: %s", ra)
 	}

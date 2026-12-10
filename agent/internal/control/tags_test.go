@@ -72,8 +72,8 @@ func TestTagsAreSetByAnAdministratorAndAskedSigned(t *testing.T) {
 	if info.Mode().Perm()&0o077 != 0 {
 		t.Fatalf("tags file mode %v", info.Mode())
 	}
-	if len(*record) != 1 || (*record)[0] != "tags-changed:administrator::gpu,ssd" {
-		t.Fatalf("record: %v", *record)
+	if len(recorded(record)) != 1 || recorded(record)[0] != "tags-changed:administrator::gpu,ssd" {
+		t.Fatalf("record: %v", recorded(record))
 	}
 	// The destination's tags reach a with a signed answer; unsigned is refused.
 	if got := a.s.destinationTags(context.Background(), b.id.NodeID); strings.Join(got, ",") != "gpu,ssd" {
@@ -99,7 +99,7 @@ func TestTagsAreSetByAnAdministratorAndAskedSigned(t *testing.T) {
 	if err := a.s.checkRule(context.Background(), "lxc/web", b.id.NodeID); err == nil || err.Error() != "placement rule not met: the destination lacks nvme" {
 		t.Fatal(err)
 	}
-	if got := strings.Join(*recordA, "|"); got != "rule-changed:administrator:lxc/web:needs gpu|rule-changed:administrator:lxc/web:needs nvme avoid ups" {
+	if got := strings.Join(recorded(recordA), "|"); got != "rule-changed:administrator:lxc/web:needs gpu|rule-changed:administrator:lxc/web:needs nvme avoid ups" {
 		t.Fatal(got)
 	}
 	// The local view lists both, and a server that does not answer as null.

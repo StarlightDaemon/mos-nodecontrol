@@ -456,7 +456,7 @@ func TestPlanCompose(t *testing.T) {
 // the plan says so without refusing (candidate review C-02).
 func TestPlanSaysAScriptWebLinkStaysBehind(t *testing.T) {
 	base := "lxc.net.0.link = br0\nlxc.net.0.hwaddr = 02:00:00:00:00:07\n"
-	for link, behind := range map[string]bool{"http://[ADDRESS]:8096": false, "https://media.example/": false, "": false,
+	for link, behind := range map[string]bool{"http://[ADDRESS]:8096": false, "http://[IP]:8096/web/": false, "https://media.example/": false, "": false,
 		"javascript:alert(1)": true, "data:text/html,x": true, "Media": true} {
 		f := lxcTies([]byte("#container_webui=" + link + "\n#container_webui=http://later\n" + base))
 		got := false

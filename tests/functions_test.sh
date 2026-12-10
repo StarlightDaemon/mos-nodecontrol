@@ -228,7 +228,8 @@ check "a second mos_start is quick" test "$HOOK_MS" -lt 3000
 check "a second mos_start leaves the same process" test "$(cat "$PIDFILE")" = "$PID"
 
 echo "== plugin_update restarts the agent and keeps the identity"
-if hook plugin_update >/dev/null 2>&1; then pass "plugin_update exits 0"; else fail "plugin_update exits 0"; fi
+if msg=$(NODECONTROL_PYTHON=$T/no-python3 hook plugin_update 2>&1); then pass "plugin_update exits 0"; else fail "plugin_update exits 0"; fi
+check "plugin_update warns when Python 3 is missing" grep -q "Python 3 is missing at $T/no-python3" <<<"$msg"
 check "the old process is gone" bash -c "! kill -0 $PID 2>/dev/null"
 check "a new process is running" bash -c "[ -s '$PIDFILE' ] && [ \"\$(cat '$PIDFILE')\" != '$PID' ] && kill -0 \"\$(cat '$PIDFILE')\""
 check "the agent is healthy again" wait_status ok

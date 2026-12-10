@@ -7,13 +7,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 )
 
 // poolWithMount makes a directory and a mount table that names it as a
 // mounted pool, using the real mount ID of the test's filesystem.
 func poolWithMount(t *testing.T) (mountinfo, pool string) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	pool = filepath.Join(dir, "tank")
 	if err := os.Mkdir(pool, 0o755); err != nil {
 		t.Fatal(err)

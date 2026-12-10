@@ -70,11 +70,11 @@ func TestWakeLearnsTheMACAndSendsOnePacket(t *testing.T) {
 	if len(sent) != 1 || sent[0] != "02:00:00:00:00:b1" {
 		t.Fatalf("sent: %v", sent)
 	}
-	if got := strings.Join(*record, "\n"); !strings.Contains(got, "wake-sent:administrator:"+b.id.NodeID+":packet sent") {
+	if got := strings.Join(recorded(record), "\n"); !strings.Contains(got, "wake-sent:administrator:"+b.id.NodeID+":packet sent") {
 		t.Fatalf("record: %s", got)
 	}
 	// The MAC address is not in the activity record, and only in the links answer.
-	if strings.Contains(strings.Join(*record, "\n"), "02:00") {
+	if strings.Contains(strings.Join(recorded(record), "\n"), "02:00") {
 		t.Fatal("the MAC address reached the activity record")
 	}
 	// A server no longer linked is forgotten at the next write.

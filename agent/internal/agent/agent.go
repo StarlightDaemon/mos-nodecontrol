@@ -682,7 +682,7 @@ func tryIdentity(cfg *config.Config) (*identity.Identity, bool, error) {
 	if cfg.ExpectedNodeID != "" {
 		// The boot device records that this server's identity lives here
 		// (config.recoveryPath), so the pool keeps its plugin folder: no
-		// fresh state is created in its place (OL-062, D-051).
+		// fresh state is created in its place (OL-062, D-052).
 		mos.KeepPrivateFolder(cfg.StatePoolRoot())
 		id, err := identity.Existing(cfg.StateDir)
 		if err != nil || id.NodeID != cfg.ExpectedNodeID {

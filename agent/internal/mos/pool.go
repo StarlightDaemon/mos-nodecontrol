@@ -11,7 +11,7 @@ import (
 
 // A pool that holds this server's state keeps its plugin folder: once the
 // agent knows its identity lives there, OpenPoolDir never creates a new
-// `.mos-nodecontrol` on it (OL-062, D-051). If that folder was renamed or
+// `.mos-nodecontrol` on it (OL-062, D-052). If that folder was renamed or
 // moved away, every caller gets ErrPrivateFolderMissing instead of a fresh,
 // empty folder that would stand in the way of putting the old one back.
 var (

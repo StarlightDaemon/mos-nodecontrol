@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 )
 
 type clock struct{ t time.Time }
@@ -397,7 +398,7 @@ func TestCooldown(t *testing.T) {
 }
 
 func TestSettingsFile(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	s, err := Load(dir)
 	if err != nil || s.Any() || s.Send != SendAuto {
 		t.Fatalf("no file: %+v %v", s, err)

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -58,7 +59,9 @@ func adminDesk(t *testing.T, n testPeer) (func(desktopRequest) *httptest.Respons
 	}))
 	record := &[]string{}
 	n.s.Audit = func(kind, actor, subject, detail string) {
+		recordMu.Lock()
 		*record = append(*record, kind+":"+actor+":"+subject+":"+detail)
+		recordMu.Unlock()
 	}
 	return func(req desktopRequest) *httptest.ResponseRecorder {
 		req.Token = session
@@ -142,8 +145,8 @@ func TestRemovalNoticeIsASuggestionOnly(t *testing.T) {
 	if len(list) != 1 || list[0].From != a.id.NodeID || list[0].FromPin != a.id.Fingerprint || list[0].NodeID != c.id.NodeID || list[0].Fingerprint != c.id.Fingerprint {
 		t.Fatalf("suggestions: %+v", list)
 	}
-	if strings.Join(*recordB, " ") != "removal-suggested:peer:"+c.id.Fingerprint+":"+a.id.Fingerprint {
-		t.Fatalf("b's record: %v", *recordB)
+	if strings.Join(recorded(recordB), " ") != "removal-suggested:peer:"+c.id.Fingerprint+":"+a.id.Fingerprint {
+		t.Fatalf("b's record: %v", recorded(recordB))
 	}
 	info, err := os.Stat(filepath.Join(b.s.Config.StateDir, SuggestionsFile))
 	if err != nil || info.Mode().Perm() != 0o600 {
@@ -174,8 +177,8 @@ func TestRemovalNoticeIsASuggestionOnly(t *testing.T) {
 	if list, _ := b.s.Suggestions(); len(list) != 0 {
 		t.Fatalf("after dismiss: %+v", list)
 	}
-	if !strings.Contains(strings.Join(*recordB, " "), "removal-dismissed:administrator:"+c.id.Fingerprint+":") {
-		t.Fatalf("b's record: %v", *recordB)
+	if !strings.Contains(strings.Join(recorded(recordB), " "), "removal-dismissed:administrator:"+c.id.Fingerprint+":") {
+		t.Fatalf("b's record: %v", recorded(recordB))
 	}
 	if r := deskB(desktopRequest{Action: "suggestion-dismiss", ID: list[0].ID}); r.Code != 409 {
 		t.Fatalf("dismissing twice: %d", r.Code)
@@ -192,4 +195,15 @@ func TestRemovalNoticeIsASuggestionOnly(t *testing.T) {
 	if strings.Contains(string(raw), c.id.Fingerprint) {
 		t.Fatalf("suggestion kept after removal: %s", raw)
 	}
+}
+
+// recordMu guards every adminDesk record: a server's own goroutines (a
+// remote action after its wait, a deploy) write to it while a test reads.
+var recordMu sync.Mutex
+
+// recorded is a copy of an adminDesk record, read under recordMu.
+func recorded(record *[]string) []string {
+	recordMu.Lock()
+	defer recordMu.Unlock()
+	return append([]string(nil), *record...)
 }

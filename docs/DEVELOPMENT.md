@@ -8,7 +8,7 @@ The private acceptance kit is 0.9.5. It adds local administrative peer credentia
 
 **0.9.9 (2026-12-05):** LAN discovery and pairing with a code are built and tested on an in-memory network of three agents. Nothing in it has run on a real MOS server. The next step is the three-server run in ROADMAP step 2: update all three to 0.9.9, check that each lists the other two (note whether **Scan network** was needed), pair with two Pair and two Approve clicks, and check `nodecontrol-ctl peers` on each. Open items OL-023 to OL-029.
 
-**Now (2026-12-07, after 0.9.20):** the repository is public on GitHub with hosted CI, and 0.9.20 is the latest release (MOS 0.6.3-stable and 0.6.4-stable). The paragraphs above are history. Nothing on `main` is unreleased; later work is listed under `## Unreleased` in `CHANGELOG.md`, and the newest log entries below say where it stands. Still needing real servers: everything new in 0.9.16 (none of it has run on a MOS server), the open checks on 0.9.14 and 0.9.15, and everything that changes a workload (remote start and stop, moves, recovery, evacuation).
+**Now (2026-12-09, after 0.9.20):** the repository is public on GitHub with hosted CI, and 0.9.20 is the latest release (MOS 0.6.3-stable and 0.6.4-stable). The paragraphs above are history. `main` holds unreleased work since 0.9.20, listed under `## Unreleased` in `CHANGELOG.md`: a release candidate, reviewed on 2026-12-09 and corrected after that review. None of the unreleased work has run on a MOS server. What has run on a server, and what still needs one, is in `docs/OPEN-LOOPS.md` and the newest log entries below.
 
 ## Log
 

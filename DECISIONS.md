@@ -525,6 +525,8 @@ Chosen by the build agent on 2026-12-09; revisit after lab results.
 - **What the main process trusts.** Only the fixed confinement lines; any other text from the network process is logged as before.
 - **Changed 2026-12-09 (CANDFIX F6):** the binary rule is made on `/proc/self/exe` itself, not on the path it names. After an update replaced the file, that path is gone ("(deleted)") and the rule could not be made, so a network process restarted then ran unconfined until the next plugin restart.
 
+D-054 to D-059 were never assigned: no decision with those numbers exists in the repository or its history (checked 2026-12-09). The numbering simply goes on at D-060.
+
 ## D-060 The rest of F-04: console changes are recorded, and the timeline is in the report (OL-044)
 
 Chosen by the FEATURES build agent on 2026-12-08, from the maintainer's delegation of the same day ("decide the best course and do the thing"); revisit after lab results.

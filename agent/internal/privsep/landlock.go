@@ -18,6 +18,8 @@ import (
 // /proc, /sys, /etc, /usr and two device files) and write only in its own
 // folder. Pools, the boot device, /var (with LXC's and Docker's folders) and
 // /run outside its folder are out of reach, for reading and for writing.
+// Connecting to a Unix socket by name, an abstract socket or a loopback port
+// is not restricted by these rules; ordinary permissions decide those.
 // Where the kernel has no Landlock, the process runs as before and says so.
 
 // Landlock system calls: the same numbers on every architecture (Linux 5.13).

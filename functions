@@ -292,6 +292,7 @@ mos_start() {
 
 plugin_update() {
   nodecontrol_check_mos || return 1
+  nodecontrol_check_python
   nodecontrol_stop_agent || return 1
   nodecontrol_start_agent
 }

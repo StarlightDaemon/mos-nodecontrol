@@ -127,8 +127,8 @@ func TestRemoteMaintenanceIsOffSignedCheckedAndRecorded(t *testing.T) {
 	if got := send("update", "0.9.20", 1); got.Accepted || !strings.Contains(got.Message, "workload controls are off") {
 		t.Fatalf("controls off: %+v", got)
 	}
-	waitFor(t, func() bool { return len(*recordB) >= 9 })
-	gotB := strings.Join(*recordB, "\n")
+	waitFor(t, func() bool { return len(recorded(recordB)) >= 9 })
+	gotB := strings.Join(recorded(recordB), "\n")
 	for _, want := range []string{
 		"remote-allowed:administrator::update on, restart on, shutdown off",
 		"remote-received:peer:" + a.id.NodeID + ":restart refused: restart the server from linked servers is off on this server",
@@ -140,7 +140,7 @@ func TestRemoteMaintenanceIsOffSignedCheckedAndRecorded(t *testing.T) {
 			t.Fatalf("b's record lacks %q:\n%s", want, gotB)
 		}
 	}
-	gotA := strings.Join(*recordA, "\n")
+	gotA := strings.Join(recorded(recordA), "\n")
 	if !strings.Contains(gotA, "remote-sent:administrator:"+b.id.NodeID+":update accepted") || !strings.Contains(gotA, "remote-sent:administrator:"+b.id.NodeID+":shutdown refused") {
 		t.Fatalf("a's record:\n%s", gotA)
 	}

@@ -6,12 +6,14 @@ import (
 	"testing"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 )
 
 // The status reports only a known word for the last failed start, and the
 // path of LXC's log, never anything read from the log itself (OL-064).
 func TestStartFailureWord(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.TempDir(t)
 	s := &Service{Config: &config.Config{StateDir: dir}}
 	lxc := Profile{ID: "11111111-1111-4111-8111-111111111111", Kind: "lxc"}
 	compose := Profile{ID: "22222222-2222-4222-8222-222222222222", Kind: "compose"}

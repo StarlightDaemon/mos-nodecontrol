@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/storage"
@@ -86,6 +87,10 @@ func TestTerminalRunsOnlyNamedReadOnlyCommands(t *testing.T) {
 	b.s.terminal.last = nil
 	b.s.terminal.mu.Unlock()
 	must(t, a.s.rpc(t.Context(), b.id.NodeID, "terminal", terminalRequest{Command: "versions"}, &raw))
+	// As if the first command came just now, however long it took here.
+	b.s.terminal.mu.Lock()
+	b.s.terminal.last[a.id.NodeID] = time.Now().Add(time.Minute)
+	b.s.terminal.mu.Unlock()
 	if err := a.s.rpc(t.Context(), b.id.NodeID, "terminal", terminalRequest{Command: "versions"}, &raw); err == nil || !strings.Contains(err.Error(), "one command a second") {
 		t.Fatalf("second within a second: %v", err)
 	}
@@ -93,7 +98,7 @@ func TestTerminalRunsOnlyNamedReadOnlyCommands(t *testing.T) {
 	if p := printable(strings.Repeat("é", maxOutput)); len(p) > maxOutput || !strings.HasSuffix(p, "(cut)") {
 		t.Fatalf("bound: %d", len(p))
 	}
-	ra, rb := strings.Join(*recordA, "\n"), strings.Join(*recordB, "\n")
+	ra, rb := strings.Join(recorded(recordA), "\n"), strings.Join(recorded(recordB), "\n")
 	if !strings.Contains(ra, "terminal-sent:administrator:"+b.id.NodeID+":uptime answered") || !strings.Contains(ra, "terminal-sent:administrator:"+c.id.NodeID+":status not answered") {
 		t.Fatalf("record a: %s", ra)
 	}

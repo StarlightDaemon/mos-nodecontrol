@@ -24,7 +24,7 @@ class Notes(unittest.TestCase):
     def test_plain_text_and_other_scripts_pass(self):
         for value in ("Media server", "Jellyfin · Mediathek", "http://[ADDRESS]:8096/web/", "a=b; c=d", "x" * 256):
             p.validate({**BASE, "#container_description": value})
-        for link in ("http://[ADDRESS]:8096/web/", "https://media.example/x?a=1&b=2#top", "http://10.0.0.5:8080", "https://[fd00::5]:8443/"):
+        for link in ("http://[ADDRESS]:8096/web/", "http://[IP]:8096/web/", "https://media.example/x?a=1&b=2#top", "http://10.0.0.5:8080", "https://[fd00::5]:8443/"):
             p.validate({**BASE, "#container_webui": link})
 
     def test_web_link_is_http_or_https_only(self):

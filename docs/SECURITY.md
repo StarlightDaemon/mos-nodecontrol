@@ -61,7 +61,7 @@ From 0.9.12 every paired server can read these about every other, over the same 
 - pool names, sizes and free space;
 - the workload list, as before, and since 2026-12-08 each workload's CPU and memory use (D-068).
 
-**Not sent:** IP or MAC addresses, network interface names, folder paths, disk serial numbers, running processes, file names or anything from inside a container or VM.
+**Not sent in the metrics answer:** IP or MAC addresses, network interface names, folder paths, disk serial numbers, running processes, file names or anything from inside a container or VM.
 
 Only paired servers can ask (`GET /v1/metrics`, enrolled keys only; everyone else gets a refusal), the request cannot change anything, and no new port is opened. A server asks the others only while someone has the page or the MOS Dashboard open. The history behind the charts is kept in memory and never written to disk. A server that receives numbers treats them as untrusted: sizes are capped and text is cleaned before it is shown.
 
