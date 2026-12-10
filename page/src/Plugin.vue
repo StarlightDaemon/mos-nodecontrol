@@ -319,9 +319,10 @@
             <option v-for="row in remoteTargets" :key="row.id" :value="row.id">{{ row.name }}</option></select></label>
           <template v-if="remoteRow">
             <p>{{ remoteRow.name }}: MOS NodeControl {{ remoteRow.plugin || 'unknown' }} (this server: {{ report.plugin_version }}) · {{ runningCount(remoteRow.node) }} running</p>
-            <v-btn v-if="remoteRow.plugin && report.plugin_version && remoteRow.plugin !== report.plugin_version" size="small" :disabled="busy" @click="sendRemote('update')">Update MOS NodeControl on {{ remoteRow.name }} to {{ report.plugin_version }}</v-btn>
-            <v-btn size="small" :disabled="busy" @click="sendRemote('restart')">Restart {{ remoteRow.name }}</v-btn>
-            <v-btn size="small" :disabled="busy" @click="sendRemote('shutdown')">Shut down {{ remoteRow.name }}</v-btn>
+            <v-btn v-if="remoteRow.plugin && report.plugin_version && remoteRow.plugin !== report.plugin_version" size="small" :disabled="busy || askedRecently(remoteRow.id)" @click="sendRemote('update')">Update MOS NodeControl on {{ remoteRow.name }} to {{ report.plugin_version }}</v-btn>
+            <v-btn size="small" :disabled="busy || askedRecently(remoteRow.id)" @click="sendRemote('restart')">Restart {{ remoteRow.name }}</v-btn>
+            <v-btn size="small" :disabled="busy || askedRecently(remoteRow.id)" @click="sendRemote('shutdown')">Shut down {{ remoteRow.name }}</v-btn>
+            <p v-if="askedRecently(remoteRow.id)">{{ remoteRow.name }} accepted an action; these buttons stay off for two minutes, so it is not asked twice.</p>
           </template>
         </details>
         <!-- Cluster terminal (D-074): named read-only commands, never free text. -->
@@ -1117,12 +1118,18 @@ const saveAllow = () => setup(async () => {
 const remoteNode = ref('');
 const remoteTargets = computed(() => linkedRows.value.filter(row => row.id && row.node));
 const remoteRow = computed(() => remoteTargets.value.find(row => row.id === remoteNode.value) || null);
+// A server that accepted an action is not offered another for two minutes
+// (it takes one at a time and acts 10 seconds later).
+const remoteAsked = ref({});
+const askedRecently = id => Date.now() - (remoteAsked.value[id] || 0) < 120000;
+const noteAsked = (id, answer) => { if (answer && answer.accepted) remoteAsked.value = { ...remoteAsked.value, [id]: Date.now() }; };
 const sendRemote = action => setup(async () => {
   const row = remoteRow.value;
   if (!row) return;
   const running = runningCount(row.node), version = report.value.plugin_version;
   for (const question of confirmTexts(action, row.name, running, version)) if (!globalThis.confirm(question)) return;
   const answer = await admin('remote-send', { remote: { node: row.id, action, version: action === 'update' ? version : '', running } });
+  noteAsked(row.id, answer);
   setupMessage.value = remoteOutcome(answer, row.name);
 }, 'linked');
 // Cluster terminal (D-074).
@@ -1189,7 +1196,9 @@ const rollingUpdate = async (id, version) => {
   if (!row) throw new Error('That server is not linked to this one.');
   const name = nodeLabel(id), running = runningCount(row.node);
   for (const question of confirmTexts('update', name, running, version)) if (!globalThis.confirm(question)) return 'Nothing sent.';
-  return remoteOutcome(await admin('remote-send', { remote: { node: id, action: 'update', version, running } }), name);
+  const answer = await admin('remote-send', { remote: { node: id, action: 'update', version, running } });
+  noteAsked(id, answer);
+  return { text: remoteOutcome(answer, name), accepted: !!answer?.accepted };
 };
 // Placement tags and rules (D-067).
 const placement = ref(null);

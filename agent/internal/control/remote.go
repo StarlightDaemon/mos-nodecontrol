@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 )
@@ -25,14 +27,23 @@ import (
 // it on. No free text, no MOS system update.
 
 const (
-	RemoteFile   = "remote-maintenance.json"
-	PluginName   = "nodecontrol"
-	ticketLife   = 60 * time.Second
-	maxTickets   = 16
-	remoteWait   = 10 * time.Second
-	remoteUpdate = "update"
-	remoteReboot = "restart"
-	remoteHalt   = "shutdown"
+	RemoteFile = "remote-maintenance.json"
+	PluginName = "nodecontrol"
+	ticketLife = 60 * time.Second
+	maxTickets = 16
+	// ticketsEach is how many open tickets one linked server may hold, so
+	// one cannot keep every other server's request out.
+	ticketsEach = 2
+	remoteWait  = 10 * time.Second
+	// remoteQuick is how long the receiver waits for MOS's update check
+	// before it answers; a slower check is made again before the update.
+	// remoteSendLimit keeps the sender's wait inside the page's 9 seconds
+	// (nodecontrol-ctl), so the sender always records the outcome itself.
+	remoteQuick     = 4 * time.Second
+	remoteSendLimit = 8 * time.Second
+	remoteUpdate    = "update"
+	remoteReboot    = "restart"
+	remoteHalt      = "shutdown"
 )
 
 var versionPattern = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,5}\.[0-9]{1,6}$`)
@@ -92,14 +103,19 @@ func (s *Service) ServeRemote(w http.ResponseWriter, _ *http.Request) {
 }
 
 // remoteState is the in-memory part: single-use tickets this server issued,
-// and the one remote action this server is sending.
+// the one action accepted here and not yet handed to MOS, and the one
+// remote action this server is sending.
 type remoteState struct {
 	mu      sync.Mutex
 	tickets map[string]ticket
+	pending string
 	sending sync.Mutex
-	// act and wait replace MOS's routes and the 10-second wait in tests.
-	act  func(context.Context, string) error
-	wait time.Duration
+	// act, wait, quick and sendLimit replace MOS's routes and the waits in
+	// tests.
+	act       func(context.Context, string) error
+	wait      time.Duration
+	quick     time.Duration
+	sendLimit time.Duration
 }
 
 type ticket struct {
@@ -130,12 +146,15 @@ func (s *Service) answerTicket(actor string, w http.ResponseWriter, r *http.Requ
 	if st.tickets == nil {
 		st.tickets = map[string]ticket{}
 	}
+	mine := 0
 	for k, t := range st.tickets {
 		if now.After(t.expires) {
 			delete(st.tickets, k)
+		} else if t.node == actor {
+			mine++
 		}
 	}
-	if len(st.tickets) >= maxTickets {
+	if len(st.tickets) >= maxTickets || mine >= ticketsEach {
 		st.mu.Unlock()
 		write(w, nil, errors.New("too many open maintenance requests; try again in a minute"))
 		return
@@ -202,52 +221,92 @@ func (s *Service) receiveRemote(actor string, w http.ResponseWriter, r *http.Req
 		refuse("the request number is unknown, used or older than 60 seconds")
 		return
 	}
-	if why := s.remoteCheck(r.Context(), q); why != "" {
+	if p := s.remotePending(); p != "" {
+		refuse("this server accepted " + remoteWord(p) + " a moment ago and has not started it yet")
+		return
+	}
+	why, slow := s.remoteCheck(r.Context(), q, true)
+	if why != "" {
 		refuse(why)
 		return
 	}
+	if r.Context().Err() != nil {
+		// The sender stopped waiting: it records no answer, so nothing is done.
+		refuse("the sending server stopped waiting for the answer")
+		return
+	}
+	st := &s.remote
+	st.mu.Lock()
+	if st.pending != "" {
+		p := st.pending
+		st.mu.Unlock()
+		refuse("this server accepted " + remoteWord(p) + " a moment ago and has not started it yet")
+		return
+	}
+	st.pending = q.Action
+	st.mu.Unlock()
 	detail := q.Action + " accepted"
 	if q.Action == remoteUpdate {
 		detail = "update to " + q.Version + " accepted"
 	}
 	s.audit(audit.RemoteReceived, audit.Peer, actor, detail)
-	write(w, RemoteAnswer{Accepted: true, Message: "accepted; " + remoteWord(q.Action) + " starts in 10 seconds"}, nil)
-	go s.remoteAct(actor, q.Action)
+	msg := "accepted; " + remoteWord(q.Action) + " starts in 10 seconds if every check still passes then"
+	if slow {
+		msg = "accepted; MOS's update check is slow here, so it is made again before the update, which starts in 10 seconds at the earliest if the check offers " + q.Version + "; this server's activity record says what happened"
+	}
+	write(w, RemoteAnswer{Accepted: true, Message: msg}, nil)
+	go s.remoteAct(actor, q)
+}
+
+// remotePending is the action accepted here and not yet handed to MOS.
+func (s *Service) remotePending() string {
+	s.remote.mu.Lock()
+	defer s.remote.mu.Unlock()
+	return s.remote.pending
 }
 
 // remoteCheck returns why a remote action cannot run here, "" when it can.
-func (s *Service) remoteCheck(ctx context.Context, q RemoteRequest) string {
+// It is made when the request arrives and again right before MOS is asked.
+// With quick, MOS's update check gets remoteQuick to answer; when it takes
+// longer, slow is true and the update is checked again before it runs.
+func (s *Service) remoteCheck(ctx context.Context, q RemoteRequest, quick bool) (why string, slow bool) {
 	if !s.remoteAllowed().allows(q.Action) {
-		return remoteWord(q.Action) + " from linked servers is off on this server; an administrator turns it on under Manage → This server"
+		return remoteWord(q.Action) + " from linked servers is off on this server; an administrator turns it on under Manage → This server", false
 	}
 	if s.Write == nil || !s.Write.Authorized(ctx) {
-		return "workload controls are off on this server; MOS's own " + q.Action + " needs them"
+		return "workload controls are off on this server; MOS's own " + q.Action + " needs them", false
 	}
 	profiles, err := s.profiles()
 	if err != nil {
-		return "the move records could not be read"
+		return "the move records could not be read", false
 	}
 	for _, p := range profiles {
 		phase, _, _, err := s.ledger().Status(p.ID)
 		if err != nil {
-			return "the move records could not be read"
+			return "the move records could not be read", false
 		}
 		if phase != "" && phase != "owner" && !migration.TransferComplete(phase) {
-			return "a move of " + p.Name + " is unfinished here"
+			return "a move of " + p.Name + " is unfinished here", false
 		}
+	}
+	if s.incomingTransfer() {
+		return "a move to this server is receiving its data", false
 	}
 	if s.Jobs != nil {
 		busy, err := s.Jobs.Busy()
 		if err != nil || busy {
-			return "a task is queued or running here"
+			return "a task is queued or running here", false
 		}
 	}
+	if why := s.mosBusy(ctx); why != "" {
+		return why, false
+	}
 	if s.Federation == nil || s.Federation.Inventory == nil {
-		return "the workload list could not be read"
+		return "the workload list could not be read", false
 	}
 	snap := s.Federation.Inventory.Read(ctx)
 	if snap.Status != "ok" {
-		return "the workload list could not be read"
+		return "the workload list could not be read", false
 	}
 	running := 0
 	for _, w := range snap.Items {
@@ -256,21 +315,37 @@ func (s *Service) remoteCheck(ctx context.Context, q RemoteRequest) string {
 		}
 	}
 	if running != q.Running {
-		return fmt.Sprintf("%d workloads run here now, not %d as the sending page showed; reload it and check", running, q.Running)
+		return fmt.Sprintf("%d workloads run here now, not %d as the sending page showed; reload it and check", running, q.Running), false
 	}
 	switch q.Action {
 	case remoteReboot:
 		v, err := mos.ReadRelease(s.Config.MOSReleasePath)
 		if err != nil || !slices.Contains(mos.SupportedList(), v) {
-			return "this server's MOS version is not one MOS NodeControl supports; it might not start again after a restart"
+			return "this server's MOS version is not one MOS NodeControl supports; it might not start again after a restart", false
 		}
 	case remoteUpdate:
 		if !versionPattern.MatchString(q.Version) {
-			return "no version named"
+			return "no version named", false
 		}
-		list, err := s.Write.PluginUpdateCheck(ctx)
+		check := ctx
+		if quick {
+			limit := s.remote.quick
+			if limit == 0 {
+				limit = remoteQuick
+			}
+			var cancel context.CancelFunc
+			check, cancel = context.WithTimeout(ctx, limit)
+			defer cancel()
+		}
+		list, err := s.Write.PluginUpdateCheck(check)
 		if err != nil {
-			return "MOS's update check failed: " + err.Error()
+			if ctx.Err() != nil {
+				return "the sending server stopped waiting for the answer", false
+			}
+			if quick && check.Err() != nil {
+				return "", true
+			}
+			return "MOS's update check failed: " + err.Error(), false
 		}
 		for _, p := range list {
 			if p.Plugin != PluginName {
@@ -281,18 +356,61 @@ func (s *Service) remoteCheck(ctx context.Context, q RemoteRequest) string {
 				if p.Available != nil {
 					avail = *p.Available
 				}
-				return fmt.Sprintf("MOS's update check offers %s, not %s (installed %s)", avail, q.Version, p.Installed)
+				return fmt.Sprintf("MOS's update check offers %s, not %s (installed %s)", avail, q.Version, p.Installed), false
 			}
-			return ""
+			return "", false
 		}
-		return "MOS's update check does not list MOS NodeControl"
+		return "MOS's update check does not list MOS NodeControl", false
+	}
+	return "", false
+}
+
+// mosBusy says whether MOS is backing up, restoring, snapshotting or copying
+// any LXC container here, through its own command-line tool or its
+// container list; "" when not. A list that cannot be read counts as busy.
+func (s *Service) mosBusy(ctx context.Context) string {
+	root := s.procRoot
+	if root == "" {
+		root = "/proc"
+	}
+	if name, op := inventory.AnyCLIOperation(root); op != "" {
+		return fmt.Sprintf("MOS is running %s for container %s; try again when it has finished", op, name)
+	}
+	name, op, err := s.Write.AnyLXCOperation(ctx)
+	if err != nil {
+		return err.Error()
+	}
+	if op != "" {
+		return fmt.Sprintf("MOS is running a %s of container %s; try again when it has finished", op, name)
 	}
 	return ""
 }
 
-// remoteAct waits 10 seconds, so the answer and the records get out, then
-// calls MOS's own route.
-func (s *Service) remoteAct(actor, action string) {
+// incomingTransfer reports whether a move is receiving its archive here: the
+// destination writes no ledger entry until the archive is in.
+func (s *Service) incomingTransfer() bool {
+	entries, err := os.ReadDir(filepath.Join(s.Config.PoolMountPath(), ".mos-nodecontrol", "transfers"))
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".incoming") {
+			return true
+		}
+	}
+	return false
+}
+
+// remoteAct waits 10 seconds, so the answer and the records get out, makes
+// every check again (a move, a task or a MOS backup may have started, or the
+// action been turned off), then calls MOS's own route.
+func (s *Service) remoteAct(actor string, q RemoteRequest) {
+	action := q.Action
+	defer func() {
+		s.remote.mu.Lock()
+		s.remote.pending = ""
+		s.remote.mu.Unlock()
+	}()
 	wait, act := s.remote.wait, s.remote.act
 	if wait == 0 {
 		wait = remoteWait
@@ -312,6 +430,10 @@ func (s *Service) remoteAct(actor, action string) {
 	time.Sleep(wait)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	if why, _ := s.remoteCheck(ctx, q, false); why != "" {
+		s.audit(audit.RemoteReceived, audit.Server, actor, auditSafe(action+" not carried out: "+why))
+		return
+	}
 	if err := act(ctx, action); err != nil {
 		s.audit(audit.RemoteReceived, audit.Server, actor, auditSafe(action+" failed: "+err.Error()))
 		return
@@ -332,7 +454,11 @@ func (s *Service) sendRemote(ctx context.Context, node, action, version string, 
 		return RemoteAnswer{}, errors.New("another remote action is being sent; wait for its answer")
 	}
 	defer s.remote.sending.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	limit := s.remote.sendLimit
+	if limit == 0 {
+		limit = remoteSendLimit
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var t ticketAnswer
 	if err := s.rpc(ctx, node, "maintenance-ticket", struct{}{}, &t); err != nil {
@@ -345,8 +471,15 @@ func (s *Service) sendRemote(ctx context.Context, node, action, version string, 
 		q.Version = version
 	}
 	if err := s.rpc(ctx, node, "maintenance", q, &a); err != nil {
-		s.audit(audit.RemoteSent, audit.Administrator, node, auditSafe(action+" not sent: "+err.Error()))
-		return RemoteAnswer{}, err
+		if strings.HasPrefix(err.Error(), "peer refused") {
+			// The server answered with a refusal: nothing is done there.
+			s.audit(audit.RemoteSent, audit.Administrator, node, auditSafe(action+" refused: "+err.Error()))
+			return RemoteAnswer{}, err
+		}
+		// The request went out and no answer came back in time: the server
+		// may have accepted it. Say so, rather than "not sent".
+		s.audit(audit.RemoteSent, audit.Administrator, node, auditSafe(action+" sent, no answer: it may still be carried out"))
+		return RemoteAnswer{}, fmt.Errorf("no answer from the server in time (%v); it may still %s: look at its activity record before sending again", err, remoteWord(action))
 	}
 	outcome := "refused: " + a.Message
 	if a.Accepted {

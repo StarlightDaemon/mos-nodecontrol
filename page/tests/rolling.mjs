@@ -30,7 +30,7 @@ console.log('PASS rolling update: checklist');
 globalThis.localStorage = storage;
 const { component: RollingCard } = await load('RollingCard.vue');
 const asked = [];
-let card = mount(RollingCard, { props: { nodes, remote: async (id, version) => { asked.push([id, version]); return 'nas-b accepted: accepted.'; } } });
+let card = mount(RollingCard, { props: { nodes, remote: async (id, version) => { asked.push([id, version]); return { text: 'nas-b accepted: accepted.', accepted: true }; } } });
 const button = label => findAll(card.root, x => x.type === 'div' && text(x).trim() === label)[0] || findAll(card.root, x => typeof x.onClick === 'function' && text(x).trim().startsWith(label))[0];
 assert.match(text(card.root), /Bring every server to MOS NodeControl 0\.9\.20, the version this server runs/);
 await button('Start a rolling update of 2 servers to 0.9.20').onClick(); await settle();
@@ -41,6 +41,7 @@ assert.ok(nextButton().disabled, 'the next server waits until this one is back')
 await button('Ask nas-b to update to 0.9.20').onClick(); await settle();
 assert.deepEqual(asked, [['b', '0.9.20']]);
 assert.match(text(card.root), /nas-b accepted: accepted\./);
+assert.ok(button('Ask nas-b to update to 0.9.20').disabled, 'a server that accepted is not asked twice');
 card.app.unmount();
 // nas-b is back on 0.9.20: a fresh page (same browser) picks up the checklist.
 nodes = nodes.map(x => x.id === 'b' ? { ...x, pluginVersion: '0.9.20' } : x);

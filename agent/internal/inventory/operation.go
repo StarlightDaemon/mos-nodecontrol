@@ -35,38 +35,9 @@ func (a *Adapter) LXCOperation(ctx context.Context, name string) (string, error)
 	if !workloadName.MatchString(name) {
 		return "", errors.New("invalid container name")
 	}
-	a.mu.RLock()
-	token := a.token
-	a.mu.RUnlock()
-	if token == "" {
-		return "", errors.New("workload controls are locked: connect the MOS session, so the plugin can check that MOS is not backing up, restoring or copying this container")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.base+"/lxc/containers", nil)
+	rows, err := a.lxcOperations(ctx)
 	if err != nil {
 		return "", err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := a.client.Do(req)
-	if err != nil {
-		return "", errors.New("MOS's container list cannot be read, so it is not known whether MOS is working on this container")
-	}
-	defer resp.Body.Close()
-	type row struct {
-		Name            string  `json:"name"`
-		ActiveOperation *string `json:"active_operation"`
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	var rows []row
-	if err == nil && resp.StatusCode == http.StatusOK && json.Unmarshal(raw, &rows) != nil {
-		var envelope struct {
-			Containers []row `json:"containers"`
-		}
-		if json.Unmarshal(raw, &envelope) == nil {
-			rows = envelope.Containers
-		}
-	}
-	if err != nil || resp.StatusCode != http.StatusOK || rows == nil {
-		return "", errors.New("MOS's container list cannot be read, so it is not known whether MOS is working on this container")
 	}
 	for _, r := range rows {
 		if r.Name == name && r.ActiveOperation != nil && *r.ActiveOperation != "" {
@@ -76,15 +47,81 @@ func (a *Adapter) LXCOperation(ctx context.Context, name string) (string, error)
 	return "", nil
 }
 
+// AnyLXCOperation returns one container MOS is working on and the
+// operation, or "", "" when there is none. Errors as LXCOperation.
+func (a *Adapter) AnyLXCOperation(ctx context.Context) (string, string, error) {
+	rows, err := a.lxcOperations(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	for _, r := range rows {
+		if r.ActiveOperation != nil && *r.ActiveOperation != "" {
+			name := r.Name
+			if !workloadName.MatchString(name) {
+				name = "(a container)"
+			}
+			return name, operationName(*r.ActiveOperation), nil
+		}
+	}
+	return "", "", nil
+}
+
+type operationRow struct {
+	Name            string  `json:"name"`
+	ActiveOperation *string `json:"active_operation"`
+}
+
+func (a *Adapter) lxcOperations(ctx context.Context) ([]operationRow, error) {
+	a.mu.RLock()
+	token := a.token
+	a.mu.RUnlock()
+	if token == "" {
+		return nil, errors.New("workload controls are locked: connect the MOS session, so the plugin can check that MOS is not backing up, restoring or copying a container")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.base+"/lxc/containers", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return nil, errors.New("MOS's container list cannot be read, so it is not known whether MOS is working on a container")
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	var rows []operationRow
+	if err == nil && resp.StatusCode == http.StatusOK && json.Unmarshal(raw, &rows) != nil {
+		var envelope struct {
+			Containers []operationRow `json:"containers"`
+		}
+		if json.Unmarshal(raw, &envelope) == nil {
+			rows = envelope.Containers
+		}
+	}
+	if err != nil || resp.StatusCode != http.StatusOK || rows == nil {
+		return nil, errors.New("MOS's container list cannot be read, so it is not known whether MOS is working on a container")
+	}
+	return rows, nil
+}
+
 // CLIOperation looks for MOS's own command-line tool working on the LXC
 // container name. mos-api_cli runs the LXC service in its own process
 // (mos-rootfs usr/local/bin/mos-api_cli: lxc:backup L184 to L203,
 // lxc:snapshot L205 to L224), so its operations are not in the API's list
 // above. procRoot is "/proc" on a server. It returns the command, or "".
 func CLIOperation(procRoot, name string) string {
+	_, op := cliOperation(procRoot, name)
+	return op
+}
+
+// AnyCLIOperation is CLIOperation for any container: it returns the
+// container's name and the command, or "", "".
+func AnyCLIOperation(procRoot string) (string, string) { return cliOperation(procRoot, "") }
+
+func cliOperation(procRoot, name string) (string, string) {
 	entries, err := os.ReadDir(procRoot)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	for _, e := range entries {
 		if !e.IsDir() || strings.TrimLeft(e.Name(), "0123456789") != "" {
@@ -99,11 +136,15 @@ func CLIOperation(procRoot, name string) string {
 			if filepath.Base(arg) != "mos-api_cli" {
 				continue
 			}
-			if i+2 < len(args) && (args[i+1] == "lxc:backup" || args[i+1] == "lxc:snapshot") && args[i+2] == name {
-				return args[i+1]
+			if i+2 < len(args) && (args[i+1] == "lxc:backup" || args[i+1] == "lxc:snapshot") && (name == "" || args[i+2] == name) {
+				target := args[i+2]
+				if !workloadName.MatchString(target) {
+					target = "(a container)"
+				}
+				return target, args[i+1]
 			}
 			break
 		}
 	}
-	return ""
+	return "", ""
 }

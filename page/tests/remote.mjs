@@ -65,11 +65,15 @@ try {
   await button(block, 'Restart nas-b').onClick(); await host.settle();
   assert.equal(host.sent.filter(r => r.action === 'remote-send').length, 0);
   globalThis.confirm = q => { host.confirms.push(q); return true; };
-  await button(block, 'Update MOS NodeControl on nas-b to 0.9.20').onClick(); await host.settle();
-  assert.deepEqual(host.sent.at(-1), { action: 'remote-send', remote: { node: 'id-nas-b', action: 'update', version: '0.9.20', running: 1 } });
-  assert.match(host.confirms.at(-1), /^Second confirmation: update MOS NodeControl on nas-b, where 1 workload runs now\./);
   await button(block, 'Shut down nas-b').onClick(); await host.settle();
   assert.deepEqual(host.sent.at(-1), { action: 'remote-send', remote: { node: 'id-nas-b', action: 'shutdown', version: '', running: 1 } });
   assert.match(text(root), /nas-b refused: shut down the server from linked servers is off on this server\./);
+  assert.ok(!button(block, 'Restart nas-b').disabled, 'a refusal leaves the buttons on');
+  await button(block, 'Update MOS NodeControl on nas-b to 0.9.20').onClick(); await host.settle();
+  assert.deepEqual(host.sent.at(-1), { action: 'remote-send', remote: { node: 'id-nas-b', action: 'update', version: '0.9.20', running: 1 } });
+  assert.match(host.confirms.at(-1), /^Second confirmation: update MOS NodeControl on nas-b, where 1 workload runs now\./);
+  // Accepted: nas-b is not asked again from here for two minutes.
+  for (const label of ['Update MOS NodeControl on nas-b to 0.9.20', 'Restart nas-b', 'Shut down nas-b']) assert.ok(button(block, label).disabled, label + ' stays off');
+  assert.match(text(block), /nas-b accepted an action; these buttons stay off for two minutes/);
   console.log('PASS remote maintenance: sent to one server after two confirmations');
 } finally { host.close(); }

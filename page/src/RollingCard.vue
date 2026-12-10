@@ -16,7 +16,7 @@
             <h4>Now: {{ shown.current.name }}</h4>
             <ol>
               <li>Optional: move its workloads away first, under Manage → Moves → Maintenance and evacuation, with {{ shown.current.name }} as the source server.</li>
-              <li>Update it: <v-btn v-if="remote" size="small" variant="text" :disabled="busy || shown.current.back || !shown.current.reachable" @click="update">Ask {{ shown.current.name }} to update to {{ target }}</v-btn>
+              <li>Update it: <v-btn v-if="remote" size="small" variant="text" :disabled="busy || shown.current.back || !shown.current.reachable || asked === shown.current.id" @click="update">Ask {{ shown.current.name }} to update to {{ target }}</v-btn>
                 (only if {{ shown.current.name }} allows it under Manage → This server), or update MOS NodeControl in MOS on {{ shown.current.name }} itself.</li>
               <li role="status">{{ waitText(shown.current, target) }}</li>
               <li>Optional: move its workloads back.</li>
@@ -46,6 +46,8 @@ const ROW_WORDS = { done: 'done', current: 'now', waiting: 'waiting its turn' };
 const storage = globalThis.localStorage;
 const state = ref(storage ? load(storage) : null);
 const busy = ref(false);
+// The server that accepted the update: it is not asked again from here.
+const asked = ref('');
 const note = ref('');
 const target = computed(() => props.nodes.find(n => n.local)?.pluginVersion || '');
 const behind = computed(() => props.nodes.filter(n => !n.local && n.reachable && n.pluginVersion && n.pluginVersion !== target.value));
@@ -57,6 +59,11 @@ const go = () => { note.value = ''; keep(next(state.value)); };
 const stop = () => { note.value = ''; keep(null); };
 const update = async () => {
   busy.value = true;
-  try { note.value = await props.remote(shown.value.current.id, target.value) || ''; } catch (e) { note.value = e.message; } finally { busy.value = false; }
+  const id = shown.value.current.id;
+  try {
+    const got = await props.remote(id, target.value);
+    note.value = (typeof got === 'string' ? got : got?.text) || '';
+    if (got && got.accepted) asked.value = id;
+  } catch (e) { note.value = e.message; } finally { busy.value = false; }
 };
 </script>

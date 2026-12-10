@@ -33,11 +33,17 @@ func (f *fakeMOS) seen() []string {
 func remoteHost(t *testing.T, n testPeer) *fakeMOS {
 	f := &fakeMOS{}
 	n.s.Write = inventory.WithTransport("http://127.0.0.1/api/v1", browserMOS(func(r *http.Request) (*http.Response, error) {
-		body, _ := io.ReadAll(r.Body)
+		var body []byte
+		if r.Body != nil {
+			body, _ = io.ReadAll(r.Body)
+		}
 		f.mu.Lock()
 		f.calls = append(f.calls, r.Method+" "+r.URL.Path+" "+strings.TrimSpace(string(body)))
 		f.mu.Unlock()
 		answer := `{}`
+		if r.Method == "GET" && r.URL.Path == "/api/v1/lxc/containers" {
+			answer = `[]` // MOS works on no container
+		}
 		if r.URL.Path == "/api/v1/mos/plugins/updatecheck" {
 			answer = `[{"plugin":"other","installed":"1.0","available":"2.0"},{"plugin":"nodecontrol","installed":"0.9.19","available":"0.9.20"}]`
 		}
@@ -102,10 +108,12 @@ func TestRemoteMaintenanceIsOffSignedCheckedAndRecorded(t *testing.T) {
 		t.Fatalf("update: %+v", got)
 	}
 	waitFor(t, func() bool { return contains(mosB.seen(), `POST /api/v1/mos/plugins/update {"plugin":"nodecontrol"}`) })
+	waitFor(t, func() bool { return b.s.remotePending() == "" })
 	if got := send("restart", "", 1); !got.Accepted || !strings.Contains(got.Message, "starts in 10 seconds") {
 		t.Fatalf("restart: %+v", got)
 	}
 	waitFor(t, func() bool { return contains(mosB.seen(), "POST /api/v1/system/power/reboot {}") })
+	waitFor(t, func() bool { return b.s.remotePending() == "" })
 	// A MOS version this plugin does not support: b takes no control
 	// request at all, so no restart.
 	release, _ := os.ReadFile(b.s.Config.MOSReleasePath)
@@ -180,13 +188,15 @@ func TestRemoteTicketsAreSingleUseSignedAndBound(t *testing.T) {
 	if err := a.s.rpc(context.Background(), b.id.NodeID, "maintenance", map[string]any{"action": "rm -rf /", "ticket": tk.Ticket}, &out); err == nil {
 		t.Fatal("an unknown action was taken")
 	}
-	// At most 16 open tickets.
-	for range maxTickets {
+	// At most two open tickets for each linked server, so one cannot keep
+	// the others out (16 in all).
+	for range ticketsEach {
 		_ = a.s.rpc(context.Background(), b.id.NodeID, "maintenance-ticket", struct{}{}, &tk)
 	}
 	if err := a.s.rpc(context.Background(), b.id.NodeID, "maintenance-ticket", struct{}{}, &tk); err == nil {
-		t.Fatal("more than 16 open tickets")
+		t.Fatal("more than two open tickets for one server")
 	}
+	must(t, c.s.rpc(context.Background(), b.id.NodeID, "maintenance-ticket", struct{}{}, &tk))
 }
 
 func contains(list []string, want string) bool {
@@ -200,7 +210,7 @@ func contains(list []string, want string) bool {
 
 func waitFor(t *testing.T, ok func() bool) {
 	t.Helper()
-	for i := 0; i < 200; i++ {
+	for i := 0; i < 1000; i++ {
 		if ok() {
 			return
 		}
