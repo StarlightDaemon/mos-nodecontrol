@@ -344,8 +344,6 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	ops.Wake, ops.Offline = nw.Wake, offlineFor(nw)
 	ops.Storage = disks.Answer
 	ops.Activity = func(limit int) []audit.Entry { return activity.Since("", 0, limit).Entries }
-	macsDone := make(chan struct{})
-	go func() { defer close(macsDone); ops.KeepMACs(runCtx) }()
 	if split != nil {
 		ops.Network = split
 		split.helper.Control = ops.Peer
@@ -613,7 +611,6 @@ loop:
 	<-samplerDone
 	<-storageDone
 	<-usageDone
-	<-macsDone
 	<-alertsDone
 	<-autoLockDone
 	<-keeperDone

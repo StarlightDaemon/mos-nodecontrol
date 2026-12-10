@@ -6,6 +6,11 @@ export const PLAN_PREFIX = 'plan ';
 
 const KIND_WORDS = { lxc: 'LXC container', docker: 'Docker container', compose: 'Compose project' };
 export const kindWord = kind => KIND_WORDS[kind] || kind;
+// refWord says a workload reference such as lxc/plex in words.
+export const refWord = ref => {
+  const at = String(ref || '').indexOf('/');
+  return at > 0 ? `${kindWord(ref.slice(0, at))} ${ref.slice(at + 1)}` : String(ref || '');
+};
 
 // Workloads that can be moved: LXC containers and Compose projects.
 export const movable = items => items.filter(item => item.kind === 'lxc' || item.kind === 'compose')

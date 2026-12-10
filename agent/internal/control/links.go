@@ -192,7 +192,9 @@ func (s *Service) tellRemoval(parent context.Context, removed federation.Peer) i
 	if err != nil {
 		return 0
 	}
-	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	// 3 seconds: with the 3-second disconnect before it, the answer stays
+	// inside the page's 9-second limit when both servers are off.
+	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
 	var mu sync.Mutex
 	told := 0

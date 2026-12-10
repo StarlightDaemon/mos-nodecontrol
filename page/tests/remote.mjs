@@ -17,7 +17,7 @@ assert.equal(second, 'Second confirmation: restart on nas-b, where 1 workload ru
 assert.match(confirmTexts('update', 'nas-b', 2, '0.9.20')[0], /to 0\.9\.20\? .*Only that exact version is accepted\./);
 assert.equal(remoteOutcome({ accepted: false, message: 'a task is queued or running here' }, 'nas-b'), 'nas-b refused: a task is queued or running here.');
 assert.deepEqual(describe({ kind: 'remote-sent', actor: 'administrator', subject: 'id-b', detail: 'restart accepted' }, { 'id-b': 'nas-b' }), { title: 'Maintenance sent to nas-b', note: 'restart accepted' });
-assert.deepEqual(describe({ kind: 'remote-received', actor: 'peer', subject: 'id-b', detail: 'update to 0.9.20 accepted' }, {}), { title: 'Maintenance asked by id-b', note: 'update to 0.9.20 accepted' });
+assert.deepEqual(describe({ kind: 'remote-received', actor: 'peer', subject: 'id-b', detail: 'update to 0.9.20 accepted' }, {}), { title: 'Maintenance asked by a linked server', note: 'update to 0.9.20 accepted' });
 console.log('PASS remote maintenance: wording');
 
 const peer = (hostname, last, version, items) => ({ peer: { node_id: 'id-' + hostname, fingerprint: pin(hostname.at(-1)), endpoint: `10.0.0.${last}:9443` }, reachable: true,
@@ -48,6 +48,10 @@ try {
   assert.ok(boxes.every(b => !b.checked), 'every action is off by default');
   boxes[1].onChange({ target: { checked: true } });
   await host.settle();
+  // The 10-second refresh does not undo a tick that is not saved yet
+  // (candidate review M-09).
+  await host.refresh();
+  assert.ok(findAll(find(root, n => typeof n.class === 'string' && n.class.includes('nc-remote-allow')), n => n.type === 'checkbox')[1].checked, 'the tick survives a refresh');
   await button(allow, 'Save').onClick(); await host.settle();
   assert.deepEqual(host.sent.at(-1), { action: 'remote-allow', allow: { update: false, restart: true, shutdown: false } });
   assert.match(text(root), /Saved\. Linked servers may ask this server to: restart\./);

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
@@ -112,6 +113,17 @@ func TestTagsAreSetByAnAdministratorAndAskedSigned(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"tags":[]`) {
 		t.Fatalf("no tags must read as an empty list: %s", rec.Body)
 	}
+	// A server that is not answering is not asked (candidate review M-09):
+	// it reads as not reported, and the view comes at once.
+	a.s.Offline = func(context.Context, string) (time.Duration, bool) { return time.Minute, true }
+	rec = httptest.NewRecorder()
+	a.s.ServePlacement(rec, httptest.NewRequest("GET", "/placement", nil))
+	view = PlacementView{}
+	must(t, json.Unmarshal(rec.Body.Bytes(), &view))
+	if tags, ok := view.Servers[b.id.NodeID]; !ok || tags != nil {
+		t.Fatalf("an offline server was asked: %s", rec.Body)
+	}
+	a.s.Offline = nil
 	// An empty rule removes it.
 	deskA(desktopRequest{Action: "rule-set", Ref: "lxc/web"})
 	if _, ok := a.s.rules()["lxc/web"]; ok {

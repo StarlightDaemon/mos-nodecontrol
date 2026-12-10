@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Page fixes from the release review.** The remote maintenance ticks are no longer reset by the 10-second refresh before Save. The rolling update leaves out servers that do not answer and names them. Placement tags ask only servers that answer, within 3 seconds, and the card keeps its last answer and the typed tags when a read fails. A linked server on 0.9.20 or older is named as too old for the cluster terminal, deploys, remote maintenance and tags, instead of "local write authority locked" or "404". CPU and memory figures beside workloads are cleared when a server stops sending them. Removing a link and telling the others stays inside the page's time limit. Rule lines say "LXC container plex", not `lxc/plex`; activity lines for terminal, deploy, wake and maintenance say "a linked server" when the name is not known, not its ID.
+
 - **A MOS update warns about the start checks.** When MOS updates itself with a new kernel it now gets a notice from MOS NodeControl naming the MOS versions it supports, and saying that on another version the LXC containers it adopted or moved stay stopped after the restart until a release supports that version. A kernel-only update gets a notice that the MOS version stays the same. A MOS update that keeps the kernel gets no notice: MOS calls plugins only when it puts a new kernel in place. The version is checked at the next start either way.
 - **Pairing answers reach the page.** The waits from the page down to the agent now get shorter at each step (MOS 10 seconds, `nodecontrol-ctl` 9, the agent 7), so a slow pairing request ends with the agent's own answer instead of a general timeout.
 - **Documentation:** what stays after an uninstall and how to remove it all ([INSTALL.md](docs/INSTALL.md#uninstalling)); what the "bind source path does not exist" error means for a Compose stack that was moved away ([TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)).
@@ -29,7 +31,7 @@ Versions are plain `X.Y.Z`.
 
 - **Standby copies (F-02) are not built**, and a design note explains why: after a power cut, Docker restarts containers before MOS NodeControl could check that no other server took the workload over (D-072, `docs/proposals/F-02-standby-design-note.md`).
 
-- **Wake a linked server (F-08).** Under **Manage → Linked servers**, a server that has not answered for a minute can be woken with one Wake-on-LAN packet. The MAC address is learned from the server itself and kept on this server only (D-071).
+- **Wake a linked server (F-08).** Under **Manage → Linked servers**, a server that has not answered for a minute can be woken with one Wake-on-LAN packet. The MAC address is learned from the server itself and kept on this server only (D-071). (Review before merging: it is learned only when an administrator chooses **Ask linked servers** while that server answers; nothing asks linked servers on a timer.)
 
 - **Rolling update (F-03).** The Cluster view guides you through updating every server to the MOS NodeControl version this one runs, one server at a time, with optional evacuation and move back; the next server waits until the current one is back on the new version and healthy. The checklist is kept in your browser (D-070).
 

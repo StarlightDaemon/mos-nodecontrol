@@ -16,7 +16,8 @@ assert.equal(unmet(undefined, null), '');
 assert.deepEqual(withRule([{ id: 'x', label: 'nas-x', disabled: true, reason: 'not answering' }, { id: 'y', label: 'nas-y', disabled: false }], { needs: ['gpu'] }, { y: [] }),
   [{ id: 'x', label: 'nas-x', disabled: true, reason: 'not answering' }, { id: 'y', label: 'nas-y (placement rule: lacks gpu)', reason: 'placement rule: lacks gpu', disabled: true }]);
 assert.deepEqual(describe({ kind: 'tags-changed', actor: 'administrator', detail: 'gpu,ssd' }, {}), { title: 'Placement tags of this server changed', note: 'gpu, ssd' });
-assert.deepEqual(describe({ kind: 'rule-changed', actor: 'administrator', subject: 'lxc/web', detail: 'needs gpu' }, {}), { title: 'Placement rule for lxc/web changed', note: 'needs gpu' });
+assert.deepEqual(describe({ kind: 'rule-changed', actor: 'administrator', subject: 'lxc/web', detail: 'needs gpu' }, {}), { title: 'Placement rule for LXC container web changed', note: 'needs gpu' });
+assert.equal(describe({ kind: 'peer-removed', actor: 'administrator', subject: pin('b'), detail: 'console' }, {}).note, 'removed from the console');
 console.log('PASS placement tags: wording and check');
 
 const peer = (hostname, last) => ({ peer: { node_id: 'id-' + hostname, fingerprint: pin(hostname.at(-1)), endpoint: `10.0.0.${last}:9443` }, reachable: true,
@@ -47,7 +48,7 @@ try {
   assert.match(shown, /nas-b: gpu, ssd/);
   assert.match(shown, /nas-c: none/);
   assert.match(shown, /nas-d: not reported/);
-  assert.match(shown, /lxc\/guest: needs gpu/);
+  assert.match(shown, /LXC container guest: needs gpu/);
   // The move list: nas-b meets the rule; nas-c and nas-d stay listed, greyed, with the reason.
   select(root, 'Workload').onChange({ target: { value: 'lxc/guest' } });
   await host.settle();
@@ -68,6 +69,7 @@ try {
   await host.settle();
   await button(card, 'Save rule').onClick(); await host.settle();
   assert.deepEqual(host.sent.at(-1), { action: 'rule-set', ref: 'compose/web', needs: ['ssd'], avoid: ['ups'] });
-  assert.match(text(card), /compose\/web: needs ssd; avoids ups/);
+  assert.match(text(card), /Compose project web: needs ssd; avoids ups/);
+  assert.match(text(card), /Rule for Compose project web saved: needs ssd; avoids ups\./);
   console.log('PASS placement tags on the page');
 } finally { host.close(); }

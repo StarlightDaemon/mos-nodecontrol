@@ -317,8 +317,11 @@ func (s *Service) sendDeploy(nodes []string, name, yaml string, start bool) erro
 			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 			err := s.rpc(ctx, node, "deploy", q, &a)
 			cancel()
-			if err != nil {
-				a = DeployAnswer{Message: "no answer: " + err.Error() + " (it may still have been created; look on that server before sending again)"}
+			switch {
+			case errors.Is(err, errOlderPeer):
+				a = DeployAnswer{Message: err.Error()}
+			case err != nil:
+				a = DeployAnswer{Message: "no answer: " + strings.TrimSuffix(err.Error(), "; check task history") + " (it may still have been created; look on that server before sending again)"}
 			}
 			detail := name + " refused: " + a.Message
 			if a.Created {

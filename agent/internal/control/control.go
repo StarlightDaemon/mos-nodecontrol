@@ -206,6 +206,16 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 	if path == "plan-placement" && resp.StatusCode == http.StatusNotFound {
 		return errors.New("update the destination to MOS NodeControl 0.9.3 or later for evacuation planning")
 	}
+	if newerRequest[path] && resp.StatusCode != 200 {
+		// 0.9.20 and older pass a request they do not know to the move
+		// handler: 404, or 409 "local write authority locked" when their
+		// workload controls are off.
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		if resp.StatusCode == http.StatusNotFound || (resp.StatusCode == http.StatusConflict && strings.TrimSpace(string(msg)) == "local write authority locked") {
+			return errOlderPeer
+		}
+		return fmt.Errorf("peer refused: %s", strings.TrimSpace(string(msg)))
+	}
 	if resp.StatusCode != 200 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return fmt.Errorf("peer refused: %s", strings.TrimSpace(string(msg)))
@@ -219,6 +229,13 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 	}
 	return json.NewDecoder(bytes.NewReader(answer)).Decode(out)
 }
+
+// newerRequest lists the requests added after 0.9.20; errOlderPeer is what
+// the sender says when the other server does not know one.
+var newerRequest = map[string]bool{"maintenance-ticket": true, "maintenance": true, "terminal": true, "deploy": true, "tags": true, "links": true, "removal-notice": true}
+
+var errOlderPeer = errors.New("that server runs an older MOS NodeControl that does not know this request; update it first")
+
 func write(w http.ResponseWriter, v any, err error) {
 	if err != nil {
 		http.Error(w, err.Error(), 409)

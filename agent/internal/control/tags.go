@@ -293,7 +293,9 @@ type PlacementView struct {
 }
 
 // ServePlacement answers GET /placement on the local socket. Linked servers
-// are asked for their tags with signed requests, 5 seconds at most.
+// that answer are asked for their tags with signed requests, 3 seconds at
+// most, so the page's 5-second read is not lost to a server that is off; a
+// server not asked is "not reported".
 func (s *Service) ServePlacement(w http.ResponseWriter, r *http.Request) {
 	out := PlacementView{Tags: ReadTags(s.Config.StateDir), Rules: s.rules(), Servers: map[string][]string{}}
 	peers, err := federation.Peers(s.Config.StateDir)
@@ -301,11 +303,19 @@ func (s *Service) ServePlacement(w http.ResponseWriter, r *http.Request) {
 		write(w, nil, err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, p := range peers {
+		if s.Offline != nil {
+			if away, known := s.Offline(ctx, p.NodeID); !known || away > 0 {
+				mu.Lock()
+				out.Servers[p.NodeID] = nil // not reported
+				mu.Unlock()
+				continue
+			}
+		}
 		wg.Add(1)
 		go func(id string) {
 			defer wg.Done()

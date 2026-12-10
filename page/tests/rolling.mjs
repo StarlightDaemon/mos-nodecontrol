@@ -2,13 +2,17 @@
 // the next step closed until the current server answers with the target
 // version and reports healthy; the checklist lives in this browser only.
 import assert from 'node:assert/strict';
-import { KEY, back, load as loadState, next, plan, view, waitText } from '../src/rolling.js';
+import { KEY, back, load as loadState, next, notAnswering, plan, view, waitText } from '../src/rolling.js';
 import { findAll, load, mount, settle, text } from './host.mjs';
 
 const n = (id, hostname, pluginVersion, more = {}) => ({ id, hostname, pluginVersion, reachable: true, status: 'ok', ...more });
 let nodes = [n('a', 'nas-a', '0.9.20', { local: true }), n('c', 'nas-c', '0.9.19'), n('b', 'nas-b', '0.9.18'), n('d', 'nas-d', '0.9.20')];
 const p = plan(nodes, '0.9.20');
 assert.deepEqual(p, { target: '0.9.20', order: ['b', 'c'], done: [] }, 'servers behind, in name order; this server and those up to date are left out');
+// A server that does not answer is left out and named (candidate review M-09).
+const off = [...nodes, n('e', 'nas-e', '', { reachable: false }), n('f', 'nas-f', '0.9.17', { reachable: false })];
+assert.deepEqual(plan(off, '0.9.20').order, ['b', 'c'], 'servers that do not answer are not in the checklist');
+assert.deepEqual(notAnswering(off), ['nas-e', 'nas-f']);
 assert.equal(back(n('b', 'nas-b', '0.9.20'), '0.9.20'), true);
 assert.equal(back(n('b', 'nas-b', '0.9.20', { status: 'degraded' }), '0.9.20'), false, 'healthy too');
 assert.equal(back(n('b', 'nas-b', '0.9.20', { reachable: false }), '0.9.20'), false);

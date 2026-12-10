@@ -1,7 +1,7 @@
 // The activity timeline: what each server's record says, merged by time.
 // Every entry keeps the server that reported it, because a server can only
 // speak for itself. Pure functions and a small store; no Vue in here.
-import { operationWord } from './moveplan.js';
+import { operationWord, refWord } from './moveplan.js';
 
 const TITLES = {
   'pairing-requested': 'Asked to pair with',
@@ -33,6 +33,7 @@ const DETAILS = {
   'unsigned request': 'the request was not signed, and that server has signed before',
   'unsigned answer': 'the answer was not signed, and that server has signed before',
   'bad signature': 'the signature was wrong',
+  console: 'removed from the console',
 };
 // What an alert entry says, when it starts and when it ends.
 const ALERTS = {
@@ -103,19 +104,19 @@ export function describe(entry, names = {}) {
     return { title: `${subjectName(entry.detail, names) || 'A linked server'} removed its link to ${subjectName(entry.subject, names) || 'a server'}`, note: 'a suggestion to remove it here too; nothing was removed here' };
   }
   // Remote maintenance (D-069): subject is the other server's node ID.
-  if (entry.kind === 'terminal-sent') return { title: `Read-only command sent to ${names[entry.subject] || entry.subject || 'a linked server'}`, note: entry.detail || '' };
-  if (entry.kind === 'terminal-received') return { title: `Read-only command from ${names[entry.subject] || entry.subject || 'a linked server'}`, note: entry.detail || '' };
+  if (entry.kind === 'terminal-sent') return { title: `Read-only command sent to ${names[entry.subject] || 'a linked server'}`, note: entry.detail || '' };
+  if (entry.kind === 'terminal-received') return { title: `Read-only command from ${names[entry.subject] || 'a linked server'}`, note: entry.detail || '' };
   if (entry.kind === 'terminal-allowed') return { title: 'Read-only commands from linked servers changed', note: entry.detail || '' };
-  if (entry.kind === 'deploy-sent') return { title: `Compose project sent to ${names[entry.subject] || entry.subject || 'a linked server'}`, note: entry.detail || '' };
-  if (entry.kind === 'deploy-received') return { title: `Compose project from ${names[entry.subject] || entry.subject || 'a linked server'}`, note: entry.detail || '' };
+  if (entry.kind === 'deploy-sent') return { title: `Compose project sent to ${names[entry.subject] || 'a linked server'}`, note: entry.detail || '' };
+  if (entry.kind === 'deploy-received') return { title: `Compose project from ${names[entry.subject] || 'a linked server'}`, note: entry.detail || '' };
   if (entry.kind === 'deploy-allowed') return { title: 'Compose deploys from linked servers changed', note: entry.detail || '' };
-  if (entry.kind === 'wake-sent') return { title: `Wake packet for ${names[entry.subject] || entry.subject || 'a linked server'}`, note: entry.detail || '' };
+  if (entry.kind === 'wake-sent') return { title: `Wake packet for ${names[entry.subject] || 'a linked server'}`, note: entry.detail || '' };
   if (entry.kind === 'remote-allowed') return { title: 'Maintenance from linked servers changed', note: entry.detail || '' };
-  if (entry.kind === 'remote-sent') return { title: `Maintenance sent to ${names[entry.subject] || entry.subject || 'a linked server'}`, note: entry.detail || '' };
-  if (entry.kind === 'remote-received') return { title: `Maintenance asked by ${names[entry.subject] || entry.subject || 'a linked server'}`, note: entry.detail || '' };
+  if (entry.kind === 'remote-sent') return { title: `Maintenance sent to ${names[entry.subject] || 'a linked server'}`, note: entry.detail || '' };
+  if (entry.kind === 'remote-received') return { title: `Maintenance asked by ${names[entry.subject] || 'a linked server'}`, note: entry.detail || '' };
   // Placement tags and rules (D-067).
   if (entry.kind === 'tags-changed') return { title: 'Placement tags of this server changed', note: entry.detail === 'none' ? 'no tags' : (entry.detail || '').split(',').join(', ') };
-  if (entry.kind === 'rule-changed') return { title: `Placement rule for ${entry.subject || 'a workload'} changed`, note: entry.detail === 'none' ? 'rule removed' : entry.detail || '' };
+  if (entry.kind === 'rule-changed') return { title: `Placement rule for ${entry.subject ? refWord(entry.subject) : 'a workload'} changed`, note: entry.detail === 'none' ? 'rule removed' : entry.detail || '' };
   if (entry.kind === 'removal-dismissed') return { title: `Suggestion to remove ${subjectName(entry.subject, names) || 'a server'} dismissed`, note: 'the link stays' };
   if (entry.kind === 'control-refused' && !entry.subject) return { title: 'Refused a control message in a linked server\'s name', note: DETAILS[entry.detail] || entry.detail || '' };
   const title = TITLES[entry.kind] || entry.kind;

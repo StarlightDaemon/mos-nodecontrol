@@ -6,13 +6,18 @@ export const KEY = 'nodecontrol.rolling';
 
 const label = node => node?.hostname || node?.id?.slice(0, 8) || 'a server';
 
-// plan starts a checklist: every other server whose version differs, in
-// name order.
+// plan starts a checklist: every other server that answers and runs another
+// version, in name order. A server that does not answer is left out (it
+// could not be asked, and the checklist would wait on it); it is named
+// beside the button (notAnswering).
 export function plan(nodes, target) {
-  const order = nodes.filter(n => !n.local && n.id && n.pluginVersion !== target)
+  const order = nodes.filter(n => !n.local && n.id && n.reachable && n.pluginVersion && n.pluginVersion !== target)
     .sort((a, b) => label(a).localeCompare(label(b))).map(n => n.id);
   return { target, order, done: [] };
 }
+
+// notAnswering names the other servers left out of a new checklist.
+export const notAnswering = nodes => nodes.filter(n => !n.local && n.id && !n.reachable).map(label);
 
 // back: the server answers, reports healthy and runs the target version.
 export const back = (node, target) => !!node && node.reachable && node.status === 'ok' && node.pluginVersion === target;

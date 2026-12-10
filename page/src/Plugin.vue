@@ -569,7 +569,7 @@
         <h4 class="mt-3">Tags of linked servers</h4>
         <ul><li v-for="row in peers" :key="row.peer.node_id">{{ nodeLabel(row.peer.node_id) }}: {{ Array.isArray(placement.servers?.[row.peer.node_id]) ? tagsText(placement.servers[row.peer.node_id]) : 'not reported (not answering, or an older MOS NodeControl)' }}</li></ul>
         <h4 class="mt-3">Workload rules on {{ serverName }}</h4>
-        <ul v-if="ruleRows.length"><li v-for="[ref, rule] in ruleRows" :key="ref">{{ ref }}: {{ ruleWords(rule) }}</li></ul>
+        <ul v-if="ruleRows.length"><li v-for="[ref, rule] in ruleRows" :key="ref">{{ refWord(ref) }}: {{ ruleWords(rule) }}</li></ul>
         <p v-else>No workload has a rule.</p>
         <template v-if="!httpsLink">
           <label>Workload <select :value="ruleRef" @change="chooseRule($event.target.value)"><option value="" disabled>Select workload</option>
@@ -613,7 +613,7 @@
 
 <script setup>
 import { administer, taskSubmitter } from './operator.js';
-import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, namedParts, namedText, operationWord, planFrom, serverStates, startFailure, stateWord, summary } from './moveplan.js';
+import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, namedParts, namedText, operationWord, planFrom, refWord, serverStates, startFailure, stateWord, summary } from './moveplan.js';
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import ActivityView from './ActivityView.vue';
 import AlertsCard from './AlertsCard.vue';
@@ -1104,15 +1104,20 @@ const wakeNode = row => setup(async () => {
 // Remote maintenance (D-069).
 const remoteAllow = ref(null);
 const allowDraft = ref({ update: false, restart: false, shutdown: false });
-const readRemote = async () => {
+// The ticks are copied from the saved setting only on the first read, after
+// a Save, or when the saved setting changed: the 10-second refresh must not
+// undo a tick that is not saved yet.
+const readRemote = async (reset = false) => {
   try {
-    remoteAllow.value = await query('remote');
-    allowDraft.value = { ...remoteAllow.value };
+    const saved = await query('remote');
+    const changed = JSON.stringify(saved) !== JSON.stringify(remoteAllow.value);
+    remoteAllow.value = saved;
+    if (reset || changed) allowDraft.value = { ...saved };
   } catch { remoteAllow.value = null; }
 };
 const saveAllow = () => setup(async () => {
   await admin('remote-allow', { allow: { ...allowDraft.value } });
-  await readRemote();
+  await readRemote(true);
   setupMessage.value = 'Saved. ' + allowWords(remoteAllow.value);
 }, 'server');
 const remoteNode = ref('');
@@ -1211,7 +1216,7 @@ const readPlacement = async () => {
     const first = !placement.value;
     placement.value = await query('placement');
     if (first) tagsDraft.value = (placement.value.tags || []).join(', ');
-  } catch { placement.value = null; }
+  } catch { /* keep the last answer, and what is typed in the Tags field */ }
 };
 const ruleRows = computed(() => Object.entries(placement.value?.rules || {}).sort(([a], [b]) => a.localeCompare(b)));
 const ruleItems = computed(() => movable(localWorkloads.value?.items || []).map(item => ({ ref: item.kind + '/' + item.name, label: item.label })));
@@ -1233,7 +1238,7 @@ const saveTags = () => placementSetup(async () => {
 });
 const saveRule = () => placementSetup(async () => {
   const result = await admin('rule-set', { ref: ruleRef.value, needs: parseTags(needsDraft.value), avoid: parseTags(avoidDraft.value) });
-  message.value = `Rule for ${ruleRef.value} saved: ${ruleWords(result)}.`;
+  message.value = `Rule for ${refWord(ruleRef.value)} saved: ${ruleWords(result)}.`;
 });
 // Hints: servers the linked servers are linked to (D-066).
 const hints = ref([]);

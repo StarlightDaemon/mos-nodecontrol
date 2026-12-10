@@ -19,10 +19,9 @@ import (
 // as at any boot.
 
 const (
-	MACsFile      = "peer-macs.json"
-	wakeOffline   = time.Minute
-	wakeEvery     = 30 * time.Second
-	macsRefreshed = time.Hour
+	MACsFile    = "peer-macs.json"
+	wakeOffline = time.Minute
+	wakeEvery   = 30 * time.Second
 )
 
 type macsFile struct {
@@ -101,26 +100,10 @@ func (s *Service) rememberMACs(seen map[string]string) {
 }
 
 // RefreshMACs asks every linked server for its links answer, which carries
-// its MAC address; once an hour and whenever an administrator asks for
-// link hints.
+// its MAC address. It runs only when an administrator asks for link hints
+// (Ask linked servers): nothing asks linked servers on a timer (D-066,
+// D-021; candidate review M-10).
 func (s *Service) RefreshMACs(ctx context.Context) { _, _ = s.LinkHints(ctx) }
-
-// KeepMACs refreshes the MAC addresses once an hour until ctx ends.
-func (s *Service) KeepMACs(ctx context.Context) {
-	t := time.NewTimer(2 * time.Minute)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-		if s.NodeID() != "" {
-			s.RefreshMACs(ctx)
-		}
-		t.Reset(macsRefreshed)
-	}
-}
 
 // wake sends one magic packet to a linked server that has been offline for
 // at least a minute, at most one every 30 seconds per server.
@@ -148,7 +131,7 @@ func (s *Service) wake(ctx context.Context, node string) error {
 	}
 	mac := s.readMACs()[node]
 	if mac == "" {
-		return errors.New("this server has not learned that server's MAC address yet (it is learned from the server while it answers, once an hour)")
+		return errors.New("this server has not learned that server's MAC address yet: while that server answers, choose Ask linked servers under Manage → Linked servers, then Wake works once it is off")
 	}
 	b := &s.wakes
 	b.mu.Lock()

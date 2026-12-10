@@ -32,7 +32,7 @@ console.log('PASS workload usage and suggestions: wording');
 const store = createStore();
 store.apply({ nodes: [{ node_id: 'n1', local: true, reachable: true, workload_usage: [{ kind: 'lxc', name: 'guest', cpu_cores: 0.25, memory_bytes: 2 ** 27 }] }, { node_id: 'n2', reachable: true }] }, 'fine');
 assert.equal(store.nodes.get('n1').workloadUsage[0].cpu_cores, 0.25);
-assert.equal(store.nodes.get('n2').workloadUsage, undefined, 'a server that sends none has none');
+assert.equal(store.nodes.get('n2').workloadUsage, null, 'a server that sends none has none');
 const { component: NodeView } = await load('NodeView.vue');
 const node = { id: 'n1', reachable: true, hostname: 'nas-a', current: { cpu: 10, load: [0, 0, 0], pools: [] }, static: { threads: 4 },
   workloadUsage: [{ kind: 'lxc', name: 'guest', cpu_cores: 0.25, memory_bytes: 2 ** 27 }, { kind: 'compose', name: 'web', cpu_cores: null, memory_bytes: null }] };

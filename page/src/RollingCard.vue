@@ -7,6 +7,7 @@
         <template v-if="!shown">
           <p v-if="!behind.length">Every answering server runs {{ target }}.</p>
           <v-btn v-else size="small" :disabled="!target" @click="start">Start a rolling update of {{ behind.length }} server{{ behind.length === 1 ? '' : 's' }} to {{ target }}</v-btn>
+          <p v-if="silent.length">Not answering, so not in the checklist: {{ silent.join(', ') }}. Update {{ silent.length === 1 ? 'it' : 'them' }} when {{ silent.length === 1 ? 'it answers' : 'they answer' }}, or start again then.</p>
         </template>
         <template v-else>
           <ol class="nc-rolling-list">
@@ -34,7 +35,7 @@
 
 <script setup>
 import { computed, ref } from 'vue';
-import { load, next, plan, save, view, waitText } from './rolling.js';
+import { load, next, notAnswering, plan, save, view, waitText } from './rolling.js';
 
 const props = defineProps({
   nodes: { type: Array, default: () => [] },
@@ -51,6 +52,7 @@ const asked = ref('');
 const note = ref('');
 const target = computed(() => props.nodes.find(n => n.local)?.pluginVersion || '');
 const behind = computed(() => props.nodes.filter(n => !n.local && n.reachable && n.pluginVersion && n.pluginVersion !== target.value));
+const silent = computed(() => notAnswering(props.nodes));
 const shown = computed(() => state.value && state.value.target === target.value ? view(state.value, props.nodes) : null);
 const last = computed(() => shown.value && shown.value.rows.filter(r => r.state !== 'done').length === 1);
 const keep = s => { state.value = s; if (storage) save(storage, s); };

@@ -21,7 +21,7 @@ assert.equal(definitionProblem('web', 'services: {}', ['n']), '');
 assert.match(confirmText('web', ['nas-b'], false), /^Create the Compose project web on nas-b\? .*stopped again right after\. .*No \.env file is sent\.$/);
 assert.equal(resultText({ created: false, message: 'a Compose project named web exists here' }, 'nas-b'), 'nas-b: refused, a Compose project named web exists here.');
 assert.deepEqual(describe({ kind: 'deploy-sent', actor: 'administrator', subject: 'id-b', detail: 'web created' }, { 'id-b': 'nas-b' }), { title: 'Compose project sent to nas-b', note: 'web created' });
-assert.deepEqual(describe({ kind: 'deploy-received', actor: 'peer', subject: 'id-b', detail: 'web created, stopped' }, {}), { title: 'Compose project from id-b', note: 'web created, stopped' });
+assert.deepEqual(describe({ kind: 'deploy-received', actor: 'peer', subject: 'id-b', detail: 'web created, stopped' }, {}), { title: 'Compose project from a linked server', note: 'web created, stopped' });
 console.log('PASS deploy: wording and checks');
 
 const peer = (hostname, last) => ({ peer: { node_id: 'id-' + hostname, fingerprint: pin(hostname.at(-1)), endpoint: `10.0.0.${last}:9443` }, reachable: true,
