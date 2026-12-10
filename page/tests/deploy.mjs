@@ -7,7 +7,13 @@ import { allowText, confirmText, definitionProblem, resultText } from '../src/de
 import { find, findAll, text } from './host.mjs';
 import { openPage, pin } from './pagehost.mjs';
 
-assert.equal(definitionProblem('../x', 'a', ['n']), 'Choose a project name: letters, digits, . _ and -, starting with a letter or digit.');
+const nameProblem = 'Choose a project name: 2 to 63 lower-case letters, digits, _ and -, starting with a letter or digit.';
+for (const bad of ['../x', 'Web', 'web.app', 'w', 'x'.repeat(64), '-web']) assert.equal(definitionProblem(bad, 'a', ['n']), nameProblem, bad);
+assert.equal(definitionProblem('web', 'a', []), 'Choose at least one linked server.');
+for (const yaml of ['name: other\nservices: {}\n', 'services: {}\n"name": other\n', "\uFEFFname: x\n"]) {
+  assert.equal(definitionProblem('web', yaml, ['n']), 'Remove the top-level name: line: the project name comes from the name above.', yaml);
+}
+assert.equal(definitionProblem('web', 'services:\n  web:\n    container_name: x\n    labels:\n      name: x\n', ['n']), '', 'an indented name: is not the project name');
 assert.equal(definitionProblem('web', '', ['n']), 'Paste a Compose definition (compose.yaml).');
 assert.equal(definitionProblem('web', 'a'.repeat(16 * 1024 + 1), ['n']), 'The Compose definition is too long: at most 16 KiB can be sent.');
 assert.equal(definitionProblem('web', 'services: {}', []), 'Choose at least one linked server.');

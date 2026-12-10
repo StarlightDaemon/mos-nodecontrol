@@ -32,6 +32,34 @@ const (
 
 var requestPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
+// deployName is the project-name rule for deploys. MOS runs Compose in
+// <appdata>/compose_<stack> without -p, so Compose names the project after
+// that folder in lower case (D-080): only a lower-case name gives a project
+// no other stack can reach. MOS itself takes 2 to 64 letters, digits, _ and -
+// (mos-api src/services/dockercompose.service.js L263 to L275); the move
+// path takes up to 63 (runtime/compose_plan.py project_name). This is both.
+var deployName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,62}$`)
+
+// topLevelName finds a top-level name: key in a Compose file, quoted or not:
+// Compose would use it as the project name instead of the folder's
+// (runtime/compose_plan.py no_project_name holds the same pattern).
+var topLevelName = regexp.MustCompile(`(?m)^(?:\x{FEFF})?["']?name["']?[ \t]*:`)
+
+// deployProblem says why a project name and definition cannot be deployed,
+// or "".
+func deployProblem(name, yaml string) string {
+	if !deployName.MatchString(name) {
+		return "the project name must be 2 to 63 lower-case letters, digits, _ or -, starting with a letter or digit: MOS's Compose names the project in lower case, so another name could reach another project"
+	}
+	if !validYAML(yaml) {
+		return "the Compose definition must be 1 byte to 16 KiB of text"
+	}
+	if topLevelName.MatchString(yaml) {
+		return "a top-level name: in the Compose definition is not accepted: Compose would use it as the project name, which could be another project's"
+	}
+	return ""
+}
+
 type deployFile struct {
 	Version int  `json:"version"`
 	Allowed bool `json:"allowed"`
@@ -127,6 +155,14 @@ func (s *Service) receiveDeploy(actor string, w http.ResponseWriter, r *http.Req
 		http.Error(w, "invalid deploy request", http.StatusBadRequest)
 		return
 	}
+	// Refusals that need nothing from MOS come first, before anything is
+	// recorded, and are recorded at most once an hour per sender and reason:
+	// a linked server cannot fill the activity record with refused deploys.
+	if why := s.deployFirstCheck(r.Context(), q); why != "" {
+		s.deployRefused(actor, q.Name, why)
+		write(w, DeployAnswer{Message: why}, nil)
+		return
+	}
 	deployMu.Lock()
 	defer deployMu.Unlock()
 	path := filepath.Join(s.Config.StateDir, deployRequests)
@@ -147,24 +183,47 @@ func (s *Service) receiveDeploy(actor string, w http.ResponseWriter, r *http.Req
 		done.Order = done.Order[1:]
 	}
 	_ = writeJSON(s.Config.StateDir, deployRequests, done)
-	detail := q.Name + " refused: " + a.Message
-	if a.Created {
-		detail = q.Name + " created, stopped"
-		if a.Started {
-			detail = q.Name + " created, started"
-		}
+	if !a.Created {
+		s.deployRefused(actor, q.Name, a.Message)
+		write(w, a, nil)
+		return
+	}
+	detail := q.Name + " created, stopped"
+	if a.Started {
+		detail = q.Name + " created, started"
 	}
 	s.audit(audit.DeployReceived, audit.Peer, actor, auditSafe(detail))
 	write(w, a, nil)
 }
 
-func (s *Service) deployHere(ctx context.Context, q DeployRequest) DeployAnswer {
-	refuse := func(why string) DeployAnswer { return DeployAnswer{Message: why} }
+// deployFirstCheck is what a deploy needs before anything is recorded.
+func (s *Service) deployFirstCheck(ctx context.Context, q DeployRequest) string {
 	if !s.deployAllowed() {
-		return refuse("deploying Compose projects from linked servers is off on this server; an administrator turns it on under Manage → This server")
+		return "deploying Compose projects from linked servers is off on this server; an administrator turns it on under Manage → This server"
+	}
+	if why := deployProblem(q.Name, q.YAML); why != "" {
+		return why
 	}
 	if s.Write == nil || !s.Write.Authorized(ctx) {
-		return refuse("workload controls are off on this server")
+		return "workload controls are off on this server"
+	}
+	return ""
+}
+
+// deployRefused records a refused deploy at most once an hour per sender and
+// reason. The project name is in the entry but not in the key, so new names
+// do not make new entries.
+func (s *Service) deployRefused(node, name, why string) {
+	if s.recentlyNoted("deploy|"+node+"|"+why, time.Hour) {
+		return
+	}
+	s.audit(audit.DeployReceived, audit.Peer, node, auditSafe(name+" refused: "+why))
+}
+
+func (s *Service) deployHere(ctx context.Context, q DeployRequest) DeployAnswer {
+	refuse := func(why string) DeployAnswer { return DeployAnswer{Message: why} }
+	if why := s.deployFirstCheck(ctx, q); why != "" {
+		return refuse(why)
 	}
 	if s.Federation == nil || s.Federation.Inventory == nil {
 		return refuse("the workload list could not be read")
@@ -173,8 +232,11 @@ func (s *Service) deployHere(ctx context.Context, q DeployRequest) DeployAnswer 
 	if snap.Status != "ok" {
 		return refuse("the workload list could not be read")
 	}
+	// Compose folds a stack name to lower case, and MOS labels a stack's
+	// containers with compose_<stack> as their project: any of these, in
+	// any case, is the same project.
 	for _, w := range snap.Items {
-		if (w.Kind == "compose" && w.Name == q.Name) || w.Compose == q.Name {
+		if (w.Kind == "compose" && strings.EqualFold(w.Name, q.Name)) || strings.EqualFold(w.Compose, q.Name) || strings.EqualFold(w.Compose, "compose_"+q.Name) {
 			return refuse("a Compose project named " + q.Name + " exists here")
 		}
 	}
@@ -185,7 +247,7 @@ func (s *Service) deployHere(ctx context.Context, q DeployRequest) DeployAnswer 
 		return refuse("the move records could not be read")
 	}
 	for _, p := range profiles {
-		if p.Kind == "compose" && p.Name == q.Name {
+		if p.Kind == "compose" && strings.EqualFold(p.Name, q.Name) {
 			return refuse("MOS NodeControl has a move record for a project named " + q.Name + " here")
 		}
 	}
@@ -215,11 +277,8 @@ func (s *Service) deployHere(ctx context.Context, q DeployRequest) DeployAnswer 
 // with its own request ID, in the background: MOS pulls images before it
 // answers, and the page's call through MOS ends after 10 seconds.
 func (s *Service) sendDeploy(nodes []string, name, yaml string, start bool) error {
-	if !inventory.ValidAction("compose", name, "start") {
-		return errors.New("choose a project name: letters, digits, . _ and -")
-	}
-	if !validYAML(yaml) {
-		return errors.New("the Compose definition must be 1 byte to 16 KiB of text")
+	if why := deployProblem(name, yaml); why != "" {
+		return errors.New(why)
 	}
 	peers, err := federation.Peers(s.Config.StateDir)
 	if err != nil {

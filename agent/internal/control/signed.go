@@ -390,24 +390,32 @@ func (s *Service) refused(node, why string) { s.noted(audit.ControlRefused, node
 func (s *Service) unsigned(node string) { s.noted(audit.ControlUnsigned, node, "", 24*time.Hour) }
 
 func (s *Service) noted(kind, node, why string, every time.Duration) {
-	refusedMu.Lock()
-	key := s.Config.StateDir + "|" + kind + "|" + node + "|" + why
-	last, seen := refusedLast[key]
-	now := time.Now()
-	if seen && now.Sub(last) < every {
-		refusedMu.Unlock()
+	if s.recentlyNoted(kind+"|"+node+"|"+why, every) {
 		return
 	}
-	if len(refusedLast) > 1024 {
-		refusedLast = map[string]time.Time{}
-	}
-	refusedLast[key] = now
-	refusedMu.Unlock()
 	pin, err := s.enrolledPin(node)
 	if err != nil {
 		pin = ""
 	}
 	s.audit(kind, audit.Server, pin, why)
+}
+
+// recentlyNoted reports whether key was noted less than every ago, and
+// notes it now when it was not.
+func (s *Service) recentlyNoted(key string, every time.Duration) bool {
+	refusedMu.Lock()
+	defer refusedMu.Unlock()
+	key = s.Config.StateDir + "|" + key
+	last, seen := refusedLast[key]
+	now := time.Now()
+	if seen && now.Sub(last) < every {
+		return true
+	}
+	if len(refusedLast) > 1024 {
+		refusedLast = map[string]time.Time{}
+	}
+	refusedLast[key] = now
+	return false
 }
 
 // signedAnswer holds the answer to a signed request until it is complete,

@@ -5,13 +5,18 @@
 // The sealed request the page sends is at most 32 KiB, so the definition is
 // at most 16 KiB of text.
 export const MAX_DEFINITION = 16 * 1024;
-const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/;
+// The agent's rule (agent/internal/control/deploy.go deployName): MOS's
+// Compose names the project in lower case, so only lower-case names are
+// safe from reaching another project.
+const NAME = /^[a-z0-9][a-z0-9_-]{1,62}$/;
+const TOP_LEVEL_NAME = /^\uFEFF?["']?name["']?[ \t]*:/m;
 
 export function definitionProblem(name, yaml, nodes) {
-  if (!NAME.test(name || '')) return 'Choose a project name: letters, digits, . _ and -, starting with a letter or digit.';
+  if (!NAME.test(name || '')) return 'Choose a project name: 2 to 63 lower-case letters, digits, _ and -, starting with a letter or digit.';
   const size = new TextEncoder().encode(yaml || '').length;
   if (!size) return 'Paste a Compose definition (compose.yaml).';
   if (size > MAX_DEFINITION || JSON.stringify(yaml).length > 20000) return 'The Compose definition is too long: at most 16 KiB can be sent.';
+  if (TOP_LEVEL_NAME.test(yaml)) return 'Remove the top-level name: line: the project name comes from the name above.';
   if (!nodes.length) return 'Choose at least one linked server.';
   return '';
 }

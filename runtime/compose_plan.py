@@ -42,7 +42,7 @@ def project_name(name):
 
 def no_project_name(original):
     """A top-level name: would override the folder name for MOS, but not for the plugin's -p."""
-    require(not re.search(rb"(?m)^name[ \t]*:", original),
+    require(not re.search(rb"(?m)^(?:\xef\xbb\xbf)?[\"']?name[\"']?[ \t]*:", original),
             "a top-level name: in compose.yaml is not supported: MOS's Compose would use it as the project name and the plugin would not")
 
 

@@ -56,7 +56,8 @@ class ComposePlan(unittest.TestCase):
             with self.assertRaisesRegex(Refusal, "lower-case name|not supported"):
                 project_name(name)
         no_project_name(b"services:\n  web:\n    image: x\n    container_name: name\n")
-        for text in (b"name: other\nservices: {}\n", b"services: {}\nname : x\n"):
+        for text in (b"name: other\nservices: {}\n", b"services: {}\nname : x\n", b"\"name\": other\nservices: {}\n",
+                     b"'name': other\n", b"\xef\xbb\xbfname: other\nservices: {}\n"):
             with self.assertRaisesRegex(Refusal, "top-level name"):
                 no_project_name(text)
 
