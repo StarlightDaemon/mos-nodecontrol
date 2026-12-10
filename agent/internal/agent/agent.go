@@ -116,6 +116,14 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		return err
 	}
 	defer lock.Close()
+	if cfg.ExpectedNodeID != "" {
+		// The boot device says this server's identity lives on the pool:
+		// from the first step the pool keeps its plugin folder, so logging
+		// and the task service do not create a fresh one where a renamed
+		// folder belongs, and "put it back" stays possible (candidate
+		// review M-05, OL-062).
+		mos.KeepPrivateFolder(cfg.StatePoolRoot())
+	}
 
 	collector := health.NewCollector(cfg, time.Now())
 	if err := control.HelperPython(); err != nil {

@@ -137,7 +137,12 @@ printf '#!/bin/sh\nprintf "%%s|" "$@" >"%s"\n' "$T/notified" >"$T/fake-notify"
 chmod 0755 "$T/fake-notify"
 check "mos_osupdate reports even with a failing notifier" env NODECONTROL_NOTIFY=/bin/false bash --norc --noprofile -c '. "$1"; mos_osupdate' _ "$FUNCS"
 NODECONTROL_NOTIFY=$T/fake-notify hook mos_osupdate >/dev/null 2>&1
-check "mos_osupdate sends a MOS warning naming the supported versions" grep -q '^-t|MOS NodeControl|-m|MOS is being updated. MOS NodeControl supports MOS 0.6.3-stable 0.6.4-stable. .*stay stopped after the restart.*|-p|warning|$' "$T/notified"
+check "mos_osupdate outside an updater names MOS or its kernel" grep -q '^-t|MOS NodeControl|-m|MOS or its kernel is being updated. MOS NodeControl supports MOS 0.6.3-stable 0.6.4-stable. .*stay stopped after the restart.*|-p|warning|$' "$T/notified"
+# MOS sources the file in a subshell of its updater, so $0 names the updater.
+NODECONTROL_NOTIFY=$T/fake-notify bash --norc --noprofile -c '. "$1"; mos_osupdate 6.12.40-mos' /usr/local/bin/mos-os_update "$FUNCS" >/dev/null 2>&1
+check "a MOS update names the supported versions" grep -q '^-t|MOS NodeControl|-m|MOS is being updated (with kernel 6.12.40-mos). MOS NodeControl supports MOS 0.6.3-stable 0.6.4-stable. .*stay stopped after the restart.*|-p|warning|$' "$T/notified"
+NODECONTROL_NOTIFY=$T/fake-notify bash --norc --noprofile -c '. "$1"; mos_osupdate 6.12.40-mos' /usr/local/bin/mos-kernel_update "$FUNCS" >/dev/null 2>&1
+check "a kernel-only update says the MOS version stays" grep -q '^-t|MOS NodeControl|-m|The MOS kernel is being updated to 6.12.40-mos. The MOS version stays the same, so MOS NodeControl is not affected.|-p|warning|$' "$T/notified"
 
 echo "== runtime ownership checks"
 write_release "$SUPPORTED"

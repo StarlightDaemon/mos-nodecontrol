@@ -531,6 +531,19 @@ var reportable = map[string]string{
 	audit.IntroductionRefused: audit.Peer,
 }
 
+// reportableDetail lists the fixed detail texts the network process may
+// send with each kind of entry. "identity not confirmed" goes only with a
+// refused introduction (federation/introduce.go; candidate review M-07).
+func reportableDetail(kind, detail string) bool {
+	switch detail {
+	case "", "pairing locked", "introductions off", "10-digit code":
+		return true
+	case "identity not confirmed":
+		return kind == audit.IntroductionRefused
+	}
+	return false
+}
+
 // limiter allows a burst of entries and then one every two seconds, so a
 // network process that has been taken over cannot flush the record quickly.
 type limiter struct {
@@ -570,7 +583,7 @@ func (h *Helper) report(w http.ResponseWriter, r *http.Request) {
 	if strict(raw, &req) {
 		actor, known = reportable[req.Kind]
 	}
-	if !known || !fingerprintPattern.MatchString(req.Subject) || (req.Detail != "" && req.Detail != "pairing locked" && req.Detail != "introductions off" && req.Detail != "10-digit code") {
+	if !known || !fingerprintPattern.MatchString(req.Subject) || !reportableDetail(req.Kind, req.Detail) {
 		refuse(w, http.StatusBadRequest, "rejected")
 		return
 	}

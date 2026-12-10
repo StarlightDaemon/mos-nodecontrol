@@ -513,6 +513,7 @@ Chosen by the build agent on 2026-12-09; revisit after lab results.
 - **No fresh folder.** From the moment the agent knows its identity lives on a pool (created, loaded, or named by the record), nothing in the agent creates `.mos-nodecontrol` on that pool again; logs, tasks, transfers and the authority ledger refuse with a message that says to put the folder back. A link or a file in its place is refused the same way.
 - **Recovery.** Putting the folder back and restarting the plugin. Adopting a pool that was wiped on purpose means removing the record by hand; this server then starts with a new ID. No command does this, because it is rare and gives up every fence the server held.
 - **Not weakened.** The helper's own refusal (it never recreates state) is unchanged; this only stops the agent from creating what the helper would refuse.
+- **Changed 2026-12-09 (M-05, CANDFIX F6):** when the boot device's record names this server's identity, the pool is marked as keeping its folder at the agent's first step, right after its lock, so logging and the task store cannot create `.mos-nodecontrol` before the identity check refuses.
 
 ## D-053 The network process confines itself with Landlock, and falls back to unconfined (OL-063)
 
@@ -522,6 +523,7 @@ Chosen by the build agent on 2026-12-09; revisit after lab results.
 - **What it may do.** Write and read in its own folder in RAM; read `/proc`, `/sys`, `/etc`, `/usr`, `/dev/null`, `/dev/urandom`; execute its own binary. Nothing else on the filesystem.
 - **Fallback.** On a kernel without Landlock, or if the kernel refuses the rule set, the process runs as before (unprivileged user, `no_new_privs`) and the health report says `none: …`. Refusing to run would take the whole cluster link down on such a kernel, for a protection that is in addition to the existing one. Network rights (Landlock ABI 4) are not restricted: the process's job is the network.
 - **What the main process trusts.** Only the fixed confinement lines; any other text from the network process is logged as before.
+- **Changed 2026-12-09 (CANDFIX F6):** the binary rule is made on `/proc/self/exe` itself, not on the path it names. After an update replaced the file, that path is gone ("(deleted)") and the rule could not be made, so a network process restarted then ran unconfined until the next plugin restart.
 
 ## D-060 The rest of F-04: console changes are recorded, and the timeline is in the report (OL-044)
 
@@ -696,6 +698,7 @@ Chosen by the HARDENING build agent on 2026-12-09; the maintainer chose this opt
 - **Check:** before an introduced key that is not yet enrolled is added, the receiver fetches `/v1/pair/hello` from the introduced address over TLS pinned to the introduced key. The certificate's name and the signed announcement must give the introduced node ID, and the announcement the introduced address. Refused as well: an address that belongs to a server already linked here, and a node ID that discovery has heard announced with another key. Refused introductions answer `409 unconfirmed`, are shown on the page and recorded as `introduction-refused` ("identity not confirmed"); nothing is written to `node-keys.json`.
 - **Cost:** an introduced server that is off is not linked; the introducer retries as before, and pairing directly always works. The check takes at most 3 seconds, inside the introducer's 5.
 - **Not chosen:** recording introduced keys without their node ID until they sign (larger change to the registry), or node IDs derived from keys (breaks every existing cluster).
+- **Changed 2026-12-09 (M-07, CANDFIX F6):** in split mode (the default) the root helper now accepts the activity entry "introduction refused: identity not confirmed" from the network process, only with that kind; before, it dropped the entry and only the page's event list showed the refusal.
 - No existing test changed.
 
 ## D-077 The LXC start check keeps deciding after an uninstall, and names its container

@@ -96,8 +96,8 @@ func LockDown(dir string) error {
 	if _, _, errno := syscall.RawSyscall6(syscall.SYS_PRCTL, prSetNoNewPrivs, 1, 0, 0, 0, 0); errno != 0 {
 		return errno
 	}
-	if binary, err := selfBinary(); err == nil && dir != "" {
-		_, _ = confine(dir, binary) // the restarted process reports the outcome
+	if dir != "" {
+		_, _ = confine(dir, selfBinary()) // the restarted process reports the outcome
 	}
 	return syscall.Exec(selfExe, os.Args, append(os.Environ(), envLocked+"=1"))
 }

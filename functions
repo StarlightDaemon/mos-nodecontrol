@@ -306,12 +306,25 @@ nodecontrol_notify() {
 
 # Reports only. After an OS update the agent keeps running and nothing it
 # protects is released; it is the operator's call whether to act. MOS calls
-# this during its update, before the restart, without the new version
-# (mos-rootfs usr/local/bin/mos-os_update L326 to L337), so the notice says
-# what happens if that version is not supported (platform review F7).
+# this only when a new kernel is put in place, with the kernel version, from
+# a MOS update (mos-rootfs usr/local/bin/mos-os_update L323 to L337) or a
+# kernel-only update (mos-kernel_update L213 to L227), before the restart.
+# The calling script is $0. A MOS update that keeps the kernel calls no
+# plugin, so no notice is possible then; mos_start checks the version at the
+# next boot either way (platform review F7, candidate review M-11).
 mos_osupdate() {
   nodecontrol_check_mos || nodecontrol_warn "review compatibility before relying on this plugin"
-  nodecontrol_notify "MOS is being updated. MOS NodeControl supports MOS $(nodecontrol_supported_mos). If the new MOS version is not one of them, the LXC containers it adopted or moved stay stopped after the restart, and the plugin does not start, until a MOS NodeControl release supports that version."
+  case "${0##*/}" in
+    mos-kernel_update)
+      nodecontrol_notify "The MOS kernel is being updated${1:+ to $1}. The MOS version stays the same, so MOS NodeControl is not affected."
+      ;;
+    mos-os_update)
+      nodecontrol_notify "MOS is being updated${1:+ (with kernel $1)}. MOS NodeControl supports MOS $(nodecontrol_supported_mos). If the new MOS version is not one of them, the LXC containers it adopted or moved stay stopped after the restart, and the plugin does not start, until a MOS NodeControl release supports that version."
+      ;;
+    *)
+      nodecontrol_notify "MOS or its kernel is being updated. MOS NodeControl supports MOS $(nodecontrol_supported_mos). If MOS is updated to another version, the LXC containers it adopted or moved stay stopped after the restart, and the plugin does not start, until a MOS NodeControl release supports that version."
+      ;;
+  esac
   return 0
 }
 

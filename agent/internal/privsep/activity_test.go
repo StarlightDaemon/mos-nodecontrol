@@ -33,6 +33,11 @@ func TestHelperAcceptsOnlyPairingEntries(t *testing.T) {
 	if code := send(audit.IntroductionRefused, peer.Fingerprint, "pairing locked"); code != http.StatusOK {
 		t.Fatal("refused introduction not recorded")
 	}
+	// In split mode the refusal of an introduced server that did not
+	// confirm itself is recorded too (candidate review M-07).
+	if code := send(audit.IntroductionRefused, peer.Fingerprint, "identity not confirmed"); code != http.StatusOK {
+		t.Fatal("unconfirmed introduction not recorded")
+	}
 	for _, kind := range []string{audit.PeerAdded, audit.PeerRemoved, audit.PairingLocked, audit.PairingUnlocked, audit.ControlsEnabled,
 		audit.ControlsDisabled, audit.ProfileApproved, audit.Task, audit.AddressChanged, audit.AlertRaised, "anything"} {
 		if code := send(kind, peer.Fingerprint, ""); code == http.StatusOK {
@@ -49,6 +54,7 @@ func TestHelperAcceptsOnlyPairingEntries(t *testing.T) {
 		"upper subject":  {audit.PairingApproved, strings.ToUpper(peer.Fingerprint), ""},
 		"space subject":  {audit.PairingApproved, " " + peer.Fingerprint[1:], ""},
 		"detail on kind": {audit.PairingRequested, peer.Fingerprint, "something else"},
+		"identity text":  {audit.PairingApproved, peer.Fingerprint, "identity not confirmed"},
 	} {
 		if code := send(body[0], body[1], body[2]); code == http.StatusOK {
 			t.Errorf("accepted: %s", name)
@@ -58,7 +64,7 @@ func TestHelperAcceptsOnlyPairingEntries(t *testing.T) {
 		t.Error("the network process chose its own actor")
 	}
 	got := log.Since("", 0, 0).Entries
-	if len(got) != 5 || got[1].Actor != audit.Administrator || got[4].Actor != audit.Peer || got[4].Detail != "pairing locked" {
+	if len(got) != 6 || got[1].Actor != audit.Administrator || got[4].Actor != audit.Peer || got[4].Detail != "pairing locked" || got[5].Detail != "identity not confirmed" {
 		t.Fatalf("recorded: %+v", got)
 	}
 	// A burst is cut off; time brings entries back slowly.

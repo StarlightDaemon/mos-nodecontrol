@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"syscall"
 	"unsafe"
 )
@@ -184,8 +183,11 @@ func interpreter(binary string) string {
 	return ""
 }
 
-// selfBinary is the program's own file, which it starts again.
-func selfBinary() (string, error) { return os.Readlink(selfExe) }
+// selfBinary is the program's own file, which it starts again. It is
+// opened through /proc/self/exe, so it is still found after an update
+// replaced the file on disk before a restart of the network process; the
+// path the link names then no longer exists.
+func selfBinary() string { return selfExe }
 
 // Confinement says, in fixed words, whether this process is confined: it
 // asks the kernel for its Landlock version and then tries to open "/", which
