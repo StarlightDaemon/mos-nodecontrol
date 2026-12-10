@@ -457,25 +457,59 @@ def check_lxc_network(fields, interfaces=Path("/sys/class/net")):
 START_LOG_FOLDER = "startlogs"
 
 GATE_PROGRAM = "/usr/bin/nodecontrold"
+BOOT = Path("/boot")
+BOOT_STATE_REFUSAL = ("the plugin's state folder is on the boot device (/boot), where MOS removes the execute permission "
+                      "at every boot, so an LXC start check kept there would stop the container from starting again. "
+                      "Finish setup on a pool (Setup on the plugin page) before adopting or moving LXC containers")
 GATE_REFUSAL = ("MOS NodeControl: start refused: the start check program is missing, so this server cannot tell "
                 "whether it may run this container. See Uninstalling in the MOS NodeControl documentation.")
 
 
+def gate_name_refusal(name):
+    """The printf format the start check prints for a container with another name (%s: the name LXC gave)."""
+    return (f'MOS NodeControl: start refused: container "%s" carries the MOS NodeControl start check of container "{name}", '
+            f'so it is a copy, a backup restored under another name, or a renamed container. If {name} runs on another server, '
+            'starting this copy would run it twice. See "A copy of a managed container does not start" in the MOS NodeControl '
+            'troubleshooting guide.')
+
+
 def gate_script(state, workload, name):
-    """The LXC start check; agent/internal/migration/gate.go GateScript writes the same bytes."""
-    args = workload + (" " + name if name else "")
+    """The LXC start check; agent/internal/migration/gate.go GateScript writes the same bytes.
+
+    The name check is in the script and the decision program gets the workload ID alone, the call
+    every version understands, so going back to an older version keeps owned containers starting."""
     kept = str(Path(state) / "authority" / "nodecontrold")
+    check = ""
+    if name:
+        check = (f"if [ \"$LXC_NAME\" != '{name}' ]; then\n"
+                 f"\tprintf '{gate_name_refusal(name)}\\n' \"$LXC_NAME\" >&2\n"
+                 "\texit 1\n"
+                 "fi\n")
     return ("#!/bin/sh\n"
             "# MOS NodeControl start check: this container may start only while this server holds its authority.\n"
+            f"{check}"
             f"for p in {GATE_PROGRAM} '{kept}'; do\n"
-            f"\tif [ -x \"$p\" ]; then exec \"$p\" may-start {args}; fi\n"
+            f"\tif [ -x \"$p\" ]; then exec \"$p\" may-start {workload}; fi\n"
             "done\n"
             f"echo '{GATE_REFUSAL}' >&2\n"
             "exit 1\n").encode()
 
 
 def legacy_gate_script(workload):
+    """The start check of 0.9.20 and earlier."""
     return f"#!/bin/sh\nexec {GATE_PROGRAM} may-start {workload}\n".encode()
+
+
+def two_argument_gate_script(state, workload, name):
+    """The start check unreleased development builds after 0.9.20 wrote (name as a second argument)."""
+    kept = str(Path(state) / "authority" / "nodecontrold")
+    return ("#!/bin/sh\n"
+            "# MOS NodeControl start check: this container may start only while this server holds its authority.\n"
+            f"for p in {GATE_PROGRAM} '{kept}'; do\n"
+            f"\tif [ -x \"$p\" ]; then exec \"$p\" may-start {workload} {name}; fi\n"
+            "done\n"
+            f"echo '{GATE_REFUSAL}' >&2\n"
+            "exit 1\n").encode()
 
 START_LOG_LIMIT = 64 * 1024
 START_WORDS = {
@@ -663,6 +697,9 @@ class Runtime:
         self.gate = self.tree.open(self.gate_name.parent, create=self.state.is_relative_to(self.pool)).io / self.gate_name.name
         self.template_bytes = private_file(self.template_io)
         if self.lxc:
+            # MOS takes the execute permission off everything under /boot at every boot
+            # (mos-rootfs init), so a start check kept there would stop the container for good.
+            require(not self.state.is_relative_to(BOOT), BOOT_STATE_REFUSAL)
             require(not os.statvfs(state.io).f_flag & os.ST_NOEXEC, "state filesystem must permit the LXC pre-start hook")
             # Bind the checked LXC folder to the one the LXC tools use (a bind mount on MOS).
             self.native_base = self.lxc_base()
@@ -746,7 +783,8 @@ class Runtime:
             existing = private_file(self.gate)
             if existing != hook:
                 # A start check of an earlier version is rewritten in the current form.
-                require(existing in (legacy_gate_script(self.p["id"]), gate_script(self.state, self.p["id"], "")),
+                require(existing in (legacy_gate_script(self.p["id"]), gate_script(self.state, self.p["id"], ""),
+                                     two_argument_gate_script(self.state, self.p["id"], self.name)),
                         "existing hook differs")
                 write(self.gate, hook, 0o700, replace=True)
         else:

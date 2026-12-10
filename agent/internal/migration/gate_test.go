@@ -15,8 +15,12 @@ import (
 // agent must write identical start checks.
 const gateGolden = `#!/bin/sh
 # MOS NodeControl start check: this container may start only while this server holds its authority.
+if [ "$LXC_NAME" != 'web' ]; then
+	printf 'MOS NodeControl: start refused: container "%s" carries the MOS NodeControl start check of container "web", so it is a copy, a backup restored under another name, or a renamed container. If web runs on another server, starting this copy would run it twice. See "A copy of a managed container does not start" in the MOS NodeControl troubleshooting guide.\n' "$LXC_NAME" >&2
+	exit 1
+fi
 for p in /usr/bin/nodecontrold '/mnt/p/.mos-nodecontrol/authority/nodecontrold'; do
-	if [ -x "$p" ]; then exec "$p" may-start 11111111-2222-4333-8444-555555555555 web; fi
+	if [ -x "$p" ]; then exec "$p" may-start 11111111-2222-4333-8444-555555555555; fi
 done
 echo 'MOS NodeControl: start refused: the start check program is missing, so this server cannot tell whether it may run this container. See Uninstalling in the MOS NodeControl documentation.' >&2
 exit 1
@@ -73,8 +77,46 @@ func TestStartCheckWithoutTheInstalledProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	stdout, _, err := runGate(t, hook, "web")
-	if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 || stdout != "may-start "+gw+" web\n" {
+	if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 || stdout != "may-start "+gw+"\n" {
 		t.Fatalf("kept program not used: %v %q", err, stdout)
+	}
+}
+
+// The script refuses a container with another name before any decision
+// program runs, and calls the program with the workload ID alone: the call
+// 0.9.20's program accepts, so going back to 0.9.20 keeps an owned container
+// starting (C-01) and the name check still holds.
+func TestStartCheckBindsTheNameAndKeepsTheOldCall(t *testing.T) {
+	state := gateState(t)
+	hook := filepath.Join(state, "authority", gw+".hook")
+	if err := os.WriteFile(hook, GateScript(state, gw, "web"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A stand-in for 0.9.20's program: exactly one argument after may-start,
+	// allow (exit 0) for this workload.
+	kept := filepath.Join(state, "authority", KeptProgram)
+	old := "#!/bin/sh\n[ \"$#\" = 2 ] && [ \"$1\" = may-start ] && [ \"$2\" = " + gw + " ] || { echo usage >&2; exit 2; }\necho allowed\n"
+	if err := os.WriteFile(kept, []byte(old), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(InstalledProgram); err == nil {
+		t.Skip(InstalledProgram + " exists on this machine")
+	}
+	if stdout, stderr, err := runGate(t, hook, "web"); err != nil || stdout != "allowed\n" {
+		t.Fatalf("owned container refused by the old program: %v %q %q", err, stdout, stderr)
+	}
+	for _, other := range []string{"web2", "", "Web", "web%s", "web'x"} {
+		stdout, stderr, err := runGate(t, hook, other)
+		if err == nil || stdout != "" || !strings.Contains(stderr, "carries the MOS NodeControl start check of container \"web\"") ||
+			!strings.Contains(stderr, "container \""+other+"\" carries") {
+			t.Fatalf("LXC_NAME=%q: %v %q %q", other, err, stdout, stderr)
+		}
+	}
+	// Without LXC_NAME at all, the start is refused too.
+	cmd := exec.Command("/bin/sh", hook)
+	cmd.Env = []string{"PATH=/usr/bin:/bin"}
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "carries") {
+		t.Fatalf("no LXC_NAME: %v %q", err, out)
 	}
 }
 
@@ -147,12 +189,17 @@ func TestRefreshGatesRewritesOnlyChecksItWrote(t *testing.T) {
 	pb := write(b, legacyGateScript(b))           // old form, name not known
 	pc := write(c, GateScript(state, c, ""))      // current form without name, name now known
 	pd := write(d, []byte("#!/bin/sh\nexit 0\n")) // not written by this program
-	names := map[string]string{a: "web", c: "db", d: "x", b: "bad name"}
+	e := "eeeeeeee-2222-4333-8444-555555555555"
+	f := "ffffffff-2222-4333-8444-555555555555"
+	pe := write(e, twoArgumentGateScript(state, e, "app"))  // development builds' two-argument form
+	pf := write(f, twoArgumentGateScript(state, f, "old1")) // two-argument form; the profile now names another
+	names := map[string]string{a: "web", c: "db", d: "x", b: "bad name", f: "new1"}
 	rewritten, unknown, err := RefreshGates(state, names)
-	if err != nil || rewritten != 3 || unknown != 1 {
+	if err != nil || rewritten != 5 || unknown != 1 {
 		t.Fatal(rewritten, unknown, err)
 	}
-	for p, want := range map[string][]byte{pa: GateScript(state, a, "web"), pb: GateScript(state, b, ""), pc: GateScript(state, c, "db"), pd: []byte("#!/bin/sh\nexit 0\n")} {
+	for p, want := range map[string][]byte{pa: GateScript(state, a, "web"), pb: GateScript(state, b, ""), pc: GateScript(state, c, "db"), pd: []byte("#!/bin/sh\nexit 0\n"),
+		pe: GateScript(state, e, "app"), pf: GateScript(state, f, "old1")} {
 		if got, _ := os.ReadFile(p); !bytes.Equal(got, want) {
 			t.Fatalf("%s:\n%s", filepath.Base(p), got)
 		}
@@ -164,14 +211,20 @@ func TestRefreshGatesRewritesOnlyChecksItWrote(t *testing.T) {
 		t.Fatal("rewritten twice")
 	}
 	list, err := Gates(state)
-	if err != nil || len(list) != 4 {
+	if err != nil || len(list) != 6 {
 		t.Fatal(list, err)
 	}
-	want := []Gate{{a, "web", "current"}, {b, "", "current"}, {c, "db", "current"}, {d, "", "unknown"}}
+	want := []Gate{{a, "web", "current"}, {b, "", "current"}, {c, "db", "current"}, {d, "", "unknown"}, {e, "app", "current"}, {f, "old1", "current"}}
 	for i := range want {
 		if list[i] != want[i] {
 			t.Fatalf("gates = %+v", list)
 		}
+	}
+	// The forms written before are listed as old.
+	write(a, legacyGateScript(a))
+	write(e, twoArgumentGateScript(state, e, "app"))
+	if list, _ := Gates(state); list[0] != (Gate{a, "", "old"}) || list[4] != (Gate{e, "app", "old"}) {
+		t.Fatalf("gates = %+v", list)
 	}
 	// No authority folder: nothing to do.
 	if n, u, err := RefreshGates(testutil.TempDir(t), nil); n != 0 || u != 0 || err != nil {

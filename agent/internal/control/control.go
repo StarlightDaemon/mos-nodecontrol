@@ -68,6 +68,12 @@ type Service struct {
 	// Serialize changes to local workload discovery, maintenance and activation.
 	clientFor func(string) (*http.Client, string, error)
 	native    func(runtimeAdapter, string, migration.Grant, any) error
+	// helper, in tests, replaces only the run of runtime.py: every check
+	// before it and the copy of the decision program after it still run.
+	helper func(op string, input []byte, files []*os.File) ([]byte, error)
+	// gateProgram replaces migration.InstalledProgram as the program kept
+	// beside the start checks (tests).
+	gateProgram string
 	// procRoot replaces /proc when looking for MOS's command-line tool (tests).
 	procRoot     string
 	runtimeMu    sync.Mutex

@@ -14,10 +14,12 @@ import (
 )
 
 // mayStart is the read-only decision invoked by the managed LXC pre-start hook.
-// With a container name (start checks written since HARDENING H3), the
-// container LXC is starting must have that name: LXC passes it in LXC_NAME.
-// A copy of a gated container, or a backup restored under another name,
-// carries the original's start check and is refused.
+// Start checks pass the workload ID alone and check the container name
+// themselves (migration.GateScript), so 0.9.20's program still decides for
+// them after going back. The two-argument form (ID and container name) was
+// written only by development builds before the start-up rewrite: the
+// container LXC is starting must have that name (LXC passes it in LXC_NAME),
+// so a copy or a backup restored under another name is refused.
 func mayStart(args []string) error {
 	if len(args) != 1 && len(args) != 2 || len(args) == 2 && !migration.ValidContainerName(args[1]) {
 		return errors.New("usage: nodecontrold may-start WORKLOAD_UUID [CONTAINER_NAME]")

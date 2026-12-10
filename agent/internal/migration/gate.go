@@ -23,9 +23,12 @@ import (
 // keeps beside the hooks, so the decision is still made after the plugin is
 // uninstalled: a container this server owns keeps starting, and a fenced one
 // stays stopped. With neither program present it refuses with a reason
-// instead of a bare "not found" (HARDENING H2, D-077). It also names the
-// container, and the decision program refuses a container whose LXC name is
-// another (a copy or a restored backup under a new name; HARDENING H3).
+// instead of a bare "not found" (HARDENING H2, D-077). When the container's
+// name is known, the script itself first refuses a container whose LXC name
+// (LXC_NAME) is another: a copy or a restored backup under a new name
+// (HARDENING H3). The decision program is called with the workload ID alone,
+// the call every version since 0.9.0 understands, so going back to an older
+// version keeps owned containers starting and the name check in force.
 
 // InstalledProgram is where the package installs the decision program.
 const InstalledProgram = "/usr/bin/nodecontrold"
@@ -45,23 +48,73 @@ func ValidContainerName(name string) bool { return containerName.MatchString(nam
 // a workload whose container name is not known here; the runtime helper
 // writes the same bytes (runtime.py gate_script).
 func GateScript(stateDir, id, name string) []byte {
-	args := id
-	if name != "" {
-		args += " " + name
-	}
 	kept := filepath.Join(stateDir, "authority", KeptProgram)
+	check := ""
+	if name != "" {
+		check = "if [ \"$LXC_NAME\" != '" + name + "' ]; then\n" +
+			"\tprintf '" + nameRefusal(name) + "\\n' \"$LXC_NAME\" >&2\n" +
+			"\texit 1\n" +
+			"fi\n"
+	}
 	return []byte("#!/bin/sh\n" +
 		"# MOS NodeControl start check: this container may start only while this server holds its authority.\n" +
+		check +
 		"for p in " + InstalledProgram + " '" + kept + "'; do\n" +
-		"\tif [ -x \"$p\" ]; then exec \"$p\" may-start " + args + "; fi\n" +
+		"\tif [ -x \"$p\" ]; then exec \"$p\" may-start " + id + "; fi\n" +
 		"done\n" +
 		"echo '" + GateRefusal + "' >&2\n" +
 		"exit 1\n")
 }
 
+// nameRefusal is the printf format the script prints for a container with
+// another name; %s is the name LXC gave. name never holds % or a quote.
+func nameRefusal(name string) string {
+	return "MOS NodeControl: start refused: container \"%s\" carries the MOS NodeControl start check of container \"" + name +
+		"\", so it is a copy, a backup restored under another name, or a renamed container. If " + name +
+		" runs on another server, starting this copy would run it twice. See \"A copy of a managed container does not start\" in the MOS NodeControl troubleshooting guide."
+}
+
 // legacyGateScript is the start check written by 0.9.20 and earlier.
 func legacyGateScript(id string) []byte {
 	return []byte("#!/bin/sh\nexec " + InstalledProgram + " may-start " + id + "\n")
+}
+
+// twoArgumentGateScript is the start check unreleased development builds
+// after 0.9.20 wrote: the name went to the decision program as a second
+// argument, which 0.9.20 refuses. It is rewritten in the current form.
+func twoArgumentGateScript(stateDir, id, name string) []byte {
+	kept := filepath.Join(stateDir, "authority", KeptProgram)
+	return []byte("#!/bin/sh\n" +
+		"# MOS NodeControl start check: this container may start only while this server holds its authority.\n" +
+		"for p in " + InstalledProgram + " '" + kept + "'; do\n" +
+		"\tif [ -x \"$p\" ]; then exec \"$p\" may-start " + id + " " + name + "; fi\n" +
+		"done\n" +
+		"echo '" + GateRefusal + "' >&2\n" +
+		"exit 1\n")
+}
+
+var (
+	gateName       = regexp.MustCompile(`(?m)^if \[ "\$LXC_NAME" != '([a-zA-Z0-9][a-zA-Z0-9_.-]{0,127})' \]; then$`)
+	twoArgGateName = regexp.MustCompile(`may-start ([0-9a-f-]{36}) ([a-zA-Z0-9][a-zA-Z0-9_.-]{0,127});`)
+)
+
+// gateForm tells which form a start check of workload id is in, and the
+// container name it is bound to: "current", "old" (0.9.20 and earlier, or
+// the two-argument form of development builds) or "unknown".
+func gateForm(stateDir, id string, have []byte) (form, name string) {
+	switch {
+	case bytes.Equal(have, legacyGateScript(id)):
+		return "old", ""
+	case bytes.Equal(have, GateScript(stateDir, id, "")):
+		return "current", ""
+	}
+	if m := gateName.FindSubmatch(have); m != nil && bytes.Equal(have, GateScript(stateDir, id, string(m[1]))) {
+		return "current", string(m[1])
+	}
+	if m := twoArgGateName.FindSubmatch(have); m != nil && string(m[1]) == id && bytes.Equal(have, twoArgumentGateScript(stateDir, id, string(m[2]))) {
+		return "old", string(m[2])
+	}
+	return "unknown", ""
 }
 
 // authorityFolder opens <state>/authority if it exists and is private to
@@ -178,18 +231,25 @@ func RefreshGates(stateDir string, names map[string]string) (rewritten, unknown 
 			name = ""
 		}
 		have, _, err := readPrivate(filepath.Join(dir, e.Name()), 4096)
+		if err != nil {
+			unknown++
+			continue
+		}
+		form, bound := gateForm(stateDir, id, have)
+		if bound != "" {
+			// A check already bound to a name keeps that name.
+			name = bound
+		}
 		want := GateScript(stateDir, id, name)
 		switch {
-		case err != nil:
+		case form == "unknown":
 			unknown++
 		case bytes.Equal(have, want):
-		case bytes.Equal(have, legacyGateScript(id)) || (name != "" && bytes.Equal(have, GateScript(stateDir, id, ""))):
+		default:
 			if err := replacePrivate(dir, e.Name(), want, 0o700); err != nil {
 				return rewritten, unknown, err
 			}
 			rewritten++
-		default:
-			unknown++
 		}
 	}
 	return rewritten, unknown, nil
@@ -199,11 +259,10 @@ func RefreshGates(stateDir string, names map[string]string) (rewritten, unknown 
 type Gate struct {
 	ID   string `json:"workload"`
 	Name string `json:"container,omitempty"`
-	// Form is "current", "old" (written by 0.9.20 or earlier) or "unknown".
+	// Form is "current", "old" (written by 0.9.20 or earlier, or the
+	// two-argument form of development builds) or "unknown".
 	Form string `json:"form"`
 }
-
-var gateArgs = regexp.MustCompile(`may-start ([0-9a-f-]{36}) ([a-zA-Z0-9][a-zA-Z0-9_.-]{0,127});`)
 
 // Gates lists the start checks in the authority folder, sorted by workload.
 func Gates(stateDir string) ([]Gate, error) {
@@ -223,17 +282,8 @@ func Gates(stateDir string) ([]Gate, error) {
 			continue
 		}
 		g := Gate{ID: id, Form: "unknown"}
-		have, _, err := readPrivate(filepath.Join(stateDir, "authority", e.Name()), 4096)
-		switch {
-		case err != nil:
-		case bytes.Equal(have, legacyGateScript(id)):
-			g.Form = "old"
-		case bytes.Equal(have, GateScript(stateDir, id, "")):
-			g.Form = "current"
-		default:
-			if m := gateArgs.FindSubmatch(have); m != nil && string(m[1]) == id && bytes.Equal(have, GateScript(stateDir, id, string(m[2]))) {
-				g.Name, g.Form = string(m[2]), "current"
-			}
+		if have, _, err := readPrivate(filepath.Join(stateDir, "authority", e.Name()), 4096); err == nil {
+			g.Form, g.Name = gateForm(stateDir, id, have)
 		}
 		out = append(out, g)
 	}

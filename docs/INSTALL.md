@@ -47,7 +47,9 @@ MOS NodeControl asks MOS to install two small Debian packages, `zstd` and `acl`,
 
 ## Going back to an older version
 
-**Before you install 0.9.8 or an earlier release on a server that is paired, remove its links first** (**Remove link** on each linked server under **Manage → Linked servers**), and pair again afterwards. Releases since 0.9.9 keep the list of paired servers in a newer form that 0.9.8 and earlier cannot read. Going back to 0.9.9 or later needs nothing.
+**Before you install 0.9.8 or an earlier release on a server that is paired, remove its links first** (**Remove link** on each linked server under **Manage → Linked servers**), and pair again afterwards. Releases since 0.9.9 keep the list of paired servers in a newer form that 0.9.8 and earlier cannot read. Going back to 0.9.9 or later needs nothing for the links.
+
+**LXC start checks after going back.** When this version starts, it rewrites the start checks of adopted and moved LXC containers in its own form: the check compares the container's name itself, then calls the decision program in the same way 0.9.20 and earlier did. So after going back to 0.9.20 or an earlier release, a container this server owns still starts, a moved-away one stays stopped, and a copy under another name is still refused. What does not work after going back: adopting or moving a container whose check was rewritten, because the older release does not recognise the rewritten check and refuses with "existing hook differs". Install this version again for that. Development builds made between 0.9.20 and this fix wrote a check that 0.9.20 cannot run; this version rewrites those too when it starts, so start it once before going back.
 
 ## Updating a group of servers
 

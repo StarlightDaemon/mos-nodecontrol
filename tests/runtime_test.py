@@ -22,8 +22,12 @@ execute = rt.run
 
 GATE_GOLDEN = """#!/bin/sh
 # MOS NodeControl start check: this container may start only while this server holds its authority.
+if [ "$LXC_NAME" != 'web' ]; then
+\tprintf 'MOS NodeControl: start refused: container "%s" carries the MOS NodeControl start check of container "web", so it is a copy, a backup restored under another name, or a renamed container. If web runs on another server, starting this copy would run it twice. See "A copy of a managed container does not start" in the MOS NodeControl troubleshooting guide.\\n' "$LXC_NAME" >&2
+\texit 1
+fi
 for p in /usr/bin/nodecontrold '/mnt/p/.mos-nodecontrol/authority/nodecontrold'; do
-\tif [ -x "$p" ]; then exec "$p" may-start 11111111-2222-4333-8444-555555555555 web; fi
+\tif [ -x "$p" ]; then exec "$p" may-start 11111111-2222-4333-8444-555555555555; fi
 done
 echo 'MOS NodeControl: start refused: the start check program is missing, so this server cannot tell whether it may run this container. See Uninstalling in the MOS NodeControl documentation.' >&2
 exit 1
@@ -233,6 +237,9 @@ class Moves(unittest.TestCase):
         # agent/internal/migration/gate_test.go holds the same text.
         self.assertEqual(rt.gate_script(Path("/mnt/p/.mos-nodecontrol"), "11111111-2222-4333-8444-555555555555", "web").decode(), GATE_GOLDEN)
         self.assertEqual(rt.gate_script(Path("/s"), "u", "").count("may-start u;".encode()), 1)
+        # The decision program gets the workload ID alone, the call 0.9.20's program accepts (C-01).
+        self.assertEqual(rt.gate_script(Path("/s"), "u", "web").count("may-start u;".encode()), 1)
+        self.assertNotIn(b"LXC_NAME", rt.gate_script(Path("/s"), "u", ""))
 
     def test_old_start_check_is_rewritten_and_a_foreign_one_refused(self):
         with fixture_root(self.base), patch.object(rt, "run", self.command):
@@ -243,10 +250,24 @@ class Moves(unittest.TestCase):
             a.adopt()
             self.assertEqual(a.gate.read_bytes(), rt.gate_script(a.state, self.workload, "guest"))
             self.assertEqual(a.gate.stat().st_mode & 0o777, 0o700)
-            a.gate.write_bytes(b"#!/bin/sh\nexit 0\n")
-            with self.assertRaisesRegex(rt.Refusal, "existing hook differs"):
-                a.install_gate(a.template_bytes)
-            self.assertEqual(a.gate.read_bytes(), b"#!/bin/sh\nexit 0\n")
+            # The two-argument form of development builds is rewritten too, when it names this container.
+            a.gate.write_bytes(rt.two_argument_gate_script(a.state, self.workload, "guest"))
+            a.install_gate(a.template_bytes)
+            self.assertEqual(a.gate.read_bytes(), rt.gate_script(a.state, self.workload, "guest"))
+            for foreign in (b"#!/bin/sh\nexit 0\n", rt.two_argument_gate_script(a.state, self.workload, "other"),
+                            rt.gate_script(a.state, self.workload, "other")):
+                a.gate.write_bytes(foreign)
+                with self.assertRaisesRegex(rt.Refusal, "existing hook differs"):
+                    a.install_gate(a.template_bytes)
+                self.assertEqual(a.gate.read_bytes(), foreign)
+
+    def test_lxc_start_check_is_never_written_under_boot(self):
+        # MOS removes the execute permission under /boot at every boot (P-01).
+        with fixture_root(self.base), patch.object(rt, "run", self.command):
+            with patch.object(rt, "BOOT", self.base / "source" / ".mos-nodecontrol"):
+                with self.assertRaisesRegex(rt.Refusal, "Finish setup on a pool"):
+                    self.setup_node("source", "lxc", True)
+            self.assertEqual(list((self.base / "source" / ".mos-nodecontrol" / "identity" / "authority").iterdir()), [])
 
     def test_compose(self):
         self.drive("compose")

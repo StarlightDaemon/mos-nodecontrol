@@ -193,28 +193,44 @@ func (r runtimeAdapter) invoke(op string, g migration.Grant, out any, verifiedAr
 	if e != nil {
 		return e
 	}
-	cmd := exec.CommandContext(r.ctx, Python, "-I", "/usr/lib/mos-nodecontrol/runtime.py", op)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.ExtraFiles = files
-	cmd.Stdin = bytes.NewReader(b)
-	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	data, e := cmd.Output()
+	data, e := r.runHelper(op, b, files)
 	if e != nil {
-		return fmt.Errorf("%s: %s", op, strings.TrimSpace(stderr.String()))
+		return e
 	}
 	if r.p.Kind == "lxc" && (op == "adopt" || op == "activate") {
 		// A start check was written: keep the decision program beside it,
 		// so the check still decides after an uninstall (D-077). Best
 		// effort: without the copy the check refuses every start then.
-		_, _ = migration.KeepGateProgram(r.s.Config.StateDir, migration.InstalledProgram)
+		program := r.s.gateProgram
+		if program == "" {
+			program = migration.InstalledProgram
+		}
+		_, _ = migration.KeepGateProgram(r.s.Config.StateDir, program)
 	}
 	if out != nil {
 		return json.Unmarshal(data, out)
 	}
 	return nil
+}
+
+// runHelper runs runtime.py for one step with its input and descriptors.
+func (r runtimeAdapter) runHelper(op string, input []byte, files []*os.File) ([]byte, error) {
+	if r.s.helper != nil {
+		return r.s.helper(op, input, files)
+	}
+	cmd := exec.CommandContext(r.ctx, Python, "-I", "/usr/lib/mos-nodecontrol/runtime.py", op)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.ExtraFiles = files
+	cmd.Stdin = bytes.NewReader(input)
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	data, e := cmd.Output()
+	if e != nil {
+		return nil, fmt.Errorf("%s: %s", op, strings.TrimSpace(stderr.String()))
+	}
+	return data, nil
 }
 func (r runtimeAdapter) Quarantine(g migration.Grant) error { return r.run("quarantine", g, nil) }
 func (r runtimeAdapter) Prepare(g migration.Grant) error {
