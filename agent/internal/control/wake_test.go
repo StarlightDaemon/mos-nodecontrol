@@ -33,7 +33,10 @@ func TestWakeLearnsTheMACAndSendsOnePacket(t *testing.T) {
 	if got := b.s.ownMAC(); got != "02:00:00:00:00:b1" {
 		t.Fatalf("own MAC: %q", got)
 	}
-	a.s.RefreshMACs(context.Background())
+	// Learn wake addresses (and Ask linked servers) run the links request.
+	if _, err := a.s.LinkHints(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if got := a.s.readMACs(); len(got) != 1 || got[b.id.NodeID] != "02:00:00:00:00:b1" {
 		t.Fatalf("learned: %v", got)
 	}
@@ -45,7 +48,9 @@ func TestWakeLearnsTheMACAndSendsOnePacket(t *testing.T) {
 	var sent []string
 	away := 30 * time.Second
 	a.s.Wake = func(_ context.Context, mac string) error { sent = append(sent, mac); return nil }
-	a.s.Offline = func(_ context.Context, node string) (time.Duration, bool) { return away, node != "unknown-state" }
+	a.s.Away = func(context.Context) (map[string]time.Duration, error) {
+		return map[string]time.Duration{b.id.NodeID: away, c.id.NodeID: away}, nil
+	}
 	desk, record := adminDesk(t, a)
 	call := func(node string) (int, string) {
 		r := desk(desktopRequest{Action: "wake", ID: node})

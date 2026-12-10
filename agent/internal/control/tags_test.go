@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/tasks"
@@ -115,7 +116,15 @@ func TestTagsAreSetByAnAdministratorAndAskedSigned(t *testing.T) {
 	}
 	// A server that is not answering is not asked (candidate review M-09):
 	// it reads as not reported, and the view comes at once.
-	a.s.Offline = func(context.Context, string) (time.Duration, bool) { return time.Minute, true }
+	a.s.Away = AwayFrom(func(context.Context) ([]federation.Observation, error) {
+		peers, err := federation.Peers(a.s.Config.StateDir)
+		var out []federation.Observation
+		for _, p := range peers {
+			seen := time.Now().Add(-time.Minute)
+			out = append(out, federation.Observation{Peer: p, LastSeen: &seen})
+		}
+		return out, err
+	})
 	rec = httptest.NewRecorder()
 	a.s.ServePlacement(rec, httptest.NewRequest("GET", "/placement", nil))
 	view = PlacementView{}
@@ -123,7 +132,7 @@ func TestTagsAreSetByAnAdministratorAndAskedSigned(t *testing.T) {
 	if tags, ok := view.Servers[b.id.NodeID]; !ok || tags != nil {
 		t.Fatalf("an offline server was asked: %s", rec.Body)
 	}
-	a.s.Offline = nil
+	a.s.Away = nil
 	// An empty rule removes it.
 	deskA(desktopRequest{Action: "rule-set", Ref: "lxc/web"})
 	if _, ok := a.s.rules()["lxc/web"]; ok {

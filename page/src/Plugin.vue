@@ -353,6 +353,8 @@
             <li v-for="item in deployState.results" :key="item.node">{{ resultText(item, nodeLabel(item.node)) }}</li>
           </ul>
         </details>
+        <!-- Wake-on-LAN addresses (D-071): learned only when an administrator asks, also while pairing is locked. -->
+        <p v-if="!httpsLink && linkedRows.length" class="nc-wake-learn"><v-btn size="small" variant="text" :disabled="busy" @click="learnWake">Learn wake addresses</v-btn> Asks the linked servers that answer now for the address Wake needs. Nothing asks them on a timer.</p>
         <label v-if="!httpsLink && linkedRows.length > 1" class="nc-tell"><input type="checkbox" :checked="tellOthers" @change="tellOthers = $event.target.checked"> When I remove a link, also tell the other linked servers (each shows a suggestion and removes nothing by itself)</label>
         <v-table v-if="linkedRows.length" density="compact" class="nc-stack nc-many nc-linked">
           <thead><tr>
@@ -561,6 +563,7 @@
       <v-card-text>
         <p>Tags say what a server has, such as ssd, gpu or ups. A workload's rule says which tags its destination needs and which it must avoid. A move or an evacuation to a server that does not meet the rule is refused before anything stops; nothing is ever moved because of a rule.</p>
         <p v-if="message && messageWhere === 'placement'" class="nc-outcome" :role="messageRefused ? 'alert' : 'status'">{{ message }}</p>
+        <p v-if="placementStale" role="status">The latest read failed: these tags and rules are from {{ placementAt ? placementAt.toLocaleTimeString() : 'an earlier read' }}. A move still checks the destination's tags itself.</p>
         <p>Tags of {{ serverName }}: {{ tagsText(placement.tags) }}</p>
         <template v-if="!httpsLink">
           <label>Tags of {{ serverName }} (lower-case letters, digits and -, separated by commas) <input :value="tagsDraft" @input="tagsDraft = $event.target.value" placeholder="ssd, ups" /></label>
@@ -1097,6 +1100,10 @@ const wakeable = row => {
   if (!seen || seen.reachable) return false;
   return !seen.last_seen || Date.now() - new Date(seen.last_seen).getTime() >= 60000;
 };
+const learnWake = () => setup(async () => {
+  await admin('link-hints', {});
+  setupMessage.value = 'Wake addresses asked from the linked servers that answer. Wake works for a server once its address is known here and it has not answered for a minute.';
+}, 'linked');
 const wakeNode = row => setup(async () => {
   await admin('wake', { id: row.id });
   setupMessage.value = `Wake packet sent to ${row.name}. It counts as awake only when it answers again; MOS starts its workloads as at any boot.`;
@@ -1113,7 +1120,7 @@ const readRemote = async (reset = false) => {
     const changed = JSON.stringify(saved) !== JSON.stringify(remoteAllow.value);
     remoteAllow.value = saved;
     if (reset || changed) allowDraft.value = { ...saved };
-  } catch { remoteAllow.value = null; }
+  } catch { /* keep the last answer and the unsaved ticks */ }
 };
 const saveAllow = () => setup(async () => {
   await admin('remote-allow', { allow: { ...allowDraft.value } });
@@ -1124,10 +1131,22 @@ const remoteNode = ref('');
 const remoteTargets = computed(() => linkedRows.value.filter(row => row.id && row.node));
 const remoteRow = computed(() => remoteTargets.value.find(row => row.id === remoteNode.value) || null);
 // A server that accepted an action is not offered another for two minutes
-// (it takes one at a time and acts 10 seconds later).
-const remoteAsked = ref({});
+// (it takes one at a time and acts 10 seconds later). The times are kept in
+// this browser, so a reload does not offer it again.
+const ASKED_KEY = 'nodecontrol.remoteAsked';
+const readAsked = () => {
+  try {
+    const kept = JSON.parse(globalThis.localStorage?.getItem(ASKED_KEY) || '{}');
+    return Object.fromEntries(Object.entries(kept).filter(([, at]) => typeof at === 'number' && Date.now() - at < 120000));
+  } catch { return {}; }
+};
+const remoteAsked = ref(readAsked());
 const askedRecently = id => Date.now() - (remoteAsked.value[id] || 0) < 120000;
-const noteAsked = (id, answer) => { if (answer && answer.accepted) remoteAsked.value = { ...remoteAsked.value, [id]: Date.now() }; };
+const noteAsked = (id, answer) => {
+  if (!answer || !answer.accepted) return;
+  remoteAsked.value = { ...readAsked(), ...remoteAsked.value, [id]: Date.now() };
+  try { globalThis.localStorage?.setItem(ASKED_KEY, JSON.stringify(remoteAsked.value)); } catch { /* storage unavailable: this page still remembers */ }
+};
 const sendRemote = action => setup(async () => {
   const row = remoteRow.value;
   if (!row) return;
@@ -1211,12 +1230,17 @@ const tagsDraft = ref('');
 const ruleRef = ref('');
 const needsDraft = ref('');
 const avoidDraft = ref('');
+// When a read fails the last answer is kept, with the time it was read.
+const placementAt = ref(null);
+const placementStale = ref(false);
 const readPlacement = async () => {
   try {
     const first = !placement.value;
     placement.value = await query('placement');
+    placementAt.value = new Date();
+    placementStale.value = false;
     if (first) tagsDraft.value = (placement.value.tags || []).join(', ');
-  } catch { /* keep the last answer, and what is typed in the Tags field */ }
+  } catch { if (placement.value) placementStale.value = true; }
 };
 const ruleRows = computed(() => Object.entries(placement.value?.rules || {}).sort(([a], [b]) => a.localeCompare(b)));
 const ruleItems = computed(() => movable(localWorkloads.value?.items || []).map(item => ({ ref: item.kind + '/' + item.name, label: item.label })));

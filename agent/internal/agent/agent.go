@@ -341,7 +341,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		}
 	}
 	ops.ReloadPeers = reloadPeers
-	ops.Wake, ops.Offline = nw.Wake, offlineFor(nw)
+	ops.Wake, ops.Away = nw.Wake, control.AwayFrom(nw.Observe)
 	ops.Storage = disks.Answer
 	ops.Activity = func(limit int) []audit.Entry { return activity.Since("", 0, limit).Entries }
 	if split != nil {

@@ -60,11 +60,12 @@ type Service struct {
 	Storage  func() storage.Answer
 	Activity func(limit int) []audit.Entry
 	// Wake asks the network side to send one magic packet on the cluster
-	// interface; Offline says how long a linked server has not answered
-	// (false when that cannot be told). Both set by the agent (D-071).
-	Wake    func(ctx context.Context, mac string) error
-	Offline func(ctx context.Context, node string) (time.Duration, bool)
-	NodeID  func() string
+	// interface; Away observes every linked server once and says how long
+	// each has not answered (0 while it answers; a server missing from the
+	// map cannot be told). Both set by the agent (D-071; AwayFrom).
+	Wake   func(ctx context.Context, mac string) error
+	Away   func(ctx context.Context) (map[string]time.Duration, error)
+	NodeID func() string
 	// Serialize changes to local workload discovery, maintenance and activation.
 	clientFor func(string) (*http.Client, string, error)
 	native    func(runtimeAdapter, string, migration.Grant, any) error

@@ -22,6 +22,7 @@ console.log('PASS placement tags: wording and check');
 
 const peer = (hostname, last) => ({ peer: { node_id: 'id-' + hostname, fingerprint: pin(hostname.at(-1)), endpoint: `10.0.0.${last}:9443` }, reachable: true,
   node: { hostname, status: 'ok', mos_version: '0.6.4-stable', resources: {}, workloads: { status: 'ok', items: [] } } });
+let placementFails = false;
 let view = { tags: ['ups'], rules: { 'lxc/guest': { needs: ['gpu'], avoid: [] } }, servers: { 'id-nas-b': ['gpu', 'ssd'], 'id-nas-c': [], 'id-nas-d': null } };
 const replies = {
   status: { status: 'ok', hostname: 'nas-a', cluster_address: '10.0.0.5:9443', node_id: 'local-node', public_key_fingerprint: pin('a'), resources: { logical_cpus: 4 }, pool: { name: 'tank', state: 'mounted' } },
@@ -30,7 +31,7 @@ const replies = {
   discovered: { cluster_address: '10.0.0.5:9443', choices: [], discovery: { state: 'on', peers_seen: 3 }, scan: { running: false, found: 0 }, servers: [], requests: [], outgoing: [], events: [], accept_introductions: true, pairing_locked: false },
   control: args => args[2] === 'history' ? [] : { maintenance: false, unlocked: true, profiles: [] },
   alerts: { settings: {}, active: [] },
-  placement: () => view,
+  placement: () => placementFails ? undefined : view,
 };
 const host = await openPage({ replies, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'controls' }, onAdmin: request => {
   if (request.action === 'tags-set') { view = { ...view, tags: request.tags }; return { tags: request.tags }; }
@@ -46,6 +47,19 @@ try {
   const shown = text(card);
   assert.match(shown, /Tags of nas-a: ups/);
   assert.match(shown, /nas-b: gpu, ssd/);
+  assert.ok(!shown.includes('The latest read failed'), 'a current answer has no note');
+  // A failed read keeps the last answer and says it is from an earlier read
+  // (candidate review M-09, CANDFIX round 2, R-11); the next good read
+  // drops the note.
+  placementFails = true;
+  await host.refresh();
+  placementFails = false;
+  const kept = find(root, n => typeof n.class === 'string' && n.class.includes('nc-placement'));
+  assert.ok(kept, 'the card stays after a failed read');
+  assert.match(text(kept), /The latest read failed: these tags and rules are from .+\. A move still checks the destination's tags itself\./);
+  assert.match(text(kept), /nas-b: gpu, ssd/);
+  await host.refresh();
+  assert.ok(!text(find(root, n => typeof n.class === 'string' && n.class.includes('nc-placement'))).includes('The latest read failed'), 'a good read drops the note');
   assert.match(shown, /nas-c: none/);
   assert.match(shown, /nas-d: not reported/);
   assert.match(shown, /LXC container guest: needs gpu/);

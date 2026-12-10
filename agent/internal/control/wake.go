@@ -99,16 +99,35 @@ func (s *Service) rememberMACs(seen map[string]string) {
 	}
 }
 
-// RefreshMACs asks every linked server for its links answer, which carries
-// its MAC address. It runs only when an administrator asks for link hints
-// (Ask linked servers): nothing asks linked servers on a timer (D-066,
-// D-021; candidate review M-10).
-func (s *Service) RefreshMACs(ctx context.Context) { _, _ = s.LinkHints(ctx) }
+// AwayFrom turns one observation of every linked server into how long each
+// has not answered: 0 while it answers, 24 hours when it has not been seen
+// since this agent started. Each call observes every server once, so a
+// caller that needs several servers calls it once (CANDFIX round 2, R-03).
+func AwayFrom(observe func(context.Context) ([]federation.Observation, error)) func(context.Context) (map[string]time.Duration, error) {
+	return func(ctx context.Context) (map[string]time.Duration, error) {
+		obs, err := observe(ctx)
+		if err != nil {
+			return nil, err
+		}
+		away := make(map[string]time.Duration, len(obs))
+		for _, o := range obs {
+			switch {
+			case o.Reachable:
+				away[o.Peer.NodeID] = 0
+			case o.LastSeen == nil:
+				away[o.Peer.NodeID] = 24 * time.Hour // not seen since this agent started
+			default:
+				away[o.Peer.NodeID] = time.Since(*o.LastSeen)
+			}
+		}
+		return away, nil
+	}
+}
 
 // wake sends one magic packet to a linked server that has been offline for
 // at least a minute, at most one every 30 seconds per server.
 func (s *Service) wake(ctx context.Context, node string) error {
-	if s.Wake == nil || s.Offline == nil {
+	if s.Wake == nil || s.Away == nil {
 		return errors.New("waking is not available on this server")
 	}
 	peers, err := federation.Peers(s.Config.StateDir)
@@ -122,8 +141,9 @@ func (s *Service) wake(ctx context.Context, node string) error {
 	if !known {
 		return errors.New("that server is not linked to this one")
 	}
-	away, ok := s.Offline(ctx, node)
-	if !ok {
+	all, err := s.Away(ctx)
+	away, ok := all[node]
+	if err != nil || !ok {
 		return errors.New("whether that server is offline could not be told; try again")
 	}
 	if away < wakeOffline {
@@ -131,7 +151,7 @@ func (s *Service) wake(ctx context.Context, node string) error {
 	}
 	mac := s.readMACs()[node]
 	if mac == "" {
-		return errors.New("this server has not learned that server's MAC address yet: while that server answers, choose Ask linked servers under Manage → Linked servers, then Wake works once it is off")
+		return errors.New("this server has not learned that server's MAC address yet: while that server answers, choose Learn wake addresses under Manage → Linked servers, then Wake works once it is off")
 	}
 	b := &s.wakes
 	b.mu.Lock()

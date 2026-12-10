@@ -23,6 +23,7 @@ console.log('PASS remote maintenance: wording');
 const peer = (hostname, last, version, items) => ({ peer: { node_id: 'id-' + hostname, fingerprint: pin(hostname.at(-1)), endpoint: `10.0.0.${last}:9443` }, reachable: true,
   node: { hostname, status: 'ok', plugin_version: version, mos_version: '0.6.4-stable', resources: {}, workloads: { status: 'ok', items } } });
 let allowed = { update: false, restart: false, shutdown: false };
+let remoteFails = false;
 const replies = {
   status: { status: 'ok', hostname: 'nas-a', plugin_version: '0.9.20', cluster_address: '10.0.0.5:9443', node_id: 'local-node', public_key_fingerprint: pin('a'), resources: { logical_cpus: 4 }, pool: { name: 'tank', state: 'mounted' } },
   peers: [peer('nas-b', 6, '0.9.19', [{ kind: 'lxc', name: 'guest', state: 'running' }])],
@@ -30,13 +31,14 @@ const replies = {
   discovered: { cluster_address: '10.0.0.5:9443', choices: [], discovery: { state: 'on', peers_seen: 1 }, scan: { running: false, found: 0 }, servers: [], requests: [], outgoing: [], events: [], accept_introductions: true, pairing_locked: false },
   control: args => args[2] === 'history' ? [] : { maintenance: false, unlocked: false, profiles: [] },
   alerts: { settings: {}, active: [] },
-  remote: () => allowed,
+  remote: () => remoteFails ? undefined : allowed,
 };
 const host = await openPage({ replies, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'node' }, onAdmin: request => {
   if (request.action === 'remote-allow') { allowed = request.allow; return true; }
   if (request.action === 'remote-send') return request.remote.action === 'shutdown' ? { accepted: false, message: 'shut down the server from linked servers is off on this server' } : { accepted: true, message: 'accepted; restart the server starts in 10 seconds' };
   return true;
 } });
+let kept = null;
 const button = (root, label) => findAll(root, n => n.tagName === 'BUTTON' && text(n).trim() === label)[0];
 try {
   const { root } = host;
@@ -52,6 +54,12 @@ try {
   // (candidate review M-09).
   await host.refresh();
   assert.ok(findAll(find(root, n => typeof n.class === 'string' && n.class.includes('nc-remote-allow')), n => n.type === 'checkbox')[1].checked, 'the tick survives a refresh');
+  // Nor does a read that fails, nor the good read after it (CANDFIX round 2, R-11).
+  remoteFails = true;
+  await host.refresh();
+  remoteFails = false;
+  await host.refresh();
+  assert.ok(findAll(find(root, n => typeof n.class === 'string' && n.class.includes('nc-remote-allow')), n => n.type === 'checkbox')[1].checked, 'the tick survives a failed read');
   await button(allow, 'Save').onClick(); await host.settle();
   assert.deepEqual(host.sent.at(-1), { action: 'remote-allow', allow: { update: false, restart: true, shutdown: false } });
   assert.match(text(root), /Saved\. Linked servers may ask this server to: restart\./);
@@ -80,4 +88,24 @@ try {
   for (const label of ['Update MOS NodeControl on nas-b to 0.9.20', 'Restart nas-b', 'Shut down nas-b']) assert.ok(button(block, label).disabled, label + ' stays off');
   assert.match(text(block), /nas-b accepted an action; these buttons stay off for two minutes/);
   console.log('PASS remote maintenance: sent to one server after two confirmations');
+  kept = host.store.get('nodecontrol.remoteAsked');
 } finally { host.close(); }
+
+// A reload in the same browser keeps the two minutes (CANDFIX round 2, R-11);
+// an old entry is dropped.
+assert.ok(kept && JSON.parse(kept)['id-nas-b'], 'the time is kept in this browser');
+const again = await openPage({ replies, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'peers', 'nodecontrol.remoteAsked': kept } });
+try {
+  const block = find(again.root, n => typeof n.class === 'string' && n.class.includes('nc-remote') && !n.class.includes('nc-remote-allow'));
+  find(block, n => n.tagName === 'SELECT').onChange({ target: { value: 'id-nas-b' } });
+  await again.settle();
+  assert.ok(button(block, 'Restart nas-b').disabled, 'still off after a reload');
+} finally { again.close(); }
+const later = await openPage({ replies, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'peers', 'nodecontrol.remoteAsked': JSON.stringify({ 'id-nas-b': Date.now() - 121000 }) } });
+try {
+  const block = find(later.root, n => typeof n.class === 'string' && n.class.includes('nc-remote') && !n.class.includes('nc-remote-allow'));
+  find(block, n => n.tagName === 'SELECT').onChange({ target: { value: 'id-nas-b' } });
+  await later.settle();
+  assert.ok(!button(block, 'Restart nas-b').disabled, 'on again after two minutes');
+  console.log('PASS remote maintenance: the two minutes survive a reload');
+} finally { later.close(); }

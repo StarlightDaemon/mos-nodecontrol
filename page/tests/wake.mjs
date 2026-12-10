@@ -29,3 +29,18 @@ try {
   assert.match(text(root), /Wake packet sent to .+\. It counts as awake only when it answers again/);
   console.log('PASS wake on the page');
 } finally { host.close(); }
+
+// Wake addresses are learned when an administrator asks, under Linked
+// servers, also while pairing is locked (CANDFIX round 2, R-04).
+const locked = await openPage({ replies: { ...replies, discovered: { ...replies.discovered, pairing_locked: true } }, onAdmin: request => request.action === 'link-hints' ? { hints: [] } : true,
+  stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'peers' } });
+try {
+  const { root } = locked;
+  assert.ok(!text(root).includes('Ask linked servers'), 'the pairing hints stay hidden while pairing is locked');
+  const learn = findAll(root, n => n.tagName === 'BUTTON' && text(n).trim() === 'Learn wake addresses');
+  assert.equal(learn.length, 1, 'Learn wake addresses is offered while pairing is locked');
+  await learn[0].onClick(); await locked.settle();
+  assert.deepEqual(locked.sent.at(-1), { action: 'link-hints' });
+  assert.match(text(root), /Wake addresses asked from the linked servers that answer/);
+  console.log('PASS wake addresses learned while pairing is locked');
+} finally { locked.close(); }

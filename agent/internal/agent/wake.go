@@ -132,27 +132,3 @@ func serveWake(side network) http.HandlerFunc {
 		w.WriteHeader(http.StatusOK)
 	}
 }
-
-// offlineFor says how long a linked server has not answered, from the
-// network side's observation.
-func offlineFor(nw network) func(context.Context, string) (time.Duration, bool) {
-	return func(ctx context.Context, node string) (time.Duration, bool) {
-		obs, err := nw.Observe(ctx)
-		if err != nil {
-			return 0, false
-		}
-		for _, o := range obs {
-			if o.Peer.NodeID != node {
-				continue
-			}
-			if o.Reachable {
-				return 0, true
-			}
-			if o.LastSeen == nil {
-				return 24 * time.Hour, true // not seen since this agent started
-			}
-			return time.Since(*o.LastSeen), true
-		}
-		return 0, false
-	}
-}

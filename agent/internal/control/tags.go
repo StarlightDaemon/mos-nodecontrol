@@ -292,10 +292,11 @@ type PlacementView struct {
 	Servers map[string][]string `json:"servers"`
 }
 
-// ServePlacement answers GET /placement on the local socket. Linked servers
-// that answer are asked for their tags with signed requests, 3 seconds at
-// most, so the page's 5-second read is not lost to a server that is off; a
-// server not asked is "not reported".
+// ServePlacement answers GET /placement on the local socket. Every linked
+// server is observed once (1.5 seconds at most), then those that answer are
+// asked for their tags with signed requests, all within 3 seconds, so the
+// page's 5-second read is not lost to a server that is off; a server not
+// asked is "not reported".
 func (s *Service) ServePlacement(w http.ResponseWriter, r *http.Request) {
 	out := PlacementView{Tags: ReadTags(s.Config.StateDir), Rules: s.rules(), Servers: map[string][]string{}}
 	peers, err := federation.Peers(s.Config.StateDir)
@@ -305,11 +306,22 @@ func (s *Service) ServePlacement(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
+	var away map[string]time.Duration
+	if s.Away != nil {
+		// One observation for all, with its own share of the time, so a
+		// server that is off leaves time to ask the others.
+		seen, cancelSeen := context.WithTimeout(ctx, 1500*time.Millisecond)
+		away, err = s.Away(seen)
+		cancelSeen()
+		if err != nil {
+			away = nil // nothing could be told: every server is not reported
+		}
+	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, p := range peers {
-		if s.Offline != nil {
-			if away, known := s.Offline(ctx, p.NodeID); !known || away > 0 {
+		if s.Away != nil {
+			if d, known := away[p.NodeID]; !known || d > 0 {
 				mu.Lock()
 				out.Servers[p.NodeID] = nil // not reported
 				mu.Unlock()
