@@ -48,9 +48,22 @@ const CLASS_WORDS = { networked: 'Networked connection', local: 'Tied to the sou
 // The summary screen, as lines: what is created on each server, the pool
 // mapping, budgets, the expected stop, ties and checks.
 // source: the name of the source server.
+const MEMORY_FROM = { limit: "the workload's own limit, unchanged", saved: 'saved when it was first prepared' };
+
+// The note on saved figures (D-083): which figures the move uses, and what
+// the plan measured now.
+const savedNote = (plan, source) => {
+  const s = plan.saved;
+  if (!s) return '';
+  const now = [['memory', s.measured_memory_mib], ['archive limit', s.measured_archive_mib], ['unpacked data limit', s.measured_expanded_mib]]
+    .filter(([, v]) => v != null).map(([what, v]) => `${what} ${v} MiB`);
+  return `${plan.name} was prepared on ${source} before. The move uses the memory and storage limits saved then, because each server's administrator approved them.`
+    + (now.length ? ` Worked out from what it uses now: ${now.join(', ')}.` : '');
+};
+
 export const summary = (plan, names = id => id, source = 'this server') => {
   if (!plan) return null;
-  const memory = plan.memory_mib == null ? '–' : `${plan.memory_mib} MiB (${plan.memory_from === 'limit' ? "the workload's own limit, unchanged" : 'measured use plus a margin'})`;
+  const memory = plan.memory_mib == null ? '–' : `${plan.memory_mib} MiB (${MEMORY_FROM[plan.memory_from] || 'measured use plus a margin'})`;
   return {
     title: `Move ${plan.name} (${kindWord(plan.kind)}) from ${source} to ${names(plan.destination)}`,
     facts: [
@@ -62,6 +75,7 @@ export const summary = (plan, names = id => id, source = 'this server') => {
       ...(plan.kind === 'compose' && plan.bind_directory ? [['Bind data folder', plan.bind_directory]] : []),
     ],
     question: plan.memory_question || '',
+    saved: savedNote(plan, source),
     onSource: plan.on_source || [],
     onDestination: plan.on_destination || [],
     stop: plan.stop || '',

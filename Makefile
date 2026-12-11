@@ -120,6 +120,7 @@ test-page:
 	cd page && node tests/pagenames.mjs
 	cd page && node tests/keepon.mjs
 	cd page && node tests/ratelimit.mjs
+	cd page && node tests/moveagain.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp

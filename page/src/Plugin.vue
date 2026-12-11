@@ -435,6 +435,7 @@
               <strong>{{ planView.title }}</strong>
               <p v-if="planView.blocked" role="alert">{{ planView.blocked }}</p>
               <ul><li v-for="[label,value] in planView.facts" :key="label">{{ label }}: {{ value }}</li></ul>
+              <p v-if="planView.saved" class="nc-saved">{{ planView.saved }}</p>
               <label v-if="planView.question">{{ planView.question }} (MiB) <input v-model.number="memoryAnswer" type="number" min="1"/></label>
               <p v-if="planView.stop">{{ planView.stop }}</p>
               <p>Created on {{ nodeLabel(currentID) }}:</p><ul><li v-for="line in planView.onSource" :key="line">{{ line }}</li></ul>
