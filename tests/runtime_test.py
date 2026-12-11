@@ -18,6 +18,9 @@ spec = importlib.util.spec_from_file_location("nc_runtime", Path(__file__).resol
 rt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rt)
 execute = rt.run
+# What the fixture saw, in order: ("limit",) each time preparation capped the
+# address space. The real cap would stay on the test process (OL-081).
+EVENTS = []
 
 
 GATE_GOLDEN = """#!/bin/sh
@@ -40,6 +43,7 @@ def fixture_root(base):
     stack = contextlib.ExitStack()
     stack.enter_context(patch.object(rt, "SYSTEM_ROOT", Path(base)))
     stack.enter_context(patch.object(rt, "mount_matches", lambda fd, pool: pool.parent == Path(base)))
+    stack.enter_context(patch.object(rt, "limit_address_space", lambda: EVENTS.append(("limit",))))
     return stack
 
 
@@ -391,6 +395,89 @@ class Moves(unittest.TestCase):
             self.assertTrue((a.definition.parent / "snaps" / "snap0" / "config").exists())
             self.assertFalse(a.file("snaps").exists())
             self.assertTrue(self.running[str(a.pool)])
+
+    def archive_limit_order(self, kind):
+        """OL-081: the Docker client is a Go program and dies with exit status 2 under
+        the 1 GiB cap about one run in twelve. Preparation must cap the address space
+        only when its Docker and Compose commands are done, and before it unpacks."""
+        go_programs = ("docker", "docker-compose")
+        del EVENTS[:]
+        command, prepare, unpack = self.command, rt.Runtime.prepare, rt.unpack
+
+        def recorded(args, **kw):
+            EVENTS.append(("run", args[0]))
+            return command(args, **kw)
+
+        def spanned(runtime):
+            EVENTS.append(("prepare",))
+            try:
+                return prepare(runtime)
+            finally:
+                EVENTS.append(("prepared",))
+
+        def unpacking(*args, **kw):
+            EVENTS.append(("unpack",))
+            return unpack(*args, **kw)
+
+        self.command = recorded
+        with patch.object(rt.Runtime, "prepare", spanned), patch.object(rt, "unpack", unpacking):
+            self.drive(kind)
+        spans, start = [], None
+        for index, event in enumerate(EVENTS):
+            if event == ("prepare",):
+                start = index
+            elif event == ("prepared",):
+                spans.append(EVENTS[start + 1:index])
+        unpacked = [span for span in spans if ("unpack",) in span]
+        self.assertTrue(unpacked)
+        for span in spans:
+            if span not in unpacked:
+                # A repeated preparation returns at its receipt and caps nothing.
+                self.assertNotIn(("limit",), span)
+                continue
+            self.assertEqual(span.count(("limit",)), 1)
+            limit = span.index(("limit",))
+            self.assertEqual(span.index(("unpack",)), limit + 1)
+            after = [event[1] for event in span[limit:] if event[0] == "run"]
+            self.assertFalse([name for name in after if name in go_programs], after)
+            if kind == "compose":
+                before = [event[1] for event in span[:limit] if event[0] == "run"]
+                self.assertIn("docker", before)
+
+    def test_compose_archive_limit_is_set_after_the_docker_commands(self):
+        self.archive_limit_order("compose")
+
+    def test_lxc_archive_limit_is_set_just_before_unpacking(self):
+        self.archive_limit_order("lxc")
+
+    def test_preparation_starts_without_the_archive_limit(self):
+        calls = []
+
+        class Stop(Exception):
+            pass
+
+        def refuse(request):
+            raise Stop
+
+        with patch.object(rt, "Runtime", refuse), patch.object(rt.resource, "setrlimit", lambda *a: calls.append(a)), \
+                patch.object(rt, "limit_address_space", lambda: calls.append("limit")), \
+                patch.object(sys, "argv", ["runtime.py", "prepare"]), patch.object(sys, "stdin", io.StringIO("{}")):
+            with self.assertRaises(Stop):
+                rt.main()
+        self.assertEqual(calls, [])
+
+    def test_the_archive_limit_is_one_gibibyte_and_inherited(self):
+        script = (
+            "import importlib.util, resource, subprocess, sys\n"
+            "spec = importlib.util.spec_from_file_location('nc_runtime', sys.argv[1])\n"
+            "rt = importlib.util.module_from_spec(spec); spec.loader.exec_module(rt)\n"
+            "rt.limit_address_space()\n"
+            "print(*resource.getrlimit(resource.RLIMIT_AS))\n"
+            "print(subprocess.run(['sh', '-c', 'ulimit -v'], capture_output=True, text=True).stdout.strip())\n")
+        out = subprocess.run([sys.executable, "-I", "-B", "-c", script, str(Path(rt.__file__).resolve())],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout.split(), [str(1024**3), str(1024**3), str(1024**2)])
 
     def test_archive_workers(self):
         probe = "import os; print(os.geteuid(), os.getegid()); print(open('/proc/self/status').read())"

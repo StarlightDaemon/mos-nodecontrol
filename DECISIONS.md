@@ -822,3 +822,12 @@ Built by the NEXT build agent on 2026-12-11, after a lab round on MOS servers wi
 - **Still refused:** an unfinished move (relinquished without confirmation), a server that is still the owner, a stack changed in MOS since, a server with a stack of that name it never moved, and any server where MOS no longer has the stopped project.
 - Not tried on a MOS server.
 
+## D-089 The archive's address-space cap starts after preparation's Docker commands
+
+- **Problem (OL-081):** one Compose move stopped at the destination's preparation with "docker operation failed with status 2". For "prepare" only, the helper capped its address space at 1 GiB before it did anything (`main()`), and each command it started inherited the cap: `docker-compose config`, `docker image inspect`, `docker volume ls`, `docker volume inspect`, `docker ps`, `docker inspect`, `docker-compose down`. A Go program reserves a large address space when it starts. Under 1 GiB the Docker client (29.10.1, built with Go 1.26) died with "fatal error: out of memory" or "pthread_create failed" and exit status 2 in 7 to 9 runs in 100 on a MOS 0.6.4 server; without the cap, never.
+- **What the cap is for:** the received archive comes from another server. The cap bounds the memory of everything that reads it: the archive checker and the decompressor (which also set it for themselves, `restrict_archive_worker`), tar, and the helper while they run.
+- **Rule:** `prepare` calls `limit_address_space()` directly before `unpack`, after its last Docker or Compose command. Nothing that reads the archive runs before that call. After it, preparation starts no Go program: only the archive checker, the decompressor, tar and `sync`, and the helper's own checks and writes.
+- **Nothing new is uncapped:** the move check (`target_check`) has always run the same Compose and Docker commands on the same received definition without a cap, before every preparation. The received definition is also checked by `compose_plan.py` before any command reads it.
+- **Not chosen:** a larger cap for the whole preparation. The address space a Go program needs changes with the Go version and the number of processors, so any figure would fail again later.
+- **Unchanged:** every check, fence and refusal of preparation, and the order of its steps. A preparation that fails is resumed as before.
+- Not tried on a MOS server.

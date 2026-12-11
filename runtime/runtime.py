@@ -407,6 +407,23 @@ def validate_archive(stream_input, limit):
         pass
 
 
+# The address space this helper and what it starts may use while a received
+# archive is unpacked.
+ARCHIVE_ADDRESS_SPACE = 1024**3
+
+
+def limit_address_space():
+    """Cap this helper's address space for the unpacking of a received archive.
+
+    Everything started afterwards inherits the cap: the archive checker, the
+    decompressor and tar. Preparation sets it only when its Docker commands
+    are done. A Go program cannot run reliably under 1 GiB: the Docker client
+    died with "fatal error: out of memory" and exit status 2 in about one run
+    in twelve, which stopped a Compose move at the destination (OL-081). The
+    cap used to be set at the start of preparation."""
+    resource.setrlimit(resource.RLIMIT_AS, (ARCHIVE_ADDRESS_SPACE, ARCHIVE_ADDRESS_SPACE))
+
+
 def unpack(archive, output, limit):
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     if isinstance(archive, int):
@@ -1152,6 +1169,8 @@ class Runtime:
             write(self.file("expected-volumes"), json.dumps(ordinary).encode(), replace=True)
             self.compose("down", "--remove-orphans")
         archive = self.archive_fd if self.archive_fd is not None else self.file("incoming")
+        # From here on preparation starts no Docker or Compose command.
+        limit_address_space()
         unpack(archive, output, self.guest["expanded_bytes"])
         data = output
         if not self.lxc:
@@ -1283,8 +1302,6 @@ def main():
     if sys.argv[1] == "validate-archive":
         validate_archive(sys.stdin.buffer, int(sys.argv[2]))
         return
-    if sys.argv[1] == "prepare":
-        resource.setrlimit(resource.RLIMIT_AS, (1024**3,1024**3))
     actions = {"layout": "layout", "source-check": "source_check", "target-check": "target_check", "quarantine": "quarantine",
                "prepare": "prepare", "export": "export", "activate": "activate", "adopt": "adopt"}
     runtime = Runtime(json.load(sys.stdin))
