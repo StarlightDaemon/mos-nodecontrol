@@ -771,3 +771,24 @@ Chosen by the coordinating session and built by the F3FIX build agent on 2026-12
 - **What stays:** the move-time limits are unchanged. The destination still refuses when the source's storage limits exceed its own and when the archive is longer than its limit; memory is still the reservation the destination's free-memory check uses. The refusal for a profile that differs stays for every real difference; its message now says whether the budgets (with both sets of figures) or the local settings differ.
 - **Said in the plan:** a note that the figures are the saved ones, with what the plan measured now. When the data measured now (without the margin) is above the saved archive or unpacked-data limit, a refusing line names both figures and the way out, the existing **Move storage limits** action (Manage → Moves, on each server's own page; increase only). When the memory the plan works out is above the saved figure, a line says so without refusing; a saved memory figure cannot be raised yet (OL-078).
 - Not tried on a MOS server.
+
+## D-084 The local administrator may raise a saved memory figure
+
+Built by the NEXT build agent on 2026-12-11, for OL-078.
+
+- **Rule:** the action `increase-storage` takes an optional `memory_mib`. Absent or zero leaves the saved memory figure as it is, so older pages and `nodecontrol-ctl` callers keep working. A figure below the saved one is refused; the saved figure rounded up to whole MiB, as the page shows it, means unchanged. The upper bound is the same as elsewhere (2^30 MiB). Only the local administrator may use it; a linked server is refused as for the storage limits.
+- **Why it is safe:** the figure sets no limit on the workload. It is what this server asks a destination's free-memory check for, and what a destination reserves while the workload is prepared there. A larger figure only makes that check stricter and reserves more. It can never be lowered through this action.
+- **Both servers:** the figure is part of the profile both servers saved at preparation. Preparation already refuses a profile that differs, and names both sets of figures. The destination's move check now also refuses a source figure larger than its own, before anything stops, and says what to raise ("raise the saved memory figure on the destination to at least N MiB"), as it does for the storage limits.
+- **In the plan:** more memory than saved stays a line that does not refuse. The saved figure is what the destination's check uses, the measured figure carries a margin, and refusing would block moves that work today. The line now says where to raise the figure, on both servers.
+- **On the page:** the card is called **Move memory and storage limits** and has a memory field, shown and sent only when the agent reports the saved figure (`memory_mib` in the control profiles).
+- Not tried on a MOS server.
+
+## D-085 A destination deletes a received archive once its receipt exists
+
+Built by the NEXT build agent on 2026-12-11, for OL-073.
+
+- **Rule:** right after a successful `prepare` or `commit` step for a move to this server, the destination deletes every `transfers/<key>.incoming` whose `<key>.prepared` receipt is there too. The receipt is written first (synced, renamed and the folder synced by runtime.py), then the move record says prepared, then the deletion runs. Older leftovers go at the same point, only with their own receipt.
+- **Why nothing needs the archive after the receipt:** runtime.py's `prepare` returns at once when the receipt exists, `activate` reads only the receipt and the unpacked data, and the move record skips preparation once it says prepared. A preparation that has to run again before the move record says prepared downloads the archive from the source again; the source keeps its archive until its retained data is removed, which needs the destination's confirmed activation.
+- **How:** under the same lock every receive holds, so no archive of any key is being received meanwhile. Only regular files are deleted, by name within the pinned transfer folder, never through a link; a receipt that is not a regular file counts as missing; names that are not move keys are left alone. A failed deletion is logged and does not fail the move.
+- Not tried on a MOS server.
+

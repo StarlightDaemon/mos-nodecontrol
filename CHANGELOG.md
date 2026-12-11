@@ -4,6 +4,10 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **A saved memory figure can be raised.** The card in Manage → Moves is now called **Move memory and storage limits** and has a memory field beside the two storage limits, filled in with the saved figure. The figure can only go up. It sets no limit on the workload: it is what the destination's free-memory check asks for, and what a destination keeps aside while the workload is prepared there. As with the storage limits, raise it on the source and on a destination that already has the workload prepared; until both match, preparation refuses with both sets of figures, and the move check refuses before anything stops and says what to raise. When the workload needs more memory than saved, the plan's line now says where to raise it, and still does not refuse. Callers that send only the two storage limits work as before (D-084, OL-078).
+- **A destination deletes the archive it received.** Each move used to leave a copy of the archive (`transfers/<key>.incoming`) on the destination's pool. The destination now deletes it as soon as the data is unpacked and its receipt is written. Archives left by older versions go the next time a move to that server prepares or finishes. An archive without its receipt is kept. If the deletion fails, the move goes on and the agent logs it (D-085, OL-073).
+- **Clearer plan lines.** The plan no longer shows internal record numbers. The action in each line that ties a workload to its server starts with a capital letter. While a line refuses the move, the destination suggestion says the server passes every destination check and would be suitable once that line is fixed, and no longer calls it the chosen one.
+
 ## 0.9.23 (public test release)
 
 One fix after the first round of 0.9.22 on MOS servers, and two smaller changes to the move plan. On those servers the update to 0.9.22, the page's first load, the remembered workload controls and the Automatic plan to a destination that had never taken part in a move all passed. Updating from 0.9.22 needs nothing special: update every server. Nothing in 0.9.23 itself has run on a MOS server yet.
