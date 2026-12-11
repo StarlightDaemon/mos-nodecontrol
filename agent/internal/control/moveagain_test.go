@@ -263,7 +263,7 @@ func TestPlanSaysWhenTheWorkloadOutgrewItsSavedFigures(t *testing.T) {
 	}
 	storage, memory := p.Ties[0], p.Ties[1]
 	if !storage.Refused || !strings.Contains(storage.What, "1500 MiB now") || !strings.Contains(storage.What, "1024 MiB archive, 2048 MiB unpacked") ||
-		!strings.Contains(storage.Fix, "Manage → Moves → Move storage limits") || !strings.Contains(storage.Fix, "Save increased limits") || !strings.Contains(storage.Fix, "on the destination") {
+		!strings.Contains(storage.Fix, "Manage → Moves → Move memory and storage limits") || !strings.Contains(storage.Fix, "Save increased limits") || !strings.Contains(storage.Fix, "on the destination") {
 		t.Fatalf("storage tie: %+v", storage)
 	}
 	if memory.Refused || !strings.Contains(memory.What, "512 MiB") || !strings.Contains(memory.Fix, "uses the saved 256 MiB") {

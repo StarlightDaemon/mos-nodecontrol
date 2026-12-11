@@ -588,6 +588,10 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 				e = errors.New("destination profile has a different workload kind")
 			case o.Guest.Expanded > a.p.Guest.Expanded || o.Guest.Archive > a.p.Guest.Archive:
 				e = fmt.Errorf("increase destination migration storage limits to at least %d MiB archive and %d MiB expanded", ceilingMiB(o.Guest.Archive), ceilingMiB(o.Guest.Expanded))
+			case o.Guest.Memory > a.p.Guest.Memory:
+				// The source raised its saved memory figure (D-084); raise it
+				// here too, as with the storage limits.
+				e = fmt.Errorf("raise the saved memory figure on the destination to at least %d MiB (it saved %d MiB)", ceilingMiB(o.Guest.Memory), ceilingMiB(a.p.Guest.Memory))
 			case !result.Eligible:
 				e = fmt.Errorf("placement refused: %s", strings.Join(result.Reasons, ", "))
 			}

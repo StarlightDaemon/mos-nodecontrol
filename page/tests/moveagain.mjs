@@ -29,9 +29,9 @@ console.log('PASS moveagain: the saved figures and the note');
 
 // --- the mounted page ---
 const outgrown = { class: 'setting', what: "the workload's data is 1500 MiB now, more than the move storage limits saved for it on this server (1024 MiB archive, 2048 MiB unpacked data)",
-  fix: "raise both limits on this server (on that server's own MOS NodeControl page: Manage → Moves → Move storage limits, choose the workload, enter larger limits, Save increased limits), and on the destination too if it already has this workload prepared; then plan again", refused: true };
+  fix: "raise both limits on this server (on that server's own MOS NodeControl page: Manage → Moves → Move memory and storage limits, choose the workload, enter larger figures, Save increased limits), and on the destination too if it already has this workload prepared; then plan again", refused: true };
 const memory = { class: 'setting', what: 'the workload needs about 512 MiB of memory now, more than the 256 MiB saved for it when it was first prepared',
-  fix: "the destination's free-memory check uses the saved 256 MiB; a saved memory figure cannot be raised yet", refused: false };
+  fix: "the destination's free-memory check uses the saved 256 MiB. To check for more, raise the saved memory figure on this server (on that server's own MOS NodeControl page: Manage → Moves → Move memory and storage limits, choose the workload, enter larger figures, Save increased limits), and on the destination too if it already has this workload prepared; then plan again", refused: false };
 const other = { what: 'The destination accepts this workload from this server', ok: false,
   detail: 'it keeps an earlier preparation of this workload, made with other servers, and takes it only from those; move it back the way it came, one server at a time, starting with the server it came from' };
 
@@ -97,9 +97,9 @@ console.log('PASS moveagain: the plan shows the saved figures and the move sends
 await planned(plan({ ready: false, ties: [outgrown, memory] }), async (host, root) => {
   const shown = text(root);
   assert.match(shown, /Setting: the workload's data is 1500 MiB now, more than the move storage limits saved for it on this server \(1024 MiB archive, 2048 MiB unpacked data\)\. Raise both limits on this server \(/);
-  assert.match(shown, /Manage → Moves → Move storage limits, choose the workload, enter larger limits, Save increased limits\), and on the destination too/);
+  assert.match(shown, /Manage → Moves → Move memory and storage limits, choose the workload, enter larger figures, Save increased limits\), and on the destination too/);
   assert.match(shown, /refused today: the move cannot start until this is fixed/);
-  assert.match(shown, /Setting: the workload needs about 512 MiB of memory now, more than the 256 MiB saved for it when it was first prepared\. The destination's free-memory check uses the saved 256 MiB/);
+  assert.match(shown, /Setting: the workload needs about 512 MiB of memory now, more than the 256 MiB saved for it when it was first prepared\. The destination's free-memory check uses the saved 256 MiB\. To check for more, raise the saved memory figure on this server/);
   assert.equal(button(root, 'Move guest').disabled, true, 'outgrown storage limits: no move is offered');
   assert.doesNotMatch(shown, /OL-0|D-0/, 'no record numbers on the page');
 });
@@ -114,3 +114,47 @@ await planned(plan({ ready: false, checks: [...plan().checks, other] }), async (
   assert.equal(button(root, 'Move guest').disabled, true, 'a destination that keeps the workload for other servers: no move is offered');
 });
 console.log('PASS moveagain: a destination that would refuse this source is shown before Move');
+
+// --- the limits card: the saved memory figure is raised beside the storage limits (OL-078, D-084) ---
+// v-model inputs keep Vue's own setter on the element; the test calls it as typing would.
+const typeInto = (input, value) => Object.getOwnPropertySymbols(input).filter(s => s.description === '_assign').forEach(s => input[s](value));
+async function limitsCard(profile, check) {
+  const w = world(plan());
+  w.control = args => (args[2] === 'history' ? [] : { maintenance: false, unlocked: true, profiles: [profile] });
+  const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'controls' }, onAdmin: request => {
+    if (request.action !== 'command') return true;
+    return { id: 'task-1', operation: request.command.operation, state: 'queued', request_id: request.command.request_id, events: [] };
+  } });
+  try {
+    const card = find(host.root, n => n.tagName === 'DETAILS' && text(n).includes('Move memory and storage limits'));
+    assert.ok(card, 'the card is shown with its new heading');
+    select(card, 'Workload').onChange({ target: { value: profile.id } });
+    await host.settle();
+    await check(host, card);
+  } finally { host.close(); }
+}
+const saved = { id: 'p1', name: 'guest', kind: 'lxc', owner: true, phase: 'owner', peers: ['id-nas-b'], archive_mib: 1024, expanded_mib: 2048, memory_mib: 256 };
+const input = (card, label) => find(card, n => n.tagName === 'INPUT' && n.parent && text(n.parent).trim().startsWith(label));
+await limitsCard(saved, async (host, card) => {
+  assert.match(text(card), /The memory figure sets no limit on the workload/);
+  assert.deepEqual([input(card, 'Archive limit').value, input(card, 'Expanded limit').value, input(card, 'Memory').value], [1024, 2048, 256], 'prefilled with the saved figures');
+  assert.equal(button(card, 'Save increased limits').disabled, true, 'nothing raised yet');
+  typeInto(input(card, 'Memory'), 200); await host.settle();
+  assert.equal(button(card, 'Save increased limits').disabled, true, 'a lower memory figure is not offered');
+  typeInto(input(card, 'Memory'), 512); await host.settle();
+  assert.equal(button(card, 'Save increased limits').disabled, false, 'memory alone may be raised');
+  await button(card, 'Save increased limits').onClick(); await host.settle();
+  const sent = host.sent.filter(r => r.action === 'command').at(-1).command;
+  assert.deepEqual([sent.operation, sent.workload, sent.archive_mib, sent.expanded_mib, sent.memory_mib], ['increase-storage', 'p1', 1024, 2048, 512]);
+  assert.equal(host.confirms.at(-1), 'Increase the move limits for guest on nas-a?\n\nApprove archive and expanded limits of 1024 MiB and 2048 MiB and a memory figure of 512 MiB on nas-a.');
+});
+// An older agent reports no memory figure: no field, and nothing about memory is sent.
+await limitsCard({ ...saved, memory_mib: undefined }, async (host, card) => {
+  assert.equal(input(card, 'Memory'), undefined);
+  typeInto(input(card, 'Archive limit'), 2000); await host.settle();
+  await button(card, 'Save increased limits').onClick(); await host.settle();
+  const sent = host.sent.filter(r => r.action === 'command').at(-1).command;
+  assert.equal(sent.archive_mib, 2000);
+  assert.ok(!('memory_mib' in sent), 'no memory field for an older agent');
+});
+console.log('PASS moveagain: the limits card raises the saved memory figure beside the storage limits');

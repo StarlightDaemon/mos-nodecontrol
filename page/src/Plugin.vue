@@ -535,15 +535,16 @@
             </div>
           </template>
           <details v-if="selected==='local' && controls.unlocked && !httpsLink && controls.profiles.length" class="mt-2">
-            <summary>Move storage limits</summary>
-            <p>Increase the limits on {{ nodeLabel(currentID) }} for a prepared workload. A move uses the limits approved on both servers.</p>
+            <summary>Move memory and storage limits</summary>
+            <p>Increase the figures saved on {{ nodeLabel(currentID) }} for a prepared workload. A move uses the figures approved on both servers. The memory figure sets no limit on the workload: it is what the destination's free-memory check asks for.</p>
             <label>Workload <select :value="limitProfile" @change="chooseLimits($event.target.value)">
               <option value="">Select workload</option><option v-for="p in controls.profiles" :key="p.id" :value="p.id">{{ p.name }} ({{ kindWord(p.kind) }})</option>
             </select></label>
             <template v-if="limitRecord">
               <label>Archive limit (MiB) <input v-model.number="newArchive" type="number" :min="limitRecord.archive_mib"/></label>
               <label>Expanded limit (MiB) <input v-model.number="newExpanded" type="number" :min="limitRecord.expanded_mib"/></label>
-              <v-btn :disabled="busy || !limitsIncreased" @click="submit({operation:'increase-storage',workload:limitRecord.id,archive_mib:newArchive,expanded_mib:newExpanded},limitRecord.name)">Save increased limits</v-btn>
+              <label v-if="limitRecord.memory_mib">Memory (MiB) <input v-model.number="newMemory" type="number" :min="limitRecord.memory_mib"/></label>
+              <v-btn :disabled="busy || !limitsIncreased" @click="submit(limitFields(),limitRecord.name)">Save increased limits</v-btn>
             </template>
           </details>
           <template v-if="controls.unlocked && !httpsLink">
@@ -641,7 +642,7 @@ const VERBS = { start: 'Start', stop: 'Stop', restart: 'Restart' };
 // What a refused operation is called in its refusal ("Move web on nas-a was refused: …").
 const REFUSED = { plan: 'Plan the move of', 'auto-move': 'Move', 'prepare-lxc': 'Prepare', 'prepare-compose': 'Prepare', preview: 'Check whether this move can run for',
   move: 'Move', 'preview-evacuation': 'Preview evacuation', evacuate: 'Evacuate eligible workloads', 'remove-retained': 'Permanently delete retained source data of',
-  'increase-storage': 'Increase move storage limits for', 'maintenance-on': 'Enter maintenance', 'maintenance-off': 'Leave maintenance', cancel: 'Cancel task' };
+  'increase-storage': 'Increase move limits for', 'maintenance-on': 'Enter maintenance', 'maintenance-off': 'Leave maintenance', cancel: 'Cancel task' };
 
 const instance = getCurrentInstance();
 const t = (key, params = {}) => {
@@ -1409,18 +1410,26 @@ const movePhase = phase => ({
 const limitProfile = ref('');
 const newArchive = ref(0);
 const newExpanded = ref(0);
+// The saved memory figure (D-084) is shown and sent only when the agent
+// reports it; an older agent's rows have no memory_mib.
+const newMemory = ref(0);
 const limitRecord = computed(() => controls.value?.profiles?.find(p=>p.id===limitProfile.value));
 const chooseLimits = id => {
   limitProfile.value = id;
   newArchive.value = limitRecord.value?.archive_mib || 0;
   newExpanded.value = limitRecord.value?.expanded_mib || 0;
+  newMemory.value = limitRecord.value?.memory_mib || 0;
 };
 const limitsIncreased = computed(() => {
   const p = limitRecord.value;
-  return p && [newArchive.value,newExpanded.value].every(n=>Number.isSafeInteger(n) && n>0 && n<=2**30) &&
-    newArchive.value>=p.archive_mib && newExpanded.value>=p.expanded_mib &&
-    (newArchive.value>p.archive_mib || newExpanded.value>p.expanded_mib);
+  if (!p) return false;
+  const pairs = [[newArchive.value,p.archive_mib],[newExpanded.value,p.expanded_mib],...(p.memory_mib ? [[newMemory.value,p.memory_mib]] : [])];
+  return pairs.every(([n,old])=>Number.isSafeInteger(n) && n>0 && n<=2**30 && n>=old) && pairs.some(([n,old])=>n>old);
 });
+const limitFields = () => {
+  const p = limitRecord.value;
+  return {operation:'increase-storage',workload:p.id,archive_mib:newArchive.value,expanded_mib:newExpanded.value,...(p.memory_mib ? {memory_mib:newMemory.value} : {})};
+};
 const readControls = async () => {
   const node = selected.value;
   try {
@@ -1511,7 +1520,8 @@ const confirmation = (fields, label, recovery, dest) => {
       `Verify ${what} and its data on ${there} first. This permanently deletes the retained data and archive on ${server}. It does not resume or undo the move.`);
   }
   case 'increase-storage':
-    return ask(`Increase the move storage limits for ${what} on ${server}?`, `Approve archive and expanded limits of ${fields.archive_mib} MiB and ${fields.expanded_mib} MiB on ${server}.`);
+    return ask(`Increase the move limits for ${what} on ${server}?`, `Approve archive and expanded limits of ${fields.archive_mib} MiB and ${fields.expanded_mib} MiB`
+      + (fields.memory_mib ? ` and a memory figure of ${fields.memory_mib} MiB` : '') + ` on ${server}.`);
   case 'prepare-lxc':
     return ask(`Prepare ${what} (LXC container) on ${server} for a move to ${to}${fields.destination_name ? ' as ' + fields.destination_name : ''}?`, 'The source will keep running with an ownership check installed.');
   case 'prepare-compose':

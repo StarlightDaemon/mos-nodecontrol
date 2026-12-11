@@ -92,12 +92,25 @@ func ceilingMiB(bytes uint64) uint64 {
 	return 1 + ((bytes - 1) >> 20)
 }
 
+// validStorageIncrease checks the increase-storage action. Memory is
+// optional (0: unchanged), so pages and nodecontrol-ctl callers that send
+// only the two storage limits keep working.
 func validStorageIncrease(q Command) bool {
-	return id(q.Workload) && q.Archive > 0 && q.Archive <= 1<<30 && q.Expanded > 0 && q.Expanded <= 1<<30
+	return id(q.Workload) && q.Archive > 0 && q.Archive <= 1<<30 && q.Expanded > 0 && q.Expanded <= 1<<30 && q.Memory <= 1<<30
 }
 
-// Only a local administrator may increase a node's approved storage limits.
-// Paths, network, peers, memory reservations and ownership stay bound to the profile.
+// Only a local administrator may increase a node's approved storage limits
+// and its saved memory figure (D-084). Every figure can only go up. Paths,
+// network, peers and ownership stay bound to the profile.
+//
+// Raising the saved memory figure is safe: it sets no limit on the workload.
+// It is what this server asks a destination's free-memory check for, and
+// what a destination reserves for the workload while it is prepared there;
+// a larger figure only makes that check stricter and reserves more. It can
+// never be lowered here. Like the storage limits, the figure is part of the
+// profile both servers saved when the workload was prepared, so preparation
+// and the move refuse until it is raised on the source and on a destination
+// that already has the workload prepared (profileDifference, and transfer in move.go).
 func (s *Service) increaseStorage(ctx context.Context, q Command) error {
 	if !validStorageIncrease(q) {
 		return errors.New("invalid workload or storage limits")
@@ -120,10 +133,19 @@ func (s *Service) increaseStorage(ctx context.Context, q Command) error {
 		if archive < p.Guest.Archive || expanded < p.Guest.Expanded {
 			return errors.New("updated limits must be at least as large as both existing limits")
 		}
-		if archive == p.Guest.Archive && expanded == p.Guest.Expanded {
+		// The page shows the saved figure rounded up to whole MiB; that same
+		// figure sent back means unchanged.
+		memory := p.Guest.Memory
+		if q.Memory > 0 && q.Memory != ceilingMiB(p.Guest.Memory) {
+			if q.Memory<<20 < p.Guest.Memory {
+				return fmt.Errorf("the saved memory figure can only be raised: enter at least the saved %d MiB", ceilingMiB(p.Guest.Memory))
+			}
+			memory = q.Memory << 20
+		}
+		if archive == p.Guest.Archive && expanded == p.Guest.Expanded && memory == p.Guest.Memory {
 			return nil
 		}
-		p.Guest.Archive, p.Guest.Expanded = archive, expanded
+		p.Guest.Archive, p.Guest.Expanded, p.Guest.Memory = archive, expanded, memory
 		return s.saveProfiles(profiles)
 	}
 	return errors.New("local migration profile unavailable")

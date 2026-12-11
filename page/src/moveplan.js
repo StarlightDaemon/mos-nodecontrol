@@ -128,7 +128,7 @@ export const advancedDefaults = (plan, memoryAnswer) => plan ? {
 // console and the JSON report keep the raw words.
 const OPERATION_WORDS = { plan: 'Plan move', 'auto-move': 'Automatic move', 'prepare-lxc': 'Prepare LXC container', 'prepare-compose': 'Prepare Compose project',
   preview: 'Check move', move: 'Move', 'preview-evacuation': 'Preview evacuation', evacuate: 'Evacuate', 'remove-retained': 'Permanent deletion of retained source data',
-  'increase-storage': 'Increase move storage limits', start: 'Start', stop: 'Stop', restart: 'Restart', 'maintenance-on': 'Enter maintenance', 'maintenance-off': 'Leave maintenance',
+  'increase-storage': 'Increase move limits', start: 'Start', stop: 'Stop', restart: 'Restart', 'maintenance-on': 'Enter maintenance', 'maintenance-off': 'Leave maintenance',
   cancel: 'Cancel task', 'inventory-refresh': 'Refresh inventory' };
 export const operationWord = op => OPERATION_WORDS[op] || op;
 const STATE_WORDS = { queued: 'Queued', running: 'Running', succeeded: 'Succeeded', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Interrupted' };

@@ -380,6 +380,7 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			Peers       []string `json:"peers"`
 			ArchiveMiB  uint64   `json:"archive_mib"`
 			ExpandedMiB uint64   `json:"expanded_mib"`
+			MemoryMiB   uint64   `json:"memory_mib"` // the saved memory figure (D-084)
 			Transaction string   `json:"transaction,omitempty"`
 			// Why the last start on this server failed: a fixed word, and
 			// where LXC's own log is (OL-064). Never the log's text.
@@ -398,7 +399,7 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 				dest = grant.Destination
 			}
 			class, log := s.startFailure(p)
-			rows = append(rows, row{p.ID, p.Kind, p.Name, s.ledger().MayStart(p.ID), phase, dest, p.Peers, ceilingMiB(p.Guest.Archive), ceilingMiB(p.Guest.Expanded), grant.Transaction, class, log})
+			rows = append(rows, row{p.ID, p.Kind, p.Name, s.ledger().MayStart(p.ID), phase, dest, p.Peers, ceilingMiB(p.Guest.Archive), ceilingMiB(p.Guest.Expanded), ceilingMiB(p.Guest.Memory), grant.Transaction, class, log})
 		}
 		write(w, map[string]any{"maintenance": on, "unlocked": s.Write.Available(), "controls_wanted": s.ControlsWanted(), "session": s.Federation.Inventory.Available(), "profiles": rows}, err)
 		return
@@ -437,11 +438,11 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 		}
 	case "increase-storage":
 		if !local {
-			write(w, nil, errors.New("open the workload owner or destination MOS page to change that node's approved storage limits"))
+			write(w, nil, errors.New("open the workload owner or destination MOS page to change that node's approved storage limits and saved memory figure"))
 			return
 		}
 		if !validStorageIncrease(q) {
-			write(w, nil, errors.New("select an existing workload and positive storage limits in MiB"))
+			write(w, nil, errors.New("select an existing workload and positive storage limits in MiB (and, if you raise it, a memory figure in MiB)"))
 			return
 		}
 	case "prepare-compose", "prepare-lxc":
@@ -542,7 +543,7 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 		return s.removeRetained(ctx, q)
 	case "increase-storage":
 		if id(t.Actor) {
-			return errors.New("storage limits require a local administrator")
+			return errors.New("storage limits and the saved memory figure require a local administrator")
 		}
 		return s.increaseStorage(ctx, q)
 	case "prepare-compose":

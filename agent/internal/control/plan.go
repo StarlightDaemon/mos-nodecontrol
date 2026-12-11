@@ -105,9 +105,10 @@ type SavedFigures struct {
 	MeasuredExpandedMiB *uint64 `json:"measured_expanded_mib"`
 }
 
-// increaseLimits is where the administrator raises saved storage limits
-// (page/src/Plugin.vue, Moves card; the action increase-storage).
-const increaseLimits = "on that server's own MOS NodeControl page: Manage → Moves → Move storage limits, choose the workload, enter larger limits, Save increased limits"
+// increaseLimits is where the administrator raises saved storage limits and
+// the saved memory figure (page/src/Plugin.vue, Moves card; the action
+// increase-storage).
+const increaseLimits = "on that server's own MOS NodeControl page: Manage → Moves → Move memory and storage limits, choose the workload, enter larger figures, Save increased limits"
 
 // useSaved puts the saved figures in the plan in place of the ones it
 // worked out, and says when the workload has outgrown them.
@@ -120,10 +121,13 @@ func (p *MovePlan) useSaved(saved Profile) {
 			fmt.Sprintf("the workload's data is %d MiB now, more than the move storage limits saved for it on this server (%d MiB archive, %d MiB unpacked data)", *p.SizeMiB, a, e),
 			"raise both limits on this server (" + increaseLimits + "), and on the destination too if it already has this workload prepared; then plan again", true})
 	}
+	// More memory than saved does not refuse (D-084): the saved figure sets
+	// no limit on the workload, and the destination's free-memory check still
+	// runs with it. The measured figure carries a margin, so it may fit.
 	if p.MemoryMiB != nil && *p.MemoryMiB > m {
 		p.Ties = append(p.Ties, Tie{"setting",
 			fmt.Sprintf("the workload needs about %d MiB of memory now, more than the %d MiB saved for it when it was first prepared", *p.MemoryMiB, m),
-			fmt.Sprintf("the destination's free-memory check uses the saved %d MiB; a saved memory figure cannot be raised yet", m), false})
+			fmt.Sprintf("the destination's free-memory check uses the saved %d MiB. To check for more, raise the saved memory figure on this server (%s), and on the destination too if it already has this workload prepared; then plan again", m, increaseLimits), false})
 	}
 	p.MemoryMiB, p.ArchiveMiB, p.ExpandedMiB = &m, &a, &e
 	p.MemoryFrom, p.MemoryQuestion = "saved", ""
