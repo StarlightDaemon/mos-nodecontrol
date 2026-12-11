@@ -37,8 +37,11 @@ export const messages = JSON.parse(await readFile(new URL('../src/locales/en.jso
 
 // openPage mounts Plugin.vue. `replies` maps the first query word to an
 // answer or to a function of the arguments; `onAdmin(request)` answers a
-// sealed administrator action (throw a string to refuse it).
-export async function openPage({ replies, onAdmin = () => true, stored = {}, http = false } = {}) {
+// sealed administrator action (throw a string to refuse it). With `clock`
+// (see tests/ratelimit.mjs), timers under 2 seconds wait for that clock and
+// each query's start time is kept in host.times; `refuse(args)` may answer a
+// query with an HTTP status (as MOS's request limit does, before the agent).
+export async function openPage({ replies, onAdmin = () => true, stored = {}, http = false, clock = null, refuse = () => 0 } = {}) {
   const key = await webcrypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
   const serverPublic = Buffer.from(await webcrypto.subtle.exportKey('raw', key.publicKey)).toString('base64url');
   if (!globalThis.crypto) globalThis.crypto = webcrypto;
@@ -46,19 +49,22 @@ export async function openPage({ replies, onAdmin = () => true, stored = {}, htt
   const token = 'fixture.' + Buffer.from(JSON.stringify({ id: 7, username: 'fixture-admin' })).toString('base64url') + '.fixture';
   const store = new Map([['authToken', token], ...Object.entries(stored)]);
   globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
-  const host = { sent: [], queries: [], confirms: [], confirm: true, store, tick: null, polls: [] };
+  const host = { sent: [], queries: [], times: [], confirms: [], confirm: true, store, tick: null, polls: [] };
   globalThis.confirm = text => { host.confirms.push(text); return host.confirm; };
   const realTimeout = globalThis.setTimeout, realInterval = globalThis.setInterval, realClear = globalThis.clearInterval, realClearTimeout = globalThis.clearTimeout;
   globalThis.setInterval = fn => { host.tick ??= fn; return 1; };
   globalThis.clearInterval = () => {};
-  globalThis.setTimeout = (fn, ms) => { if (ms >= 2000) { host.polls.push(fn); return host.polls.length; } return realTimeout(fn, 0); };
-  globalThis.clearTimeout = id => { if (host.polls[id - 1]) host.polls[id - 1] = null; };
+  globalThis.setTimeout = (fn, ms) => { if (ms >= 2000) { host.polls.push(fn); return host.polls.length; } return clock ? clock.add(fn, ms) : realTimeout(fn, 0); };
+  globalThis.clearTimeout = id => { if (typeof id === 'string') clock?.clear(id); else if (host.polls[id - 1]) host.polls[id - 1] = null; };
   if (http) globalThis.location = { protocol: 'http:', href: 'http://nas-a/plugins/nodecontrol', hostname: 'nas-a' };
   globalThis.fetch = async (path, opts) => {
     assert.equal(path, '/api/v1/mos/plugins/query');
     const { command, args } = JSON.parse(opts.body);
     assert.equal(command, 'nodecontrol-ctl');
     host.queries.push(args.join(' '));
+    if (clock) host.times.push(clock.now);
+    const status = refuse(args);
+    if (status) return { ok: false, status, json: async () => ({}) };
     let result = replies[args[0]];
     if (typeof result === 'function') result = result(args);
     if (args[0] === 'challenge') result = serverPublic;

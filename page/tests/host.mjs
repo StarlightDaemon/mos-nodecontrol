@@ -5,6 +5,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRenderer, h, nextTick } from 'vue';
 import { compileScript, parse } from 'vue/compiler-sfc';
+import { queryLimiter } from '../src/metrics.js';
+
+// The page tests settle without real time passing, so they lift the page's
+// limit of queries per second; tests/ratelimit.mjs puts it back and checks
+// it on a whole first load against a clock of its own.
+queryLimiter.perSecond = Infinity;
 
 const cache = new Map();
 // load compiles src/<file> and every .vue file it imports.

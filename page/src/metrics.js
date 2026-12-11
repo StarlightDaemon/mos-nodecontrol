@@ -2,17 +2,78 @@
 // the agent, merging history deltas, polling politely, and formatting.
 // No dependencies; everything here also runs under plain Node for the tests.
 
+// createLimiter lets at most `perSecond` requests start in any `window` ms:
+// each start holds a slot that is given back `window` ms later. Waiting
+// requests start in priority order (0 first), in order of asking within
+// one priority. `take` answers null when a slot is free at once (so the
+// caller need not wait a turn), else a promise. Timers are looked up when
+// used, so tests can replace them.
+export function createLimiter({ perSecond, window = 1000 }) {
+  const waiting = [];
+  let held = 0;
+  const hold = () => {
+    if (limiter.perSecond === Infinity) return;
+    held++;
+    globalThis.setTimeout(() => { held--; pump(); }, window);
+  };
+  const pump = () => {
+    while (held < limiter.perSecond && waiting.length) {
+      let best = 0;
+      for (let i = 1; i < waiting.length; i++) if (waiting[i].priority < waiting[best].priority) best = i;
+      const [next] = waiting.splice(best, 1);
+      hold();
+      next.resolve();
+    }
+  };
+  const limiter = {
+    perSecond,
+    take(priority = 1) {
+      if (!waiting.length && held < limiter.perSecond) { hold(); return null; }
+      return new Promise(resolve => { waiting.push({ priority, resolve }); pump(); });
+    },
+    get waiting() { return waiting.length; },
+  };
+  return limiter;
+}
+
+// MOS allows its whole API 20 requests a second from one browser, MOS's own
+// pages included (D-082). This page starts at most 6 in any second, so MOS's
+// own pages keep at least 14. What the user sees first (status, servers,
+// current metrics) and an administrator's own action go before the other
+// reads when the page has to wait its turn.
+export const QUERY_PER_SECOND = 6;
+export const queryLimiter = createLimiter({ perSecond: QUERY_PER_SECOND });
+const FIRST = new Set(['status', 'peers', 'workloads', 'metrics', 'challenge', 'desktop']);
+export const queryPriority = args => FIRST.has(args[0]) ? 0 : 1;
+// A request MOS answers with HTTP 429 (too many requests) is asked again:
+// at most twice, after 1 and then 1.5 seconds; MOS's window is one second.
+// MOS's limit stands in front of every route, so a refused request never
+// reached the plugin; an administrator's sealed request is still unused and
+// valid for a minute, and the agent would refuse a second use anyway.
+export const RETRY_WAITS = [1000, 1500];
+const ACTIONS = new Set(['challenge', 'desktop']);
+export const BUSY = 'MOS is busy; try again.';
+
 // The page never talks to the agent directly. It asks MOS to run
 // `nodecontrol-ctl`, which reads the agent's root-only Unix socket.
 export async function query(...args) {
-  const res = await fetch('/api/v1/mos/plugins/query', {
-    method: 'POST',
-    headers: {
-      Authorization: 'Bearer ' + localStorage.getItem('authToken'),
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ command: 'nodecontrol-ctl', args, timeout: 10, parse_json: false }),
-  });
+  const priority = queryPriority(args);
+  let res;
+  for (let attempt = 0; ; attempt++) {
+    const turn = queryLimiter.take(priority);
+    if (turn) await turn;
+    res = await fetch('/api/v1/mos/plugins/query', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + localStorage.getItem('authToken'),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ command: 'nodecontrol-ctl', args, timeout: 10, parse_json: false }),
+    });
+    if (res.status !== 429 || attempt >= RETRY_WAITS.length) break;
+    await new Promise(resolve => globalThis.setTimeout(resolve, RETRY_WAITS[attempt]));
+  }
+  if (res.status === 429 && ACTIONS.has(args[0])) throw new Error(BUSY);
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const data = await res.json();
   if (!data.success) throw new Error(String(data.output || 'command failed'));

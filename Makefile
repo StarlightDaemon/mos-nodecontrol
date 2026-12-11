@@ -119,6 +119,7 @@ test-page:
 	cd page && node tests/startfailure.mjs
 	cd page && node tests/pagenames.mjs
 	cd page && node tests/keepon.mjs
+	cd page && node tests/ratelimit.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp
