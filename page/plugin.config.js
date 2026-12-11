@@ -15,7 +15,7 @@ export default {
   name: 'nodecontrol',
   displayName: translations.en.displayName,
   description: translations.en.description,
-  version: '0.9.22',
+  version: '0.9.23',
   author: 'StarlightDaemon',
   homepage: 'https://github.com/StarlightDaemon/mos-nodecontrol',
   category: ['System'],
