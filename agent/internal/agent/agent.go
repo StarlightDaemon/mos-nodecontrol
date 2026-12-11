@@ -329,6 +329,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		return *r.NodeID
 	}}
 	ops.Audit, jobs.Audit = activity.Add, activity
+	ops.Log = log
 	ops.SaveAlerts = func(s alerts.Settings) error {
 		return saveAlerts(cfg.StateDir, s, watch.Settings, loadAlerts, activity.Add)
 	}

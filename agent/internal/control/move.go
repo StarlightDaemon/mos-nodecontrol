@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -24,6 +25,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+	"golang.org/x/sys/unix"
 )
 
 // Profiles are installed on each participating node by its local administrator.
@@ -621,9 +623,79 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 				e = a.run("activate", g, nil)
 			}
 		}
+		if e == nil && (path == "prepare" || path == "commit") {
+			// The move record says prepared (or owner) and the receipt is
+			// on disk: the received archives are not needed any more.
+			s.dropReceived(a)
+		}
 	}
 	write(w, e == nil, e)
 }
+
+// dropReceived deletes each received archive (<key>.incoming) in this
+// server's transfer folder whose preparation receipt (<key>.prepared) is
+// there too (OL-073, D-085). After the receipt nothing reads the archive:
+// runtime.py's prepare returns at the receipt, activate reads the receipt
+// and the unpacked data, and the move record skips preparation once it says
+// prepared. A preparation that has to run again after a crash downloads the
+// archive from the source again (Prepare, artifact.Receive). The caller
+// holds runtimeMu, so no archive is being received meanwhile. Only regular
+// files are deleted, never through a link; a receipt that is not a regular
+// file counts as missing. A failure is logged and changes nothing else.
+func (s *Service) dropReceived(a runtimeAdapter) {
+	logf := func(msg string, args ...any) {
+		if s.Log != nil {
+			s.Log.Warn(msg, args...)
+		}
+	}
+	if !a.dir.Mounted() {
+		return
+	}
+	stage, err := os.Open(a.dir.Path())
+	if err != nil {
+		logf("received archives not checked", "error", err.Error())
+		return
+	}
+	defer stage.Close()
+	if !mos.MatchesMount(s.Config.MountInfoPath, s.Config.PoolMountPath(), stage) {
+		return
+	}
+	names, err := stage.Readdirnames(-1)
+	if err != nil {
+		logf("received archives not checked", "error", err.Error())
+		return
+	}
+	fd := int(stage.Fd())
+	regular := func(name string) bool {
+		var st unix.Stat_t
+		return unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW) == nil && st.Mode&unix.S_IFMT == unix.S_IFREG
+	}
+	unlink := s.unlinkReceived
+	if unlink == nil {
+		unlink = func(dir int, name string) error { return unix.Unlinkat(dir, name, 0) }
+	}
+	removed := false
+	for _, name := range names {
+		key, ok := strings.CutSuffix(name, ".incoming")
+		if !ok || !stageKeyPattern.MatchString(key) || !regular(name) || !regular(key+".prepared") {
+			continue
+		}
+		if err := unlink(fd, name); err != nil {
+			logf("received archive kept", "file", name, "error", err.Error())
+			continue
+		}
+		removed = true
+	}
+	if removed {
+		if err := stage.Sync(); err != nil {
+			logf("transfer folder not synced after removing received archives", "error", err.Error())
+		}
+	}
+}
+
+// stageKeyPattern is what stageKey returns.
+var stageKeyPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
 func (s *Service) serveArchive(actor string, w http.ResponseWriter, r *http.Request, parts []string) {
 	if len(parts) != 3 || !id(parts[1]) || !id(parts[2]) {
 		http.NotFound(w, r)

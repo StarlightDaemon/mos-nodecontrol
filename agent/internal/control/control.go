@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -75,6 +76,11 @@ type Service struct {
 	// gateProgram replaces migration.InstalledProgram as the program kept
 	// beside the start checks (tests).
 	gateProgram string
+	// unlinkReceived replaces the deletion of a received archive (tests).
+	unlinkReceived func(dir int, name string) error
+	// Log, when set, takes warnings that change nothing else, such as a
+	// received archive that could not be deleted.
+	Log *slog.Logger
 	// procRoot replaces /proc when looking for MOS's command-line tool (tests).
 	procRoot     string
 	runtimeMu    sync.Mutex

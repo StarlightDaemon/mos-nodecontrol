@@ -16,8 +16,9 @@ import (
 )
 
 // A real move to a server: remote maintenance is refused while it receives
-// its data and accepted once the move is done, although the archive's
-// .incoming file stays in the transfer folder (CANDFIX round 2, R-01).
+// its data and accepted once the move is done (CANDFIX round 2, R-01). The
+// archive's .incoming file is deleted once its receipt is written (OL-073);
+// remote maintenance never read it.
 func TestRemoteMaintenanceAfterAMoveHere(t *testing.T) {
 	x := newRemoteBox(t)
 	a, b := x.a, x.b
@@ -51,6 +52,8 @@ func TestRemoteMaintenanceAfterAMoveHere(t *testing.T) {
 			}
 			close(receiving)
 			<-release
+			// The receipt, as runtime.py writes it.
+			return os.WriteFile(filepath.Join(r.dir.Path(), stageKey(g)+".prepared"), []byte(g.Digest), 0o600)
 		case "activate":
 			started.Add(1)
 		default:
@@ -80,12 +83,15 @@ func TestRemoteMaintenanceAfterAMoveHere(t *testing.T) {
 	waitFor(t, func() bool { phase, _, _, _ := b.s.ledger().Status(workload); return phase == "owner" })
 	entries, err := os.ReadDir(filepath.Join(b.s.Config.PoolMountPath(), ".mos-nodecontrol", "transfers"))
 	must(t, err)
-	kept := false
+	receipt := false
 	for _, e := range entries {
-		kept = kept || strings.HasSuffix(e.Name(), ".incoming")
+		if strings.HasSuffix(e.Name(), ".incoming") {
+			t.Fatal("the received archive was kept after its receipt")
+		}
+		receipt = receipt || strings.HasSuffix(e.Name(), ".prepared")
 	}
-	if !kept {
-		t.Fatal("no .incoming file after the move, so this test proves nothing")
+	if !receipt {
+		t.Fatal("no receipt after the move, so this test proves nothing")
 	}
 	got, err := x.send(t, remoteReboot)
 	if err != nil || !got.Accepted {
