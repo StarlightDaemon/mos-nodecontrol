@@ -804,3 +804,21 @@ Built by the NEXT build agent on 2026-12-11, after a lab round on MOS servers wi
 - **Said:** the plan has a line with the number of snapshots, that they do not move, where they go and that removing the retained data deletes them; the move check says the same. Both count the folders in `snaps` by descriptor without following links.
 - **Not covered:** MOS backups kept in a backup folder outside the container's folder (OL-070 stays open for those).
 - Not tried on a MOS server.
+
+## D-087 A saved LXC template takes new MOS notes; any other change still refuses
+
+- **Problem (lab finding F-5, OL-067):** editing a container's description in MOS changes one comment line in its config. The next preparation compared the whole saved template with the new one, refused with "existing template differs", and the container could never move again.
+- **Rule:** `runtime/provision.py` compares a saved template with the new one without their note lines (`NOTES`: description and web link). Only a line written as provision writes a note counts as one (`#key=value`, the key in `NOTES`, the value valid for it). When the rest is byte for byte the same, the saved template is replaced by the new one, with the current notes, validated exactly as when they first crossed. Both sides do this: the source, and a destination that kept a template from an earlier move.
+- **Unchanged:** any other difference refuses as before. The refusal now names the kind of setting line that differs, never its value.
+- **Said before Move:** the plan compares the container's configuration with the saved template (setting lines only; comments, the rootfs path, the name and the start check left out) and shows a refusing line that names the setting lines that differ and what to do.
+- **Open:** a container's memory limit, or any other carried setting, changed in MOS after the first preparation still blocks every later move. The operator must set it back. Not tried on a MOS server.
+
+## D-088 A Compose project moves again from its new owner and back to a former owner
+
+- **Problem (lab finding F-4, OL-080):** preparation rewrites `compose.yaml` as the plugin's JSON. On the new owner the plugin's own top-level check refused that form, so the project could never move again. Behind it: the plan used this server's own Compose identity instead of the saved one (so the permission mount looked like an ordinary bind), a former owner refused any move record other than none, and a bind project's data folder differs between servers.
+- **Rule 1, the JSON form:** `compose_plan.py` accepts a JSON `compose.yaml` only when a strict parse (repeated keys refused) written back the way `deployment()` writes it gives the same bytes, the top level is exactly `services` and `volumes`, and every service, port and mount holds only the keys `deployment()` writes. Quoted keys would otherwise get past the text checks for `name`, `environment`, `include` and `build`. Every other check (no `$`, no environment or build settings, `project_spec`) still runs.
+- **Rule 2, identity and folder:** the plan and preparation use the saved profile's workload identity and saved data folder. The folder is filled in when it is not the plugin's own folder for the workload (`nodecontrol-apps/<workload ID>`), which `compose_plan.py` uses when none is given. Passing that default folder explicitly is the same as leaving the field empty.
+- **Rule 3, the proof a former owner needs** (`formerOwner` in `compose.go`), all from its own records: its move record for this workload is a finished move (transferred or cleaned) whose grant names this server as the source; its saved profile has the same workload identity and name; MOS here still has the stopped project, byte for byte the definition prepared now; that definition equals the template this server saved; and no permission file exists. The destination's data folder is its own saved one. A peer's word is never taken as proof. The runtime's target check, the authority epoch (each new grant must be higher), the fence and the start gate are unchanged.
+- **Still refused:** an unfinished move (relinquished without confirmation), a server that is still the owner, a stack changed in MOS since, a server with a stack of that name it never moved, and any server where MOS no longer has the stopped project.
+- Not tried on a MOS server.
+
