@@ -81,6 +81,54 @@ def no_project_name(original):
         keys += 1
 
 
+# The keys deployment() writes, at each level of its JSON (OL-080, D-088).
+WRITTEN_TOP = {"services", "volumes"}
+WRITTEN_SERVICE = {"image", "restart", "ports", "volumes"}
+WRITTEN_PORT = {"mode", "target", "published", "protocol", "host_ip"}
+WRITTEN_MOUNT = {"type", "source", "target", "read_only", "bind"}
+
+
+def plugin_written(original):
+    """True when compose.yaml is exactly a definition this plugin wrote.
+
+    Preparation replaces the project's compose.yaml with deployment()'s JSON
+    (sorted keys, two-space indent). That form is not plain YAML keys at the
+    start of a line, so no_project_name refuses it, and the project could
+    never move again from its new owner (lab finding F-4). It is accepted
+    only when a strict JSON parse, with repeated keys refused, written back
+    the way deployment() writes it, gives the same bytes, and every level
+    holds only the keys deployment() writes. Quoted keys would otherwise get
+    past the text checks for name, environment, include and build.
+    """
+    def unique(pairs):
+        keys = [k for k, _ in pairs]
+        require(len(keys) == len(set(keys)), TOP_LEVEL_SHAPE)
+        return dict(pairs)
+    try:
+        doc = json.loads(original.decode("utf-8"), object_pairs_hook=unique)
+    except (UnicodeDecodeError, ValueError):
+        return False
+    if not isinstance(doc, dict) or (json.dumps(doc, sort_keys=True, indent=2) + "\n").encode() != original:
+        return False
+    services, volumes = doc.get("services"), doc.get("volumes")
+    if set(doc) != WRITTEN_TOP or not isinstance(services, dict) or not isinstance(volumes, dict):
+        return False
+    if not all(v == {} for v in volumes.values()):
+        return False
+    for service in services.values():
+        if not isinstance(service, dict) or not set(service) <= WRITTEN_SERVICE or "image" not in service:
+            return False
+        for port in service.get("ports", []):
+            if not isinstance(port, dict) or not set(port) <= WRITTEN_PORT:
+                return False
+        for mount in service.get("volumes", []):
+            if not isinstance(mount, dict) or not set(mount) <= WRITTEN_MOUNT:
+                return False
+            if "bind" in mount and mount["bind"] != {"create_host_path": False}:
+                return False
+    return True
+
+
 def safe_relative(value):
     require(isinstance(value, str) and len(value) <= 512, "invalid bind mapping")
     path = PurePosixPath(value)
@@ -214,7 +262,8 @@ def plan(q):
         held_appdir=None
     permit=pool/PRIVATE/"transfers"/(uid+".permit")
     state=Path(q["state"])
-    data=(pool/safe_relative(q["data"])) if q.get("data") else pool/"nodecontrol-apps"/uid
+    default=pool/"nodecontrol-apps"/uid
+    data=(pool/safe_relative(q["data"])) if q.get("data") else default
     require(data!=pool and data.resolve()==data and not any(data.is_relative_to(x) or x.is_relative_to(data)
             for x in (appdir,state,pool/PRIVATE)), "select a dedicated application data directory")
     ancestor = data
@@ -226,7 +275,8 @@ def plan(q):
     template=state/"templates"/(uid+".yaml")
     if q["side"]=="source":
         original=private_file(held_appdir.io/"compose.yaml")
-        no_project_name(original)
+        if not plugin_written(original):
+            no_project_name(original)
         require(len(original)<=65536 and b"$" not in original and not re.search(
             rb"(?im)^\s*(?:include|extends|env_file|environment|secrets|configs|build)\s*:",original),
             "variable expansion, build inputs and environment settings require separate handling")
@@ -251,12 +301,15 @@ def plan(q):
                 require(digests and len(digests)==1,"pin the image to an unambiguous registry digest in MOS")
                 svc["image"]=digests[0]
         binds=[data/m["source"] for s in spec["services"].values() for m in s["volumes"] if m["type"]=="bind"]
+        # project_spec has already required every bind folder under data:
+        # the folder the operator named or, after a move, the plugin's own
+        # folder for the workload (the default; OL-080).
         if binds:
-            require(q.get("data") and data_io is not None and data_io.is_dir() and not data_io.is_symlink() and all(
+            require(data_io is not None and data_io.is_dir() and not data_io.is_symlink() and all(
                 any(path==data or path.is_relative_to(data/entry.name) for path in binds) for entry in data_io.iterdir()),
                 "select a dedicated data root containing only the mapped directories")
         else:
-            require(not q.get("data"),"leave the bind directory empty for named-volume-only projects")
+            require(not q.get("data") or data==default,"leave the bind directory empty for named-volume-only projects")
     else:
         spec=q["spec"]
         try:

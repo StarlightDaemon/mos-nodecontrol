@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
@@ -105,11 +106,12 @@ func (s *Service) configureStack(ctx context.Context, p composePlacement, peer s
 	if e := s.ensureLedgerDir(); e != nil {
 		return e
 	}
-	phase, _, _, e := s.ledger().Status(p.ID)
+	phase, _, grant, e := s.ledger().Status(p.ID)
 	if e != nil {
 		return e
 	}
-	if phase != "" && !(source && phase == "owner") {
+	former := !source && s.formerOwner(p, phase, grant)
+	if phase != "" && !(source && phase == "owner") && !former {
 		return migration.ErrAuthority
 	}
 	anchor, e := mos.OpenPoolDir(s.Config.MountInfoPath, s.Config.PoolMountPath(), "transfers")
@@ -141,6 +143,9 @@ func (s *Service) configureStack(ctx context.Context, p composePlacement, peer s
 	}
 	if !source && exists && (digest != want || running) {
 		return errors.New("destination already has an unrelated or running project")
+	}
+	if former && !exists {
+		return errors.New("this server moved the project away before, but MOS here no longer has the stopped project it kept; inspect it in MOS")
 	}
 	if !source && !exists {
 		if _, e = os.Lstat(filepath.Dir(f.Definition)); !errors.Is(e, os.ErrNotExist) {
@@ -210,6 +215,48 @@ func (s *Service) configureStack(ctx context.Context, p composePlacement, peer s
 	}
 	return nil
 }
+
+// formerOwner says whether this server, as a destination, is taking back a
+// project it moved away itself (OL-080, D-088). Its own move record must
+// name it as the source of a finished move of this exact workload, and its
+// own saved profile must have the same workload identity and name. The
+// caller then also needs MOS's stopped project here to be byte for byte the
+// definition prepared now, which must equal the template this server saved
+// (retain), and no permission file. Nothing a peer sends is taken as proof.
+func (s *Service) formerOwner(p composePlacement, phase string, grant migration.Grant) bool {
+	if !migration.TransferComplete(phase) || grant.Source != s.NodeID() || grant.Workload != p.ID {
+		return false
+	}
+	saved, err := s.savedProfile("compose", p.Name)
+	return err == nil && saved != nil && saved.ID == p.ID
+}
+
+// savedDataRoot is the bind data folder, relative to the pool, of this
+// server's saved profile for a Compose workload: "" when it is the plugin's
+// own folder for the workload (nodecontrol-apps/<workload>, which
+// compose_plan.py uses when none is given) or not on the pool.
+func (s *Service) savedDataRoot(saved Profile) string {
+	pool := s.Config.PoolMountPath()
+	if saved.Kind != "compose" || saved.Data == filepath.Join(pool, "nodecontrol-apps", saved.ID) {
+		return ""
+	}
+	rel, err := filepath.Rel(pool, saved.Data)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || filepath.IsAbs(rel) {
+		return ""
+	}
+	return rel
+}
+
+// savedComposeRoot is savedDataRoot for the saved profile with this
+// identity, or "" when there is none.
+func (s *Service) savedComposeRoot(id, name string) string {
+	saved, err := s.savedProfile("compose", name)
+	if err != nil || saved == nil || saved.ID != id {
+		return ""
+	}
+	return s.savedDataRoot(*saved)
+}
+
 func (s *Service) prepareCompose(ctx context.Context, q Command, progress func(int, string) error) error {
 	if _, _, e := s.client(q.Destination); e != nil {
 		return e
@@ -222,6 +269,12 @@ func (s *Service) prepareCompose(ctx context.Context, q Command, progress func(i
 	p.ID = uid
 	if !p.valid() {
 		return errors.New("invalid Compose budgets")
+	}
+	// A project prepared here before keeps its saved data folder: after a
+	// move it is the plugin's own folder for the workload, not the one the
+	// operator first named (OL-080).
+	if q.DataRoot == "" {
+		q.DataRoot = s.savedComposeRoot(p.ID, q.Name)
 	}
 	original, running, e := s.Federation.Inventory.StackDigest(ctx, q.Name)
 	if e != nil {
@@ -285,7 +338,9 @@ func (s *Service) receiveCompose(actor string, w http.ResponseWriter, r *http.Re
 		write(w, nil, errors.New("destination unavailable or in maintenance"))
 		return
 	}
-	f, e := s.composeFiles(r.Context(), p, "destination", "", "")
+	// Taking back a project this server moved away: its data returns to the
+	// folder saved here (formerOwner in configureStack decides).
+	f, e := s.composeFiles(r.Context(), p, "destination", s.savedComposeRoot(p.ID, p.Name), "")
 	if e == nil {
 		e = s.configureStack(r.Context(), p, actor, f, false, "")
 	}

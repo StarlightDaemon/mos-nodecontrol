@@ -55,6 +55,9 @@ type Check struct {
 	What   string `json:"what"`
 	OK     bool   `json:"ok"`
 	Detail string `json:"detail,omitempty"`
+	// Unknown: the check could not be made yet (OK is false, so Move is
+	// not offered); the page says "Not known yet" instead of "Fails".
+	Unknown bool `json:"unknown,omitempty"`
 }
 
 // MovePlan is what the plan task records. Sizes are MiB; a nil memory means
@@ -514,6 +517,23 @@ func composeTie(reason string) Tie {
 	return Tie{"setting", r, "change the project in MOS", true}
 }
 
+// bindFolderTie is composeTie, except when the Bind data folder field of
+// the plan is the fix: then it says so (LR-015 W-5).
+func bindFolderTie(reason, entered string) Tie {
+	switch {
+	case strings.Contains(reason, "every bind directory must be under the selected data directory") && entered == "":
+		return Tie{"setting", "the project has bind folders, and no bind data folder is entered for this plan",
+			"enter the folder on this server's pool that holds all of the project's bind folders (relative to the pool) in the Bind data folder field, then plan again", true}
+	case strings.Contains(reason, "every bind directory must be under the selected data directory"):
+		return Tie{"setting", "a bind folder of the project is not under the bind data folder entered (" + entered + ")",
+			"enter the folder on this server's pool that holds all of the project's bind folders in the Bind data folder field, or put them under one folder; then plan again", true}
+	case strings.Contains(reason, "leave the bind directory empty for named-volume-only projects"):
+		return Tie{"setting", "a bind data folder is entered, but the project has no bind folders",
+			"leave the Bind data folder field empty and plan again", true}
+	}
+	return composeTie(reason)
+}
+
 // validMAC mirrors the helper's target check: unicast, not all zeros.
 var macPattern = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
 
@@ -677,6 +697,10 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 		}
 	} else if !f.Prepared {
 		p := composePlacement{ID: composeID(actor, q.Name), Name: q.Name, Spec: q.Spec}
+		if id(q.Guest.ID) {
+			// A project moved before keeps its first identity (OL-080).
+			p.ID = q.Guest.ID
+		}
 		if _, err := s.planCompose(ctx, p, "destination", "", ""); err != nil {
 			f.Compose = strings.TrimSpace(err.Error())
 		}
@@ -739,6 +763,12 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 	var roots []string
 	var configured uint64
 	var lxcConfig []byte
+	// Saved figures win (D-083): a workload prepared here before moves with
+	// the budgets saved then, so the destination is asked with those.
+	saved, err := s.savedProfile(q.Kind, q.Name)
+	if err != nil {
+		return p, err
+	}
 	if q.Kind == "lxc" {
 		guest.Backing, guest.Privileged = "directory", true
 		base, err := s.nativeRead(ctx, "lxc-config", "lxc.lxcpath")
@@ -761,6 +791,16 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 		p.OnDestination = []string{"an empty container folder named " + q.Name + " with its prepared configuration", "after the move: the container's data; it starts there"}
 	} else {
 		guest.ID = composeID(s.NodeID(), q.Name)
+		if saved != nil {
+			// A project prepared here before has its saved identity: its
+			// permission mount names it, and after a move it is not this
+			// server's own. Its saved data folder is filled in (OL-080).
+			guest.ID = saved.ID
+			if q.DataRoot == "" {
+				q.DataRoot = s.savedDataRoot(*saved)
+				p.BindDirectory = q.DataRoot
+			}
+		}
 		guest.Network = "lo"
 		p.OnSource = []string{"the project redeployed with a read-only permission file (it is briefly unavailable)", "a move record in the plugin's folder on the pool"}
 		p.OnDestination = []string{"a stopped copy of the project registered in MOS", "after the move: the project's data and volumes; it starts there"}
@@ -773,24 +813,35 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 		default:
 			files, err := s.planCompose(ctx, composePlacement{ID: guest.ID, Name: q.Name}, "source", q.DataRoot, digest)
 			if err != nil {
-				p.Ties = append(p.Ties, composeTie(err.Error()))
+				p.Ties = append(p.Ties, bindFolderTie(err.Error(), q.DataRoot))
 				break
 			}
 			guest.VolumeMappingsVerified = true
 			ask.Spec = files.Spec
-			if q.DataRoot != "" && files.Data != "" {
-				roots = append(roots, files.Data)
-			}
 			var spec struct {
 				Services map[string]struct {
 					Ports []struct {
 						Published any    `json:"published"`
 						Protocol  string `json:"protocol"`
 					} `json:"ports"`
+					Volumes []struct {
+						Type string `json:"type"`
+					} `json:"volumes"`
 				} `json:"services"`
 				Volumes []string `json:"volumes"`
 			}
 			_ = json.Unmarshal(files.Spec, &spec)
+			// The bind data folder counts when the project has bind folders:
+			// the one named, or after a move the saved one (OL-080).
+			binds := false
+			for _, svc := range spec.Services {
+				for _, v := range svc.Volumes {
+					binds = binds || v.Type == "bind"
+				}
+			}
+			if binds && files.Data != "" {
+				roots = append(roots, files.Data)
+			}
 			for _, key := range spec.Volumes {
 				path, err := s.nativeRead(ctx, "docker", "volume", "inspect", "--format", "{{.Mountpoint}}", "compose_"+q.Name+"_"+key)
 				if err != nil || !filepath.IsAbs(path) {
@@ -808,7 +859,7 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 					p.portsWanted = append(p.portsWanted, fmt.Sprintf("%s/%v", proto, port.Published))
 				}
 			}
-			if len(spec.Volumes) == 0 && q.DataRoot == "" {
+			if len(spec.Volumes) == 0 && !binds {
 				zero := uint64(0)
 				p.SizeMiB = &zero
 			}
@@ -823,12 +874,6 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 	if p.SizeMiB != nil {
 		a, e := withMargin(*p.SizeMiB), withMargin(*p.SizeMiB)
 		p.ArchiveMiB, p.ExpandedMiB = &a, &e
-	}
-	// Saved figures win (D-083): a workload prepared here before moves with
-	// the budgets saved then, so the destination is asked with those.
-	saved, err := s.savedProfile(q.Kind, q.Name)
-	if err != nil {
-		return p, err
 	}
 	if saved != nil {
 		p.useSaved(*saved)
@@ -869,7 +914,7 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 		if why != "" {
 			detail += ": " + why
 		}
-		p.Checks = append(p.Checks, Check{"The destination meets the workload's placement rule", why == "", detail})
+		p.Checks = append(p.Checks, Check{What: "The destination meets the workload's placement rule", OK: why == "", Detail: detail})
 	}
 	for _, port := range facts.PortsInUse {
 		if slices.Contains(p.portsWanted, port) {
@@ -908,36 +953,42 @@ func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 		return fmt.Sprintf("%d MiB", *v)
 	}
 	d := f
+	space := Check{What: "Enough pool space on the destination for the archive and the unpacked data", OK: !has("insufficient or unknown staging space"),
+		Detail: fmt.Sprintf("needs %s plus %s, %d MiB available", mibOf(p.ArchiveMiB), mibOf(p.ExpandedMiB), d.Space>>20)}
+	if p.ArchiveMiB == nil || p.ExpandedMiB == nil {
+		// Nothing to compare yet: say so, rather than a failed comparison.
+		space = Check{What: space.What, Unknown: true,
+			Detail: fmt.Sprintf("the size of the workload's data is not known yet, so it cannot be compared; %d MiB available", d.Space>>20)}
+	}
 	checks := []Check{
-		{"The destination accepts workloads (not in maintenance)", !has("destination availability unconfirmed or in maintenance"), ""},
-		{"Both servers run a supported MOS version", !has("unsupported or unknown MOS release"), d.MOS},
-		{"Same processor type", !has("architecture mismatch or unknown", "CPU capability inventory incomplete", "required CPU feature unavailable"), d.Architecture},
-		{"The destination's pool is mounted (ext4)", !has("mounted ext4 destination pool required"), d.Pool},
-		{"Enough free memory on the destination", !has("insufficient or unknown available memory"),
-			fmt.Sprintf("needs %s, %d MiB available", mibOf(p.MemoryMiB), d.Memory>>20)},
-		{"Enough pool space on the destination for the archive and the unpacked data", !has("insufficient or unknown staging space"),
-			fmt.Sprintf("needs %s plus %s, %d MiB available", mibOf(p.ArchiveMiB), mibOf(p.ExpandedMiB), d.Space>>20)},
-		{"The name is free on the destination", !has("unknown or conflicting workload name"), p.Name},
+		{What: "The destination accepts workloads (not in maintenance)", OK: !has("destination availability unconfirmed or in maintenance")},
+		{What: "Both servers run a supported MOS version", OK: !has("unsupported or unknown MOS release"), Detail: d.MOS},
+		{What: "Same processor type", OK: !has("architecture mismatch or unknown", "CPU capability inventory incomplete", "required CPU feature unavailable"), Detail: d.Architecture},
+		{What: "The destination's pool is mounted (ext4)", OK: !has("mounted ext4 destination pool required"), Detail: d.Pool},
+		{What: "Enough free memory on the destination", OK: !has("insufficient or unknown available memory"),
+			Detail: fmt.Sprintf("needs %s, %d MiB available", mibOf(p.MemoryMiB), d.Memory>>20)},
+		space,
+		{What: "The name is free on the destination", OK: !has("unknown or conflicting workload name"), Detail: p.Name},
 	}
 	if p.Kind == "lxc" {
 		checks = append(checks,
-			Check{"The network bridge or parent interface exists on the destination", !has("network mapping unavailable"), ""},
-			Check{"The container's fixed MAC address is free on the destination", !has("destination requires a validated, conflict-free pinned MAC"), ""})
+			Check{What: "The network bridge or parent interface exists on the destination", OK: !has("network mapping unavailable")},
+			Check{What: "The container's fixed MAC address is free on the destination", OK: !has("destination requires a validated, conflict-free pinned MAC")})
 	} else {
 		detail := strings.TrimSpace(strings.TrimPrefix(f.Compose, "Compose mapping: "))
 		if f.Prepared {
 			detail = "already prepared"
 		}
-		checks = append(checks, Check{"The images (by digest) are on the destination, and its data folders are free",
-			f.Compose == "" && !has("Compose volume and bind mappings require verification"), detail})
+		checks = append(checks, Check{What: "The images (by digest) are on the destination, and its data folders are free",
+			OK: f.Compose == "" && !has("Compose volume and bind mappings require verification"), Detail: detail})
 	}
 	if f.OtherSource {
-		checks = append(checks, Check{"The destination accepts this workload from this server", false,
-			"it keeps an earlier preparation of this workload, made with other servers, and takes it only from those; " +
+		checks = append(checks, Check{What: "The destination accepts this workload from this server",
+			Detail: "it keeps an earlier preparation of this workload, made with other servers, and takes it only from those; " +
 				"move it back the way it came, one server at a time, starting with the server it came from"})
 	}
 	if has("distinct node identities and a workload UUID required") {
-		checks = append(checks, Check{"Two different servers", false, ""})
+		checks = append(checks, Check{What: "Two different servers"})
 	}
 	return checks
 }

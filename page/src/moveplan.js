@@ -82,7 +82,9 @@ export const summary = (plan, names = id => id, source = 'this server') => {
     onDestination: plan.on_destination || [],
     stop: plan.stop || '',
     ties: (plan.ties || []).map(t => ({ ...t, heading: CLASS_WORDS[t.class] || t.class, line: `${t.what}. ${capital(t.fix)}${t.refused ? ' (refused today: the move cannot start until this is fixed)' : ''}` })),
-    checks: (plan.checks || []).map(c => ({ ...c, line: `${c.ok ? 'Passes' : 'Fails'}: ${c.what}${c.detail ? ` (${c.detail})` : ''}` })),
+    // A check that could not be made yet reads as such, not as a failure
+    // (LR-015 W-5); it still keeps Move from being offered.
+    checks: (plan.checks || []).map(c => ({ ...c, line: `${c.ok ? 'Passes' : c.unknown ? 'Not known yet' : 'Fails'}: ${c.what}${c.detail ? ` (${c.detail})` : ''}` })),
     blocked: plan.blocked || '',
     old: !!plan.old_destination,
   };

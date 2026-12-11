@@ -50,6 +50,11 @@ assert.deepEqual(view.facts[0], ['Memory to reserve on the destination', "256 Mi
 assert.deepEqual(view.facts[4], ['Pool', 'tank on this server → tank on nas-b']);
 assert.equal(view.checks[0].line, 'Passes: Enough free memory on the destination (needs 256 MiB, 3906 MiB available)');
 assert.equal(summary(plan({ memory_mib: 300, memory_from: 'measured' })).facts[0][1], '300 MiB (measured use plus a margin)');
+// A check that could not be made yet reads as unknown, and Move is still not offered (LR-015 W-5).
+const sizeUnknown = plan({ archive_mib: 264, checks: [...okChecks, { what: 'Enough pool space on the destination for the archive and the unpacked data', ok: false, unknown: true,
+  detail: 'the size of the workload\'s data is not known yet, so it cannot be compared; 10240 MiB available' }] });
+assert.equal(summary(sizeUnknown).checks[1].line, 'Not known yet: Enough pool space on the destination for the archive and the unpacked data (the size of the workload\'s data is not known yet, so it cannot be compared; 10240 MiB available)');
+assert.equal(canMove(sizeUnknown), false);
 
 // Automatic mode sends only what the plan worked out or the operator typed.
 assert.deepEqual(autoFields(plan()), { operation: 'auto-move', kind: 'lxc', name: 'guest', destination: 'id-nas-b', memory_mib: 256, archive_mib: 264, expanded_mib: 264 });

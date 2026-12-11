@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime"))
-from compose_plan import deployment, no_project_name, project_name, project_spec, Refusal
+from compose_plan import deployment, no_project_name, plugin_written, project_name, project_spec, Refusal
 import os
 import tempfile
 
@@ -91,6 +91,42 @@ class ComposePlan(unittest.TestCase):
                      b"x-common: &c\n  restart: always\nservices:\n  web:\n    <<: *c\n    image: x\n",
                      b"services:\n  web:\n    image: x\n    command: |\n      echo name: x\n"):
             no_project_name(text)
+
+    def test_the_plugins_own_definition_is_accepted_and_nothing_else(self):
+        # F-4 (OL-080): preparation writes compose.yaml as deployment()'s JSON.
+        # On the new owner that exact form is accepted; any other JSON is not.
+        digest = "example/app@sha256:" + "2"*64
+        spec = {"services": {"web": {"image": digest, "restart": "unless-stopped",
+                                     "ports": [{"target": 80, "published": "8080", "protocol": "tcp", "mode": "ingress"}],
+                                     "volumes": [{"type": "bind", "source": "www", "target": "/www", "read_only": False},
+                                                 {"type": "volume", "source": "db", "target": "/db", "read_only": False}]}},
+                "volumes": ["db"]}
+        written = deployment(spec, Path("/pool/nodecontrol-apps/x"), Path("/pool/.mos-nodecontrol/transfers/x.permit"), lambda i: None).encode()
+        self.assertTrue(plugin_written(written))
+        with self.assertRaisesRegex(Refusal, "top level"):
+            no_project_name(written)  # why it was refused before
+        doc = json.loads(written)
+        def form(d, **kw):
+            return (json.dumps(d, **{"sort_keys": True, "indent": 2, **kw}) + "\n").encode()
+        changed = []
+        for key, value in (("name", "other"), ("x-extra", {}), ("networks", {})):
+            d = copy.deepcopy(doc); d[key] = value; changed.append(form(d))
+        for key, value in (("environment", {"A": "b"}), ("build", "."), ("env_file", "x"), ("network_mode", "host"),
+                           ("privileged", True), ("include", "x"), ("container_name", "x")):
+            d = copy.deepcopy(doc); d["services"]["web"][key] = value; changed.append(form(d))
+        d = copy.deepcopy(doc); d["volumes"]["db"] = {"external": True}; changed.append(form(d))
+        d = copy.deepcopy(doc); d["services"]["web"]["volumes"][0]["bind"] = {"create_host_path": True}; changed.append(form(d))
+        d = copy.deepcopy(doc); d["services"]["web"]["volumes"][0]["propagation"] = "shared"; changed.append(form(d))
+        d = copy.deepcopy(doc); d["services"]["web"]["ports"][0]["name"] = "x"; changed.append(form(d))
+        d = copy.deepcopy(doc); del d["services"]["web"]["image"]; changed.append(form(d))
+        changed += [form(doc, indent=4), form(doc, sort_keys=False)[:-1] + b" \n", written.rstrip(b"\n"), written + b"\n",
+                    b"\xef\xbb\xbf" + written,
+                    written.replace(b"\n", b"\r\n"), b"[]\n", b"null\n", b"not json\n"]
+        for text in changed:
+            self.assertFalse(plugin_written(text), text[:120])
+        # A repeated key is refused outright.
+        with self.assertRaises(Refusal):
+            plugin_written(b'{\n  "services": {},\n  "services": {},\n  "volumes": {}\n}\n')
 
 
 if __name__=="__main__":
