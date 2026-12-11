@@ -174,7 +174,7 @@ await flow(plan({ ready: false, ties: [{ class: 'networked', what: 'a NFS4 mount
   await button(root, 'Plan the move').onClick();
   await host.settle();
   const shown = text(root);
-  assert.match(shown, /Networked connection: a NFS4 mount from 10\.0\.0\.5:\/media\. set up the same share/);
+  assert.match(shown, /Networked connection: a NFS4 mount from 10\.0\.0\.5:\/media\. Set up the same share/);
   assert.match(shown, /Fails: The name is free on the destination \(guest\)/);
   assert.equal(button(root, 'Move guest').disabled, true, 'a refused tie or a failed check: no move is offered');
 });

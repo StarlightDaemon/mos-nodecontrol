@@ -19,7 +19,7 @@ func TestSharedNetworkTie(t *testing.T) {
 		if !strings.Contains(tie.What, "uses the network of") || strings.HasPrefix(tie.What, "Compose mapping") {
 			t.Fatalf("the tie names both containers: %q", tie.What)
 		}
-		if !strings.Contains(tie.Fix, "OL-066") {
+		if !strings.Contains(tie.Fix, "moving such a pair together is not built yet") || strings.Contains(tie.Fix, "OL-") {
 			t.Fatalf("the tie says what to do: %q", tie.Fix)
 		}
 	}

@@ -24,6 +24,10 @@ assert.deepEqual(suggestionLines({ destination: 'b', suggestion: { pick: 'c', wh
   'nas-d: left out, could not be asked',
 ]);
 assert.deepEqual(suggestionLines({ destination: 'c', suggestion: { pick: 'c', why: 'x', ranked: [], left: [] } }, names), ['Suggested destination: nas-c: x. That is the one chosen.']);
+// While the plan is refused, the advice does not call the destination chosen.
+assert.deepEqual(suggestionLines({ destination: 'c', ties: [{ refused: true }], suggestion: { pick: 'c', why: 'x', ranked: [], left: [] } }, names), ['Suggested destination: nas-c: x.']);
+assert.deepEqual(suggestionLines({ destination: 'c', checks: [{ ok: false }], suggestion: { pick: 'c', why: 'x', ranked: [], left: [] } }, names), ['Suggested destination: nas-c: x.']);
+assert.deepEqual(suggestionLines({ destination: 'c', ties: [{ refused: false }], checks: [{ ok: true }], suggestion: { pick: 'c', why: 'x', ranked: [], left: [] } }, names), ['Suggested destination: nas-c: x. That is the one chosen.']);
 assert.deepEqual(suggestionLines({ destination: 'c', suggestion: { pick: '', why: 'no linked server passes every check for this move', ranked: [], left: [] } }, names), ['No suggestion: no linked server passes every check for this move.']);
 assert.deepEqual(suggestionLines({ destination: 'c' }), [], 'an older server plans without advice');
 console.log('PASS workload usage and suggestions: wording');

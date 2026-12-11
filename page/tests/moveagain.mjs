@@ -31,9 +31,9 @@ console.log('PASS moveagain: the saved figures and the note');
 const outgrown = { class: 'setting', what: "the workload's data is 1500 MiB now, more than the move storage limits saved for it on this server (1024 MiB archive, 2048 MiB unpacked data)",
   fix: "raise both limits on this server (on that server's own MOS NodeControl page: Manage → Moves → Move storage limits, choose the workload, enter larger limits, Save increased limits), and on the destination too if it already has this workload prepared; then plan again", refused: true };
 const memory = { class: 'setting', what: 'the workload needs about 512 MiB of memory now, more than the 256 MiB saved for it when it was first prepared',
-  fix: "the destination's free-memory check uses the saved 256 MiB; a saved memory figure cannot be raised yet (OL-078)", refused: false };
+  fix: "the destination's free-memory check uses the saved 256 MiB; a saved memory figure cannot be raised yet", refused: false };
 const other = { what: 'The destination accepts this workload from this server', ok: false,
-  detail: 'it keeps an earlier preparation of this workload, made with other servers, and takes it only from those; move it back the way it came, one server at a time, starting with the server it came from (OL-079)' };
+  detail: 'it keeps an earlier preparation of this workload, made with other servers, and takes it only from those; move it back the way it came, one server at a time, starting with the server it came from' };
 
 const peer = (hostname, last) => ({ peer: { node_id: 'id-' + hostname, fingerprint: pin(hostname.at(-1)), endpoint: `10.0.0.${last}:9443` }, reachable: true,
   node: { hostname, status: 'ok', mos_version: '0.6.4-stable', resources: {}, workloads: { status: 'ok', items: [] } } });
@@ -96,11 +96,12 @@ console.log('PASS moveagain: the plan shows the saved figures and the move sends
 
 await planned(plan({ ready: false, ties: [outgrown, memory] }), async (host, root) => {
   const shown = text(root);
-  assert.match(shown, /Setting: the workload's data is 1500 MiB now, more than the move storage limits saved for it on this server \(1024 MiB archive, 2048 MiB unpacked data\)\./);
+  assert.match(shown, /Setting: the workload's data is 1500 MiB now, more than the move storage limits saved for it on this server \(1024 MiB archive, 2048 MiB unpacked data\)\. Raise both limits on this server \(/);
   assert.match(shown, /Manage → Moves → Move storage limits, choose the workload, enter larger limits, Save increased limits\), and on the destination too/);
   assert.match(shown, /refused today: the move cannot start until this is fixed/);
-  assert.match(shown, /Setting: the workload needs about 512 MiB of memory now, more than the 256 MiB saved for it when it was first prepared\. the destination's free-memory check uses the saved 256 MiB/);
+  assert.match(shown, /Setting: the workload needs about 512 MiB of memory now, more than the 256 MiB saved for it when it was first prepared\. The destination's free-memory check uses the saved 256 MiB/);
   assert.equal(button(root, 'Move guest').disabled, true, 'outgrown storage limits: no move is offered');
+  assert.doesNotMatch(shown, /OL-0|D-0/, 'no record numbers on the page');
 });
 await planned(plan({ ties: [memory] }), async (host, root) => {
   assert.match(text(root), /more than the 256 MiB saved for it/);

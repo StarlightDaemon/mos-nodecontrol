@@ -43,6 +43,8 @@ export const planFrom = detail => {
 };
 
 const mib = v => (v == null ? '–' : `${v} MiB`);
+// A tie's fix follows its description after a full stop, so it starts with a capital.
+const capital = t => (t ? t[0].toUpperCase() + t.slice(1) : '');
 const CLASS_WORDS = { networked: 'Networked connection', local: 'Tied to the source server', setting: 'Setting' };
 
 // The summary screen, as lines: what is created on each server, the pool
@@ -79,7 +81,7 @@ export const summary = (plan, names = id => id, source = 'this server') => {
     onSource: plan.on_source || [],
     onDestination: plan.on_destination || [],
     stop: plan.stop || '',
-    ties: (plan.ties || []).map(t => ({ ...t, heading: CLASS_WORDS[t.class] || t.class, line: `${t.what}. ${t.fix}${t.refused ? ' (refused today: the move cannot start until this is fixed)' : ''}` })),
+    ties: (plan.ties || []).map(t => ({ ...t, heading: CLASS_WORDS[t.class] || t.class, line: `${t.what}. ${capital(t.fix)}${t.refused ? ' (refused today: the move cannot start until this is fixed)' : ''}` })),
     checks: (plan.checks || []).map(c => ({ ...c, line: `${c.ok ? 'Passes' : 'Fails'}: ${c.what}${c.detail ? ` (${c.detail})` : ''}` })),
     blocked: plan.blocked || '',
     old: !!plan.old_destination,

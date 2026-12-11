@@ -121,20 +121,31 @@ func (s *Service) suggest(ctx context.Context, q Command, ask planAsk, p MovePla
 		return cmp.Or(cmp.Compare(b.MemoryAfterMiB, a.MemoryAfterMiB), cmp.Compare(b.SpaceAfterMiB, a.SpaceAfterMiB), cmp.Compare(a.Node, b.Node))
 	})
 	slices.SortFunc(out.Left, func(a, b LeftOut) int { return cmp.Compare(a.Node, b.Node) })
+	// A refusing tie binds the workload to this server whatever the
+	// destination: the ranked servers pass the destination checks, but the
+	// plan itself is refused, so the advice must not read as a go-ahead.
+	refused := slices.ContainsFunc(p.Ties, func(t Tie) bool { return t.Refused })
+	every, only := "pass every check", "passes every check"
+	if refused {
+		every, only = "pass every destination check", "passes every destination check"
+	}
 	switch {
 	case len(out.Ranked) == 0:
 		out.Why = "no linked server passes every check for this move"
 	case len(out.Ranked) == 1:
 		out.Pick = out.Ranked[0].Node
-		out.Why = fmt.Sprintf("the only linked server that passes every check; it keeps %d MiB of memory and %d MiB of pool space free after the move", out.Ranked[0].MemoryAfterMiB, out.Ranked[0].SpaceAfterMiB)
+		out.Why = fmt.Sprintf("the only linked server that %s; it keeps %d MiB of memory and %d MiB of pool space free after the move", only, out.Ranked[0].MemoryAfterMiB, out.Ranked[0].SpaceAfterMiB)
 	default:
 		a, b := out.Ranked[0], out.Ranked[1]
 		out.Pick = a.Node
 		if a.MemoryAfterMiB == b.MemoryAfterMiB {
-			out.Why = fmt.Sprintf("of %d servers that pass every check, it keeps as much memory free after the move as the next (%d MiB) and the most pool space (%d MiB)", len(out.Ranked), a.MemoryAfterMiB, a.SpaceAfterMiB)
+			out.Why = fmt.Sprintf("of %d servers that %s, it keeps as much memory free after the move as the next (%d MiB) and the most pool space (%d MiB)", len(out.Ranked), every, a.MemoryAfterMiB, a.SpaceAfterMiB)
 		} else {
-			out.Why = fmt.Sprintf("of %d servers that pass every check, it keeps the most memory free after the move (%d MiB; then %d MiB of pool space)", len(out.Ranked), a.MemoryAfterMiB, a.SpaceAfterMiB)
+			out.Why = fmt.Sprintf("of %d servers that %s, it keeps the most memory free after the move (%d MiB; then %d MiB of pool space)", len(out.Ranked), every, a.MemoryAfterMiB, a.SpaceAfterMiB)
 		}
+	}
+	if refused && out.Pick != "" {
+		out.Why += ". It would be suitable once the refused item above is fixed"
 	}
 	return out
 }

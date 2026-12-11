@@ -272,6 +272,17 @@ func TestPlanSaysWhenTheWorkloadOutgrewItsSavedFigures(t *testing.T) {
 	if p.Saved == nil || *p.Saved.MeasuredMemoryMiB != 512 || p.Saved.MeasuredMemoryFrom != "limit" || *p.Saved.MeasuredArchiveMiB != withMargin(1500) {
 		t.Fatalf("measured figures: %+v", p.Saved)
 	}
+	// The plan is refused: no record numbers in its texts, and the advice
+	// does not say a server passes every check (LR-015 W-1, W-2b).
+	for _, tie := range p.Ties {
+		if strings.Contains(tie.What+tie.Fix, "OL-") || strings.Contains(tie.What+tie.Fix, "D-0") {
+			t.Fatalf("record number in a plan text: %+v", tie)
+		}
+	}
+	if g := p.Suggestion; g == nil || g.Pick == "" || strings.Contains(g.Why, "pass every check") || strings.Contains(g.Why, "passes every check") ||
+		!strings.Contains(g.Why, "every destination check") || !strings.HasSuffix(g.Why, "It would be suitable once the refused item above is fixed") {
+		t.Fatalf("suggestion while the plan is refused: %+v", g)
+	}
 
 	// Raised on this server with the existing action: the storage tie goes,
 	// the memory tie stays and does not refuse. Then the destination, which
@@ -281,6 +292,9 @@ func TestPlanSaysWhenTheWorkloadOutgrewItsSavedFigures(t *testing.T) {
 	must(t, err)
 	if !p.Ready || len(p.Ties) != 1 || p.Ties[0].Refused || *p.ArchiveMiB != 2048 {
 		t.Fatalf("after raising the limits here: ready %v, %+v", p.Ready, p.Ties)
+	}
+	if g := p.Suggestion; g == nil || !strings.Contains(g.Why, "pass every check") || strings.Contains(g.Why, "suitable once") {
+		t.Fatalf("suggestion once nothing refuses: %+v", g)
 	}
 	q.Operation, q.Memory, q.Archive, q.Expanded = "auto-move", 512, withMargin(1500), withMargin(1500)
 	err = b.s.autoMove(context.Background(), q, uuid.NewString(), func(int, string) error { return nil })

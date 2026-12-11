@@ -123,7 +123,7 @@ func (p *MovePlan) useSaved(saved Profile) {
 	if p.MemoryMiB != nil && *p.MemoryMiB > m {
 		p.Ties = append(p.Ties, Tie{"setting",
 			fmt.Sprintf("the workload needs about %d MiB of memory now, more than the %d MiB saved for it when it was first prepared", *p.MemoryMiB, m),
-			fmt.Sprintf("the destination's free-memory check uses the saved %d MiB; a saved memory figure cannot be raised yet (OL-078)", m), false})
+			fmt.Sprintf("the destination's free-memory check uses the saved %d MiB; a saved memory figure cannot be raised yet", m), false})
 	}
 	p.MemoryMiB, p.ArchiveMiB, p.ExpandedMiB = &m, &a, &e
 	p.MemoryFrom, p.MemoryQuestion = "saved", ""
@@ -461,7 +461,7 @@ func lxcTies(config []byte) lxcFacts {
 			fields := strings.Fields(value)
 			if len(fields) >= 3 && networkedFS[fields[2]] {
 				f.ties = append(f.ties, Tie{"networked", fmt.Sprintf("a %s mount from %s", strings.ToUpper(fields[2]), fields[0]),
-					"set up the same share on the destination and mount it there; carrying networked mounts over is planned (OL-059)", true})
+					"set up the same share on the destination and mount it there; carrying networked mounts over is planned", true})
 			} else if len(fields) >= 1 {
 				f.ties = append(f.ties, Tie{"local", "a folder of this server mounted into the container (" + fields[0] + ")",
 					"remove the mount, or move its data into the container; mounts are not carried over", true})
@@ -494,7 +494,7 @@ func composeTie(reason string) Tie {
 	switch {
 	case strings.Contains(r, "unmanaged or anonymous volume"), strings.Contains(r, "external"), strings.Contains(r, "driver"):
 		return Tie{"networked", "a volume that is external, anonymous or uses a volume driver (for example NFS or SMB)",
-			"use a project-owned local volume, or set up the same share on the destination; carrying networked volumes over is planned (OL-059)", true}
+			"use a project-owned local volume, or set up the same share on the destination; carrying networked volumes over is planned", true}
 	case strings.Contains(r, "dedicated data root"), strings.Contains(r, "dedicated application data directory"):
 		return Tie{"setting", "the project's bind folders are not all in one data folder that holds nothing else",
 			"put every bind folder under one data folder on the pool, name that folder, and plan again", true}
@@ -503,7 +503,7 @@ func composeTie(reason string) Tie {
 	case strings.Contains(r, "unexpected"), strings.Contains(r, "environment"), strings.Contains(r, "variable"):
 		return Tie{"local", "a setting such as host networking, devices, privileges, environment files or variables", "remove it from the project", true}
 	case strings.Contains(r, "uses the network of"):
-		return Tie{"local", r, "keep both containers on one server: change the other container, or remove the shared network; moving such a pair together is not built (OL-066)", true}
+		return Tie{"local", r, "keep both containers on one server: change the other container, or remove the shared network; moving such a pair together is not built yet", true}
 	case strings.Contains(r, "registry digest"):
 		return Tie{"setting", "an image that is not pinned to one registry digest", "pull the image from a registry so it has one digest", true}
 	}
@@ -920,7 +920,7 @@ func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 	if f.OtherSource {
 		checks = append(checks, Check{"The destination accepts this workload from this server", false,
 			"it keeps an earlier preparation of this workload, made with other servers, and takes it only from those; " +
-				"move it back the way it came, one server at a time, starting with the server it came from (OL-079)"})
+				"move it back the way it came, one server at a time, starting with the server it came from"})
 	}
 	if has("distinct node identities and a workload UUID required") {
 		checks = append(checks, Check{"Two different servers", false, ""})
