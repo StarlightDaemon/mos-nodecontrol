@@ -4,7 +4,7 @@
 // Advanced mode starts from the plan's values. The page part runs on the
 // whole mounted page with a host double.
 import assert from 'node:assert/strict';
-import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, operationWord, planFrom, stateWord, summary } from '../src/moveplan.js';
+import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, operationWord, planFrom, stateWord, summary, taskWords } from '../src/moveplan.js';
 import { find, findAll, text } from './host.mjs';
 import { openPage, pin } from './pagehost.mjs';
 
@@ -23,6 +23,9 @@ assert.equal(kindWord('vm'), 'vm');
 assert.equal(operationWord('remove-retained'), 'Permanent deletion of retained source data');
 assert.equal(operationWord('auto-move'), 'Automatic move');
 assert.equal(operationWord('something-new'), 'something-new');
+assert.equal(taskWords({ operation: 'auto-move', workload: 'compose/app', destination: 'id-b' }, id => id === 'id-b' ? 'nas-b' : ''), 'Automatic move · Compose project app to nas-b');
+assert.equal(taskWords({ operation: 'plan', workload: 'lxc/web', destination: 'id-c' }), 'Plan move · LXC container web to a linked server');
+assert.equal(taskWords({ operation: 'increase-storage' }), 'Increase move limits', 'an older agent, or a task without a workload');
 assert.equal(stateWord('queued'), 'Queued');
 assert.equal(stateWord('odd'), 'odd');
 assert.deepEqual(movable([{ kind: 'lxc', name: 'a' }, { kind: 'docker', name: 'b' }, { kind: 'compose', name: 'c' }]).map(i => i.label), ['a (LXC container)', 'c (Compose project)'],

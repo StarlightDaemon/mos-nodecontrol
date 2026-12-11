@@ -58,6 +58,10 @@ const entry = (seq, time, kind, more = {}) => ({ seq, time, kind, actor: 'admini
   assert.equal(subjectName('web'), 'web');
   assert.deepEqual(describe(entry(1, '', 'peer-added', { subject: keyB, detail: 'paired' }), names), { title: 'Server added: nas-b', note: 'paired with a code' });
   assert.deepEqual(describe(entry(1, '', 'task', { detail: 'start lxc/web failed' })), { title: 'Task · Start lxc/web: failed', note: '' });
+  // A move names its destination (OL-065), by the name this page knows.
+  const dest = '22222222-2222-4222-8222-222222222222';
+  assert.deepEqual(describe(entry(1, '', 'task', { detail: `auto-move lxc/web ${dest} succeeded` }), { [dest]: 'nas-b' }), { title: 'Task · Automatic move lxc/web to nas-b: succeeded', note: '' });
+  assert.deepEqual(describe(entry(1, '', 'task', { detail: `auto-move lxc/web ${dest} failed` })), { title: 'Task · Automatic move lxc/web to a linked server: failed', note: '' });
   assert.equal(describe(entry(1, '', 'pairing-locked')).title, 'Pairing locked');
   assert.equal(describe(entry(1, '', 'something-new', { detail: 'x' })).title, 'something-new', 'an unknown kind is shown as it is');
   assert.equal(actor({ actor: 'administrator' }, 'nas-a'), 'Administrator on nas-a');

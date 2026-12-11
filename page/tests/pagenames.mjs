@@ -53,7 +53,8 @@ const world = () => {
     workloads: { status: 'ok', items: [{ kind: 'lxc', name: 'web', state: 'running' }] },
     discovered: { cluster_address: '10.0.0.5:9443', choices: [], discovery: { state: 'on', peers_seen: 1 }, scan: { running: false, found: 0 }, servers: [], requests: [], outgoing: [], events: [], accept_introductions: true, pairing_locked: false },
     alerts: { settings: {}, active: [] },
-    history: [{ id: 'task-1', operation: 'preview', state: 'succeeded', progress: 100, updated_at: '2026-12-08T10:00:00Z' }],
+    history: [{ id: 'task-1', operation: 'preview', state: 'succeeded', progress: 100, updated_at: '2026-12-08T10:00:00Z' },
+      { id: 'task-2', operation: 'auto-move', workload: 'lxc/web', destination: SERVER_B, state: 'succeeded', progress: 100, updated_at: '2026-12-08T10:05:00Z' }],
     tasks: { 'task-1': { id: 'task-1', operation: 'preview', state: 'succeeded', actor: 'local-console', events: [
       { time: 't1', detail: 'request accepted' },
       { time: 't2', detail: `web can move to ${SERVER_B} with 256 MiB memory and up to 1024 MiB archive plus 2048 MiB expanded storage` }] } },
@@ -67,7 +68,7 @@ const world = () => {
 };
 const cls = node => typeof node.class === 'string' ? node.class.split(/\s+/) : [];
 
-// --- Workloads: two state lines; the server column is not shown ---
+// --- Workloads: two state lines; no server column ---
 {
   const host = await openPage({ replies: world(), stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'workloads' } });
   try {
@@ -77,12 +78,11 @@ const cls = node => typeof node.class === 'string' ? node.class.split(/\s+/) : [
     assert.match(text(states[0]).trim(), /^Takes incoming moves on nas-a · nas-a is not in maintenance/);
     assert.match(text(states[1]).trim(), /^Workload controls locked on nas-a · Starting, stopping and moving workloads on nas-a from this page is switched off\./);
     assert.ok(!text(workloads).includes('Accepting workloads'), 'the old line is gone');
-    const heads = findAll(workloads, n => n.type === 'th' && text(n).trim() === 'Server');
-    assert.ok(heads.length >= 2, 'one header per server table');
-    for (const th of heads) assert.ok(cls(th).includes('nc-sr'), 'the Server header is for screen readers only');
-    const cells = findAll(workloads, n => n.type === 'td' && n['data-label'] === 'Server');
-    assert.ok(cells.length >= 2);
-    for (const td of cells) assert.ok(cls(td).includes('nc-sr'), 'the Server cell is for screen readers only');
+    // Each table sits under a heading that names its server (OL-065 as seen
+    // in MOS): no Server column, not even one for screen readers.
+    assert.equal(findAll(workloads, n => n.type === 'th' && text(n).trim() === 'Server').length, 0, 'no Server header');
+    assert.equal(findAll(workloads, n => n.type === 'td' && n['data-label'] === 'Server').length, 0, 'no Server cell');
+    assert.ok(findAll(workloads, n => cls(n).includes('nc-source')).length >= 2, 'one table per server, each under its heading');
   } finally { host.close(); }
 }
 
@@ -93,6 +93,9 @@ const cls = node => typeof node.class === 'string' ? node.class.split(/\s+/) : [
     const open = findAll(host.root, n => n.tagName === 'BUTTON' && text(n).trim() === 'Check move');
     assert.ok(open.length, 'the task is listed');
     await open[0].onClick(); await host.settle();
+    // The list names the workload and a move's destination (OL-065).
+    assert.ok(findAll(host.root, n => n.tagName === 'BUTTON' && text(n).trim() === 'Automatic move · LXC container web to nas-b').length,
+      'a move task names its workload and its destination');
     const line = findAll(host.root, n => n.type === 'li' && text(n).includes('can move to'))[0];
     assert.ok(line, 'the event is shown');
     assert.match(text(line).replace(/\s+/g, ' ').trim(), /^t2 · web can move to nas-b with 256 MiB memory/);

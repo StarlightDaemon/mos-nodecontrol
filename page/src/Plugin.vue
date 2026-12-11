@@ -89,7 +89,7 @@
             <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="setLock(!net.pairing_locked)">{{ net.pairing_locked ? 'Unlock pairing' : 'Lock pairing' }}</v-btn>
           </p>
           <p v-for="line in autoLockText" :key="line.text" :class="line.warn ? 'nc-warn' : 'nc-hint'" :role="line.warn ? 'status' : null">{{ line.text }}</p>
-          <label v-if="!httpsLink" class="nc-autolock">Lock pairing by itself
+          <label v-if="!httpsLink" class="nc-autolock">Lock pairing by itself, counted from the last pairing, unlock or change of this setting, whichever is latest
             <select :key="autoLockDrawn" :value="autoLockMinutes" :disabled="busy" @change="setAutoLock($event.target.value)"><option v-for="c in autoLockOptions" :key="c.minutes" :value="c.minutes">{{ c.label }}</option></select>
           </label>
           <p v-if="net.long_code">This server asks for 10-digit pairing codes (the setting "longPairingCode" is on). A server on 0.9.14 or older cannot pair with it.</p>
@@ -402,16 +402,15 @@
           <p v-if="source.data.status !== 'ok'">{{ $t('plugin_nodecontrol.inventory_' + source.data.status, { server: nodeLabel(source.id) }) }} {{ source.data.unavailable?.join(', ') }}</p>
           <p v-else-if="!source.data.items.length">{{ $t('plugin_nodecontrol.empty_workloads') }}</p>
           <v-table v-if="source.data.items.length" density="compact" class="nc-stack">
-            <thead><tr><th class="nc-sr">Server</th><th>{{ $t('plugin_nodecontrol.kind') }}</th><th>{{ $t('plugin_nodecontrol.name') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>Compose</th><th>Actions</th></tr></thead>
+            <thead><tr><th>{{ $t('plugin_nodecontrol.kind') }}</th><th>{{ $t('plugin_nodecontrol.name') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>Compose</th><th>Actions</th></tr></thead>
             <tbody><template v-for="item in filtered(source)" :key="item.kind + '/' + item.name"><tr>
-              <td data-label="Server" class="nc-sr">{{ nodeLabel(source.id) }}</td>
               <td :data-label="$t('plugin_nodecontrol.kind')">{{ kindWord(item.kind) }}</td><td :data-label="$t('plugin_nodecontrol.name')">{{ item.name }}</td><td :data-label="$t('plugin_nodecontrol.status')">{{ item.state }}</td><td data-label="Compose">{{ item.compose || dash }}</td>
               <td data-label="Actions" class="nc-wide"><template v-if="actsOn(source)">
                 <v-btn v-for="verb in ['start','stop','restart']" :key="verb" size="small" variant="text" :aria-label="VERBS[verb] + ' ' + item.name + ' on ' + nodeLabel(currentID)"
                        :disabled="busy || (controls.maintenance && verb !== 'stop')" @click="submit({ operation: verb, kind: item.kind, name: item.name }, item.name + ' (' + kindWord(item.kind) + ')')">{{ VERBS[verb] }}</v-btn>
               </template><template v-else>{{ dash }}</template></td>
             </tr>
-            <tr v-if="message && messageWhere === 'row:' + source.id + '/' + item.kind + '/' + item.name"><td colspan="6" class="nc-outcome" :role="messageRefused ? 'alert' : 'status'">{{ message }}</td></tr>
+            <tr v-if="message && messageWhere === 'row:' + source.id + '/' + item.kind + '/' + item.name"><td colspan="5" class="nc-outcome" :role="messageRefused ? 'alert' : 'status'">{{ message }}</td></tr>
             </template></tbody>
           </v-table>
         </div>
@@ -602,11 +601,11 @@
         <p v-else-if="!tasks.length">{{ $t('plugin_nodecontrol.empty_tasks', { server: nodeLabel(currentID) }) }}</p>
         <v-table v-else density="compact" class="nc-stack">
           <thead><tr><th>{{ $t('plugin_nodecontrol.operation') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>{{ $t('plugin_nodecontrol.progress') }}</th><th>{{ $t('plugin_nodecontrol.last_updated') }}</th></tr></thead>
-          <tbody><tr v-for="job in tasks" :key="job.id"><td :data-label="$t('plugin_nodecontrol.operation')"><v-btn variant="text" @click="inspectTask(job.id)">{{ operationWord(job.operation) }}</v-btn></td><td :data-label="$t('plugin_nodecontrol.status')">{{ stateWord(job.state) }}</td><td :data-label="$t('plugin_nodecontrol.progress')">{{ job.progress }}%</td><td :data-label="$t('plugin_nodecontrol.last_updated')">{{ new Date(job.updated_at).toLocaleString() }}</td></tr></tbody>
+          <tbody><tr v-for="job in tasks" :key="job.id"><td :data-label="$t('plugin_nodecontrol.operation')"><v-btn variant="text" @click="inspectTask(job.id)">{{ taskWords(job, idName) }}</v-btn></td><td :data-label="$t('plugin_nodecontrol.status')">{{ stateWord(job.state) }}</td><td :data-label="$t('plugin_nodecontrol.progress')">{{ job.progress }}%</td><td :data-label="$t('plugin_nodecontrol.last_updated')">{{ new Date(job.updated_at).toLocaleString() }}</td></tr></tbody>
         </v-table>
         <p v-if="detailError" role="status">Could not read the task detail on {{ nodeLabel(currentID) }}: {{ detailError }}</p>
         <div v-if="detail">
-          <strong>{{ operationWord(detail.operation) }} · requested by {{ actorWord(detail.actor) }}</strong>
+          <strong>{{ taskWords(detail, idName) }} · requested by {{ actorWord(detail.actor) }}</strong>
           <ul><li v-for="(event,i) in detail.events" :key="i">{{ event.time }} · <span v-for="(part,j) in namedParts(eventText(event.detail), idName)" :key="j" :title="part.title">{{ part.text }}</span></li></ul>
           <v-btn v-if="detail.state === 'queued' && !httpsLink" @click="submit({operation:'cancel',name:detail.id})">Cancel queued task</v-btn>
         </div>
@@ -619,7 +618,7 @@
 
 <script setup>
 import { administer, taskSubmitter } from './operator.js';
-import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, namedParts, namedText, operationWord, planFrom, refWord, serverStates, startFailure, stateWord, summary } from './moveplan.js';
+import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, namedParts, namedText, operationWord, planFrom, refWord, serverStates, startFailure, stateWord, summary, taskWords } from './moveplan.js';
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import ActivityView from './ActivityView.vue';
 import AlertsCard from './AlertsCard.vue';
@@ -1002,7 +1001,7 @@ const autoLockDrawn = ref(0);
 const setAutoLock = minutes => setup(async () => {
   try {
     await admin('pair-autolock',{minutes:Number(minutes)});
-    setupMessage.value = Number(minutes) ? `Pairing will lock itself ${period(Number(minutes))} after the last pairing.` : 'Pairing no longer locks itself.';
+    setupMessage.value = Number(minutes) ? `Pairing will lock itself ${period(Number(minutes))} from now, or that long after a later pairing or unlock.` : 'Pairing no longer locks itself.';
     await readAutoLock();
   } finally { autoLockDrawn.value++; }
 });

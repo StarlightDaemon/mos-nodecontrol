@@ -2,12 +2,17 @@
 // agent decides when to lock; the page only shows what the agent reports
 // under `pairing_auto_lock` and sends the chosen period. Pure functions.
 
+// The agent counts the period from the last pairing, the last unlock of
+// pairing or the last change of this setting, whichever is latest
+// (federation/autolock.go); the words say so (OL-065 as seen in MOS).
+export const COUNTED = 'after the last pairing, unlock or change of this setting, whichever was latest';
+
 export const AUTOLOCK_CHOICES = [
   { minutes: 0, label: 'Never (lock it yourself)' },
-  { minutes: 15, label: '15 minutes after the last pairing' },
-  { minutes: 60, label: '1 hour after the last pairing' },
-  { minutes: 240, label: '4 hours after the last pairing' },
-  { minutes: 1440, label: '24 hours after the last pairing' },
+  { minutes: 15, label: '15 minutes' },
+  { minutes: 60, label: '1 hour' },
+  { minutes: 240, label: '4 hours' },
+  { minutes: 1440, label: '24 hours' },
 ];
 
 // period says a number of minutes the way a person would.
@@ -22,7 +27,7 @@ export function period(minutes) {
 export function autoLockChoices(status) {
   const now = Number(status?.minutes) || 0;
   if (AUTOLOCK_CHOICES.some(c => c.minutes === now)) return AUTOLOCK_CHOICES;
-  return [...AUTOLOCK_CHOICES, { minutes: now, label: `${period(now)} after the last pairing` }].sort((a, b) => a.minutes - b.minutes);
+  return [...AUTOLOCK_CHOICES, { minutes: now, label: period(now) }].sort((a, b) => a.minutes - b.minutes);
 }
 
 const clock = (time, show) => {
@@ -40,11 +45,11 @@ export function autoLockLines(status, locked, show = d => d.toLocaleString()) {
     return lines;
   }
   if (locked && s.locked_at) {
-    lines.push({ text: `This server locked pairing by itself at ${clock(s.locked_at, show)}, ${period(s.locked_after)} after the last pairing. Unlock pairing to add another server.` });
+    lines.push({ text: `This server locked pairing by itself at ${clock(s.locked_at, show)}, ${period(s.locked_after)} ${COUNTED}. Unlock pairing to add another server.` });
   }
   if (!s.minutes) return lines;
   if (!locked && s.at) {
-    lines.push({ text: `Pairing will lock itself at ${clock(s.at, show)}, ${period(s.minutes)} after the last pairing. A new pairing moves that time.` });
+    lines.push({ text: `Pairing will lock itself at ${clock(s.at, show)}, ${period(s.minutes)} ${COUNTED}. A new pairing or unlock moves that time.` });
   } else if (locked && !s.locked_at) {
     lines.push({ text: `The automatic lock is set to ${period(s.minutes)}. It starts to count when pairing is unlocked.` });
   }

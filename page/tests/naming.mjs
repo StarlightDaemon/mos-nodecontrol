@@ -31,7 +31,14 @@ const shown = node => { for (let n = node; n; n = n.parent) if (n.hidden === tru
 const buttons = (root, label) => findAll(root, n => n.tagName === 'BUTTON' && text(n).trim() === label);
 const card = (root, id) => find(root, n => n.id === id);
 const select = (root, label) => find(root, n => n.tagName === 'SELECT' && n.parent && text(n.parent).trim().startsWith(label));
-const rowOf = (scope, server, name) => findAll(scope, n => n.type === 'tr' && n.parent?.type === 'tbody' && n.children[0] && text(n.children[0]).trim() === server && text(n.children[2] || n).trim() === name)[0];
+// Each server's workloads are one table under a heading that names the
+// server (OL-065 as seen in MOS: no repeated Server column).
+const sourceOf = (scope, server) => findAll(scope, n => typeof n.class === 'string' && n.class.split(' ').includes('nc-source')
+  && text(find(n, m => m.type === 'strong') || n).trim() === server)[0];
+const rowOf = (scope, server, name) => {
+  const source = sourceOf(scope, server);
+  return source && findAll(source, n => n.type === 'tr' && n.parent?.type === 'tbody' && n.children[1] && text(n.children[1]).trim() === name)[0];
+};
 const commands = host => host.sent.filter(r => r.action === 'command').map(r => ({ ...r.command, request_id: undefined }));
 
 async function page(w, onCommand = () => null, stored = { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'workloads' }) {
@@ -47,7 +54,7 @@ async function page(w, onCommand = () => null, stored = { 'nodecontrol.view': 'm
   } });
 }
 
-// --- the three workload kinds, the server on every row, actions only on the chosen source's rows ---
+// --- the three workload kinds, each server's table under its name, actions only on the chosen source's rows ---
 {
   const w = world();
   const host = await page(w);
@@ -57,8 +64,8 @@ async function page(w, onCommand = () => null, stored = { 'nodecontrol.view': 'm
     assert.ok(shown(workloads), 'Workloads is the open section');
     for (const [server, name, kind] of [['nas-a', 'web', 'LXC container'], ['nas-a', 'cache', 'Docker container'], ['nas-a', 'site', 'Compose project'], ['nas-b', 'web', 'LXC container'], ['nas-c', 'old', 'Compose project']]) {
       const row = rowOf(workloads, server, name);
-      assert.ok(row, `${name} on ${server} has a row that names its server`);
-      assert.equal(text(row.children[1]).trim(), kind, `${name} is shown as ${kind}`);
+      assert.ok(row, `${name} on ${server} has a row in its server's table`);
+      assert.equal(text(row.children[0]).trim(), kind, `${name} is shown as ${kind}`);
     }
     // Two servers have a workload called web: only the chosen source's row has buttons.
     assert.equal(buttons(rowOf(workloads, 'nas-a', 'web'), 'Stop').length, 1);
@@ -92,7 +99,7 @@ async function page(w, onCommand = () => null, stored = { 'nodecontrol.view': 'm
     assert.equal(select(card(root, 'nc-controls'), 'Source server').value, 'id-nas-b');
   } finally { host.close(); }
 }
-console.log('PASS naming: three workload kinds, the server on every row, actions only on the chosen source, buttons and confirmations name the server');
+console.log('PASS naming: three workload kinds, each server's table under its name, actions only on the chosen source, buttons and confirmations name the server');
 
 // --- a refusal (no task confirmed) is shown beside the action, with the reason whole ---
 {

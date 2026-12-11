@@ -133,6 +133,14 @@ const OPERATION_WORDS = { plan: 'Plan move', 'auto-move': 'Automatic move', 'pre
   'increase-storage': 'Increase move limits', start: 'Start', stop: 'Stop', restart: 'Restart', 'maintenance-on': 'Enter maintenance', 'maintenance-off': 'Leave maintenance',
   cancel: 'Cancel task', 'inventory-refresh': 'Refresh inventory' };
 export const operationWord = op => OPERATION_WORDS[op] || op;
+// taskWords: a task as the task list shows it, with the workload its request
+// named and, for a move, the destination by its name (OL-065).
+export const taskWords = (job, nameOf = () => '') => {
+  const words = [operationWord(job?.operation)];
+  if (job?.workload) words.push(refWord(job.workload));
+  if (job?.destination) words.push(`to ${nameOf(job.destination) || 'a linked server'}`);
+  return words.join(' · ').replace(' · to ', ' to ');
+};
 const STATE_WORDS = { queued: 'Queued', running: 'Running', succeeded: 'Succeeded', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Interrupted' };
 export const stateWord = state => STATE_WORDS[state] || state;
 

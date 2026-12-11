@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -27,7 +28,36 @@ type Task struct {
 	Progress  int    `json:"progress"`
 	Created   string `json:"created_at"`
 	Updated   string `json:"updated_at"`
+	// Workload (kind/name) and Destination (a server ID) come from the
+	// task's own request when it names them, so a list can say which
+	// workload a task is about and where it moves (OL-065). Empty otherwise.
+	Workload    string `json:"workload,omitempty"`
+	Destination string `json:"destination,omitempty"`
 }
+
+var (
+	inputName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	inputServer = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+)
+
+// named reads the workload and destination a task's request names, each
+// only when it has the expected shape.
+func named(payload string) (workload, destination string) {
+	var input struct {
+		Kind        string `json:"kind"`
+		Name        string `json:"name"`
+		Destination string `json:"destination"`
+	}
+	_ = json.Unmarshal([]byte(payload), &input)
+	if (input.Kind == "lxc" || input.Kind == "compose" || input.Kind == "docker") && inputName.MatchString(input.Name) {
+		workload = input.Kind + "/" + input.Name
+	}
+	if inputServer.MatchString(input.Destination) {
+		destination = input.Destination
+	}
+	return workload, destination
+}
+
 type Event struct {
 	Time   string `json:"time"`
 	State  string `json:"state"`
@@ -170,7 +200,7 @@ func (s *Store) submit(actor, request, operation, payload string) (Task, error) 
 		return Task{}, err
 	}
 	now := utc()
-	t := Task{uuid.NewString(), request, actor, operation, "queued", 0, now, now}
+	t := Task{ID: uuid.NewString(), RequestID: request, Actor: actor, Operation: operation, State: "queued", Created: now, Updated: now}
 	if _, err := tx.Exec("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?)", t.ID, request, actor, operation, t.State, 0, now, now); err != nil {
 		return Task{}, err
 	}
@@ -238,6 +268,11 @@ func (s *Store) Get(id string) (Detail, error) {
 	if err != nil {
 		return Detail{}, err
 	}
+	var payload string
+	if err := tx.QueryRow("SELECT COALESCE((SELECT payload FROM inputs WHERE task=?),'')", id).Scan(&payload); err != nil {
+		return Detail{}, err
+	}
+	t.Workload, t.Destination = named(payload)
 	rows, err := tx.Query("SELECT at,state,detail FROM events WHERE task=? ORDER BY seq", id)
 	if err != nil {
 		return Detail{}, err
@@ -254,17 +289,19 @@ func (s *Store) Get(id string) (Detail, error) {
 	return d, rows.Err()
 }
 func (s *Store) List() ([]Task, error) {
-	rows, err := s.db.Query("SELECT " + columns + " FROM tasks ORDER BY created DESC LIMIT 100")
+	rows, err := s.db.Query("SELECT " + columns + ",COALESCE((SELECT payload FROM inputs WHERE task=tasks.id),'') FROM tasks ORDER BY created DESC LIMIT 100")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	list := []Task{}
 	for rows.Next() {
-		t, err := scan(rows)
-		if err != nil {
+		var t Task
+		var payload string
+		if err := rows.Scan(&t.ID, &t.RequestID, &t.Actor, &t.Operation, &t.State, &t.Progress, &t.Created, &t.Updated, &payload); err != nil {
 			return nil, err
 		}
+		t.Workload, t.Destination = named(payload)
 		list = append(list, t)
 	}
 	return list, rows.Err()
@@ -316,14 +353,22 @@ func auditTask(tx *sql.Tx, id, state, submitter string) error {
 	if operation == "inventory-refresh" {
 		return nil // housekeeping, not activity
 	}
-	var input struct {
-		Kind string `json:"kind"`
-		Name string `json:"name"`
+	// "<operation> [<kind>/<name> [<destination ID>]] <state>": the page
+	// shows the destination by its name (OL-065).
+	workload, destination := named(payload)
+	details := []string{}
+	if workload != "" && destination != "" {
+		details = append(details, operation+" "+workload+" "+destination+" "+state)
 	}
-	_ = json.Unmarshal([]byte(payload), &input)
+	if workload != "" {
+		details = append(details, operation+" "+workload+" "+state)
+	}
 	detail := operation + " " + state
-	if input.Kind != "" && input.Name != "" {
-		detail = operation + " " + input.Kind + "/" + input.Name + " " + state
+	for _, d := range details {
+		if c, ok := audit.Clean(audit.Entry{Kind: audit.Task, Actor: audit.Server, Detail: d}); ok && c.Detail != "" {
+			detail = d
+			break
+		}
 	}
 	actor := audit.Server
 	switch {

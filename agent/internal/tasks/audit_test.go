@@ -85,6 +85,35 @@ func TestAuditTableBoundsAndTaskEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// An automatic move names its destination too (OL-065).
+	dest := "22222222-2222-4222-8222-222222222222"
+	auto, err := s.submit("administrator-session", uuid.NewString(), "auto-move", `{"operation":"auto-move","kind":"compose","name":"app","destination":"`+dest+`"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range list {
+		switch task.ID {
+		case auto.ID:
+			if task.Workload != "compose/app" || task.Destination != dest {
+				t.Fatalf("auto-move in the list: %+v", task)
+			}
+		case move.ID:
+			if task.Workload != "lxc/web" || task.Destination != "" {
+				t.Fatalf("a destination that is not a server ID is not shown: %+v", task)
+			}
+		case odd.ID:
+			if task.Workload != "" {
+				t.Fatalf("an unusual name is not shown: %+v", task)
+			}
+		}
+	}
+	if d, err := s.Get(auto.ID); err != nil || d.Workload != "compose/app" || d.Destination != dest {
+		t.Fatalf("detail: %+v %v", d.Task, err)
+	}
 	entries, _ := s.AuditSince(31, 100)
 	var got []string
 	for _, e := range entries {
@@ -98,6 +127,7 @@ func TestAuditTableBoundsAndTaskEntries(t *testing.T) {
 		"server " + move.ID + " move lxc/web running",
 		"server " + move.ID + " move lxc/web failed",
 		"console " + odd.ID + " stop queued",
+		"administrator " + auto.ID + " auto-move compose/app " + dest + " queued",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("task entries:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -116,7 +146,7 @@ func TestAuditTableBoundsAndTaskEntries(t *testing.T) {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 2 {
 		t.Fatalf("schema version %d %v", version, err)
 	}
-	if kept, _ := s.AuditTail(100); len(kept) != 9 {
+	if kept, _ := s.AuditTail(100); len(kept) != 10 {
 		t.Fatalf("after reopen: %d", len(kept))
 	}
 }

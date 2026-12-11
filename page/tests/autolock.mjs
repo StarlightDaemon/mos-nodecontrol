@@ -25,10 +25,10 @@ assert.deepEqual(autoLockLines({ minutes: 0 }, false), [], 'off: nothing is said
 assert.deepEqual(autoLockLines({ minutes: 0 }, true), [], 'off and locked by hand: nothing is said');
 let lines = autoLockLines({ minutes: 60, at: '2026-01-02T04:04:05Z' }, false, show);
 assert.equal(lines.length, 1);
-assert.match(lines[0].text, /^Pairing will lock itself at 2026-01-02T04:04:05\.000Z, 1 hour after the last pairing\./);
+assert.match(lines[0].text, /^Pairing will lock itself at 2026-01-02T04:04:05\.000Z, 1 hour after the last pairing, unlock or change of this setting, whichever was latest\. A new pairing or unlock moves that time\./);
 lines = autoLockLines({ minutes: 60, locked_at: '2026-01-02T04:04:05Z', locked_after: 15 }, true, show);
 assert.equal(lines.length, 1);
-assert.match(lines[0].text, /^This server locked pairing by itself at 2026-01-02T04:04:05\.000Z, 15 minutes after the last pairing\. Unlock pairing/,
+assert.match(lines[0].text, /^This server locked pairing by itself at 2026-01-02T04:04:05\.000Z, 15 minutes after the last pairing, unlock or change of this setting, whichever was latest\. Unlock pairing/,
   'the period that was in force at the lock is the one named');
 lines = autoLockLines({ minutes: 240 }, true, show);
 assert.match(lines[0].text, /set to 4 hours\. It starts to count when pairing is unlocked\./, 'locked by hand with the setting on');
@@ -45,7 +45,7 @@ let e = { kind: 'pairing-locked', actor: 'server', detail: 'automatic' };
 assert.deepEqual(describe(e), { title: 'Pairing locked', note: 'by itself, after the chosen time without a new pairing' });
 assert.equal(who(e), 'nas-a', 'the automatic lock is recorded as done by the server, not by a person');
 assert.deepEqual(describe({ kind: 'pairing-locked', actor: 'administrator', detail: '' }), { title: 'Pairing locked', note: '' }, 'a lock by hand reads as before');
-assert.deepEqual(describe({ kind: 'pairing-autolock', actor: 'administrator', detail: '60 minutes' }), { title: 'Automatic pairing lock set to 60 minutes', note: 'after the last pairing' });
+assert.deepEqual(describe({ kind: 'pairing-autolock', actor: 'administrator', detail: '60 minutes' }), { title: 'Automatic pairing lock set to 60 minutes', note: 'counted from the last pairing, unlock or change of this setting, whichever is latest' });
 assert.deepEqual(describe({ kind: 'pairing-autolock', actor: 'administrator', detail: 'off' }), { title: 'Automatic pairing lock turned off', note: '' });
 e = { kind: 'alert-settings', actor: 'administrator', detail: 'servers on, sender auto, pool 90, cpu off, memory 95, pool missing off, tasks on' };
 assert.deepEqual(describe(e), { title: 'Notification settings changed',
@@ -103,7 +103,7 @@ const select = root => find(picker(root), n => n.type === 'select');
     await select(root).onChange({ target: { value: '60' } }); await host.settle();
     assert.deepEqual(host.sent.filter(r => r.action === 'pair-autolock'), [{ action: 'pair-autolock', minutes: 60 }], 'one sealed action, the period as a number');
     assert.equal(select(root).value, 60);
-    assert.match(seen(root), /Pairing will lock itself at [^.]*2030[^.]*, 1 hour after the last pairing\./);
+    assert.match(seen(root), /Pairing will lock itself at [^.]*2030[^.]*, 1 hour after the last pairing, unlock or change of this setting, whichever was latest\./);
     assert.ok(seen(root).includes('Pairing is unlocked'), 'choosing a period does not lock pairing');
 
     // Locking by hand: the promise goes; unlocking brings a new time.
@@ -127,7 +127,7 @@ const select = root => find(picker(root), n => n.type === 'select');
   const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage' } });
   try {
     const page = seen(host.root);
-    assert.match(page, /This server locked pairing by itself at [^.]*2030[^.]*, 15 minutes after the last pairing\. Unlock pairing to add another server\./);
+    assert.match(page, /This server locked pairing by itself at [^.]*2030[^.]*, 15 minutes after the last pairing, unlock or change of this setting, whichever was latest\. Unlock pairing to add another server\./);
     assert.ok(page.includes('Pairing is locked on nas-a: it refuses pairing requests'));
     assert.ok(!page.includes('will lock itself'));
   } finally { host.close(); }

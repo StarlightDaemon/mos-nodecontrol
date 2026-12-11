@@ -61,6 +61,7 @@ const WHO = { administrator: 'Administrator', console: 'Console', server: 'This 
 export const GROUPS = { all: 'Everything', security: 'Pairing and controls', tasks: 'Tasks' };
 
 const fingerprint = /^[0-9a-f]{64}$/;
+const SERVER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // A fingerprint is shown as the server's name when this page knows it, else
 // shortened: the full value is on the Manage view.
 export const subjectName = (subject, names = {}) => {
@@ -75,6 +76,8 @@ export function describe(entry, names = {}) {
     const words = String(entry.detail || '').split(' ');
     const state = words.pop() || '';
     if (words.length) words[0] = operationWord(words[0]);
+    // A move's destination is recorded by its ID (OL-065): say "to <name>".
+    if (words.length === 3 && SERVER_ID.test(words[2])) words[2] = `to ${names[words[2]] || 'a linked server'}`;
     return { title: (words.length ? `Task · ${words.join(' ')}` : 'Task') + (state ? `: ${state}` : ''), note: '' };
   }
   if (entry.kind === 'alert-raised' || entry.kind === 'alert-cleared') {
@@ -92,7 +95,7 @@ export function describe(entry, names = {}) {
   }
   if (entry.kind === 'pairing-autolock') {
     const off = entry.detail === 'off' || !entry.detail;
-    return { title: off ? 'Automatic pairing lock turned off' : `Automatic pairing lock set to ${entry.detail}`, note: off ? '' : 'after the last pairing' };
+    return { title: off ? 'Automatic pairing lock turned off' : `Automatic pairing lock set to ${entry.detail}`, note: off ? '' : 'counted from the last pairing, unlock or change of this setting, whichever is latest' };
   }
   // An enable the page made by itself because the saved choice was on (D-081).
   if (entry.kind === 'controls-enabled' && entry.detail === 'automatic') return { title: TITLES[entry.kind], note: 'by itself, when an administrator opened the page' };
