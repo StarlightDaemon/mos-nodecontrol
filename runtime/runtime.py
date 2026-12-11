@@ -33,13 +33,25 @@ def require(ok, message):
         raise Refusal(message)
 
 
+# The only words of a command line a failure message may name, after the
+# program itself: Docker's fixed sub-commands. Lab finding F-7 could not be
+# traced because "docker operation failed" did not say which one.
+OPERATION_WORDS = ("compose", "config", "down", "up", "volume", "network", "inspect", "create", "ls", "ps")
+
+
+def operation(args):
+    """The program and at most two fixed sub-command words ("docker compose down",
+    "docker volume inspect"). Never an argument's value: names, paths and settings stay out."""
+    return " ".join([args[0], *[word for word in args[1:] if word in OPERATION_WORDS][:2]])
+
+
 def run(args, *, capture=False, timeout=180, file_limit=None):
     # Native output can include interpolated Compose settings. Only fixed
     # operation names and exit status cross the helper boundary.
     result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, timeout=timeout, check=False,
                             preexec_fn=(lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (file_limit, file_limit))) if file_limit else None)
-    require(result.returncode == 0, f"{args[0]} operation failed with status {result.returncode}")
+    require(result.returncode == 0, f"{operation(args)} operation failed with status {result.returncode}")
     return result.stdout.decode().strip() if capture else None
 
 

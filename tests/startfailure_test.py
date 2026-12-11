@@ -63,6 +63,18 @@ class Classes(unittest.TestCase):
         self.assertEqual(rt.compose_start_class([{"Status": "running"}]), "unknown")
         self.assertEqual(rt.compose_start_class([None]), "unknown")
 
+    def test_a_failed_command_names_its_fixed_words_only(self):
+        compose = ["docker", "compose", "--project-directory", "/mnt/pool/apps/secret-name", "-p", "secret-name",
+                   "-f", "/mnt/pool/apps/secret-name/compose.yaml", "down", "--remove-orphans"]
+        self.assertEqual(rt.operation(compose), "docker compose down")
+        self.assertEqual(rt.operation(["docker", "volume", "inspect", "secret-name_data"]), "docker volume inspect")
+        self.assertEqual(rt.operation(["docker", "ps", "-aq", "--filter", "volume=secret-name_data"]), "docker ps")
+        self.assertEqual(rt.operation(["lxc-start", "-n", "secret-name"]), "lxc-start")
+        self.assertEqual(rt.operation(["docker-compose", "-p", "secret-name", "up", "-d"]), "docker-compose up")
+        with self.assertRaises(rt.Refusal) as refused:
+            rt.run(["false", "secret-name"])
+        self.assertEqual(str(refused.exception), "false operation failed with status 1")
+
     def test_every_class_has_words(self):
         keys = {k for k, _ in rt.LXC_CLASSES} | {"exited", "unhealthy", "oom", "missing", "unknown"}
         self.assertEqual(keys, set(rt.START_WORDS))
