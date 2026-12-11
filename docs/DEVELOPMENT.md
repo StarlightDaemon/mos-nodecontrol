@@ -8,7 +8,7 @@ The private acceptance kit is 0.9.5. It adds local administrative peer credentia
 
 **0.9.9 (2026-12-05):** LAN discovery and pairing with a code are built and tested on an in-memory network of three agents. Nothing in it has run on a real MOS server. The next step is the three-server run in ROADMAP step 2: update all three to 0.9.9, check that each lists the other two (note whether **Scan network** was needed), pair with two Pair and two Approve clicks, and check `nodecontrol-ctl peers` on each. Open items OL-023 to OL-029.
 
-**Now (2026-12-09, after 0.9.20):** the repository is public on GitHub with hosted CI, and 0.9.20 is the latest release (MOS 0.6.3-stable and 0.6.4-stable). The paragraphs above are history. `main` holds unreleased work since 0.9.20, listed under `## Unreleased` in `CHANGELOG.md`: a release candidate, reviewed on 2026-12-09 and corrected after that review. None of the unreleased work has run on a MOS server. What has run on a server, and what still needs one, is in `docs/OPEN-LOOPS.md` and the newest log entries below.
+**Now (2026-12-10, after 0.9.21):** the repository is public on GitHub with hosted CI, and 0.9.21 is the latest release (MOS 0.6.3-stable and 0.6.4-stable). The paragraphs above are history. Nothing on `main` is unreleased; later work is listed under `## Unreleased` in `CHANGELOG.md`. 0.9.21 is the test candidate: everything built since 0.9.20, reviewed and corrected in three rounds. None of it has run on a MOS server, and the 0.9.20 fix for starting a moved LXC container has not either. What has run on a server, and what still needs one, is in `docs/OPEN-LOOPS.md`, in `docs/TESTING.md` ("What local tests do not show") and in the newest log entries below.
 
 ## Log
 
@@ -565,3 +565,11 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - **H7, the rest of the review.** OS update notice (F7), waits page → ctl → agent of 10, 9 and 7 seconds (F5), uninstall and permit documentation (B2, §4). Items left open: OL-072.
 - **H8:** OL-070 design note in the maintainer's workspace; no code.
 - Not tried on a MOS server: any of it (see TESTING, "What local tests do not show").
+
+### 2026-12-10 · Release 0.9.21
+
+- Contents: everything on `main` since 0.9.20, 55 commits: the planned features (storage health, placement tags, usage and destination suggestions, remote maintenance, rolling update, Wake-on-LAN, deploy to several servers, the cluster terminal, link hints), the changes from the first moves on MOS servers and from reading MOS's source, the hardening from the platform review and the identity audit, and the corrections from the release review.
+- Review before the release: seven read-only reviews of everything since 0.9.20 (the main rule, authority and input handling, integration between the builders, MOS's own source, the page, upgrade and packaging, the tests). They found no path on which a workload could run on two servers. What they did find was corrected in three rounds, each checked again by reviewers who tried to defeat the fixes: the start check that a return to 0.9.20 would have broken, the web link carried with a moved container, project names in deploys, checks the move tests did not reach, and remote maintenance, placement and Wake-on-LAN details.
+- Hosted CI now runs every local test step (page tests, race detector, archive check, installer build).
+- Verified locally, offline, on the release commit: the eight gates and `make hygiene`. Hosted CI on the same commit.
+- Not tried on a MOS server: any of it. The first checks are the update from 0.9.20 with a prepared LXC container, and one full LXC move.
