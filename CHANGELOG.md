@@ -4,6 +4,12 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+Nothing below has run on a MOS server yet.
+
+- **A workload can be moved again with Automatic.** A workload that already had a saved move profile on its server could not be moved again with Automatic: the plan said ready, then the move stopped at step 1 with "preparation refused: existing profile uses different local settings or budgets" (lab finding F-3, seen on MOS servers with 0.9.22). The plan worked out new memory and storage figures each time, and preparation refuses figures that differ from the saved ones. Now, when the server holds a saved profile, the plan and the move use its saved figures, and the plan says so, with what it measured now. If the workload's data has grown past the saved storage limits, the plan says so and is not ready, and names the way out: **Move storage limits** in Manage → Moves, on this server and on a destination that has the workload prepared. If it needs more memory than saved, the plan says so without refusing; a saved memory figure cannot be raised yet (OL-078). The refusal for a real difference now says whether the figures (with both sets) or the local settings differ (D-083, OL-077).
+- **A destination that would refuse the workload is shown in the plan.** After a move from A to B and on to C, a move from C back to A is refused by A, whose saved profile lists only B. The plan now shows this as a failed check, with the way that works (back the way it came, one server at a time), and does not offer **Move**. Both servers need this version; an older destination's plan is as before (OL-079).
+- **"Left out, could not be asked" says why.** In the plan's destination suggestions, a server that could not be asked now has the reason it gave, for example that workload controls are locked on that server.
+
 ## 0.9.22 (public test release)
 
 Three changes after the first rounds of 0.9.21 on MOS servers. Updating from 0.9.21 needs nothing special: update every server. Nothing in 0.9.22 itself has run on a MOS server yet.

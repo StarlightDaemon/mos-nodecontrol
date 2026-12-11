@@ -586,6 +586,15 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - **F-2, OL-076, D-082.** `page/src/metrics.js`: every query goes through one limiter (6 starts in any second, status, servers, metrics and actions first) and is asked again after 1 and 1.5 seconds when MOS answers HTTP 429. Test: `page/tests/ratelimit.mjs` (whole first load against a clock of its own; `tests/host.mjs` lifts the limit for the other page tests, which do not let time pass).
 - Not tried on a MOS server.
 
+### 2026-12-11 · Moving a workload again (F3FIX, OL-077 to OL-080, D-083)
+
+- **F-3, OL-077, D-083.** `control/plan.go`: `makePlan` uses the saved profile's figures (`savedProfile` in `control/profiles.go`) and reports them in `MovePlan.saved` with the measured ones; `useSaved` adds a refusing tie when the measured data is above a saved storage limit and a warning when the memory is above the saved figure; `autoMove` replaces the page's figures with the saved ones before preparation. `addPlacement`'s refusal says which: budgets (`profileDifference`, with both sets of figures) or local settings.
+- **OL-079.** `planFacts` answers `other_source` when this server keeps the workload for other servers only (would refuse the placement); `planChecks` turns it into a failed check. `Prepared` now counts any approved server in the profile, not only the first, as placement does.
+- `control/suggest.go` `askFailure`: "could not be asked" with the reason.
+- Page: `moveplan.js` (`summary().saved`, memory "saved when it was first prepared"), `Plugin.vue` (the note under the figures).
+- Tests: `control/moveagain_test.go` (three servers, real signed transport, provision.py and runtime.py replaced: F-3 reproduced word for word on 0.9.22 and passing after; A to B to A to B; A to B to C, C to A refused and shown in the plan, C to B to A; outgrown limits; the two refusal messages; the Automatic move's figures for LXC and Compose; an older destination's answer); `control/plan_test.go` (Compose plan with saved figures; the prepared-copy fixture now has valid budgets, so that part of the test checks what it says); `control/suggest_test.go`; `page/tests/moveagain.mjs`.
+- Open: OL-078 (raising a saved memory figure), OL-079 (whether a former owner should accept from any server that proves ownership), OL-080 (Compose with bind folders moved again; read in the code, not tested). Not tried on a MOS server.
+
 ### 2026-12-11 · Release 0.9.22
 
 - Contents: the three changes on `main` since 0.9.21: workload controls stay on per server and the page connects again by itself (D-081); a destination that never took part in a move answers the Automatic plan, a remote action and an evacuation (OL-075); the page stays within MOS's request limit on its first load and asks again after an HTTP 429 (OL-076, D-082).
