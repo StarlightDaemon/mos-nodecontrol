@@ -792,3 +792,15 @@ Built by the NEXT build agent on 2026-12-11, for OL-073.
 - **How:** under the same lock every receive holds, so no archive of any key is being received meanwhile. Only regular files are deleted, by name within the pinned transfer folder, never through a link; a receipt that is not a regular file counts as missing; names that are not move keys are left alone. A failed deletion is logged and does not fail the move.
 - Not tried on a MOS server.
 
+## D-086 An LXC container's MOS snapshots go with the retained data at the fence
+
+Built by the NEXT build agent on 2026-12-11, after a lab round on MOS servers with 0.9.23 (OL-070).
+
+- **Seen:** MOS keeps a container's snapshots in `snaps/<name>/` inside its folder, each with a config that is a copy of the container's config at that moment and a full rootfs. A snapshot taken before the first preparation has no start check. After a move, the source's container folder still held such a snapshot: a startable copy outside the fence.
+- **Rule:** the fence (runtime.py `quarantine`) moves `snaps/` into the retained data as `<key>.snaps`, in the transfer folder on the same pool, with the same exclusive rename by descriptor that moves the rootfs, after the rootfs. It is safe to repeat: after a crash the move resumes and finishes the step. If a new `snaps` folder appears after the snapshots were kept, the fence refuses and asks for an inspection. Afterwards nothing remains in LXC's folder for that name that could start without the start check.
+- **Refused before anything stops:** a link or a file named `snaps` (the source check, and the plan as a refusing line). Nothing is followed.
+- **Deleted only by the operator:** **Permanently delete retained source data** deletes `<key>.snaps` with the rest of the retained data, with the same no-link, same-filesystem removal.
+- **No way back by itself:** the fence is one-way in this code: a move that stops after the fence is resumed, never undone, and a move refused before the fence changes nothing (the snapshots stay in place). When the container later moves back, the old snapshots stay with the first move's retained data; the operator decides whether to restore one by hand. Snapshots do not travel to the destination.
+- **Said:** the plan has a line with the number of snapshots, that they do not move, where they go and that removing the retained data deletes them; the move check says the same. Both count the folders in `snaps` by descriptor without following links.
+- **Not covered:** MOS backups kept in a backup folder outside the container's folder (OL-070 stays open for those).
+- Not tried on a MOS server.
