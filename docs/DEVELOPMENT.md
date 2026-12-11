@@ -579,3 +579,9 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - `control/keepon.go`: `workload-controls.json` (root only), saved by the sealed action `enable`, cleared by `lock`; `enable` with `auto` is refused while it is off and is recorded as `controls-enabled` with detail `automatic`. The control status adds `controls_wanted` and `session`; the local health report adds `workload_controls` (built in the main process, both process modes).
 - Page: `autoConnect` in `Plugin.vue` runs after each refresh (one try per page load, restart or lost session); `page/tests/keepon.mjs`. Go tests: `control/keepon_test.go`, `agent/split_keepon_test.go`.
 - Open: OL-074 (an API token, so controls survive a reboot with nobody at the page). Not tried on a MOS server.
+
+### 2026-12-11 · Fixes from the first lab round on 0.9.21 (LABFIX, OL-075, OL-076)
+
+- **F-1, OL-075.** `control/plan.go` `planFacts` calls `ensureLedgerDir` after the write check, so a destination that never took part in a move answers the Automatic plan; `remoteRecords` (`control/remote.go`) and `evacuate` (`control/evacuation.go`) do the same when the server has profiles. The OL-062 refusal stays. Tests: `control/plan_test.go` (`TestPlanDestinationWithoutOwnershipFolder`, `TestPlanFactsRefusesWhenStateFolderMissing`), `control/ledgerfolder_test.go`.
+- **F-2, OL-076, D-082.** `page/src/metrics.js`: every query goes through one limiter (6 starts in any second, status, servers, metrics and actions first) and is asked again after 1 and 1.5 seconds when MOS answers HTTP 429. Test: `page/tests/ratelimit.mjs` (whole first load against a clock of its own; `tests/host.mjs` lifts the limit for the other page tests, which do not let time pass).
+- Not tried on a MOS server.
