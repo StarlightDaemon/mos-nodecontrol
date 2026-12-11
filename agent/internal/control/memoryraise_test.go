@@ -16,11 +16,12 @@ import (
 // only. Like the storage limits, it must be raised on the source and on a
 // destination that already has the workload prepared.
 
-// needsMoreMemory makes the plan on n see guest with a 512 MiB memory limit.
+// needsMoreMemory makes the plan on n see guest use 410 MiB, 512 MiB with
+// the margin. Memory measured, not a limit: a container's memory limit is a
+// saved setting, and changing it refuses preparation (OL-067).
 func needsMoreMemory(t *testing.T, n testPeer) {
 	t.Helper()
-	big := strings.Replace(measuredGuest, "80M", "512M", 1)
-	planHost(t, n, "4000000", map[string]string{"br0": "02:00:00:00:00:a1"}, map[string]string{"guest": big}, []string{"guest"})
+	usesMemory(t, n, 410)
 }
 
 func TestRaiseSavedMemoryOnBothServers(t *testing.T) {

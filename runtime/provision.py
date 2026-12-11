@@ -98,6 +98,31 @@ def read_fields(definition, name, root, gate):
     return {**fields, **notes}
 
 
+def without_notes(raw):
+    """A saved template's lines with its MOS note lines left out. Only a line
+    written the way provision writes a note (`#key=value`, the key in NOTES
+    and the value valid for it) counts as a note; any other line, comment or
+    not, stays and is compared."""
+    kept = []
+    for line in raw.decode(errors="surrogateescape").split("\n"):
+        key, sep, value = line.partition("=")
+        if not (sep and key in NOTES and re.fullmatch(NOTES[key], value) and value == value.strip()):
+            kept.append(line)
+    return "\n".join(kept)
+
+
+def differing_settings(saved, data):
+    """The kind of setting lines that differ, by name only (never a value):
+    the plan and the refusal say which ones, so the operator knows what changed."""
+    def lines(raw):
+        return {line for line in without_notes(raw).split("\n") if line}
+    names = sorted({line.partition("=")[0].strip() for line in lines(saved) ^ lines(data)})
+    names = [n for n in names if re.fullmatch(r"#?[a-z0-9._-]{1,64}", n)]
+    if not names:
+        return ""
+    return "setting lines that differ: " + ", ".join(names) + "; "
+
+
 def lxc_order(key):
     """LXC reads a config top to bottom. `lxc.net.N.type` starts network device
     N and must come before that device's other keys (a macvlan `link` written
@@ -168,7 +193,16 @@ def provision(q):
     data = text.encode()
     held_template = held_templates.io / template.name
     if held_template.exists():
-        require(private_file(held_template) == data, "existing template differs; inspect the original preparation")
+        saved = private_file(held_template)
+        if saved != data:
+            # MOS rewrites a container's description and web link as the
+            # operator edits them (OL-067). Those note lines are labels only,
+            # so a saved template that differs from this one in its notes alone
+            # takes the current notes, already validated above exactly as when
+            # they first crossed. Any other difference still refuses.
+            require(without_notes(saved) == without_notes(data), "existing template differs; " + differing_settings(saved, data)
+                    + "inspect the original preparation")
+            write(held_template, data, replace=True)
     else:
         write(held_template, data)
     # The names returned are the ones the runtime opens again and checks; they must

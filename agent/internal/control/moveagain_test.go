@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -25,7 +27,8 @@ import (
 // stand-in that carries those settings with the move.
 
 // fakeProvision mirrors what runtime/provision.py returns and the one
-// refusal that matters here: an existing template must not change.
+// refusal that matters here: an existing template must not change, apart
+// from MOS's note lines, which take the current text (OL-067).
 const fakeProvision = `import json, os, sys
 q = json.load(sys.stdin)
 pool, state, name, uid = q["pool"], q["state"], q["name"], q["id"]
@@ -37,12 +40,18 @@ else:
     with open(os.path.join(state, "fake-incoming.json"), "w") as f:
         json.dump(fields, f)
 root = os.path.join(pool, "lxc", name, "rootfs")
-text = "".join(k + " = " + fields[k] + "\n" for k in sorted(fields)) + "lxc.rootfs.path = dir:" + root + "\nlxc.uts.name = " + name + "\n"
+notes = sorted(k for k in fields if k.startswith("#"))
+text = "".join(k + "=" + fields[k] + "\n" for k in notes)
+text += "".join(k + " = " + fields[k] + "\n" for k in sorted(fields) if k not in notes) + "lxc.rootfs.path = dir:" + root + "\nlxc.uts.name = " + name + "\n"
 template = os.path.join(state, "templates", uid + ".conf")
 os.makedirs(os.path.dirname(template), exist_ok=True)
+bare = lambda t: [l for l in t.split("\n") if not l.startswith("#container_")]
 if os.path.exists(template):
-    if open(template).read() != text:
+    saved = open(template).read()
+    if bare(saved) != bare(text):
         sys.exit("existing template differs; inspect the original preparation")
+    with open(template, "w") as f:
+        f.write(text)
 else:
     with open(template, "w") as f:
         f.write(text)
@@ -99,14 +108,44 @@ func againRuntime(n testPeer) func(runtimeAdapter, string, migration.Grant, any)
 	}
 }
 
-// measuredGuest is the container as the plan reads it on its owner: an
-// 80 MiB memory limit and 200 MiB of data.
-const measuredGuest = "lxc.net.0.link = br0\nlxc.net.0.hwaddr = 02:00:00:00:00:07\nlxc.cgroup2.memory.max = 80M\nlxc.rootfs.path = dir:/x/rootfs\n"
+// measuredGuest is the container as the plan reads it on its owner: the
+// settings preparation saves (guestFields; a changed one refuses, OL-067)
+// and 200 MiB of data. It has no memory limit; owns gives it a cgroup that
+// uses 16 MiB, measured as 80 MiB with the margin.
+var measuredGuest = guestConfig(guestFields)
+
+func guestConfig(fields map[string]string) string {
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	text := ""
+	for _, k := range keys {
+		if strings.HasPrefix(k, "#") {
+			text += k + "=" + fields[k] + "\n"
+		} else {
+			text += k + " = " + fields[k] + "\n"
+		}
+	}
+	return text + "lxc.rootfs.path = dir:/x/rootfs\n"
+}
+
+// usesMemory gives guest on n a running cgroup without a limit that uses
+// the given MiB.
+func usesMemory(t *testing.T, n testPeer, used uint64) {
+	t.Helper()
+	dir := filepath.Join(n.s.plan.cgroup, "lxc.payload.guest")
+	must(t, os.MkdirAll(dir, 0o700))
+	testutil.WriteFile(t, filepath.Join(dir, "memory.max"), "max\n")
+	testutil.WriteFile(t, filepath.Join(dir, "memory.current"), strconv.FormatUint(used<<20, 10)+"\n")
+}
 
 // owns makes the plan see guest on owner only.
 func owns(t *testing.T, owner testPeer, others ...testPeer) {
 	t.Helper()
 	planHost(t, owner, "4000000", map[string]string{"br0": "02:00:00:00:00:a1"}, map[string]string{"guest": measuredGuest}, []string{"guest"})
+	usesMemory(t, owner, 16)
 	for i, n := range others {
 		planHost(t, n, "4000000", map[string]string{"br0": "02:00:00:00:00:b" + string(rune('1'+i))}, map[string]string{}, nil)
 	}
@@ -244,9 +283,8 @@ func TestPlanSaysWhenTheWorkloadOutgrewItsSavedFigures(t *testing.T) {
 	a, b, c := againHosts(t)
 	advancedMove(t, a, b, 256, 1024, 2048)
 	owns(t, b, a, c)
-	// 1500 MiB of data now, and a 512 MiB memory limit.
-	big := strings.Replace(measuredGuest, "80M", "512M", 1)
-	planHost(t, b, "4000000", map[string]string{"br0": "02:00:00:00:00:a1"}, map[string]string{"guest": big}, []string{"guest"})
+	// 1500 MiB of data now, and 512 MiB of memory with the margin.
+	needsMoreMemory(t, b)
 	du := b.s.plan.native
 	size := "1572864000"
 	b.s.plan.native = func(ctx context.Context, args ...string) (string, error) {
@@ -269,7 +307,7 @@ func TestPlanSaysWhenTheWorkloadOutgrewItsSavedFigures(t *testing.T) {
 	if memory.Refused || !strings.Contains(memory.What, "512 MiB") || !strings.Contains(memory.Fix, "uses the saved 256 MiB") {
 		t.Fatalf("memory tie: %+v", memory)
 	}
-	if p.Saved == nil || *p.Saved.MeasuredMemoryMiB != 512 || p.Saved.MeasuredMemoryFrom != "limit" || *p.Saved.MeasuredArchiveMiB != withMargin(1500) {
+	if p.Saved == nil || *p.Saved.MeasuredMemoryMiB != 512 || p.Saved.MeasuredMemoryFrom != "measured" || *p.Saved.MeasuredArchiveMiB != withMargin(1500) {
 		t.Fatalf("measured figures: %+v", p.Saved)
 	}
 	// The plan is refused: no record numbers in its texts, and the advice
@@ -458,5 +496,102 @@ func TestSnapshotCount(t *testing.T) {
 	}
 	if words := snapshotWords(1); words != "1 MOS snapshot" {
 		t.Fatal(words)
+	}
+}
+
+// setGuest changes the container's settings on its owner, as MOS does when
+// the operator edits it: what preparation reads and what the plan reads.
+func setGuest(t *testing.T, owner testPeer, fields map[string]string) {
+	t.Helper()
+	raw, _ := json.Marshal(fields)
+	must(t, os.WriteFile(filepath.Join(owner.s.Config.StateDir, "fake-container.json"), raw, 0o600))
+	lxc, _ := owner.s.plan.native(context.Background(), "lxc-config")
+	testutil.WriteFile(t, filepath.Join(lxc, "guest", "config"), guestConfig(fields))
+}
+
+func withFields(changes map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range guestFields {
+		out[k] = v
+	}
+	for k, v := range changes {
+		out[k] = v
+	}
+	return out
+}
+
+// F-5 (OL-067): editing a container's description in MOS changes one
+// comment line in its configuration. The plan stays ready, the move goes,
+// and the new description arrives on the destination. Moving it back and
+// on again works the same. A changed setting line is still refused, and the
+// plan already says which one, before Move is offered.
+func TestEditedDescriptionStillMoves(t *testing.T) {
+	a, b, c := againHosts(t)
+	workload := sourceWorkload(a.id.NodeID, "guest")
+	setGuest(t, a, withFields(map[string]string{"#container_description": "Media server"}))
+	if p, err := automatic(t, a, b, 80, 264, 264); err != nil || !p.Ready {
+		t.Fatalf("first move: %v %+v", err, p.Ties)
+	}
+	onlyOwner(t, workload, b, a, b, c)
+
+	owns(t, b, a, c)
+	edited := withFields(map[string]string{"#container_description": "Media server, edited", "#container_webui": "http://[ADDRESS]:8096"})
+	setGuest(t, b, edited)
+	p, err := automatic(t, b, a, 80, 264, 264)
+	if err != nil || !p.Ready || len(p.Ties) != 0 {
+		t.Fatalf("move after the description was edited: %v %+v", err, p.Ties)
+	}
+	onlyOwner(t, workload, a, a, b, c)
+	raw, err := os.ReadFile(filepath.Join(a.s.Config.StateDir, "fake-container.json"))
+	must(t, err)
+	var arrived map[string]string
+	must(t, json.Unmarshal(raw, &arrived))
+	if arrived["#container_description"] != "Media server, edited" || arrived["#container_webui"] != "http://[ADDRESS]:8096" {
+		t.Fatalf("the new description did not arrive: %v", arrived)
+	}
+	for _, n := range []testPeer{a, b} {
+		saved, err := os.ReadFile(savedGuest(t, n).Template)
+		must(t, err)
+		if !strings.Contains(string(saved), "#container_description=Media server, edited\n") {
+			t.Fatalf("saved template keeps the old notes: %s", saved)
+		}
+	}
+
+	// A real setting changed in MOS: the plan refuses before Move is offered
+	// and names the setting line, not its value; the move refuses as before.
+	owns(t, a, b, c)
+	setGuest(t, a, withFields(map[string]string{"#container_description": "Media server, edited", "lxc.start.auto": "1"}))
+	p, err = automatic(t, a, b, 80, 264, 264)
+	if p.Ready {
+		t.Fatalf("plan with a changed setting is ready: %+v", p.Ties)
+	}
+	var tie *Tie
+	for i := range p.Ties {
+		if strings.Contains(p.Ties[i].What, "differ from those saved when it was first prepared") {
+			tie = &p.Ties[i]
+		}
+	}
+	if tie == nil || !tie.Refused || !strings.Contains(tie.What, "(setting lines: lxc.start.auto)") || strings.Contains(tie.What, "description") ||
+		!strings.Contains(tie.Fix, "Set these back in MOS") {
+		t.Fatalf("changed setting tie: %+v", p.Ties)
+	}
+	if err == nil || !strings.Contains(err.Error(), "existing template differs") || !strings.Contains(err.Error(), "Nothing was moved") {
+		t.Fatalf("move with a changed setting: %v", err)
+	}
+	onlyOwner(t, workload, a, a, b, c)
+}
+
+func TestDifferingSettingsNamesOnly(t *testing.T) {
+	config := []byte("#container_description=new\nlxc.include = x\nlxc.net.0.link = br1\nlxc.tty.max = 2\nlxc.hook.pre-start = /gate\nlxc.rootfs.path = dir:/a\n")
+	template := []byte("#container_description=old\nlxc.include = x\nlxc.net.0.link = br0\nlxc.pty.max = 4\nlxc.rootfs.path = dir:/b\nlxc.uts.name = guest\n")
+	got := strings.Join(differingSettings(config, template), ",")
+	if got != "lxc.net.0.link,lxc.pty.max,lxc.tty.max" {
+		t.Fatal(got)
+	}
+	if n := differingSettings([]byte("lxc.include = x\n#container_webui=http://x\n"), []byte("#container_description=y\nlxc.include = x\n")); len(n) != 0 {
+		t.Fatal("notes only", n)
+	}
+	if n := differingSettings([]byte("lxc.include = x\nlxc.include = x\n"), []byte("lxc.include = x\n")); len(n) != 1 {
+		t.Fatal("a repeated line", n)
 	}
 }

@@ -54,6 +54,77 @@ class Provision(unittest.TestCase):
             with self.assertRaises(p.Refusal, msg=str(bad)):
                 p.validate({**base, **bad})
 
+    def test_edited_notes_refresh_the_saved_template(self):
+        # F-5 (OL-067): MOS rewrites the description line as the operator edits
+        # it. A saved template that differs only in its notes takes the current
+        # ones, on the source and on a destination that kept an earlier
+        # template; any other difference still refuses and names the setting.
+        original_umask = os.umask(0o077)
+        self.addCleanup(os.umask, original_umask)
+        with tempfile.TemporaryDirectory(dir=os.environ["NC_TEST_TMP"]) as temp:
+            root = Path(temp)
+            (root / "net" / "br0" / "bridge").mkdir(parents=True)
+            uid, name = str(uuid.uuid4()), "sample"
+            kernel_check = p.check_lxc_network
+
+            def side(which, fields=None, head="", extra=""):
+                pool = root / which
+                state, base = pool / ".mos-nodecontrol" / "identity", pool / "lxc"
+                directory = base / name
+                state.mkdir(parents=True, exist_ok=True)
+                base.mkdir(exist_ok=True)
+                if which == "source":
+                    (directory / "rootfs").mkdir(parents=True, exist_ok=True)
+                    (directory / "config").write_text(head + f"lxc.rootfs.path = dir:{directory}/rootfs\n"
+                                                      "lxc.include = /usr/share/lxc/config/common.conf\n"
+                                                      "lxc.net.0.type = veth\nlxc.net.0.link = br0\n"
+                                                      "lxc.net.0.hwaddr = 02:00:00:00:00:01\n" + extra)
+                    (directory / "config").chmod(0o600)
+                q = dict(pool=str(pool), state=str(state), side=which, name=name, id=uid, fields=fields)
+                native = lambda args, **kw: str(base) if args[0] == "lxc-config" else "ext4"
+                with patch.object(p, "run", native), patch.object(p, "pool_base", return_value=base), \
+                     patch.object(rt, "SYSTEM_ROOT", root), patch.object(rt, "mount_matches", lambda fd, pool: pool.parent == root), \
+                     patch.object(p, "check_lxc_network", lambda f: kernel_check(f, root / "net")):
+                    result = p.provision(q)
+                if which == "destination":
+                    for leftover in directory.iterdir():
+                        self.fail(f"destination wrote {leftover}")
+                return result, Path(result["template"])
+
+            first, template = side("source", head="#container_description=Media server\n")
+            side("destination", first["fields"])
+            # Edited in MOS, and a web link added: the next preparation passes.
+            edited, _ = side("source", head="#container_description=Media server, edited\n#container_webui=http://[ADDRESS]:8096\n")
+            self.assertEqual(edited["fields"]["#container_description"], "Media server, edited")
+            self.assertEqual(template.read_text().splitlines()[:2],
+                             ["#container_description=Media server, edited", "#container_webui=http://[ADDRESS]:8096"])
+            _, held = side("destination", edited["fields"])
+            self.assertIn("#container_description=Media server, edited\n", held.read_text())
+            # The description removed: the saved notes go too.
+            bare, _ = side("source")
+            self.assertNotIn("#container", template.read_text())
+            side("destination", bare["fields"])
+            self.assertNotIn("#container", held.read_text())
+            # A setting line changed: refused on both sides, by name, never by value.
+            before = template.read_bytes()
+            with self.assertRaisesRegex(p.Refusal, r"^existing template differs; setting lines that differ: lxc\.tty\.max; inspect"):
+                side("source", extra="lxc.tty.max = 7\n")
+            self.assertEqual(template.read_bytes(), before)
+            before = held.read_bytes()
+            with self.assertRaisesRegex(p.Refusal, "differ: lxc\\.pty\\.max; inspect") as refused:
+                side("destination", {**bare["fields"], "lxc.pty.max": "4321"})
+            self.assertNotIn("4321", str(refused.exception))
+            self.assertEqual(held.read_bytes(), before)
+
+    def test_without_notes_is_strict(self):
+        saved = (b"#container_description=old\n#container_webui=javascript:x\n# a comment\n"
+                 b"#container_order=3\nlxc.include = /usr/share/lxc/config/common.conf\n")
+        kept = p.without_notes(saved)
+        self.assertNotIn("container_description", kept)
+        # Only a note provision could have written counts as one.
+        for line in ("#container_webui=javascript:x", "# a comment", "#container_order=3"):
+            self.assertIn(line, kept)
+
     def test_lxc_order_rules(self):
         # The position rules lxc_order relies on (LXC 7.0.0 confile.c; see
         # docs/mos-platform-notes.md). The include comes first, each device's

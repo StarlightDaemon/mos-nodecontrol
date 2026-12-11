@@ -738,6 +738,7 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 	ask := planAsk{Kind: q.Kind, Name: q.Name}
 	var roots []string
 	var configured uint64
+	var lxcConfig []byte
 	if q.Kind == "lxc" {
 		guest.Backing, guest.Privileged = "directory", true
 		base, err := s.nativeRead(ctx, "lxc-config", "lxc.lxcpath")
@@ -748,6 +749,7 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 		if err != nil {
 			return p, errors.New("the container's configuration could not be read")
 		}
+		lxcConfig = config
 		facts := lxcTies(config)
 		p.Ties = append(p.Ties, facts.ties...)
 		if tie, ok := snapshotTie(filepath.Join(base, q.Name)); ok {
@@ -831,6 +833,11 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 	if saved != nil {
 		p.useSaved(*saved)
 		guest.ID = saved.ID
+		if q.Kind == "lxc" {
+			if tie, ok := templateTie(lxcConfig, saved.Template); ok {
+				p.Ties = append(p.Ties, tie)
+			}
+		}
 	}
 	if p.MemoryMiB != nil {
 		guest.Memory = *p.MemoryMiB << 20
