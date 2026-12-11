@@ -83,8 +83,50 @@ type MovePlan struct {
 	// Suggestion ranks the linked servers that would take this move (D-068);
 	// advice only.
 	Suggestion *DestinationPick `json:"suggestion,omitempty"`
+	// Saved is set when this server already holds a move profile for the
+	// workload: memory_mib, archive_mib and expanded_mib above are then its
+	// saved figures, and Saved also carries what the plan measured now
+	// (D-083).
+	Saved *SavedFigures `json:"saved,omitempty"`
 
 	portsWanted []string
+}
+
+// SavedFigures are the budgets saved when the workload was first prepared
+// on this server, beside the figures the plan works out now (nil when they
+// could not be read). Sizes are MiB.
+type SavedFigures struct {
+	MemoryMiB           uint64  `json:"memory_mib"`
+	ArchiveMiB          uint64  `json:"archive_mib"`
+	ExpandedMiB         uint64  `json:"expanded_mib"`
+	MeasuredMemoryMiB   *uint64 `json:"measured_memory_mib"`
+	MeasuredMemoryFrom  string  `json:"measured_memory_from"`
+	MeasuredArchiveMiB  *uint64 `json:"measured_archive_mib"`
+	MeasuredExpandedMiB *uint64 `json:"measured_expanded_mib"`
+}
+
+// increaseLimits is where the administrator raises saved storage limits
+// (page/src/Plugin.vue, Moves card; the action increase-storage).
+const increaseLimits = "on that server's own MOS NodeControl page: Manage → Moves → Move storage limits, choose the workload, enter larger limits, Save increased limits"
+
+// useSaved puts the saved figures in the plan in place of the ones it
+// worked out, and says when the workload has outgrown them.
+func (p *MovePlan) useSaved(saved Profile) {
+	m, a, e := ceilingMiB(saved.Guest.Memory), ceilingMiB(saved.Guest.Archive), ceilingMiB(saved.Guest.Expanded)
+	p.Saved = &SavedFigures{MemoryMiB: m, ArchiveMiB: a, ExpandedMiB: e, MeasuredMemoryMiB: p.MemoryMiB, MeasuredMemoryFrom: p.MemoryFrom,
+		MeasuredArchiveMiB: p.ArchiveMiB, MeasuredExpandedMiB: p.ExpandedMiB}
+	if p.SizeMiB != nil && (*p.SizeMiB > a || *p.SizeMiB > e) {
+		p.Ties = append(p.Ties, Tie{"setting",
+			fmt.Sprintf("the workload's data is %d MiB now, more than the move storage limits saved for it on this server (%d MiB archive, %d MiB unpacked data)", *p.SizeMiB, a, e),
+			"raise both limits on this server (" + increaseLimits + "), and on the destination too if it already has this workload prepared; then plan again", true})
+	}
+	if p.MemoryMiB != nil && *p.MemoryMiB > m {
+		p.Ties = append(p.Ties, Tie{"setting",
+			fmt.Sprintf("the workload needs about %d MiB of memory now, more than the %d MiB saved for it when it was first prepared", *p.MemoryMiB, m),
+			fmt.Sprintf("the destination's free-memory check uses the saved %d MiB; a saved memory figure cannot be raised yet (OL-078)", m), false})
+	}
+	p.MemoryMiB, p.ArchiveMiB, p.ExpandedMiB = &m, &a, &e
+	p.MemoryFrom, p.MemoryQuestion = "saved", ""
 }
 
 // planAsk is the body of the signed, read-only plan-facts request: the
@@ -114,6 +156,12 @@ type planFacts struct {
 	// Tags are the destination's placement tags (D-067); missing from an
 	// older destination, which a rule then counts as not met.
 	Tags []string `json:"tags"`
+	// OtherSource: the destination keeps an earlier preparation of this
+	// workload that does not list the asking server, so it would refuse the
+	// placement ("the local owner must approve this additional destination").
+	// Missing from 0.9.22 and older destinations: not known, the plan stays
+	// as it was (OL-079).
+	OtherSource bool `json:"other_source,omitempty"`
 }
 
 var portPattern = regexp.MustCompile(`^(tcp|udp)/[0-9]{1,5}$`)
@@ -567,14 +615,25 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 			}
 		}
 	}
-	// A copy this source already prepared here is the workload itself, not a clash.
+	// A copy prepared here with this source is the workload itself, not a
+	// clash: the source asked for it, or this server moved it there (the
+	// peers placement accepts, addPlacement). A copy prepared with other
+	// servers only is refused by placement; say so (OL-079).
 	ps, err := s.profiles()
 	if err != nil {
 		return f, err
 	}
 	for _, p := range ps {
-		if p.Kind == q.Kind && p.Name == q.Name && len(p.Peers) > 0 && p.Peers[0] == actor && !s.ledger().MayStart(p.ID) {
+		if p.Kind != q.Kind || p.Name != q.Name || s.ledger().MayStart(p.ID) {
+			continue
+		}
+		switch {
+		case slices.Contains(p.Peers, actor):
 			f.Prepared = true
+		case q.Kind == "lxc" || p.ID == q.Guest.ID:
+			// An LXC name has one identity here (localPlacement); a Compose
+			// profile is matched by the workload's identity.
+			f.OtherSource = true
 		}
 	}
 	snapshot := s.readInventory(ctx)
@@ -756,6 +815,16 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 		a, e := withMargin(*p.SizeMiB), withMargin(*p.SizeMiB)
 		p.ArchiveMiB, p.ExpandedMiB = &a, &e
 	}
+	// Saved figures win (D-083): a workload prepared here before moves with
+	// the budgets saved then, so the destination is asked with those.
+	saved, err := s.savedProfile(q.Kind, q.Name)
+	if err != nil {
+		return p, err
+	}
+	if saved != nil {
+		p.useSaved(*saved)
+		guest.ID = saved.ID
+	}
 	if p.MemoryMiB != nil {
 		guest.Memory = *p.MemoryMiB << 20
 	}
@@ -764,7 +833,7 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 	}
 	ask.Guest, ask.Ports = guest, p.portsWanted
 	var facts planFacts
-	err := s.rpc(ctx, q.Destination, "plan-facts", ask, &facts)
+	err = s.rpc(ctx, q.Destination, "plan-facts", ask, &facts)
 	if errors.Is(err, errOldPlanner) {
 		p.OldDestination = true
 		p.Blocked = errOldPlanner.Error()
@@ -848,6 +917,11 @@ func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 		checks = append(checks, Check{"The images (by digest) are on the destination, and its data folders are free",
 			f.Compose == "" && !has("Compose volume and bind mappings require verification"), detail})
 	}
+	if f.OtherSource {
+		checks = append(checks, Check{"The destination accepts this workload from this server", false,
+			"it keeps an earlier preparation of this workload, made with other servers, and takes it only from those; " +
+				"move it back the way it came, one server at a time, starting with the server it came from (OL-079)"})
+	}
 	if has("distinct node identities and a workload UUID required") {
 		checks = append(checks, Check{"Two different servers", false, ""})
 	}
@@ -880,9 +954,21 @@ func (s *Service) autoMove(ctx context.Context, q Command, txn string, progress 
 			return progress(lo+(hi-lo)*min(max(pct, 0), 100)/100, fmt.Sprintf("Step %d of 3: %s", n, msg))
 		}
 	}
+	// Saved figures win (D-083): whatever the page sent, a workload that
+	// already has a move profile here is prepared with its saved budgets,
+	// so preparation compares like with like. Without one, nothing changes.
+	saved, err := s.savedProfile(q.Kind, q.Name)
+	if err != nil {
+		return err
+	}
+	step := fmt.Sprintf("Step 1 of 3: preparing %s for a move to %s", q.Name, q.Destination)
+	if saved != nil {
+		q.Memory, q.Archive, q.Expanded = ceilingMiB(saved.Guest.Memory), ceilingMiB(saved.Guest.Archive), ceilingMiB(saved.Guest.Expanded)
+		step += fmt.Sprintf(", with the figures saved on this server when it was first prepared (%d MiB memory, %d MiB archive, %d MiB unpacked data)", q.Memory, q.Archive, q.Expanded)
+	}
 	prep := q
 	prep.Operation = "prepare-" + q.Kind
-	if err := progress(12, fmt.Sprintf("Step 1 of 3: preparing %s for a move to %s", q.Name, q.Destination)); err != nil {
+	if err := progress(12, step); err != nil {
 		return err
 	}
 	if err := steps.prepare(ctx, prep, scaled(1, 12, 30)); err != nil {

@@ -66,4 +66,10 @@ func TestPlanSuggestsADestination(t *testing.T) {
 	if g = p.Suggestion; g.Pick != "" || len(g.Ranked) != 0 || len(g.Left) != 2 || g.Why != "no linked server passes every check for this move" {
 		t.Fatalf("none: %+v", g)
 	}
+	// The reason the request returned is said with it.
+	for _, l := range g.Left {
+		if l.Node == c.id.NodeID && l.Why != "could not be asked (workload controls are locked on that server)" {
+			t.Fatalf("reason for the server that could not be asked: %q", l.Why)
+		}
+	}
 }

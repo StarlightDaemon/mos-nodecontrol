@@ -478,7 +478,8 @@ func TestPlanCompose(t *testing.T) {
 	// workload itself: its name is not a clash and the mapping is not re-run.
 	prepared := Profile{ID: composeID(a.id.NodeID, "app"), Kind: "compose", Name: "app", Peers: []string{a.id.NodeID},
 		Data: filepath.Join(b.s.Config.PoolMountPath(), "nodecontrol-apps", "x"), Definition: filepath.Join(b.s.Config.PoolMountPath(), "appdata", "compose_app", "compose.yaml"),
-		Template: filepath.Join(b.s.Config.StateDir, "templates", "t.yaml")}
+		Template: filepath.Join(b.s.Config.StateDir, "templates", "t.yaml"),
+		Guest:    migration.Guest{Kind: "compose", Name: "app", Memory: 1 << 20, Archive: 1 << 20, Expanded: 1 << 20, Network: "lo"}}
 	raw, _ := json.Marshal([]Profile{prepared})
 	must(t, os.WriteFile(filepath.Join(b.s.Config.StateDir, "profiles.json"), raw, 0600))
 	b.s.plan.inventory = func(context.Context) inventory.Snapshot {
@@ -487,9 +488,27 @@ func TestPlanCompose(t *testing.T) {
 	asked = nil
 	p, err = a.s.makePlan(context.Background(), q)
 	must(t, err)
-	if asked != nil || checkFailed(p, "The name is free") || checkFailed(p, "The images") {
+	if asked != nil || p.Blocked != "" || checkFailed(p, "The name is free") || checkFailed(p, "The images") {
 		t.Fatalf("prepared copy counted as a clash: %+v", p.Checks)
 	}
+
+	// With a saved profile on the source, the plan uses its figures (D-083).
+	mine := prepared
+	mine.Peers = []string{b.id.NodeID}
+	mine.Data, mine.Definition = filepath.Join(a.s.Config.PoolMountPath(), "nodecontrol-apps", "x"), filepath.Join(a.s.Config.PoolMountPath(), "appdata", "compose_app", "compose.yaml")
+	mine.Template = filepath.Join(a.s.Config.StateDir, "templates", "t.yaml")
+	mine.Guest = migration.Guest{Kind: "compose", Name: "app", Memory: 300 << 20, Archive: 700 << 20, Expanded: 900 << 20, Network: "lo"}
+	raw, _ = json.Marshal([]Profile{mine})
+	must(t, os.WriteFile(filepath.Join(a.s.Config.StateDir, "profiles.json"), raw, 0600))
+	p, err = a.s.makePlan(context.Background(), q)
+	must(t, err)
+	if *p.MemoryMiB != 300 || *p.ArchiveMiB != 700 || *p.ExpandedMiB != 900 || p.Saved == nil || *p.Saved.MeasuredMemoryMiB != 512 {
+		t.Fatalf("saved Compose figures: %+v %+v", p, p.Saved)
+	}
+	if len(p.Ties) != 2 || p.Ties[0].Refused || !strings.Contains(p.Ties[0].What, "512 MiB") {
+		t.Fatalf("memory above the saved figure: %+v %q", p.Ties, p.Blocked)
+	}
+	must(t, os.Remove(filepath.Join(a.s.Config.StateDir, "profiles.json")))
 
 	// A source mapping refusal becomes a tie, and the plan is not ready.
 	a.s.plan.compose = func(context.Context, composePlacement, string, string, string) (composeFiles, error) {

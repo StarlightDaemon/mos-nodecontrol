@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -182,7 +183,7 @@ func (s *Service) addPlacement(p Profile, source bool) error {
 		wanted := p.Peers[0]
 		p.Peers = old.Peers
 		if !reflect.DeepEqual(p, old) {
-			return errors.New("existing profile uses different local settings or budgets")
+			return profileDifference(p, old)
 		}
 		if slices.Contains(old.Peers, wanted) {
 			return nil
@@ -203,6 +204,37 @@ func (s *Service) addPlacement(p Profile, source bool) error {
 	}
 	return err
 }
+
+// profileDifference says why a new profile differs from the saved one: only
+// in its budgets (with both sets of figures), or in its local settings. The
+// refusal is the same either way; only the words say which.
+func profileDifference(p, old Profile) error {
+	same := p
+	same.Guest.Memory, same.Guest.Archive, same.Guest.Expanded = old.Guest.Memory, old.Guest.Archive, old.Guest.Expanded
+	if reflect.DeepEqual(same, old) {
+		return fmt.Errorf("existing profile uses different budgets: this server saved %d MiB memory, %d MiB archive and %d MiB expanded for it, the request asked for %d, %d and %d MiB",
+			ceilingMiB(old.Guest.Memory), ceilingMiB(old.Guest.Archive), ceilingMiB(old.Guest.Expanded),
+			ceilingMiB(p.Guest.Memory), ceilingMiB(p.Guest.Archive), ceilingMiB(p.Guest.Expanded))
+	}
+	return errors.New("existing profile uses different local settings")
+}
+
+// savedProfile is this server's move profile for a workload, or nil when
+// it has none. Its budgets are what this server's administrator approved
+// when the workload was first prepared here (D-083).
+func (s *Service) savedProfile(kind, name string) (*Profile, error) {
+	ps, err := s.profiles()
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range ps {
+		if p.Kind == kind && p.Name == name {
+			return &p, nil
+		}
+	}
+	return nil, nil
+}
+
 func (s *Service) placementProof(w http.ResponseWriter, r *http.Request, peer string) {
 	var q struct{ ID, Name, Kind string }
 	if err := decode(http.MaxBytesReader(w, r.Body, 1024), &q); err != nil {
