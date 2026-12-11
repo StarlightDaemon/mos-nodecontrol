@@ -428,6 +428,12 @@ func (s *Service) remoteRecords(ctx context.Context) string {
 	if err != nil {
 		return "the move records could not be read"
 	}
+	// A server with a profile that has never taken part in a move has no
+	// ownership folder yet: create the empty folder as a move does (lab
+	// finding F-1). A missing plugin folder still refuses (OL-062).
+	if len(profiles) > 0 && s.ensureLedgerDir() != nil {
+		return "the move records could not be read"
+	}
 	for _, p := range profiles {
 		phase, _, _, err := s.ledger().Status(p.ID)
 		if err != nil {

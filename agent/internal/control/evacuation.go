@@ -38,6 +38,14 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 			return err
 		}
 	}
+	// A server with a profile that has never taken part in a move has no
+	// ownership folder yet: create the empty folder as a move does (lab
+	// finding F-1). A missing plugin folder still refuses (OL-062).
+	if len(profiles) > 0 {
+		if err := s.ensureLedgerDir(); err != nil {
+			return err
+		}
+	}
 	var owners, interrupted []Profile
 	for _, p := range profiles {
 		if !slices.Contains(p.Peers, q.Destination) {

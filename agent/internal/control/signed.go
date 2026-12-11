@@ -65,7 +65,9 @@ const (
 // Requests that make this server take a placement or a workload are never
 // accepted without a signature, whoever sends them.
 var signedOnly = map[string]bool{"placement": true, "compose-placement": true, "prepare": true, "commit": true,
-	// plan-facts only reads, but it is new: no server that never signs sends it.
+	// plan-facts decides nothing and writes no ownership record (it may
+	// create the empty ownership folder), but it is new: no server that
+	// never signs sends it.
 	"plan-facts": true,
 	// links and removal-notice (D-066) only inform an administrator, but
 	// are new: the list of links and a suggestion must come from the

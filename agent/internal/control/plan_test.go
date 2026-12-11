@@ -9,8 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 )
 
@@ -304,6 +306,58 @@ func TestPlanOldDestination(t *testing.T) {
 	must(t, err)
 	if p.Ready || !p.OldDestination || !strings.Contains(p.Blocked, "advanced mode") {
 		t.Fatalf("old destination plan: %+v", p)
+	}
+}
+
+// Lab finding F-1: a destination that has the move profile from the
+// preparation but has never taken part in a move has no ownership folder
+// yet. The plan asks it like the target check of a real move does, so it
+// answers with facts and the empty folder then exists.
+func TestPlanDestinationWithoutOwnershipFolder(t *testing.T) {
+	a, b := newPeer(t, 1), newPeer(t, 2)
+	pair(t, a, b)
+	pair(t, b, a)
+	guest := "lxc.net.0.link = br0\nlxc.net.0.hwaddr = 02:00:00:00:00:07\nlxc.cgroup2.memory.max = 256M\nlxc.rootfs.path = dir:/x/rootfs\n"
+	planHost(t, a, "4000000", map[string]string{"br0": "02:00:00:00:00:a1"}, map[string]string{"guest": guest}, []string{"guest"})
+	planHost(t, b, "4000000", map[string]string{"br0": "02:00:00:00:00:b1"}, map[string]string{}, nil)
+	fixture(t, b, a, sourceWorkload(a.id.NodeID, "guest"))
+	if _, err := os.Lstat(b.s.ledger().Dir); !os.IsNotExist(err) {
+		t.Fatalf("the destination already has an ownership folder (%v)", err)
+	}
+	q := Command{Node: a.id.NodeID, Operation: "plan", Kind: "lxc", Name: "guest", Destination: b.id.NodeID}
+	p, err := a.s.makePlan(context.Background(), q)
+	must(t, err)
+	if strings.Contains(p.Blocked, "could not be asked") || p.DestinationPool != "pool" || len(p.Checks) == 0 {
+		t.Fatalf("plan blocked by a missing ownership folder: %+v", p)
+	}
+	st, err := os.Lstat(b.s.ledger().Dir)
+	if err != nil || !st.IsDir() || st.Mode().Perm() != 0700 {
+		t.Fatalf("ownership folder after plan-facts: %v %v", st, err)
+	}
+	// The plan decides nothing: no ownership record was written.
+	if records, _ := filepath.Glob(filepath.Join(b.s.ledger().Dir, "*.json")); len(records) != 0 {
+		t.Fatalf("plan-facts wrote ownership records: %v", records)
+	}
+}
+
+// OL-062 stays: with the plugin's folder gone from the pool that holds this
+// server's state, plan-facts refuses and creates nothing.
+func TestPlanFactsRefusesWhenStateFolderMissing(t *testing.T) {
+	cfg := config.Defaults()
+	cfg.PoolsRoot = testutil.TempDir(t)
+	pool := filepath.Join(cfg.PoolsRoot, "tank")
+	cfg.StateDir = filepath.Join(pool, ".mos-nodecontrol")
+	must(t, os.MkdirAll(cfg.StateDir, 0o700))
+	s := &Service{Config: cfg, NodeID: func() string { return "node-a" }, Write: inventory.New("http://127.0.0.1/api/v1")}
+	must(t, s.Write.Unlock("fixture"))
+	mos.KeepPrivateFolder(pool)
+	must(t, os.Rename(cfg.StateDir, filepath.Join(pool, "aside")))
+	_, err := s.planFacts(context.Background(), "", planAsk{Kind: "lxc", Name: "guest", Guest: migration.Guest{Kind: "lxc", Name: "guest"}})
+	if !errors.Is(err, mos.ErrPrivateFolderMissing) {
+		t.Fatalf("got %v, want the OL-062 refusal", err)
+	}
+	if _, err := os.Lstat(cfg.StateDir); !os.IsNotExist(err) {
+		t.Fatalf("plan-facts recreated the plugin's folder (%v)", err)
 	}
 }
 

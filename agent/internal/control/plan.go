@@ -516,6 +516,13 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 	if err := s.writeAuthority(ctx, actor); err != nil {
 		return f, err
 	}
+	// A destination that has never taken part in a move has no ownership
+	// folder yet; the reads below need it. Create the empty folder as the
+	// target check of a real move does, and refuse as it does when the
+	// plugin's folder has gone from the state pool (OL-062, lab finding F-1).
+	if err := s.ensureLedgerDir(); err != nil {
+		return f, err
+	}
 	h := s.hooks()
 	proc, netdir := s.root(h.proc, "/proc"), s.root(h.net, "/sys/class/net")
 	on, err := s.maintenance()
