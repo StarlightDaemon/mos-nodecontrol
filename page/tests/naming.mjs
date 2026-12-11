@@ -99,7 +99,7 @@ async function page(w, onCommand = () => null, stored = { 'nodecontrol.view': 'm
     assert.equal(select(card(root, 'nc-controls'), 'Source server').value, 'id-nas-b');
   } finally { host.close(); }
 }
-console.log('PASS naming: three workload kinds, each server's table under its name, actions only on the chosen source, buttons and confirmations name the server');
+console.log('PASS naming: three workload kinds, each server\'s table under its name, actions only on the chosen source, buttons and confirmations name the server');
 
 // --- a refusal (no task confirmed) is shown beside the action, with the reason whole ---
 {
