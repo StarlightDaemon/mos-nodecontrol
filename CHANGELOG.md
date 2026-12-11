@@ -4,6 +4,10 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+## 0.9.22 (public test release)
+
+Three changes after the first rounds of 0.9.21 on MOS servers. Updating from 0.9.21 needs nothing special: update every server. Nothing in 0.9.22 itself has run on a MOS server yet.
+
 - **Workload controls stay on.** Enabling workload controls is now remembered on each server until **Lock workload controls** is chosen. After an agent restart (every plugin install or update, every reboot) or when the MOS login expires, the page connects the MOS session and turns workload controls back on by itself the next time an administrator opens it, and says so in one line. Until then the server refuses workload changes from linked servers, as before: the saved choice stores no login and grants nothing by itself. A page opened by someone who is not an administrator changes nothing and says that the controls wait for an administrator. The first connect during setup and the Enable dialog stay; the dialog now says the choice is remembered. Automatic enables are marked as such in the Activity view. The local status reports `workload_controls` and the control status `controls_wanted` and `session` (D-081).
 
 - **Automatic plan to a freshly prepared destination.** A destination that had the move profile from the preparation but had never taken part in a move answered the Automatic plan with "the destination could not be asked: … no such file or directory", and the plan was blocked. It now creates its empty ownership folder first, as a move does, and answers. The same holds for the check before a remote restart, shutdown or update and for evacuation. A missing plugin folder on the state pool is still refused.
