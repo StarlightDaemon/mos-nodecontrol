@@ -750,6 +750,9 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 		}
 		facts := lxcTies(config)
 		p.Ties = append(p.Ties, facts.ties...)
+		if tie, ok := snapshotTie(filepath.Join(base, q.Name)); ok {
+			p.Ties = append(p.Ties, tie)
+		}
 		guest.Network, guest.MAC, configured = facts.network, facts.address, facts.memory
 		roots = []string{filepath.Join(base, q.Name, "rootfs")}
 		p.OnSource = []string{"a start check (hook) in the container's configuration", "a move record in the plugin's folder on the pool"}

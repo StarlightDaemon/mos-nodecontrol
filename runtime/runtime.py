@@ -930,7 +930,36 @@ class Runtime:
         return run(["docker", "ps", "-aq", "--no-trunc", "--filter",
                     "label=com.docker.compose.project=" + self.project], capture=True).splitlines()
 
+    def snapshots(self):
+        """The container's MOS snapshot folder (`snaps` beside config and rootfs), or
+        None. It must be a real folder: a link or a file there is refused (OL-070)."""
+        if not self.lxc:
+            return None
+        snaps = self.workdir.io / "snaps"
+        try:
+            st = os.lstat(snaps)
+        except FileNotFoundError:
+            return None
+        require(stat.S_ISDIR(st.st_mode), "the container's snaps entry is a link or not a folder; "
+                "remove it or make it MOS's snapshot folder, then try again")
+        return snaps
+
+    def retain_snapshots(self):
+        """Move MOS's snapshots of a fenced container into the retained data (OL-070,
+        D-086). A snapshot taken before preparation has a config without the start check
+        and a full copy of the data; left in LXC's folder it could start a second copy.
+        Kept with the retained data, nothing there can start it, and removing the
+        retained data deletes it. Safe to repeat after a crash."""
+        kept = self.file("snaps")
+        snaps = self.snapshots()
+        if snaps is not None:
+            require(not os.path.lexists(kept), "a new snaps folder appeared in the container's folder after its "
+                    "snapshots were kept with the retained data; inspect it before resuming")
+            self.tree.rename(snaps, kept, identity_of(snaps))
+        require(not os.path.lexists(self.workdir.io / "snaps"), "the container's snapshots reappeared during quarantine")
+
     def source_check(self):
+        self.snapshots()
         require(self.data_identity is not None and self.data_identity == identity_of(self.data_io)
                 and self.data_identity[0] == self.stage.stat().st_dev, "workload data missing or on another device")
         require(run(["findmnt", "-n", "-o", "FSTYPE", "--mountpoint", str(self.pool)], capture=True) == "ext4",
@@ -1016,6 +1045,8 @@ class Runtime:
         if not self.file("data").exists():
             self.tree.rename(self.data_io, self.file("data"), self.data_identity)
         require(not os.path.lexists(self.data_io), "runtime data reappeared during quarantine")
+        if self.lxc:
+            self.retain_snapshots()
 
     def export(self):
         target = self.file("archive")

@@ -238,6 +238,11 @@ func TestPeerMoveRecoveryAndAudit(t *testing.T) {
 	must(t, os.WriteFile(sentinel, []byte("independent file"), 0600))
 	must(t, os.Symlink(sentinel, filepath.Join(retained, "link")))
 	must(t, os.WriteFile(filepath.Join(retained, "payload"), []byte("retained"), 0600))
+	// MOS's snapshots kept with the retained data at the fence (D-086).
+	snaps := filepath.Join(stage, stageKey(grant)+".snaps")
+	must(t, os.MkdirAll(filepath.Join(snaps, "snap0", "rootfs"), 0700))
+	must(t, os.WriteFile(filepath.Join(snaps, "snap0", "config"), []byte("lxc.rootfs.path = dir:/x\n"), 0600))
+	must(t, os.Symlink(sentinel, filepath.Join(snaps, "snap0", "link")))
 	cleanup := Command{Node: a.id.NodeID, Operation: "remove-retained", Key: uuid.NewString(), Workload: workload, Transaction: grant.Transaction}
 	var reply tasks.Task
 	if err := b.s.rpc(context.Background(), a.id.NodeID, "command", cleanup, &reply); err == nil {
@@ -267,7 +272,7 @@ func TestPeerMoveRecoveryAndAudit(t *testing.T) {
 	for range 2 {
 		must(t, a.s.removeRetained(context.Background(), cleanup))
 	}
-	for _, p := range []string{retained, archive} {
+	for _, p := range []string{retained, archive, snaps} {
 		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("retained payload still present", err)
 		}

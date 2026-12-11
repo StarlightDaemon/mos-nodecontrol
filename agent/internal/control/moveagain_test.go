@@ -384,3 +384,79 @@ func TestPlanFactsOtherSourceIsOptional(t *testing.T) {
 		t.Fatal("an older destination's answer changed the plan")
 	}
 }
+
+// MOS's snapshots of a container (OL-070, D-086): the plan and the move
+// check say how many there are and what happens to them; a link named snaps
+// is a refusing line.
+func TestPlanSaysWhatHappensToSnapshots(t *testing.T) {
+	a, b, c := againHosts(t)
+	q := Command{Node: a.id.NodeID, Operation: "plan", Kind: "lxc", Name: "guest", Destination: b.id.NodeID}
+	p, err := a.s.makePlan(context.Background(), q)
+	must(t, err)
+	for _, tie := range p.Ties {
+		if strings.Contains(tie.What, "snapshot") {
+			t.Fatalf("no snapshots, but a line: %+v", tie)
+		}
+	}
+	lxc, _ := a.s.plan.native(context.Background(), "lxc-config")
+	for _, snap := range []string{"snap0", "snap1"} {
+		must(t, os.MkdirAll(filepath.Join(lxc, "guest", "snaps", snap, "rootfs"), 0o700))
+	}
+	p, err = a.s.makePlan(context.Background(), q)
+	must(t, err)
+	found := false
+	for _, tie := range p.Ties {
+		if strings.HasPrefix(tie.What, "2 MOS snapshots of the container") {
+			found = true
+			if tie.Refused || !strings.Contains(tie.Fix, "do not move with the container") || !strings.Contains(tie.Fix, "retained data") ||
+				!strings.Contains(tie.Fix, "deletes them") {
+				t.Fatalf("snapshot line: %+v", tie)
+			}
+		}
+	}
+	if !found || !p.Ready {
+		t.Fatalf("plan with snapshots: ready %v, %+v", p.Ready, p.Ties)
+	}
+	// A link named snaps: refused in the plan, not followed.
+	must(t, os.RemoveAll(filepath.Join(lxc, "guest", "snaps")))
+	must(t, os.Symlink(testutil.TempDir(t), filepath.Join(lxc, "guest", "snaps")))
+	p, err = a.s.makePlan(context.Background(), q)
+	must(t, err)
+	if p.Ready || !strings.Contains(p.Ties[len(p.Ties)-1].What, "a snaps entry in the container's folder that is a link") {
+		t.Fatalf("plan with a link named snaps: ready %v, %+v", p.Ready, p.Ties)
+	}
+	_ = c
+
+	// The move check says it too, from the prepared profile's folder.
+	must(t, os.Remove(filepath.Join(lxc, "guest", "snaps")))
+	ctx := context.Background()
+	must(t, a.s.prepareLXC(ctx, Command{Node: a.id.NodeID, Operation: "prepare-lxc", Kind: "lxc", Name: "guest", Destination: b.id.NodeID, Memory: 256, Archive: 1024, Expanded: 2048}, func(int, string) error { return nil }))
+	profile := savedGuest(t, a)
+	must(t, os.MkdirAll(filepath.Join(filepath.Dir(profile.Definition), "snaps", "snap0"), 0o700))
+	message, err := a.s.preview(ctx, Command{Node: a.id.NodeID, Operation: "preview", Workload: profile.ID, Destination: b.id.NodeID}, uuid.NewString(), nil)
+	must(t, err)
+	if !strings.Contains(message, "It has 1 MOS snapshot; they do not move with it") || !strings.Contains(message, "removing the retained data deletes them") {
+		t.Fatal(message)
+	}
+}
+
+func TestSnapshotCount(t *testing.T) {
+	dir := testutil.TempDir(t)
+	if n, err := snapshotCount(dir); n != 0 || err != nil {
+		t.Fatal(n, err)
+	}
+	must(t, os.MkdirAll(filepath.Join(dir, "snaps", "snap0"), 0o700))
+	must(t, os.WriteFile(filepath.Join(dir, "snaps", "stray"), nil, 0o600))
+	must(t, os.Symlink(dir, filepath.Join(dir, "snaps", "linked")))
+	if n, err := snapshotCount(dir); n != 1 || err != nil {
+		t.Fatal("only real folders count", n, err)
+	}
+	must(t, os.RemoveAll(filepath.Join(dir, "snaps")))
+	must(t, os.WriteFile(filepath.Join(dir, "snaps"), nil, 0o600))
+	if n, _ := snapshotCount(dir); n != snapshotsNotAFolder {
+		t.Fatal("a file named snaps", n)
+	}
+	if words := snapshotWords(1); words != "1 MOS snapshot" {
+		t.Fatal(words)
+	}
+}

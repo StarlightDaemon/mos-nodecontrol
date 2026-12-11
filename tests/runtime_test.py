@@ -278,6 +278,120 @@ class Moves(unittest.TestCase):
     def test_compose_activation_receipt_retry(self):
         self.drive("compose", interrupt=True)
 
+    # MOS's LXC snapshots (OL-070, D-086): `snaps/` beside config and rootfs.
+    def add_snapshot(self, node, name="snap0"):
+        snap = node.definition.parent / "snaps" / name
+        (snap / "rootfs").mkdir(parents=True)
+        (snap / "rootfs" / "value").write_bytes(b"old copy")
+        # Taken before preparation: no start check in its config.
+        (snap / "config").write_text(f"lxc.rootfs.path = dir:{snap / 'rootfs'}\nlxc.net.0.hwaddr = 02:00:00:00:00:01\n")
+        (snap / "ts").write_text("2026-12-01")
+        return snap
+
+    def startable_left(self, node):
+        """Configs left under the container's folder in LXC's path that have no start check."""
+        folder = node.definition.parent
+        return [p for p in folder.rglob("config") if p.is_file() and "lxc.hook.pre-start" not in p.read_text()] if folder.exists() else []
+
+    def move_lxc(self, a, b, grant, crash=None):
+        """One LXC move from a to b with the runtime steps in order; `crash`
+        names a step after which the quarantine is interrupted once."""
+        self.current = a.pool
+        a.adopt()
+        if crash == "before-snapshots":
+            original = a.retain_snapshots
+            def interrupted():
+                raise OSError("simulated crash before the snapshots move")
+            a.retain_snapshots = interrupted
+            with self.assertRaises(OSError):
+                a.quarantine()
+            a.retain_snapshots = original
+            self.assertTrue((a.definition.parent / "snaps").is_dir(), "the snapshots are still in place after the crash")
+        a.quarantine(); a.quarantine()
+        a.export()
+        grant["sha256"] = hashlib.sha256(a.file("archive").read_bytes()).hexdigest()
+        self.current = b.pool
+        shutil.copyfile(a.file("archive"), b.file("incoming"))
+        with b.file("incoming").open("rb") as verified:
+            b.archive_fd = verified.fileno()
+            b.prepare()
+        b.activate()
+        self.assertTrue(self.running[str(b.pool)])
+        self.assertFalse(self.running[str(a.pool)])
+
+    def runtime_for(self, pool, grant, key):
+        state = pool / ".mos-nodecontrol" / "identity"
+        definition = pool / "lxc" / "guest" / "config"
+        req = dict(stagekey=key, state=str(state), stage=str(pool / ".mos-nodecontrol" / "transfers"), pool=str(pool), grant=grant,
+                   profile=dict(id=self.workload, name="guest", kind="lxc", definition=str(definition), data=str(definition.parent / "rootfs"),
+                                template=str(state / "template"), guest=dict(memory_bytes=100, archive_bytes=32 << 20, expanded_bytes=32 << 20,
+                                network="guestnet", mac="02:00:00:00:00:01")))
+        return rt.Runtime(req)
+
+    def test_lxc_snapshots_go_with_the_retained_data(self):
+        for crash in (None, "before-snapshots"):
+            self.base = Path(tempfile.mkdtemp(dir=self.tmp.name))
+            with self.subTest(crash=crash), fixture_root(self.base), patch.object(rt, "run", self.command):
+                if True:
+                    a = self.setup_node("source", "lxc", True)
+                    b = self.setup_node("destination", "lxc", False)
+                    snap = self.add_snapshot(a)
+                    self.assertIn(snap / "config", self.startable_left(a), "the fixture's snapshot could start")
+                    self.move_lxc(a, b, self.grant, crash)
+                    self.assertFalse((a.definition.parent / "snaps").exists())
+                    self.assertEqual(self.startable_left(a), [], "nothing startable without the start check is left on the source")
+                    kept = a.file("snaps")
+                    self.assertEqual((kept / "snap0" / "rootfs" / "value").read_bytes(), b"old copy")
+                    self.assertFalse(snap.exists())
+                    self.assertFalse((b.definition.parent / "snaps").exists(), "snapshots do not travel")
+
+    def test_lxc_snapshots_after_a_move_away_and_back(self):
+        with fixture_root(self.base), patch.object(rt, "run", self.command):
+            a = self.setup_node("source", "lxc", True)
+            b = self.setup_node("destination", "lxc", False)
+            self.add_snapshot(a)
+            first = dict(self.grant)
+            self.move_lxc(a, b, first)
+            # Back to the first server under a new transaction.
+            back = {"transaction": str(uuid.uuid4()), "workload": self.workload, "sha256": ""}
+            self.current = b.pool
+            b2 = self.runtime_for(b.pool, back, back["transaction"])
+            self.current = a.pool
+            a2 = self.runtime_for(a.pool, back, back["transaction"])
+            a2.target_check()
+            self.move_lxc(b2, a2, back)
+            self.assertEqual(self.startable_left(a2), [])
+            self.assertFalse((a.definition.parent / "snaps").exists(), "the old snapshots are not brought back by themselves")
+            self.assertTrue(a.file("snaps").exists(), "they stay with the first move's retained data")
+            self.assertFalse(b2.file("snaps").exists(), "the second source had no snapshots")
+
+    def test_lxc_snaps_link_is_refused_before_anything_stops(self):
+        with fixture_root(self.base), patch.object(rt, "run", self.command):
+            a = self.setup_node("source", "lxc", True)
+            elsewhere = self.base / "elsewhere"
+            elsewhere.mkdir()
+            (a.definition.parent / "snaps").symlink_to(elsewhere)
+            self.current = a.pool
+            with self.assertRaisesRegex(rt.Refusal, "snaps entry is a link or not a folder"):
+                a.source_check()
+            with self.assertRaisesRegex(rt.Refusal, "snaps entry is a link or not a folder"):
+                a.quarantine()
+            self.assertTrue(self.running[str(a.pool)], "refused before the container was stopped")
+            self.assertTrue(a.data.is_dir() and a.definition.exists())
+            self.assertTrue(elsewhere.is_dir())
+
+    def test_lxc_snapshots_stay_when_the_move_is_refused_before_the_fence(self):
+        with fixture_root(self.base), patch.object(rt, "run", self.command):
+            a = self.setup_node("source", "lxc", True)
+            self.add_snapshot(a)
+            self.current = a.pool
+            a.guest["expanded_bytes"] = 1024
+            with self.assertRaisesRegex(rt.Refusal, "increase storage limits"):
+                a.quarantine()
+            self.assertTrue((a.definition.parent / "snaps" / "snap0" / "config").exists())
+            self.assertFalse(a.file("snaps").exists())
+            self.assertTrue(self.running[str(a.pool)])
+
     def test_archive_workers(self):
         probe = "import os; print(os.geteuid(), os.getegid()); print(open('/proc/self/status').read())"
         observed = subprocess.check_output([sys.executable, "-I", "-B", "-c", probe],

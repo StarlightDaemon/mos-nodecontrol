@@ -815,5 +815,12 @@ func (s *Service) preview(ctx context.Context, q Command, txn string, reserved *
 	if !ok {
 		return "", errors.New("destination did not approve placement")
 	}
-	return fmt.Sprintf("%s can move to %s with %d MiB memory and up to %d MiB archive plus %d MiB expanded storage", a.p.Name, q.Destination, guest.Memory>>20, guest.Archive>>20, guest.Expanded>>20), nil
+	message := fmt.Sprintf("%s can move to %s with %d MiB memory and up to %d MiB archive plus %d MiB expanded storage", a.p.Name, q.Destination, guest.Memory>>20, guest.Archive>>20, guest.Expanded>>20)
+	if a.p.Kind == "lxc" {
+		// MOS's snapshots stay on this server (OL-070, D-086); say so.
+		if n, err := snapshotCount(filepath.Dir(a.p.Definition)); err == nil && n > 0 {
+			message += fmt.Sprintf(". It has %s; they do not move with it, they are kept with this server's retained data where nothing can start them, and removing the retained data deletes them", snapshotWords(n))
+		}
+	}
+	return message, nil
 }

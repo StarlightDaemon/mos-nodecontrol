@@ -94,7 +94,9 @@ func (s *Service) removeRetained(ctx context.Context, q Command) error {
 		if !a.dir.Mounted() || !mos.MatchesMount(s.Config.MountInfoPath, s.Config.PoolMountPath(), stage) {
 			return errors.New("transfer pool disconnected")
 		}
-		for _, name := range []string{key + payload, key + ".archive"} {
+		// MOS's snapshots of an LXC container were kept with the retained
+		// data at the fence (OL-070, D-086); they go with it.
+		for _, name := range []string{key + payload, key + ".archive", key + ".snaps"} {
 			if err := removeEntry(ctx, int(stage.Fd()), name); err != nil {
 				return errors.New("retained data removal interrupted; verify the pool and nested mounts before retrying")
 			}
