@@ -400,7 +400,7 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			class, log := s.startFailure(p)
 			rows = append(rows, row{p.ID, p.Kind, p.Name, s.ledger().MayStart(p.ID), phase, dest, p.Peers, ceilingMiB(p.Guest.Archive), ceilingMiB(p.Guest.Expanded), grant.Transaction, class, log})
 		}
-		write(w, map[string]any{"maintenance": on, "unlocked": s.Write.Available(), "profiles": rows}, err)
+		write(w, map[string]any{"maintenance": on, "unlocked": s.Write.Available(), "controls_wanted": s.ControlsWanted(), "session": s.Federation.Inventory.Available(), "profiles": rows}, err)
 		return
 	case "cancel":
 		if !id(q.Name) {

@@ -98,6 +98,9 @@ type desktopRequest struct {
 	// Terminal (the command name) and Nodes (none: every linked server).
 	Terminal string
 	Nodes    []string
+	// Auto: with enable, the page enabled workload controls by itself
+	// because the saved choice was on (D-081).
+	Auto bool
 }
 
 // DeploySend is one Compose deploy an administrator sends from the page.
@@ -214,17 +217,32 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 	case "discover":
 		err = s.Federation.Inventory.UseSession(req.Token)
 	case "enable":
-		if s.Federation.Inventory.Read(r.Context()).Status != "ok" {
+		// Auto: the page enables by itself because the saved choice is on
+		// (D-081). After Lock the choice is off, and such a request is
+		// refused here too, whatever the page does.
+		if req.Auto && !s.ControlsWanted() {
+			err = errors.New("workload controls were locked on this server; choose Enable workload controls to turn them on")
+		} else if s.Federation.Inventory.Read(r.Context()).Status != "ok" {
 			err = errors.New("finish workload discovery on this server first")
 		} else {
 			err = s.Write.UseSession(req.Token)
 		}
 		if err == nil {
-			s.audit(audit.ControlsEnabled, audit.Administrator, "", "")
+			detail := ""
+			if req.Auto {
+				detail = controlsAutomatic
+			}
+			s.audit(audit.ControlsEnabled, audit.Administrator, "", detail)
+			if e := s.saveControlsWanted(true); e != nil {
+				err = fmt.Errorf("Workload controls are on, but the choice could not be saved on this server (%v): after the next agent restart they stay off until enabled again.", e)
+			}
 		}
 	case "lock":
 		s.Write.Forget()
 		s.audit(audit.ControlsDisabled, audit.Administrator, "", "")
+		if e := s.saveControlsWanted(false); e != nil {
+			err = fmt.Errorf("Workload controls are locked now, but the choice could not be saved on this server (%v): the page may turn them on again when an administrator opens it. Choose Lock workload controls again.", e)
+		}
 	case "command":
 		b, _ := json.Marshal(req.Command)
 		sub, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, "/control", bytes.NewReader(b))

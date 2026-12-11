@@ -47,7 +47,7 @@ The lasting protection is the keys. The code only protects the moment two server
 | Page → agent | Administrator actions (Pair, Approve, workload controls) travel in a single-use encrypted request that carries your MOS session; the agent checks with MOS that you are an administrator. |
 | Agent's local socket | Usable by root only; both ends check who is on the other side. |
 | Server ↔ server | Mutual TLS 1.3 with the keys pinned at pairing. Every request re-checks that the peer is still paired, so removing a link cuts it off at once. A server that is not paired can reach only the pairing routes (`/v1/pair/*`); `/v1/node`, `/v1/metrics`, `/v1/control/…` and `/v1/peers/introduce` answer paired servers only. |
-| Workload control | Locked on every server until its own administrator enables it. Moves also need a profile approved on the receiving server. |
+| Workload control | Locked on every server until its own administrator enables it. Moves also need a profile approved on the receiving server. The choice is remembered (`workload-controls.json`, root only, no login in it) until Lock; after a restart or a login expiry the controls stay off until an administrator opens the page, which then hands over the session again by itself (D-081). |
 | Network | One TCP port and one UDP port (9443) on the cluster address. Discovery packets have a hop limit of 1. |
 
 ## What paired servers can see of each other

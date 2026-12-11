@@ -265,6 +265,7 @@
         </template>
         <p v-else-if="report.node_id && net && !addressOptions.length">No LAN address was found on this server. Connect it to your network; the address appears here by itself.</p>
         <p v-if="setupMessage && setupWhere === 'server'" class="nc-outcome" role="status">{{ setupMessage }}</p>
+        <p v-if="keepOnText" class="nc-hint nc-keepon" role="status">{{ keepOnText }}</p>
         <v-btn v-if="report.node_id" variant="text" :disabled="loading" @click="downloadReport">Download cluster report (JSON)</v-btn>
         <p v-if="syncSummary" aria-live="polite">{{ syncSummary }}</p>
         <!-- Remote maintenance (D-069): each action off until turned on here. -->
@@ -1076,11 +1077,54 @@ const linkedRows = computed(() => {
 });
 const toggleWrite = () => setup(async () => {
   const lock = controls.value.unlocked;
-  if (!lock && !globalThis.confirm(`Allow linked servers and administrators to control workloads on ${serverName.value} using your current MOS session?`)) return;
+  if (!lock && !globalThis.confirm(`Allow linked servers and administrators to control workloads on ${serverName.value} using your current MOS session?\n\n${serverName.value} remembers this choice until you choose Lock workload controls: when an administrator opens this page later, for example after a restart, workload controls come back on by themselves.`)) return;
+  autoNote.value = '';
   await admin(lock ? 'lock' : 'enable');
   await refresh();
   setupMessage.value = `Workload controls ${lock ? 'locked' : 'enabled'} on ${serverName.value}.`;
 }, 'server');
+// Workload controls come back by themselves (D-081). The agent saves the
+// administrator's choice when controls are enabled and clears it on Lock;
+// the session itself lives only in the agent's memory and is gone after an
+// agent restart or when MOS's login expires. When an administrator opens
+// this page and the agent holds no session, the page hands it over again
+// (Connect MOS session) and, if the saved choice is on, enables workload
+// controls without asking again: the consent was given when the choice was
+// saved. One try per page load, and one more each time the agent restarted
+// or lost the session; never in a hidden tab, during first setup, over
+// plain HTTP or while another action runs. A failure (not an administrator,
+// MOS login expired) only shows the line below; the agent refuses an
+// automatic enable once the choice is off, whatever this page does.
+const autoNote = ref('');
+const autoFailed = ref(false);
+let autoTried = false, autoStarted = '', autoWasReady = false;
+const autoConnect = async () => {
+  const r = report.value, wc = r.workload_controls;
+  if (!wc || !r.node_id || r.needs_pool_setup || !r.pool?.name || !['ok', 'degraded'].includes(r.status) || httpsLink) return;
+  if (r.started_at !== autoStarted) { autoStarted = r.started_at; autoTried = false; }
+  if (wc.session && (!wc.wanted || wc.unlocked)) { autoWasReady = true; return; }
+  if (autoWasReady) { autoWasReady = false; autoTried = false; }
+  if (autoTried || hidden() || busy.value) return;
+  autoTried = true;
+  busy.value = true;
+  let enabled = false;
+  try {
+    if (!wc.session) await admin('discover');
+    if (wc.wanted && !wc.unlocked) { await admin('enable', { auto: true }); enabled = true; }
+    autoFailed.value = false;
+    autoNote.value = enabled ? `Workload controls on ${serverName.value} came back on by themselves when this page opened.` : 'Connected to MOS by itself when this page opened.';
+  } catch {
+    autoFailed.value = true;
+    autoNote.value = '';
+  } finally { busy.value = false; }
+  await refresh();
+};
+const keepOnText = computed(() => {
+  const wc = report.value.workload_controls;
+  if (!wc || report.value.needs_pool_setup) return '';
+  if (wc.wanted && !wc.unlocked && !busy.value && (autoFailed.value || httpsLink)) return `Workload controls are on for ${serverName.value}, but they wait for an administrator to open this page.`;
+  return autoNote.value && wc.session ? autoNote.value : '';
+});
 // Removing a link affects this server and the one named, nothing else; with
 // the box ticked the other linked servers get a suggestion (D-066).
 const tellOthers = ref(false);
@@ -1570,6 +1614,7 @@ const refresh = async () => {
     // The first answer may have chosen Manage: load what only Manage shows.
     if (!managing && view.value === 'manage') refresh();
   }
+  await autoConnect();
 };
 
 // The timeline for the downloaded report (D-060): every server's own record,

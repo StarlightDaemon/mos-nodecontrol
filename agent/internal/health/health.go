@@ -76,6 +76,22 @@ type Report struct {
 	// PairingAutoLock is set while the automatic pairing lock is on, or
 	// while a lock it made is in force (D-039). Absent: off.
 	PairingAutoLock *PairingAutoLock `json:"pairing_auto_lock,omitempty"`
+	// WorkloadControls is set once the server has its identity (D-081).
+	// Only the local status has it; linked servers never see it.
+	WorkloadControls *WorkloadControls `json:"workload_controls,omitempty"`
+}
+
+// WorkloadControls is what the local status says about workload controls,
+// so that the page can connect again without a click (D-081).
+type WorkloadControls struct {
+	// Wanted: an administrator enabled workload controls and has not
+	// locked them since. By itself it grants nothing.
+	Wanted bool `json:"wanted"`
+	// Session: the agent holds an unexpired MOS session for reading
+	// workloads.
+	Session bool `json:"session"`
+	// Unlocked: workload controls are on now.
+	Unlocked bool `json:"unlocked"`
 }
 
 // PairingAutoLock is what the status report says about the automatic

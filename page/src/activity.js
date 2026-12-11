@@ -94,6 +94,8 @@ export function describe(entry, names = {}) {
     const off = entry.detail === 'off' || !entry.detail;
     return { title: off ? 'Automatic pairing lock turned off' : `Automatic pairing lock set to ${entry.detail}`, note: off ? '' : 'after the last pairing' };
   }
+  // An enable the page made by itself because the saved choice was on (D-081).
+  if (entry.kind === 'controls-enabled' && entry.detail === 'automatic') return { title: TITLES[entry.kind], note: 'by itself, when an administrator opened the page' };
   if (entry.kind === 'alert-settings') return { title: TITLES[entry.kind], note: settingsWords(entry.detail) };
   if (entry.kind === 'control-unsigned') {
     const from = subjectName(entry.subject, names);

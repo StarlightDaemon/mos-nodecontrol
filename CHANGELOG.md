@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Workload controls stay on.** Enabling workload controls is now remembered on each server until **Lock workload controls** is chosen. After an agent restart (every plugin install or update, every reboot) or when the MOS login expires, the page connects the MOS session and turns workload controls back on by itself the next time an administrator opens it, and says so in one line. Until then the server refuses workload changes from linked servers, as before: the saved choice stores no login and grants nothing by itself. A page opened by someone who is not an administrator changes nothing and says that the controls wait for an administrator. The first connect during setup and the Enable dialog stay; the dialog now says the choice is remembered. Automatic enables are marked as such in the Activity view. The local status reports `workload_controls` and the control status `controls_wanted` and `session` (D-081).
+
 ## 0.9.21 (public test release)
 
 **Updating from 0.9.20: read this first.** Nothing in this release has run on a MOS server yet. The entries below give the details.

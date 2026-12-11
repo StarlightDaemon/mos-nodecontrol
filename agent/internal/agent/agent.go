@@ -370,6 +370,8 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 			found := nw.DiscoveryStatus()
 			report.Discovery = &health.Discovery{State: found.State, PeersSeen: found.PeersSeen}
 			report.PairingAutoLock = federation.AutoLockStatus(cfg.StateDir)
+			// Read here, in the main process, from its own state folder.
+			report.WorkloadControls = &health.WorkloadControls{Wanted: ops.ControlsWanted(), Session: overview.Inventory.Available(), Unlocked: ops.Write.Available()}
 		}
 		state, warning := nw.Describe()
 		if split == nil && !cfg.Privsep {

@@ -573,3 +573,9 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - Hosted CI now runs every local test step (page tests, race detector, archive check, installer build).
 - Verified locally, offline, on the release commit: the eight gates and `make hygiene`. Hosted CI on the same commit.
 - Not tried on a MOS server: any of it. The first checks are the update from 0.9.20 with a prepared LXC container, and one full LXC move.
+
+### 2026-12-11 · Workload controls stay on (KEEPON, D-081)
+
+- `control/keepon.go`: `workload-controls.json` (root only), saved by the sealed action `enable`, cleared by `lock`; `enable` with `auto` is refused while it is off and is recorded as `controls-enabled` with detail `automatic`. The control status adds `controls_wanted` and `session`; the local health report adds `workload_controls` (built in the main process, both process modes).
+- Page: `autoConnect` in `Plugin.vue` runs after each refresh (one try per page load, restart or lost session); `page/tests/keepon.mjs`. Go tests: `control/keepon_test.go`, `agent/split_keepon_test.go`.
+- Open: OL-074 (an API token, so controls survive a reboot with nobody at the page). Not tried on a MOS server.
