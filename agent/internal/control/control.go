@@ -221,11 +221,11 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 		if resp.StatusCode == http.StatusNotFound || (resp.StatusCode == http.StatusConflict && strings.TrimSpace(string(msg)) == "local write authority locked") {
 			return errOlderPeer
 		}
-		return fmt.Errorf("peer refused: %s", strings.TrimSpace(string(msg)))
+		return peerRefusal(node, string(msg))
 	}
 	if resp.StatusCode != 200 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("peer refused: %s", strings.TrimSpace(string(msg)))
+		return peerRefusal(node, string(msg))
 	}
 	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	if err != nil || len(answer) > maxAnswer {
@@ -242,6 +242,26 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 var newerRequest = map[string]bool{"maintenance-ticket": true, "maintenance": true, "terminal": true, "deploy": true, "tags": true, "links": true, "removal-notice": true}
 
 var errOlderPeer = errors.New("that server runs an older MOS NodeControl that does not know this request; update it first")
+
+// peerRefusal is the error for a refusal another server answered with. A
+// server whose workload controls are locked answers every move request with
+// one of two fixed texts; the sender names that server and says what to do
+// there instead of repeating the text (OL-082 note 1). The page shows the
+// server's name in place of its ID.
+func peerRefusal(node, msg string) error {
+	msg = strings.TrimSpace(msg)
+	if msg == "local write authority locked" || msg == "write access locked" {
+		return peerLocked{node}
+	}
+	return fmt.Errorf("peer refused: %s", msg)
+}
+
+// peerLocked says that the server named has its workload controls locked.
+type peerLocked struct{ node string }
+
+func (e peerLocked) Error() string {
+	return "peer refused: workload controls are locked on " + e.node + " (open the MOS NodeControl page of that server as an administrator; if it still says locked, choose Enable workload controls there; then try again)"
+}
 
 func write(w http.ResponseWriter, v any, err error) {
 	if err != nil {

@@ -102,9 +102,9 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 		if err := maintenance(); err != nil {
 			return err
 		}
-		for _, p := range interrupted {
+		for i, p := range interrupted {
 			if err := s.move(ctx, p.ID, q.Destination, moveID(p), func(_ int, msg string) error { return progress(20, p.Name+" · "+msg) }); err != nil {
-				return fmt.Errorf("recovering %s: %w. Remaining workloads deferred", p.Name, err)
+				return fmt.Errorf("recovering %s: %w. %s", p.Name, err, notReached(append(interrupted[i+1:len(interrupted):len(interrupted)], owners...)))
 			}
 		}
 	}
@@ -160,11 +160,26 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 			return progress(35+(i*100+percent)*60/(len(owners)*100), p.Name+" · "+msg)
 		}
 		if err := s.move(ctx, p.ID, q.Destination, moveID(p), moveProgress); err != nil {
-			return fmt.Errorf("%s: %w. Remaining workloads deferred", p.Name, err)
+			return fmt.Errorf("%s: %w. %s", p.Name, err, notReached(owners[i+1:]))
 		}
 		if err := moveProgress(100, "activation confirmed"); err != nil {
 			return err
 		}
 	}
 	return progress(95, fmt.Sprintf("Evacuation finished with %d recovered, %d moved and %d excluded.", len(interrupted), len(owners), excluded)+notMoved)
+}
+
+// notReached ends the text of an evacuation that stopped at one workload: it
+// names the workloads the evacuation had not come to, which nothing has
+// touched, and says how to go on. Starting the evacuation again first
+// finishes an interrupted move, then continues.
+func notReached(rest []Profile) string {
+	if len(rest) == 0 {
+		return "The evacuation stopped here, at its last workload. Start the evacuation again to continue"
+	}
+	names := make([]string, len(rest))
+	for i, p := range rest {
+		names[i] = p.Name
+	}
+	return "The evacuation stopped here. Not reached, unchanged on this server: " + strings.Join(names, ", ") + ". Start the evacuation again to continue"
 }

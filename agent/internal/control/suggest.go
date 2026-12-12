@@ -153,11 +153,11 @@ func (s *Service) suggest(ctx context.Context, q Command, ask planAsk, p MovePla
 // askFailure is the reason a server gave for not answering the plan
 // question, in the page's words where one is known, and short.
 func askFailure(err error) string {
-	reason := strings.TrimSpace(strings.TrimPrefix(err.Error(), "peer refused: "))
-	switch reason {
-	case "local write authority locked", "write access locked":
+	if errors.As(err, new(peerLocked)) {
 		return "workload controls are locked on that server"
-	case "":
+	}
+	reason := strings.TrimSpace(strings.TrimPrefix(err.Error(), "peer refused: "))
+	if reason == "" {
 		return ""
 	}
 	if r := []rune(reason); len(r) > 160 {

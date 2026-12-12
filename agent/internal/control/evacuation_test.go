@@ -152,6 +152,11 @@ func TestEvacuationPlansBeforeCutoverAndRecovers(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "injected activation failure") || fences[first] != 1 || fences[second] != 0 {
 		t.Fatal("failed to defer remaining workload", err, fences)
 	}
+	// The stop names the workload it did not come to and says how to go on.
+	const rest = "The evacuation stopped here. Not reached, unchanged on this server: second. Start the evacuation again to continue"
+	if !strings.HasPrefix(err.Error(), "guest: ") || !strings.HasSuffix(err.Error(), rest) {
+		t.Fatal("the stopped evacuation does not name what it left:", err)
+	}
 	log, err = run("preview-evacuation", "")
 	if err == nil || !strings.Contains(log, "interrupted transfer") {
 		t.Fatal(log, err)
@@ -160,6 +165,9 @@ func TestEvacuationPlansBeforeCutoverAndRecovers(t *testing.T) {
 	_, err = run("evacuate", "")
 	if err == nil || fences[first] != 1 || fences[second] != 0 {
 		t.Fatal("failed recovery should defer new moves", err, fences)
+	}
+	if !strings.HasPrefix(err.Error(), "recovering guest: ") || !strings.HasSuffix(err.Error(), rest) {
+		t.Fatal("the stopped recovery does not name what it left:", err)
 	}
 	failActivation = false
 	log, err = run("evacuate", "")
@@ -171,5 +179,15 @@ func TestEvacuationPlansBeforeCutoverAndRecovers(t *testing.T) {
 		if !b.s.ledger().MayStart(id) || a.s.ledger().MayStart(id) {
 			t.Fatal("incorrect final ownership")
 		}
+	}
+}
+
+// A stop at the last workload says so instead of naming an empty list.
+func TestStoppedEvacuationAtItsLastWorkload(t *testing.T) {
+	if got := notReached(nil); got != "The evacuation stopped here, at its last workload. Start the evacuation again to continue" {
+		t.Fatal(got)
+	}
+	if got := notReached([]Profile{{Name: "web"}, {Name: "db"}}); got != "The evacuation stopped here. Not reached, unchanged on this server: web, db. Start the evacuation again to continue" {
+		t.Fatal(got)
 	}
 }

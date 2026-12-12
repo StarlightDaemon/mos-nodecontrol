@@ -277,7 +277,7 @@ func TestPlanAsksDestinationAndChangesNothing(t *testing.T) {
 	b.s.Write.Forget()
 	p, err = a.s.makePlan(context.Background(), q)
 	must(t, err)
-	if p.Ready || !strings.Contains(p.Blocked, "locked") {
+	if p.Ready || !strings.Contains(p.Blocked, "the destination could not be asked: peer refused: workload controls are locked on "+b.id.NodeID+" (open the MOS NodeControl page of that server") {
 		t.Fatalf("locked destination: %+v", p)
 	}
 }

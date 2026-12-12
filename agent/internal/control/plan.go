@@ -169,6 +169,20 @@ type planFacts struct {
 	// Missing from 0.9.22 and older destinations: not known, the plan stays
 	// as it was (OL-079).
 	OtherSource bool `json:"other_source,omitempty"`
+	// SavedLower: the destination has this workload prepared from the asking
+	// server with a saved figure below the one the plan asks with, so its
+	// move check would refuse until the figure is raised there (D-084). It
+	// carries the three figures the destination saved. Missing from 0.9.25
+	// and older destinations: not known, the plan stays as it was (OL-082
+	// note 5).
+	SavedLower *savedLower `json:"saved_lower,omitempty"`
+}
+
+// savedLower is what a destination saved for a workload it has prepared.
+type savedLower struct {
+	MemoryMiB   uint64 `json:"memory_mib"`
+	ArchiveMiB  uint64 `json:"archive_mib"`
+	ExpandedMiB uint64 `json:"expanded_mib"`
 }
 
 var portPattern = regexp.MustCompile(`^(tcp|udp)/[0-9]{1,5}$`)
@@ -654,6 +668,14 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 		switch {
 		case slices.Contains(p.Peers, actor):
 			f.Prepared = true
+			// The move check compares the source's saved figures with the
+			// ones saved here and refuses a higher one. Say so now. Whole
+			// MiB on both sides, so a figure never reads as higher only
+			// because the plan rounds it up.
+			if m, a, e := ceilingMiB(p.Guest.Memory), ceilingMiB(p.Guest.Archive), ceilingMiB(p.Guest.Expanded); p.ID == q.Guest.ID &&
+				(ceilingMiB(q.Guest.Memory) > m || ceilingMiB(q.Guest.Archive) > a || ceilingMiB(q.Guest.Expanded) > e) {
+				f.SavedLower = &savedLower{m, a, e}
+			}
 		case q.Kind == "lxc" || p.ID == q.Guest.ID:
 			// An LXC name has one identity here (localPlacement); a Compose
 			// profile is matched by the workload's identity.
@@ -986,6 +1008,12 @@ func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 		checks = append(checks, Check{What: "The destination accepts this workload from this server",
 			Detail: "it keeps an earlier preparation of this workload, made with other servers, and takes it only from those; " +
 				"move it back the way it came, one server at a time, starting with the server it came from"})
+	}
+	if l := f.SavedLower; l != nil {
+		checks = append(checks, Check{What: "The destination's saved limits for this workload are as high as this server's",
+			Detail: fmt.Sprintf("the destination saved %d MiB memory, %d MiB archive and %d MiB unpacked data when it prepared this workload; this move asks for %s, %s and %s. "+
+				"Raise the lower ones on the destination (%s), then plan again",
+				l.MemoryMiB, l.ArchiveMiB, l.ExpandedMiB, mibOf(p.MemoryMiB), mibOf(p.ArchiveMiB), mibOf(p.ExpandedMiB), increaseLimits)})
 	}
 	if has("distinct node identities and a workload UUID required") {
 		checks = append(checks, Check{What: "Two different servers"})

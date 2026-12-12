@@ -638,3 +638,12 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - From MOS servers, with a build of the fix (the same code; the release commit changes the version and the records): see the entry "The stopped Compose move: cause and fix" above.
 - Verified locally, offline, on the release commit: the eight gates and `make hygiene`.
 - Not tried on a MOS server: the released package itself, and an update to it from 0.9.24 with the released `install.sh` or MOS's own update. Still open: OL-082 (wording notes), OL-067 (a setting changed in MOS blocks a move until it is set back), OL-070 (MOS backups in a backup folder), OL-079, OL-074.
+
+### 2026-12-12 · Notes from test servers: three small fixes (OL-082)
+
+- Note 1: `rpc` turns the two fixed texts a server with locked workload controls answers with ("local write authority locked", "write access locked") into one error, `peerLocked`, that names the server by ID (the page shows its name) and says what to do there. Any other refusal is passed on unchanged, and the test for an older server's answer to a newer request is unchanged. The plan's list of servers that could not be asked keeps its short words.
+- Note 5: `planFacts` answers `saved_lower` (the destination's three saved figures, in MiB) when it has the workload prepared from the asking server, with the same identity, and one of the figures asked with is higher than the one it saved: the comparison its move check makes. `planChecks` turns it into a failed check with both sets of figures. Compared in whole MiB on both sides, so a figure never reads as higher only because the plan rounds it up. Optional field: an older destination does not send it, and an older source ignores it.
+- A stopped evacuation ends with the names of the workloads it had not come to (`notReached`) and the advice to start the evacuation again, in place of "Remaining workloads deferred".
+- Tests: `peer_locked_test.go`; `memoryraise_test.go` and `moveagain_test.go` (the plan is not ready while the destination has lower figures, with the figures in the text, and ready again once they are raised there; the refusals of the move itself are unchanged); `evacuation_test.go`; `plan_test.go` (a locked destination is named in the blocked plan).
+- Not built: notes 2, 3 and 4 of OL-082; the reasons are in its row.
+- Not tried on a MOS server.

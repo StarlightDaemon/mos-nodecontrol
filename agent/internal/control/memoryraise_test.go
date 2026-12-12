@@ -45,13 +45,32 @@ func TestRaiseSavedMemoryOnBothServers(t *testing.T) {
 		t.Fatalf("memory tie: %+v", tie)
 	}
 
-	// Raised on the source only: the plan uses the raised figure, and the
-	// move refuses at preparation, saying which figures differ. Nothing moves.
+	// Raised on the source only: the plan uses the raised figure and says
+	// that the destination saved a lower one, with both sets of figures and
+	// where to raise it; Move is not offered (OL-082 note 5). A move sent
+	// all the same refuses at preparation, saying which figures differ.
+	// Nothing moves.
 	must(t, b.s.increaseStorage(ctx, Command{Workload: workload, Archive: 1024, Expanded: 2048, Memory: 600}))
 	p, err = b.s.makePlan(ctx, q)
 	must(t, err)
-	if !p.Ready || len(p.Ties) != 0 || *p.MemoryMiB != 600 || p.Saved.MemoryMiB != 600 {
+	if p.Ready || len(p.Ties) != 0 || *p.MemoryMiB != 600 || p.Saved.MemoryMiB != 600 {
 		t.Fatalf("plan after raising memory here: ready %v, memory %v, %+v", p.Ready, *p.MemoryMiB, p.Ties)
+	}
+	const lower = "The destination's saved limits for this workload are as high as this server's"
+	if !checkFailed(p, lower) {
+		t.Fatalf("the plan does not say that the destination saved a lower figure: %+v", p.Checks)
+	}
+	for _, c := range p.Checks {
+		if c.What == lower && (!strings.HasPrefix(c.Detail, "the destination saved 256 MiB memory, 1024 MiB archive and 2048 MiB unpacked data when it prepared this workload; this move asks for 600 MiB, 1024 MiB and 2048 MiB. Raise the lower ones on the destination (") ||
+			!strings.Contains(c.Detail, "Move memory and storage limits")) {
+			t.Fatalf("lower figures on the destination: %q", c.Detail)
+		}
+		if c.What != lower && !c.OK {
+			t.Fatalf("another check failed: %+v", c)
+		}
+	}
+	if g := p.Suggestion; g == nil || g.Pick == a.id.NodeID {
+		t.Fatalf("the suggestion still picks the destination with lower figures: %+v", g)
 	}
 	if c := p.Checks[4]; c.What != "Enough free memory on the destination" || !strings.HasPrefix(c.Detail, "needs 600 MiB") {
 		t.Fatalf("the destination's memory check does not use the raised figure: %+v", c)
@@ -72,8 +91,16 @@ func TestRaiseSavedMemoryOnBothServers(t *testing.T) {
 	}
 	onlyOwner(t, workload, b, a, b, c)
 
-	// Raised there too, the move goes, and both keep the raised figure.
+	// Raised there too, the plan is ready again, the move goes, and both
+	// keep the raised figure.
 	must(t, a.s.increaseStorage(ctx, Command{Workload: workload, Archive: 1024, Expanded: 2048, Memory: 600}))
+	q.Operation, q.Memory, q.Archive, q.Expanded = "plan", 0, 0, 0
+	p, err = b.s.makePlan(ctx, q)
+	must(t, err)
+	if !p.Ready || checkFailed(p, lower) {
+		t.Fatalf("plan with the figure raised on both servers: ready %v, %+v", p.Ready, p.Checks)
+	}
+	q.Operation, q.Memory, q.Archive, q.Expanded = "auto-move", 512, 1024, 2048
 	must(t, b.s.autoMove(ctx, q, uuid.NewString(), func(int, string) error { return nil }))
 	onlyOwner(t, workload, a, a, b, c)
 	for _, n := range []testPeer{a, b} {

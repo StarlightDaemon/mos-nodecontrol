@@ -4,6 +4,10 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **A refusal from a server with locked workload controls names the server and what to do.** A move, a Resume or a plan that another server refused because its workload controls were locked said only "peer refused: local write authority locked". It now says "workload controls are locked on ‹server›" and what to do there: open that server's MOS NodeControl page as an administrator, and if it still says locked, choose **Enable workload controls**. This is the usual case after a destination restarted during a move (OL-082 note 1).
+- **The move plan shows lower saved limits on the destination.** When the destination already has the workload prepared with a lower saved memory, archive or unpacked-data figure than this server, the plan shows a failed check with both sets of figures and where to raise them, and **Move** is not offered. Before, the plan was ready and the move refused at its first step. The destination must run this version or later to say so; with an older destination the plan is as before (OL-082 note 5, OL-078).
+- **A stopped evacuation names the workloads it did not reach.** "Remaining workloads deferred" is replaced by the names of the workloads the evacuation had not come to, which are unchanged on the source, and the advice to start the evacuation again to continue.
+
 ## 0.9.25 (public test release)
 
 One fix. Now and then a Compose move stopped on the destination after the source had fenced the project, and needed **Resume interrupted move**. The cause is found and fixed, and a build of the fix moved two Compose projects 32 times between MOS servers without a stop.

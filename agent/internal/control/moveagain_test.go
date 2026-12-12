@@ -323,16 +323,24 @@ func TestPlanSaysWhenTheWorkloadOutgrewItsSavedFigures(t *testing.T) {
 	}
 
 	// Raised on this server with the existing action: the storage tie goes,
-	// the memory tie stays and does not refuse. Then the destination, which
-	// kept the old limits, refuses, and says which figures differ.
+	// the memory tie stays and does not refuse. The destination kept the old
+	// limits: the plan says so with both sets of figures and does not offer
+	// the move (OL-082 note 5), and a move sent all the same is refused by
+	// the destination, which says which figures differ.
 	must(t, b.s.increaseStorage(context.Background(), Command{Workload: sourceWorkload(a.id.NodeID, "guest"), Archive: 2048, Expanded: 2048}))
 	p, err = b.s.makePlan(context.Background(), q)
 	must(t, err)
-	if !p.Ready || len(p.Ties) != 1 || p.Ties[0].Refused || *p.ArchiveMiB != 2048 {
-		t.Fatalf("after raising the limits here: ready %v, %+v", p.Ready, p.Ties)
+	const lower = "The destination's saved limits for this workload are as high as this server's"
+	if p.Ready || len(p.Ties) != 1 || p.Ties[0].Refused || *p.ArchiveMiB != 2048 || !checkFailed(p, lower) {
+		t.Fatalf("after raising the limits here: ready %v, %+v, %+v", p.Ready, p.Ties, p.Checks)
 	}
-	if g := p.Suggestion; g == nil || !strings.Contains(g.Why, "pass every check") || strings.Contains(g.Why, "suitable once") {
-		t.Fatalf("suggestion once nothing refuses: %+v", g)
+	for _, c := range p.Checks {
+		if c.What == lower && !strings.HasPrefix(c.Detail, "the destination saved 256 MiB memory, 1024 MiB archive and 2048 MiB unpacked data when it prepared this workload; this move asks for 256 MiB, 2048 MiB and 2048 MiB. Raise the lower ones on the destination (") {
+			t.Fatalf("lower limits on the destination: %q", c.Detail)
+		}
+		if strings.Contains(c.What+c.Detail, "OL-") || strings.Contains(c.What+c.Detail, "D-0") {
+			t.Fatalf("record number in a plan text: %+v", c)
+		}
 	}
 	q.Operation, q.Memory, q.Archive, q.Expanded = "auto-move", 512, withMargin(1500), withMargin(1500)
 	err = b.s.autoMove(context.Background(), q, uuid.NewString(), func(int, string) error { return nil })
@@ -340,8 +348,18 @@ func TestPlanSaysWhenTheWorkloadOutgrewItsSavedFigures(t *testing.T) {
 		t.Fatalf("destination with the old limits: %v", err)
 	}
 	onlyOwner(t, sourceWorkload(a.id.NodeID, "guest"), b, a, b, c)
-	// Raised there too, the move goes.
+	// Raised there too, the plan is ready and the move goes.
 	must(t, a.s.increaseStorage(context.Background(), Command{Workload: sourceWorkload(a.id.NodeID, "guest"), Archive: 2048, Expanded: 2048}))
+	plan := q
+	plan.Operation, plan.Memory, plan.Archive, plan.Expanded = "plan", 0, 0, 0
+	p, err = b.s.makePlan(context.Background(), plan)
+	must(t, err)
+	if !p.Ready || len(p.Ties) != 1 || p.Ties[0].Refused || *p.ArchiveMiB != 2048 || checkFailed(p, lower) {
+		t.Fatalf("after raising the limits on both servers: ready %v, %+v", p.Ready, p.Ties)
+	}
+	if g := p.Suggestion; g == nil || !strings.Contains(g.Why, "pass every check") || strings.Contains(g.Why, "suitable once") {
+		t.Fatalf("suggestion once nothing refuses: %+v", g)
+	}
 	must(t, b.s.autoMove(context.Background(), q, uuid.NewString(), func(int, string) error { return nil }))
 	onlyOwner(t, sourceWorkload(a.id.NodeID, "guest"), a, a, b, c)
 }
@@ -413,12 +431,12 @@ func TestAutoMoveUsesSavedFiguresServerSide(t *testing.T) {
 // answer as before; a missing field reads as not known.
 func TestPlanFactsOtherSourceIsOptional(t *testing.T) {
 	raw, _ := json.Marshal(planFacts{Reasons: []string{}, PortsInUse: []string{}})
-	if strings.Contains(string(raw), "other_source") {
+	if strings.Contains(string(raw), "other_source") || strings.Contains(string(raw), "saved_lower") {
 		t.Fatalf("new field sent when false: %s", raw)
 	}
 	var f planFacts
 	must(t, json.Unmarshal([]byte(`{"reasons":[],"mos":"0.6.3","tags":[]}`), &f))
-	if f.OtherSource || len(planChecks(nil, f, MovePlan{Kind: "lxc", Name: "guest"})) != 9 {
+	if f.OtherSource || f.SavedLower != nil || len(planChecks(nil, f, MovePlan{Kind: "lxc", Name: "guest"})) != 9 {
 		t.Fatal("an older destination's answer changed the plan")
 	}
 }
