@@ -27,6 +27,25 @@ check "control: Package is mos-nodecontrol" test "$(dpkg-deb -f "$DEB" Package)"
 check "control: Version is $VERSION" test "$(dpkg-deb -f "$DEB" Version)" = "$VERSION"
 check "control: Architecture is $ARCH" test "$(dpkg-deb -f "$DEB" Architecture)" = "$ARCH"
 
+# The same compressor on every build machine (OL-021): dpkg-deb's default is
+# xz on Debian and zstd on Ubuntu.
+members=$(python3 -I -c '
+import sys
+with open(sys.argv[1], "rb") as f:
+    if f.read(8) != b"!<arch>\n":
+        sys.exit("not an ar archive")
+    names = []
+    while True:
+        header = f.read(60)
+        if len(header) < 60:
+            break
+        names.append(header[:16].decode().strip().rstrip("/"))
+        size = int(header[48:58])
+        f.seek(size + size % 2, 1)
+print(" ".join(names))
+' "$DEB")
+check "the .deb is packed with xz whatever the build machine's default (found: $members)" test "$members" = "debian-binary control.tar.xz data.tar.xz"
+
 contents=$(dpkg-deb --contents "$DEB")
 has() { grep -qE "$1" <<<"$contents"; }
 check "agent installed at /usr/bin/nodecontrold (0755)" has '^-rwxr-xr-x root/root .* \./usr/bin/nodecontrold$'

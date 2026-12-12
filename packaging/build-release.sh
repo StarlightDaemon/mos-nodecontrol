@@ -89,7 +89,11 @@ Description: MOS NodeControl: one control for independent MOS servers
 EOF
 
 DEB=${NAME}_${VERSION}_${ARCH}.deb
-dpkg-deb --root-owner-group --build "$PKG" "$DIST/$DEB" >/dev/null
+# The compressor, its level and one thread are named, not left to dpkg-deb's
+# default: the default differs between systems (xz on Debian, zstd on
+# Ubuntu), so the same source gave different package bytes on two machines
+# (OL-021). xz is what every dpkg reads.
+dpkg-deb --root-owner-group -Zxz -z6 --threads-max=1 --build "$PKG" "$DIST/$DEB" >/dev/null
 (cd "$DIST" && md5sum "$DEB" >"$DEB.md5")
 
 # --- the side-loadable plugin-store tree ------------------------------------

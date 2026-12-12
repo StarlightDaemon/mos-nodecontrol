@@ -647,3 +647,11 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - Tests: `peer_locked_test.go`; `memoryraise_test.go` and `moveagain_test.go` (the plan is not ready while the destination has lower figures, with the figures in the text, and ready again once they are raised there; the refusals of the move itself are unchanged); `evacuation_test.go`; `plan_test.go` (a locked destination is named in the blocked plan).
 - Not built: notes 2, 3 and 4 of OL-082; the reasons are in its row.
 - Not tried on a MOS server.
+
+### 2026-12-12 · Two build machines compared (OL-021)
+
+- Compared: the published 0.9.25 package (built by GitHub Actions) and a build of the same commit on the development machine, member by member, without running anything from either.
+- Equal: 26 of 29 files, among them every page file and the three runtime helper files, and every mode, owner and time.
+- Different: the two Go binaries and the Go version line of `THIRD-PARTY-NOTICES.txt` (go1.24.13 on GitHub, go1.24.4 here; `agent/go.mod` names only `go 1.24`), `Installed-Size` as a result, and the package's compression (zstd on the runner, xz here: `dpkg-deb`'s default on each system).
+- Built: `packaging/build-release.sh` names the compression (`-Zxz -z6 --threads-max=1`), and `tests/package_test.sh` reads the package's members and fails on anything but `control.tar.xz` and `data.tar.xz`. `make reproducible` passes and the package bytes on this machine are the same as before the change.
+- Not done: the Go patch version (the maintainer's decision, see OL-021); a run of the changed build on a GitHub runner.
