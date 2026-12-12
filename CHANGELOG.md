@@ -4,6 +4,10 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+## 0.9.25 (public test release)
+
+One fix. Now and then a Compose move stopped on the destination after the source had fenced the project, and needed **Resume interrupted move**. The cause is found and fixed, and a build of the fix moved two Compose projects 32 times between MOS servers without a stop.
+
 - **A Compose move no longer stops at random on the destination.** Now and then a Compose move stopped at the destination's preparation with "docker operation failed with status 2" (in 0.9.24: "docker volume inspect operation failed with status 2", or another Docker step), after the source had stopped and fenced the project. Nothing ran twice and **Resume interrupted move** finished it. The cause: the destination's helper limited its own memory address space to 1 GiB for the whole preparation, to bound the unpacking of the received archive, and the Docker commands it runs first inherited that limit. The Docker client is a Go program and cannot start reliably under it. The limit is now set when those commands are done, just before the archive is unpacked, and covers the unpacking as before. LXC moves were not affected (OL-081, D-089).
 
 ## 0.9.24 (public test release)
