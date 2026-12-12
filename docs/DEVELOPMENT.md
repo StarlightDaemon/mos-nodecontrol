@@ -655,3 +655,10 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - Different: the two Go binaries and the Go version line of `THIRD-PARTY-NOTICES.txt` (go1.24.13 on GitHub, go1.24.4 here; `agent/go.mod` names only `go 1.24`), `Installed-Size` as a result, and the package's compression (zstd on the runner, xz here: `dpkg-deb`'s default on each system).
 - Built: `packaging/build-release.sh` names the compression (`-Zxz -z6 --threads-max=1`), and `tests/package_test.sh` reads the package's members and fails on anything but `control.tar.xz` and `data.tar.xz`. `make reproducible` passes and the package bytes on this machine are the same as before the change.
 - Not done: the Go patch version (the maintainer's decision, see OL-021); a run of the changed build on a GitHub runner.
+
+### 2026-12-12 · The installer and the extra packages
+
+- Seen on MOS servers before an update with the released 0.9.25 installer (the update itself was not run): the installer's last step runs MOS's `apt-get.orig update` and a download of `zstd` and `acl` at every install and update, also when both are installed and their package files are already in the plugin's `packages/` folder.
+- Built: `packaging/windows/install.sh.in` skips that step when every listed package is installed now (`dpkg-query`) and a package file for each is kept in `packages/`, which is what MOS's boot script installs from without a network. A name with a version or an architecture, a package that is not installed, or a missing package file leaves the step as it was.
+- Tests (`tests/installer_test.py`): nothing is fetched or installed again when both are there; one missing package file fetches as before; the earlier tests run with the packages reported as not installed.
+- Not tried on a MOS server.

@@ -126,8 +126,22 @@ if [[ -f $src/packages/packages ]]; then
   install -m 0644 "$src/packages/packages" "$extras/packages"
   mapfile -t wanted < <(grep -vE '^[[:space:]]*(#|$)' "$extras/packages" | tr -d '[:blank:]' | grep -E '^[a-zA-Z0-9][a-zA-Z0-9+._:=~-]*$')
   apt_opts=(-o Acquire::Retries=1 -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 -o Acquire::ftp::Timeout=10)
+  # Nothing to fetch when every listed package is installed now and its .deb
+  # is already kept here for MOS's boot script: an update then asks no
+  # package source. A name with a version or an architecture is always
+  # fetched as before.
+  ready=1
+  for name in "${wanted[@]}"; do
+    if [[ $name == *[=:]* ]] || [[ $(dpkg-query -W -f='${db:Status-Abbrev}' "$name" 2>/dev/null) != ii* ]] ||
+       ! compgen -G "$extras/${name}_*.deb" >/dev/null; then
+      ready=0
+      break
+    fi
+  done
   if (( ${#wanted[@]} == 0 )); then
     :
+  elif (( ready )); then
+    echo "Extra packages already installed: ${wanted[*]}"
   elif ! command -v apt-get.orig >/dev/null 2>&1; then
     echo "Note: could not install ${wanted[*]} now (apt-get.orig not found); MOS installs them at the next boot."
   elif echo "Installing extra packages: ${wanted[*]}" &&

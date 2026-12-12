@@ -43,6 +43,8 @@ if [[ $version == "$FAIL_VERSION" ]]; then exit 1; fi
 identity=node-one
 if [[ $version == "$CHANGE_ID" ]]; then identity=node-other; fi
 jq -n --arg v "$version" --arg id "$identity" '{plugin_version:$v,node_id:$id,public_key_fingerprint:$id}'""",
+            "dpkg-query": """
+if [[ ${EXTRAS_INSTALLED:-} == 1 ]]; then printf 'ii '; else exit 1; fi""",
             "sleep": ":",
             "apt-get.orig": """
 printf '%s\n' "$*" >> "$LAB/apt-calls"
@@ -77,7 +79,7 @@ done""",
         for key, value in replacements.items():
             script = script.replace(key, str(value))
         env = {"PATH": str(self.bin) + ":" + os.defpath, "LAB": str(self.base),
-               "FAIL_VERSION": "", "CHANGE_ID": "", "APT_FAIL": "", **options}
+               "FAIL_VERSION": "", "CHANGE_ID": "", "APT_FAIL": "", "EXTRAS_INSTALLED": "", **options}
         return subprocess.run(["bash", "-s"], input=script, cwd=self.base, env=env, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15)
 
@@ -161,6 +163,32 @@ done""",
         self.assertEqual((self.base / "extra-installed").read_text().splitlines(),
                          [str(extras / "zstd_1.0_amd64.deb"), "configure"])
         self.assertEqual((self.base / "installed").read_text(), "0.1.0")
+        self.assertIn("Extra packages installed: zstd acl", result.stdout)
+
+    def test_extra_packages_already_there_ask_no_package_source(self):
+        # Installed now, and each .deb kept for MOS's boot script: nothing is
+        # fetched, so an update needs no network.
+        extras = self.store / "packages"
+        extras.mkdir(parents=True)
+        for name in ("zstd_1.5_amd64.deb", "acl_2.3_amd64.deb"):
+            (extras / name).write_text("kept")
+        result = self.install("0.1.0", EXTRAS_INSTALLED="1")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertFalse((self.base / "apt-calls").exists(), "a package source was asked")
+        self.assertFalse((self.base / "extra-installed").exists(), "an extra package was installed again")
+        self.assertIn("Extra packages already installed: zstd acl", result.stdout)
+        self.assertEqual((extras / "packages").read_text(), "# extra tools\nzstd\nacl\n")
+        self.assertEqual((self.base / "installed").read_text(), "0.1.0")
+
+    def test_extra_packages_are_fetched_when_a_copy_is_missing(self):
+        # Installed now, but one .deb is not kept: the next boot without a
+        # network could not install it, so it is fetched as before.
+        extras = self.store / "packages"
+        extras.mkdir(parents=True)
+        (extras / "zstd_1.5_amd64.deb").write_text("kept")
+        result = self.install("0.1.0", EXTRAS_INSTALLED="1")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(len((self.base / "apt-calls").read_text().splitlines()), 2)
         self.assertIn("Extra packages installed: zstd acl", result.stdout)
 
     def test_extra_packages_failure_is_not_fatal(self):
