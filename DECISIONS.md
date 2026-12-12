@@ -830,4 +830,4 @@ Built by the NEXT build agent on 2026-12-11, after a lab round on MOS servers wi
 - **Nothing new is uncapped:** the move check (`target_check`) has always run the same Compose and Docker commands on the same received definition without a cap, before every preparation. The received definition is also checked by `compose_plan.py` before any command reads it.
 - **Not chosen:** a larger cap for the whole preparation. The address space a Go program needs changes with the Go version and the number of processors, so any figure would fail again later.
 - **Unchanged:** every check, fence and refusal of preparation, and the order of its steps. A preparation that fails is resumed as before.
-- Not tried on a MOS server.
+- On MOS servers with a build of this change (2026-12-12): 32 Compose moves and 2 LXC moves, none stopped (OL-081).
