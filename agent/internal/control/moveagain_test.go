@@ -330,7 +330,7 @@ func TestPlanSaysWhenTheWorkloadOutgrewItsSavedFigures(t *testing.T) {
 	must(t, b.s.increaseStorage(context.Background(), Command{Workload: sourceWorkload(a.id.NodeID, "guest"), Archive: 2048, Expanded: 2048}))
 	p, err = b.s.makePlan(context.Background(), q)
 	must(t, err)
-	const lower = "The destination's saved limits for this workload are as high as this server's"
+	const lower = "The destination's saved limits for this workload cover this move"
 	if p.Ready || len(p.Ties) != 1 || p.Ties[0].Refused || *p.ArchiveMiB != 2048 || !checkFailed(p, lower) {
 		t.Fatalf("after raising the limits here: ready %v, %+v, %+v", p.Ready, p.Ties, p.Checks)
 	}

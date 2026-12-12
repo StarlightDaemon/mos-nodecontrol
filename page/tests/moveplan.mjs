@@ -114,8 +114,9 @@ const world = planned => {
 const select = (root, label) => find(root, n => n.tagName === 'SELECT' && n.parent && text(n.parent).trim().startsWith(label));
 const button = (root, label) => findAll(root, n => n.tagName === 'BUTTON' && text(n).trim() === label)[0];
 
-async function flow(planned, check) {
+async function flow(planned, check, change = () => {}) {
   const w = world(planned);
+  change(w);
   let n = 0;
   const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'controls' }, onAdmin: request => {
     if (request.action !== 'command') return true;
@@ -187,6 +188,27 @@ await flow(plan({ ready: false, ties: [{ class: 'networked', what: 'a NFS4 mount
   assert.equal(button(root, 'Move guest').disabled, true, 'a refused tie or a failed check: no move is offered');
 });
 console.log('PASS moveplan: ties and failed checks are shown and block the move');
+
+// A blocked plan names a server by its name, with the ID as hover text
+// (test-server finding: the locked-controls refusal showed the node ID).
+{
+  const B = '00000000-0000-4000-8000-00000000000b';
+  const blocked = `the destination could not be asked: peer refused: workload controls are locked on ${B} (open the MOS NodeControl page of that server as an administrator; if it still says locked, choose Enable workload controls there; then try again)`;
+  await flow(plan({ ready: false, destination: B, blocked }), async (host, root) => {
+    select(root, 'Workload').onChange({ target: { value: 'lxc/guest' } });
+    await host.settle();
+    select(root, 'Destination').onChange({ target: { value: B } });
+    await host.settle();
+    await button(root, 'Plan the move').onClick();
+    await host.settle();
+    const alert = findAll(root, n => n.role === 'alert' && /could not be asked/.test(text(n)))[0];
+    assert.ok(alert, 'the blocked line is shown');
+    assert.match(text(alert), /workload controls are locked on nas-b \(open the MOS NodeControl page of that server/);
+    assert.ok(!text(alert).includes(B), 'the node ID is not shown in the blocked line');
+    assert.ok(findAll(alert, n => n.title === B).length === 1, 'the ID stays as hover text');
+  }, w => { w.peers[0].peer.node_id = B; });
+  console.log('PASS moveplan: a blocked plan names the server, not its ID');
+}
 
 await flow(plan({ ready: false, old_destination: true, blocked: 'the destination runs an older MOS NodeControl that cannot plan moves; update it, or use advanced mode' }), async (host, root) => {
   select(root, 'Workload').onChange({ target: { value: 'lxc/guest' } });

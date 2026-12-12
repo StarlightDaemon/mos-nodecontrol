@@ -56,7 +56,7 @@ func TestRaiseSavedMemoryOnBothServers(t *testing.T) {
 	if p.Ready || len(p.Ties) != 0 || *p.MemoryMiB != 600 || p.Saved.MemoryMiB != 600 {
 		t.Fatalf("plan after raising memory here: ready %v, memory %v, %+v", p.Ready, *p.MemoryMiB, p.Ties)
 	}
-	const lower = "The destination's saved limits for this workload are as high as this server's"
+	const lower = "The destination's saved limits for this workload cover this move"
 	if !checkFailed(p, lower) {
 		t.Fatalf("the plan does not say that the destination saved a lower figure: %+v", p.Checks)
 	}

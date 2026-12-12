@@ -1010,7 +1010,7 @@ func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 				"move it back the way it came, one server at a time, starting with the server it came from"})
 	}
 	if l := f.SavedLower; l != nil {
-		checks = append(checks, Check{What: "The destination's saved limits for this workload are as high as this server's",
+		checks = append(checks, Check{What: "The destination's saved limits for this workload cover this move",
 			Detail: fmt.Sprintf("the destination saved %d MiB memory, %d MiB archive and %d MiB unpacked data when it prepared this workload; this move asks for %s, %s and %s. "+
 				"Raise the lower ones on the destination (%s), then plan again",
 				l.MemoryMiB, l.ArchiveMiB, l.ExpandedMiB, mibOf(p.MemoryMiB), mibOf(p.ArchiveMiB), mibOf(p.ExpandedMiB), increaseLimits)})

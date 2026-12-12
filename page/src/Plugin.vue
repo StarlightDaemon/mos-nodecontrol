@@ -432,7 +432,7 @@
             <p v-if="planWaiting" role="status">{{ planWaiting }}</p>
             <div v-if="planView" class="mt-2 nc-plan">
               <strong>{{ planView.title }}</strong>
-              <p v-if="planView.blocked" role="alert">{{ planView.blocked }}</p>
+              <p v-if="planView.blocked" role="alert"><span v-for="(part,j) in namedParts(planView.blocked, idName)" :key="j" :title="part.title">{{ part.text }}</span></p>
               <ul><li v-for="[label,value] in planView.facts" :key="label">{{ label }}: {{ value }}</li></ul>
               <p v-if="planView.saved" class="nc-saved">{{ planView.saved }}</p>
               <label v-if="planView.question">{{ planView.question }} (MiB) <input v-model.number="memoryAnswer" type="number" min="1"/></label>
@@ -1492,7 +1492,7 @@ const submit = async (fields, label = '', recovery = false, dest = '') => {
     await readControls();
     if (job.id && node === selected.value) await inspectTask(job.id);
     return job;
-  } catch(e) { if (selected.value === node) { message.value = refusal(fields, label, recovery, server, e.message); messageRefused.value = true; } }
+  } catch(e) { if (selected.value === node) { message.value = refusal(fields, label, recovery, server, namedText(e.message, idName)); messageRefused.value = true; } }
   finally { busy.value = false; }
 };
 // Where an operation's outcome is shown: beside the button that sent it.
