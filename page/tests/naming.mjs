@@ -159,13 +159,22 @@ console.log('PASS naming: a refusal is shown beside its action, with the server,
     assert.equal(host.confirms.at(-1), 'Permanently delete the retained source data of site on nas-a?\n\nVerify site and its data on nas-b first. This permanently deletes the retained data and archive on nas-a. It does not resume or undo the move.');
     assert.deepEqual(commands(host).at(-1), { operation: 'remove-retained', workload: 'p2', transaction: 't2', node: 'local-node', request_id: undefined }, 'the destination is named, not sent');
 
-    await buttons(moves, 'Enter maintenance')[0].onClick(); await host.settle();
+    // Two clicks at once: the second arrives while the first is still being
+    // sent. It is not sent, asks nothing, and the page says so.
+    const asked = host.confirms.length, sent = commands(host).length;
+    const first = buttons(moves, 'Enter maintenance')[0].onClick();
+    await buttons(moves, 'Enter maintenance')[0].onClick();
+    assert.match(text(root), /Your last click was not sent: another action on this page was still running\. Nothing was changed by that click\. Choose it again\./);
+    await first; await host.settle();
+    assert.equal(host.confirms.length, asked + 1, 'the second click asked nothing');
+    assert.equal(commands(host).length, sent + 1, 'the second click sent nothing');
     assert.equal(host.confirms.at(-1), 'Enter maintenance on nas-a?');
 
     select(moves, 'Evacuate to').onChange({ target: { value: 'id-nas-b' } }); await host.settle();
     const evacuate = buttons(moves, 'Evacuate eligible workloads from nas-a to nas-b')[0];
     assert.ok(evacuate, 'the button names both servers');
     await evacuate.onClick(); await host.settle();
+    assert.ok(!/Your last click was not sent/.test(text(root)), 'the note goes with the next accepted action');
     assert.match(host.confirms.at(-1), /^Evacuate eligible workloads from nas-a to nas-b\?\n\nAny interrupted moves to nas-b resume first\./);
     assert.deepEqual(commands(host).at(-1), { operation: 'evacuate', destination: 'id-nas-b', node: 'local-node', request_id: undefined });
     assert.ok(!text(card(root, 'nc-workloads')).includes('Evacuate eligible'), 'evacuation is in Moves, not in Workloads');

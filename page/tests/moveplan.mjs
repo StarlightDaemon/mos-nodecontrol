@@ -206,6 +206,7 @@ console.log('PASS moveplan: ties and failed checks are shown and block the move'
     assert.match(text(alert), /workload controls are locked on nas-b \(open the MOS NodeControl page of that server/);
     assert.ok(!text(alert).includes(B), 'the node ID is not shown in the blocked line');
     assert.ok(findAll(alert, n => n.title === B).length === 1, 'the ID stays as hover text');
+    assert.ok(!/Created on/.test(text(root)), 'a blocked plan lists nothing to create (test-server note)');
   }, w => { w.peers[0].peer.node_id = B; });
   console.log('PASS moveplan: a blocked plan names the server, not its ID');
 }

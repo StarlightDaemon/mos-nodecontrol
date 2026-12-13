@@ -12,6 +12,10 @@
       <textarea v-if="reportShown" readonly rows="8" aria-label="Text of this view" :value="reportShown" @focus="$event.target.select?.()"></textarea>
     </div>
 
+    <!-- A click that came while another action was still running was not sent.
+         Say so; the page never drops a click without a word. -->
+    <v-alert v-if="waitNote" type="info" class="mb-4 nc-wait" role="alert">{{ waitNote }}</v-alert>
+
     <!-- The page in this tab is older (or newer) than the plugin installed on
          this server: the tab loaded it before an update. Offer a reload. -->
     <v-alert v-if="pageOutdated" type="info" class="mb-4 nc-outdated" role="status">
@@ -437,8 +441,11 @@
               <p v-if="planView.saved" class="nc-saved">{{ planView.saved }}</p>
               <label v-if="planView.question">{{ planView.question }} (MiB) <input v-model.number="memoryAnswer" type="number" min="1"/></label>
               <p v-if="planView.stop">{{ planView.stop }}</p>
-              <p>Created on {{ nodeLabel(currentID) }}:</p><ul><li v-for="line in planView.onSource" :key="line">{{ line }}</li></ul>
-              <p>Created on {{ nodeLabel(movePlan.destination) }}:</p><ul><li v-for="line in planView.onDestination" :key="line">{{ line }}</li></ul>
+              <!-- A blocked plan creates nothing, so it lists nothing to create. -->
+              <template v-if="!planView.blocked">
+                <p>Created on {{ nodeLabel(currentID) }}:</p><ul><li v-for="line in planView.onSource" :key="line">{{ line }}</li></ul>
+                <p>Created on {{ nodeLabel(movePlan.destination) }}:</p><ul><li v-for="line in planView.onDestination" :key="line">{{ line }}</li></ul>
+              </template>
               <template v-if="planView.ties.length">
                 <p>What ties it to {{ nodeLabel(currentID) }}:</p>
                 <ul><li v-for="(tie,i) in planView.ties" :key="'tie'+i">{{ tie.heading }}: {{ tie.line }}</li></ul>
@@ -548,7 +555,7 @@
           </details>
           <template v-if="controls.unlocked && !httpsLink">
             <h4 class="mt-3">Maintenance and evacuation</h4>
-            <v-btn @click="submit({ operation: controls.maintenance ? 'maintenance-off' : 'maintenance-on' })">{{ controls.maintenance ? 'Leave maintenance' : 'Enter maintenance' }}</v-btn>
+            <v-btn :disabled="busy" @click="submit({ operation: controls.maintenance ? 'maintenance-off' : 'maintenance-on' })">{{ controls.maintenance ? 'Leave maintenance' : 'Enter maintenance' }}</v-btn>
             <div v-if="destinations.length" class="mt-2">
               <label>Evacuate to <select :value="evacuateTo" @change="evacuateTo = $event.target.value"><option disabled value="">Select destination</option>
                 <option v-for="node in destinations" :key="node" :value="node">{{ nodeLabel(node) }}</option></select></label>
@@ -607,7 +614,7 @@
         <div v-if="detail">
           <strong>{{ taskWords(detail, idName) }} · requested by {{ actorWord(detail.actor) }}</strong>
           <ul><li v-for="(event,i) in detail.events" :key="i">{{ event.time }} · <span v-for="(part,j) in namedParts(eventText(event.detail), idName)" :key="j" :title="part.title">{{ part.text }}</span></li></ul>
-          <v-btn v-if="detail.state === 'queued' && !httpsLink" @click="submit({operation:'cancel',name:detail.id})">Cancel queued task</v-btn>
+          <v-btn v-if="detail.state === 'queued' && !httpsLink" :disabled="busy" @click="submit({operation:'cancel',name:detail.id})">Cancel queued task</v-btn>
         </div>
         <p v-if="message && messageWhere === 'tasks'" class="nc-outcome" :role="messageRefused ? 'alert' : 'status'">{{ message }}</p>
       </v-card-text>
@@ -904,8 +911,14 @@ const idName = id => {
 const filtered = row => row.data.items.filter(item => [row.id,nodeLabel(row.id),item.name,item.kind,kindWord(item.kind),item.state,item.compose].join(' ').toLowerCase().includes(filter.value.trim().toLowerCase()));
 const admin = (action, fields) => administer(query, action, fields);
 const submitTask = taskSubmitter(query);
+// One action at a time. A click that arrives while another action is still
+// running is not sent, and the page says so (test-server note: a click that
+// seemed to be ignored). The note goes when the next action is accepted.
+const waitNote = ref('');
+const notSent = () => { waitNote.value = 'Your last click was not sent: another action on this page was still running. Nothing was changed by that click. Choose it again.'; };
 const setup = async (fn, where = 'pairing') => {
-  if (busy.value) return;
+  if (busy.value) { notSent(); return; }
+  waitNote.value = '';
   busy.value = true;
   setupWhere.value = where;
   try { await fn(); } catch(e) { setupMessage.value = e.message; }
@@ -1478,9 +1491,10 @@ const inspectTask = async id => {
 // every outcome names the server it acts on (OL-060); `dest` names the
 // destination of a finished move for the deletion question only and is not sent.
 const submit = async (fields, label = '', recovery = false, dest = '') => {
-  if (busy.value) return;
+  if (busy.value) { notSent(); return; }
   const ask = confirmation(fields, label, recovery, dest);
   if (ask && !globalThis.confirm(ask)) return;
+  waitNote.value = '';
   busy.value = true;
   const node = selected.value;
   const server = nodeLabel(currentID.value);

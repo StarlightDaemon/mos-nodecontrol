@@ -36,4 +36,21 @@ scan "private key material" '-----BEGIN [A-Z ]*PRIVATE KEY-----'
 scan "token-looking strings" '(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})'
 scan "hard-coded bearer tokens" 'Bearer [A-Za-z0-9._-]{24,}'
 
+# Identifiers. A UUID here is a made-up sample value: it starts with
+# 00000000-0000-, or it is listed in tests/sample-ids.txt. An ID read from a
+# real server (a node ID, a workload ID) does not belong in this repository;
+# a new sample value is added to that list on purpose.
+idfiles=()
+for f in "${files[@]}"; do
+  case "$f" in page/package-lock.json|tests/sample-ids.txt) ;; *) idfiles+=("$f") ;; esac
+done
+uuid='[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+unknown=$(grep -IhoE -- "$uuid" "${idfiles[@]}" 2>/dev/null | sort -u | grep -v '^00000000-0000-' | grep -vxFf tests/sample-ids.txt || true)
+if [ -z "$unknown" ]; then
+  pass "no identifier outside the sample list"
+else
+  fail "found identifiers that are not sample values (see tests/sample-ids.txt):"
+  grep -IHnE -- "$(printf '%s' "$unknown" | paste -sd'|')" "${idfiles[@]}" >&2
+fi
+
 finish

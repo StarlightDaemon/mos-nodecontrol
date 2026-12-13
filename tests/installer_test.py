@@ -57,11 +57,12 @@ done""",
             tool.write_text("#!/bin/bash\nset -eu\n" + body + "\n")
             tool.chmod(0o700)
 
-    def install(self, version, **options):
+    def install(self, version, build="", **options):
         deb = f"mos-nodecontrol_{version}_amd64.deb"
+        content = version + build
         files = {"template.json": json.dumps({"version":version}), "settings.json": '{"logPool":""}',
-                 f"{version}/{deb}": version,
-                 f"{version}/{deb}.md5": hashlib.md5(version.encode()).hexdigest() + "  " + deb,
+                 f"{version}/{deb}": content,
+                 f"{version}/{deb}.md5": hashlib.md5(content.encode()).hexdigest() + "  " + deb,
                  f"{version}/functions": "plugin_update() { return 0; }",
                  "packages/packages": "# extra tools\nzstd\nacl\n"}
         raw = io.BytesIO()
@@ -103,8 +104,23 @@ done""",
             self.assertEqual((self.base / "installed").read_text(), "0.2.0")
         result = self.install("0.1.0")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("newer version", result.stdout)
+        self.assertIn("A newer version of MOS NodeControl (0.2.0) is already on this server. Nothing was changed.", result.stdout)
         self.assertEqual((self.base / "installed").read_text(), "0.2.0")
+
+    def test_a_different_build_of_the_same_version_is_refused(self):
+        result = self.install("0.1.0")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        staged = self.store / "0.1.0" / "mos-nodecontrol_0.1.0_amd64.deb"
+        before = sorted(str(p.relative_to(self.store)) for p in self.store.rglob("*"))
+        result = self.install("0.1.0", build="-other")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("This server already holds a different build of MOS NodeControl 0.1.0. Nothing was changed. "
+                      "Install a release with a higher version number.", result.stdout)
+        self.assertEqual(staged.read_text(), "0.1.0", "the staged package is the first build")
+        self.assertEqual((self.base / "installed").read_text(), "0.1.0")
+        self.assertEqual(sorted(str(p.relative_to(self.store)) for p in self.store.rglob("*")), before)
+        # The same build again is accepted, as before.
+        self.assertEqual(self.install("0.1.0").returncode, 0)
 
 
     def test_mos_version_gate(self):
@@ -154,6 +170,7 @@ done""",
         self.assertEqual(result.returncode, 0, result.stdout)
         extras = self.store / "packages"
         self.assertEqual((extras / "packages").read_text(), "# extra tools\nzstd\nacl\n")
+        self.assertEqual((extras / "packages").stat().st_mode & 0o777, 0o600, "the list keeps the mode MOS gives it")
         calls = (self.base / "apt-calls").read_text().splitlines()
         self.assertEqual(len(calls), 2)
         self.assertTrue(calls[0].endswith(" update"))
