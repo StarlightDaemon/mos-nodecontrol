@@ -9,8 +9,8 @@ import { openPage, pin } from './pagehost.mjs';
 import { namedParts, namedText, serverStates } from '../src/moveplan.js';
 import { describe } from '../src/activity.js';
 
-const SERVER_B = '8dfa289b-24a6-45a5-b6e0-ac89f64c7510';
-const WORKLOAD = 'b2f1f2b4-24a3-5507-b91c-77b1f47ec389';
+const SERVER_B = '00000000-0000-4000-8000-00000000000b';
+const WORKLOAD = '00000000-0000-5000-8000-0000000000aa';
 const UNKNOWN = '11111111-2222-4333-8444-555555555555';
 
 // --- names for IDs, the ID kept as the part's title ---

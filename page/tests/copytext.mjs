@@ -65,7 +65,7 @@ const el = (type, props = {}, ...children) => {
 }
 // A key is never written whole.
 assert.equal(shortenKeys(`key ${pin('a')} and ${'0123456789abcdef'.repeat(4)}.`), 'key aaaaaaaa…aaaa and 01234567…cdef.');
-assert.equal(shortenKeys('1b704907-2c05-4e02-85a8-34bd68f6aaba stays'), '1b704907-2c05-4e02-85a8-34bd68f6aaba stays', 'a node ID is not a key');
+assert.equal(shortenKeys('00000000-0000-4000-8000-00000000000a stays'), '00000000-0000-4000-8000-00000000000a stays', 'a node ID is not a key');
 
 // --- a selection: only what is in it, cut where the selection cuts ---
 {
