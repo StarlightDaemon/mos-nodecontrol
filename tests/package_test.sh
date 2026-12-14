@@ -94,6 +94,11 @@ check "plugin license is bundled" cmp -s "$web/LICENSE.txt" LICENSE
 check "Go dependency notices include SQLite" grep -Fq modernc.org/sqlite "$web/THIRD-PARTY-NOTICES.txt"
 check "musl copyright notice is bundled" grep -Fq COPYRIGHT-MUSL "$web/THIRD-PARTY-NOTICES.txt"
 check "UI runtime licenses are bundled" grep -iq vue "$web/UI-LICENSES.md"
+# Every third-party module shipped in the package is on the reviewed list
+# with its licence, and has its notice in the package.
+check "shipped third-party modules equal the reviewed list (packaging/dependencies.txt), each with its notice" \
+  python3 -I -B tests/notices_check.py packaging/dependencies.txt "$web/THIRD-PARTY-NOTICES.txt" "$web/UI-LICENSES.md" \
+  "$T/root/usr/bin/nodecontrold" "$T/root/usr/bin/plugins/nodecontrol-ctl"
 manifest=$web/manifest.json
 check "manifest.json: name and version" python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["name"]=="nodecontrol" and m["version"]==sys.argv[2]' "$manifest" "$VERSION"
 check "the packaged functions equals the repository's" cmp -s "$T/root/var/www/mos-plugins/nodecontrol/functions" functions

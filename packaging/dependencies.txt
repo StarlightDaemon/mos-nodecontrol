@@ -1,0 +1,23 @@
+# Third-party code that is shipped inside the package, with the licence read
+# from each module's own licence file. tests/package_test.sh fails when the
+# packaged binaries or the packaged page hold a module that is not listed
+# here, or when a listed one is no longer shipped. Before adding a line: read
+# the module's licence, and check that its notice is in the package
+# (THIRD-PARTY-NOTICES.txt for Go modules, UI-LICENSES.md for the page).
+#
+# kind  module                                   licence
+go      github.com/dustin/go-humanize            MIT
+go      github.com/google/uuid                   BSD-3-Clause
+go      github.com/remyoudompheng/bigfft         BSD-3-Clause
+go      golang.org/x/exp                         BSD-3-Clause
+go      golang.org/x/sys                         BSD-3-Clause
+go      modernc.org/libc                         BSD-3-Clause
+go      modernc.org/mathutil                     BSD-3-Clause
+go      modernc.org/memory                       BSD-3-Clause
+go      modernc.org/sqlite                       BSD-3-Clause
+ui      @originjs/vite-plugin-federation         MulanPSL-2.0
+ui      @vue/reactivity                          MIT
+ui      @vue/runtime-core                        MIT
+ui      @vue/runtime-dom                         MIT
+ui      @vue/shared                              MIT
+ui      vue                                      MIT
