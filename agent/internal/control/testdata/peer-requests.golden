@@ -1,0 +1,99 @@
+command
+  archive_mib?
+  bind_directory?
+  destination?
+  destination_name?
+  expanded_mib?
+  kind?
+  memory_mib?
+  name?
+  node
+  operation
+  request_id?
+  requested_by?
+  transaction?
+  workload?
+compose-placement
+  Archive
+  Expanded
+  ID
+  Memory
+  Name
+  Spec
+deploy
+  name
+  request_id
+  start
+  yaml
+maintenance
+  action
+  running
+  ticket
+  version?
+placement
+  archive_mib
+  expanded_mib
+  fields
+  id
+  memory_mib
+  name
+  source_name
+plan-facts
+  guest
+  guest.architecture
+  guest.archive_bytes
+  guest.backing
+  guest.expanded_bytes
+  guest.features
+  guest.id
+  guest.kind
+  guest.mac
+  guest.memory_bytes
+  guest.name
+  guest.network
+  guest.privileged
+  guest.required_cpu
+  guest.volume_mappings_verified
+  kind
+  name
+  ports?
+  spec?
+preflight, prepare, commit, plan-placement
+  grant
+  grant.destination
+  grant.epoch
+  grant.sha256
+  grant.source
+  grant.transaction
+  grant.workload
+  guest
+  guest.architecture
+  guest.archive_bytes
+  guest.backing
+  guest.expanded_bytes
+  guest.features
+  guest.id
+  guest.kind
+  guest.mac
+  guest.memory_bytes
+  guest.name
+  guest.network
+  guest.privileged
+  guest.required_cpu
+  guest.volume_mappings_verified
+  layout?
+  manifest
+  manifest.length
+  manifest.sha256
+removal-notice
+  fingerprint
+  node_id
+terminal
+  command
+verify-activation
+  destination
+  epoch
+  sha256
+  source
+  transaction
+  workload

@@ -1,0 +1,108 @@
+package control
+
+import (
+	"encoding/json"
+	"os"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
+)
+
+// A server decodes a request from another server strictly: a field it does
+// not know makes it refuse the whole request. Servers of one group are
+// updated one at a time, so for a while a newer server talks to an older
+// one. A field added to one of these requests would then break every such
+// request (a move, a plan, a deploy) until both run the same version.
+//
+// This test pins the fields of every strictly decoded request. When it
+// fails, do not just update the list: a new field must be left out when it
+// is empty (omitempty) and sent only to a server known to accept it, or go
+// in a new request that older servers do not know (newerRequest in
+// control.go tells their answer apart). Answers are decoded leniently, so a
+// new optional field in an answer is safe. To accept a change on purpose,
+// run the test with NC_UPDATE_WIRE=1.
+func TestRequestsBetweenServersKeepTheirFields(t *testing.T) {
+	requests := []struct {
+		route string
+		value any
+	}{
+		{"command", Command{}},
+		{"compose-placement", composePlacement{}},
+		{"deploy", DeployRequest{}},
+		{"maintenance", RemoteRequest{}},
+		{"placement", lxcPlacement{}},
+		{"plan-facts", planAsk{}},
+		{"preflight, prepare, commit, plan-placement", offer{}},
+		{"removal-notice", removalNotice{}},
+		{"terminal", terminalRequest{}},
+		{"verify-activation", migration.Grant{}},
+	}
+	var b strings.Builder
+	for _, r := range requests {
+		b.WriteString(r.route + "\n")
+		for _, f := range wireFields(reflect.TypeOf(r.value), "") {
+			b.WriteString("  " + f + "\n")
+		}
+	}
+	got := b.String()
+	const golden = "testdata/peer-requests.golden"
+	if os.Getenv("NC_UPDATE_WIRE") == "1" {
+		if err := os.MkdirAll("testdata", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(want) {
+		t.Fatalf("the fields of a request between servers changed; an older server refuses a request with a field it does not know (see the comment on this test).\nnow:\n%s\nrecorded:\n%s", got, want)
+	}
+}
+
+// wireFields lists the JSON keys of a type as paths, sorted, with "?" after
+// a key that is left out when empty.
+func wireFields(t reflect.Type, prefix string) []string {
+	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
+		if t == reflect.TypeOf(json.RawMessage{}) {
+			return nil
+		}
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct || t.Implements(reflect.TypeOf((*json.Marshaler)(nil)).Elem()) || reflect.PointerTo(t).Implements(reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()) {
+		return nil
+	}
+	var out []string
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		tag := f.Tag.Get("json")
+		name, opts, _ := strings.Cut(tag, ",")
+		if name == "-" {
+			continue
+		}
+		if !f.IsExported() && !f.Anonymous {
+			continue
+		}
+		if f.Anonymous && name == "" {
+			out = append(out, wireFields(f.Type, prefix)...)
+			continue
+		}
+		if name == "" {
+			name = f.Name
+		}
+		if strings.Contains(opts, "omitempty") {
+			name += "?"
+		}
+		out = append(out, prefix+name)
+		out = append(out, wireFields(f.Type, prefix+name+".")...)
+	}
+	sort.Strings(out)
+	return out
+}
