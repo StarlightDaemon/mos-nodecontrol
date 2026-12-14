@@ -686,3 +686,10 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - From MOS servers, with a test build of part of it (2026-12-12): the locked-server refusal, the lower-saved-limits check and the installer without a package source. With the published 0.9.25 (2026-12-14): what a moved Compose project keeps of MOS's notes, and the start gate at a boot of the old owner.
 - Verified locally, offline, on the release commit: the eight gates and `make hygiene`.
 - Not tried on a MOS server: the released package itself and an update to it from 0.9.25 with the released `install.sh` or MOS's own update; the name in a blocked plan, the renamed plan check, the stopped-evacuation text, the answered click, the installer's new refusal texts; the xz package from the release build. Still open: OL-067 (Compose notes, a changed setting), OL-070, OL-074, OL-079, OL-082 note 3, OL-021 (one Go version on both build machines).
+
+### 2026-12-14 · 0.9.26 on three test servers
+
+- Update: from the published 0.9.25 with the released `install.sh`, one server at a time. It ended without error on each, asked no package source, kept identity and links, and left running workloads alone. This is the first update there with a released installer.
+- Seen on the page: the server's name in a blocked plan (ID as hover text only) and no list of things to create under it; the saved-limits check failing with both sets of figures and passing after the same raise on the destination; buttons greyed while an action is being sent.
+- Moves: a Compose project and an LXC container, each to another server and back. All four completed; at no reading did a workload run on two servers; the data was unchanged.
+- Not seen: the line for a click that was not sent, the installer's two refusal texts, the stopped-evacuation text, MOS's own update from the Hub. The notes are in OL-082 and OL-083 ([OPEN-LOOPS.md](OPEN-LOOPS.md)).
