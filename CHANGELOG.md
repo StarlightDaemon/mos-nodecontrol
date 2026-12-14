@@ -4,6 +4,10 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+## 0.9.26 (public test release)
+
+Clearer refusals and plans, and an installer that asks no package source when its two extra packages are already on the server. The steps of a move are unchanged. None of it has run on a MOS server as a release yet; the first three items were seen there with a test build.
+
 - **A refusal from a server with locked workload controls names the server and what to do.** A move, a Resume or a plan that another server refused because its workload controls were locked said only "peer refused: local write authority locked". It now says "workload controls are locked on ‹server›" and what to do there: open that server's MOS NodeControl page as an administrator, and if it still says locked, choose **Enable workload controls**. This is the usual case after a destination restarted during a move. A blocked plan and a refused action show the server's name in place of its ID (OL-082 note 1).
 - **The move plan shows lower saved limits on the destination.** When the destination already has the workload prepared with a lower saved memory, archive or unpacked-data figure than this server, the plan shows a failed check with both sets of figures and where to raise them, and **Move** is not offered. Before, the plan was ready and the move refused at its first step. The destination must run this version or later to say so; with an older destination the plan is as before (OL-082 note 5, OL-078).
 - **The one-command installer fetches nothing when `zstd` and `acl` are already there.** At every install and update the installer refreshed the package list and downloaded the two extra packages again, which needs a package source on the internet. When both are installed and their package files are already kept in the plugin's folder for MOS's boot script, it now says so and asks no package source, so an update works on a server without internet access. In every other case it fetches them as before.
