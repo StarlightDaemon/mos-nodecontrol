@@ -176,6 +176,11 @@ type planFacts struct {
 	// and older destinations: not known, the plan stays as it was (OL-082
 	// note 5).
 	SavedLower *savedLower `json:"saved_lower,omitempty"`
+	// SavedCovers: the same preparation, with every saved figure at or above
+	// the one the plan asks with. It lets a ready plan show that the
+	// comparison was made, and with which figures. Missing from 0.9.26 and
+	// older destinations: the plan then lists no such line, as before.
+	SavedCovers *savedLower `json:"saved_covers,omitempty"`
 }
 
 // savedLower is what a destination saved for a workload it has prepared.
@@ -672,9 +677,12 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 			// ones saved here and refuses a higher one. Say so now. Whole
 			// MiB on both sides, so a figure never reads as higher only
 			// because the plan rounds it up.
-			if m, a, e := ceilingMiB(p.Guest.Memory), ceilingMiB(p.Guest.Archive), ceilingMiB(p.Guest.Expanded); p.ID == q.Guest.ID &&
-				(ceilingMiB(q.Guest.Memory) > m || ceilingMiB(q.Guest.Archive) > a || ceilingMiB(q.Guest.Expanded) > e) {
-				f.SavedLower = &savedLower{m, a, e}
+			if m, a, e := ceilingMiB(p.Guest.Memory), ceilingMiB(p.Guest.Archive), ceilingMiB(p.Guest.Expanded); p.ID == q.Guest.ID {
+				if ceilingMiB(q.Guest.Memory) > m || ceilingMiB(q.Guest.Archive) > a || ceilingMiB(q.Guest.Expanded) > e {
+					f.SavedLower = &savedLower{m, a, e}
+				} else {
+					f.SavedCovers = &savedLower{m, a, e}
+				}
 			}
 		case q.Kind == "lxc" || p.ID == q.Guest.ID:
 			// An LXC name has one identity here (localPlacement); a Compose
@@ -1014,6 +1022,11 @@ func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 			Detail: fmt.Sprintf("the destination saved %d MiB memory, %d MiB archive and %d MiB unpacked data when it prepared this workload; this move asks for %s, %s and %s. "+
 				"Raise the lower ones on the destination (%s), then plan again",
 				l.MemoryMiB, l.ArchiveMiB, l.ExpandedMiB, mibOf(p.MemoryMiB), mibOf(p.ArchiveMiB), mibOf(p.ExpandedMiB), increaseLimits)})
+	} else if l := f.SavedCovers; l != nil && p.MemoryMiB != nil && p.ArchiveMiB != nil && p.ExpandedMiB != nil {
+		// The same comparison, passed: a ready plan shows that it was made.
+		checks = append(checks, Check{What: "The destination's saved limits for this workload cover this move", OK: true,
+			Detail: fmt.Sprintf("the destination saved %d MiB memory, %d MiB archive and %d MiB unpacked data when it prepared this workload; this move asks for %s, %s and %s",
+				l.MemoryMiB, l.ArchiveMiB, l.ExpandedMiB, mibOf(p.MemoryMiB), mibOf(p.ArchiveMiB), mibOf(p.ExpandedMiB))})
 	}
 	if has("distinct node identities and a workload UUID required") {
 		checks = append(checks, Check{What: "Two different servers"})

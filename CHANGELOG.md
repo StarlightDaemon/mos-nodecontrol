@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **A ready move plan shows that the saved limits were compared.** When the destination already has the workload prepared and its saved memory, archive and unpacked-data figures cover the move, the plan lists "Passes: The destination's saved limits for this workload cover this move" with both sets of figures. Before, the line appeared only when it failed, so a ready plan did not show that the comparison was made. A destination with 0.9.26 or older does not send the figures; the plan then has no such line, as before. Seen missing on test servers with 0.9.26.
+
 ## 0.9.26 (public test release)
 
 Clearer refusals and plans, and an installer that asks no package source when its two extra packages are already on the server. The steps of a move are unchanged. None of it has run on a MOS server as a release yet; the first three items were seen there with a test build.

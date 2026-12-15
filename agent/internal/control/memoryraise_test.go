@@ -100,6 +100,17 @@ func TestRaiseSavedMemoryOnBothServers(t *testing.T) {
 	if !p.Ready || checkFailed(p, lower) {
 		t.Fatalf("plan with the figure raised on both servers: ready %v, %+v", p.Ready, p.Checks)
 	}
+	// A ready plan shows that the comparison was made, with both sets of
+	// figures and nothing to do.
+	passed := ""
+	for _, c := range p.Checks {
+		if c.What == lower && c.OK {
+			passed = c.Detail
+		}
+	}
+	if passed != "the destination saved 600 MiB memory, 1024 MiB archive and 2048 MiB unpacked data when it prepared this workload; this move asks for 600 MiB, 1024 MiB and 2048 MiB" {
+		t.Fatalf("a ready plan does not list the saved limits as covering the move: %q in %+v", passed, p.Checks)
+	}
 	q.Operation, q.Memory, q.Archive, q.Expanded = "auto-move", 512, 1024, 2048
 	must(t, b.s.autoMove(ctx, q, uuid.NewString(), func(int, string) error { return nil }))
 	onlyOwner(t, workload, a, a, b, c)

@@ -693,3 +693,9 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - Seen on the page: the server's name in a blocked plan (ID as hover text only) and no list of things to create under it; the saved-limits check failing with both sets of figures and passing after the same raise on the destination; buttons greyed while an action is being sent.
 - Moves: a Compose project and an LXC container, each to another server and back. All four completed; at no reading did a workload run on two servers; the data was unchanged.
 - Not seen: the line for a click that was not sent, the installer's two refusal texts, the stopped-evacuation text, MOS's own update from the Hub. The notes are in OL-082 and OL-083 ([OPEN-LOOPS.md](OPEN-LOOPS.md)).
+
+### 2026-12-14 · A ready plan shows the saved-limits comparison
+
+- From the test servers with 0.9.26: the check "The destination's saved limits for this workload cover this move" was listed only when it failed.
+- Built: the destination's answer to a plan carries its saved figures also when they cover the move (`saved_covers`, next to `saved_lower`); the plan then lists the check as passed with both sets of figures. An answer field only: an older server ignores it, and an older destination sends none, so the plan stays as it was there. No step of a move and no refusal changed.
+- Test: `control/memoryraise_test.go` (after the raise on both servers the ready plan lists the passed check with its figures).
