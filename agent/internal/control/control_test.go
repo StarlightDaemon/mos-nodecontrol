@@ -375,6 +375,14 @@ func TestRemoteMOSOperationsAndEvacuation(t *testing.T) {
 	must(t, writer.Unlock("fixture-write"))
 	a.s.Write = writer
 	a.s.Federation.Inventory = read
+	recordA, recordB := &[]string{}, &[]string{}
+	for n, record := range map[*Service]*[]string{a.s: recordA, b.s: recordB} {
+		n.Audit = func(kind, actor, subject, detail string) {
+			recordMu.Lock()
+			*record = append(*record, kind+":"+actor+":"+subject+":"+detail)
+			recordMu.Unlock()
+		}
+	}
 	run := func(q Command, state string) tasks.Detail {
 		q.Node = a.id.NodeID
 		if q.Key == "" {
@@ -418,6 +426,60 @@ func TestRemoteMOSOperationsAndEvacuation(t *testing.T) {
 	on, err := a.s.maintenance()
 	if !on || err != nil {
 		t.Fatal("maintenance not recorded", err)
+	}
+	// The activity record names the asking server on the owner, once for a
+	// request that was sent twice (OL-084).
+	count := func(record *[]string, entry string) (n int) {
+		for _, e := range recorded(record) {
+			if e == entry {
+				n++
+			}
+		}
+		return n
+	}
+	if n := count(recordA, "command-received:peer:"+b.id.NodeID+":start lxc/guest task recorded"); n != 1 {
+		t.Fatalf("the owner's record of the asked start: %d in %v", n, recorded(recordA))
+	}
+	if n := count(recordA, "command-received:peer:"+b.id.NodeID+":evacuate task recorded"); n != 1 {
+		t.Fatalf("the owner's record of the asked evacuation: %d in %v", n, recorded(recordA))
+	}
+	// Asked from the other server's page, the asking server records which
+	// server it asked and that the request was taken; a refused one too.
+	b.s.Write = writer
+	ask := func(q Command) int {
+		q.Node, q.Key = a.id.NodeID, uuid.NewString()
+		body, _ := json.Marshal(q)
+		w := httptest.NewRecorder()
+		b.s.command("browser-test", true, w, httptest.NewRequest("POST", "/control", bytes.NewReader(body)))
+		return w.Code
+	}
+	if code := ask(Command{Operation: "maintenance-off"}); code != 200 {
+		t.Fatalf("maintenance off asked from the other server's page: %d", code)
+	}
+	if n := count(recordB, "command-sent:administrator:"+a.id.NodeID+":maintenance-off accepted"); n != 1 {
+		t.Fatalf("the asking server's record: %d in %v", n, recorded(recordB))
+	}
+	if n := count(recordA, "command-received:peer:"+b.id.NodeID+":maintenance-off task recorded"); n != 1 {
+		t.Fatalf("the owner's record: %d in %v", n, recorded(recordA))
+	}
+	if code := ask(Command{Operation: "start", Kind: "lxc", Name: "../guest"}); code == 200 {
+		t.Fatal("an invalid workload was taken")
+	}
+	refused := false
+	for _, e := range recorded(recordB) {
+		refused = refused || strings.HasPrefix(e, "command-sent:administrator:"+a.id.NodeID+":start refused: ")
+	}
+	if !refused {
+		t.Fatalf("the asking server's record of a refused request: %v", recorded(recordB))
+	}
+	// Reading is not recorded.
+	if code := ask(Command{Operation: "status"}); code != 200 {
+		t.Fatalf("status asked from the other server's page: %d", code)
+	}
+	for _, e := range append(recorded(recordA), recorded(recordB)...) {
+		if strings.Contains(e, ":status") {
+			t.Fatalf("a read was recorded: %s", e)
+		}
 	}
 	mu.Lock()
 	defer mu.Unlock()

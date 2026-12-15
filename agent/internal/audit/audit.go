@@ -90,6 +90,14 @@ const (
 	TerminalAllowed  = "terminal-allowed"
 	TerminalSent     = "terminal-sent"
 	TerminalReceived = "terminal-received"
+	// CommandSent: an administrator here asked a linked server for a
+	// workload or maintenance action through this server's page (Subject:
+	// that server's node ID; Detail: the operation, the workload and
+	// whether the server took it). CommandReceived: a linked server asked
+	// this server for one and a task was recorded (Subject: the asking
+	// server's node ID). The task's own entries follow under Task (OL-084).
+	CommandSent     = "command-sent"
+	CommandReceived = "command-received"
 )
 
 var kinds = map[string]bool{PairingRequested: true, PairingApproved: true, PairingDeclined: true, PairingCancelled: true,
@@ -97,7 +105,8 @@ var kinds = map[string]bool{PairingRequested: true, PairingApproved: true, Pairi
 	ControlsEnabled: true, ControlsDisabled: true, ProfileApproved: true, AddressChanged: true,
 	AlertRaised: true, AlertCleared: true, AlertSettings: true, PairingAutoLock: true, ControlRefused: true, ControlUnsigned: true, Task: true,
 	RemovalSuggested: true, RemovalDismissed: true, TagsChanged: true, RuleChanged: true,
-	RemoteAllowed: true, RemoteSent: true, RemoteReceived: true, WakeSent: true, DeployAllowed: true, DeploySent: true, DeployReceived: true, TerminalAllowed: true, TerminalSent: true, TerminalReceived: true}
+	RemoteAllowed: true, RemoteSent: true, RemoteReceived: true, WakeSent: true, DeployAllowed: true, DeploySent: true, DeployReceived: true, TerminalAllowed: true, TerminalSent: true, TerminalReceived: true,
+	CommandSent: true, CommandReceived: true}
 
 // Actors. An entry never names a MOS user: the record says an administrator
 // acted on this server, not which account (DECISIONS D-027).

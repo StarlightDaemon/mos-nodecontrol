@@ -706,3 +706,11 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - Remote Stop, Start and Restart from another server's page: an LXC container, a Docker container and a Compose project, nine tasks, all succeeded, each state read on the owner.
 - **Lock pairing** and **Unlock pairing**: the page's sentence, the Activity entries, links kept (OL-030, manual part).
 - Nothing was installed and the servers ended as they started. Notes for later are in OL-084 ([OPEN-LOOPS.md](OPEN-LOOPS.md)).
+
+### 2026-12-15 · Activity names the other server for a remote action (OL-084)
+
+- From the test servers with 0.9.26: after Stop, Start and Restart asked from another server's page, the owner's Activity said "Administrator" and no server, and the asking server recorded nothing.
+- Cause: a linked server submits a task under its node ID, and the task entry classed every submitter that was not the console as an administrator.
+- Built: two entry kinds, `command-sent` on the asking server (which server, the action, accepted or refused) and `command-received` on the owner (which server asked); the task entry of a linked server's request has the actor `peer`. Reads are not recorded. A request sent again after a lost answer is recorded once.
+- Unchanged: what a linked server may ask, every check, every refusal, the task itself.
+- Tests: `control/control_test.go`, `tasks/audit_test.go`, `page/tests/remote.mjs`.

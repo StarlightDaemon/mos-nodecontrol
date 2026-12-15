@@ -91,6 +91,12 @@ func TestAuditTableBoundsAndTaskEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A linked server submits under its node ID: the entry says a linked
+	// server asked, not an administrator of this server (OL-084).
+	asked, err := s.submit(dest, uuid.NewString(), "restart", `{"operation":"restart","kind":"docker","name":"web"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
 	list, err := s.List()
 	if err != nil {
 		t.Fatal(err)
@@ -128,6 +134,7 @@ func TestAuditTableBoundsAndTaskEntries(t *testing.T) {
 		"server " + move.ID + " move lxc/web failed",
 		"console " + odd.ID + " stop queued",
 		"administrator " + auto.ID + " auto-move compose/app " + dest + " queued",
+		"peer " + asked.ID + " restart docker/web queued",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("task entries:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -146,7 +153,7 @@ func TestAuditTableBoundsAndTaskEntries(t *testing.T) {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 2 {
 		t.Fatalf("schema version %d %v", version, err)
 	}
-	if kept, _ := s.AuditTail(100); len(kept) != 10 {
+	if kept, _ := s.AuditTail(100); len(kept) != 11 {
 		t.Fatalf("after reopen: %d", len(kept))
 	}
 }

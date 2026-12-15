@@ -387,6 +387,18 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 		defer cancel()
 		err := s.rpc(ctx, q.Node, "command", q, &result)
 		write(w, result, err)
+		if !read {
+			// Say here which server was asked, and whether it took the
+			// request; the task and its steps are in that server's record.
+			who, outcome := audit.Administrator, " accepted"
+			if actor == "local-console" {
+				who = audit.Console
+			}
+			if err != nil {
+				outcome = " refused: " + err.Error()
+			}
+			s.audit(audit.CommandSent, who, q.Node, auditSafe(commandWords(q)+outcome))
+		}
 		return
 	}
 	switch q.Operation {
@@ -497,6 +509,22 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 	payload, _ := json.Marshal(q)
 	t, e := s.Jobs.Enqueue(actor, q.Key, q.Operation, string(payload))
 	write(w, t, e)
+	if e == nil && !local && t.State == "queued" && t.Created == t.Updated {
+		// (A request sent again after a lost answer gets the same task and
+		// is not recorded a second time once the task has moved on.)
+		// A linked server asked: name it. The task's own entries say only
+		// "a linked server" (OL-084).
+		s.audit(audit.CommandReceived, audit.Peer, actor, auditSafe(commandWords(q)+" task recorded"))
+	}
+}
+
+// commandWords names a command for the activity record: the operation and,
+// when it has one, the workload as "kind/name".
+func commandWords(q Command) string {
+	if (q.Kind == "lxc" || q.Kind == "compose" || q.Kind == "docker") && inventory.ValidAction(q.Kind, q.Name, "start") {
+		return q.Operation + " " + q.Kind + "/" + q.Name
+	}
+	return q.Operation
 }
 func (s *Service) ledger() migration.Ledger {
 	return migration.Ledger{Dir: filepath.Join(s.Config.StateDir, "authority"), Node: s.NodeID()}

@@ -374,7 +374,9 @@ func auditTask(tx *sql.Tx, id, state, submitter string) error {
 	switch {
 	case submitter == "local-console":
 		actor = audit.Console
-	case strings.HasPrefix(submitter, "peer:"):
+	case strings.HasPrefix(submitter, "peer:"), inputServer.MatchString(submitter):
+		// A linked server submits under its node ID. Which server it was is
+		// in the "command-received" entry beside this one (OL-084).
 		actor = audit.Peer
 	case submitter != "":
 		actor = audit.Administrator

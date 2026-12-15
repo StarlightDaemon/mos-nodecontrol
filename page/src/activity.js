@@ -119,6 +119,15 @@ export function describe(entry, names = {}) {
   if (entry.kind === 'remote-allowed') return { title: 'Maintenance from linked servers changed', note: entry.detail || '' };
   if (entry.kind === 'remote-sent') return { title: `Maintenance sent to ${names[entry.subject] || 'a linked server'}`, note: entry.detail || '' };
   if (entry.kind === 'remote-received') return { title: `Maintenance asked by ${names[entry.subject] || 'a linked server'}`, note: entry.detail || '' };
+  // An action asked of, or by, a linked server from the Workloads view
+  // (OL-084). The detail starts with the operation: say it in the page's words.
+  if (entry.kind === 'command-sent' || entry.kind === 'command-received') {
+    const words = String(entry.detail || '').split(' ');
+    if (words[0]) words[0] = operationWord(words[0]);
+    if (/^(lxc|docker|compose)\//.test(words[1] || '')) words[1] = refWord(words[1]);
+    const other = names[entry.subject] || 'a linked server';
+    return { title: entry.kind === 'command-sent' ? `Action sent to ${other}` : `Action asked by ${other}`, note: words.join(' ') };
+  }
   // Placement tags and rules (D-067).
   if (entry.kind === 'tags-changed') return { title: 'Placement tags of this server changed', note: entry.detail === 'none' ? 'no tags' : (entry.detail || '').split(',').join(', ') };
   if (entry.kind === 'rule-changed') return { title: `Placement rule for ${entry.subject ? refWord(entry.subject) : 'a workload'} changed`, note: entry.detail === 'none' ? 'rule removed' : entry.detail || '' };

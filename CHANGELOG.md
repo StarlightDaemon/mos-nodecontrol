@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Activity names the other server for an action asked from another server's page.** When an administrator used one server's page to stop, start, restart, move or change maintenance on a linked server, the owner's Activity showed the task as queued by "Administrator" and did not say which server had asked, and the asking server recorded nothing. Now the asking server records "Action sent to ‹server›" with the action and whether it was taken or refused, the owner records "Action asked by ‹server›", and the owner's task entry says "A linked server" instead of "Administrator". Reading (status, task lists) is not recorded. No action, check or refusal changed. Seen on test servers with 0.9.26.
+
 - **A ready move plan shows that the saved limits were compared.** When the destination already has the workload prepared and its saved memory, archive and unpacked-data figures cover the move, the plan lists "Passes: The destination's saved limits for this workload cover this move" with both sets of figures. Before, the line appeared only when it failed, so a ready plan did not show that the comparison was made. A destination with 0.9.26 or older does not send the figures; the plan then has no such line, as before. Seen missing on test servers with 0.9.26.
 
 ## 0.9.26 (public test release)

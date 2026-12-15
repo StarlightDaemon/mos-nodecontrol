@@ -18,6 +18,9 @@ assert.match(confirmTexts('update', 'nas-b', 2, '0.9.20')[0], /to 0\.9\.20\? .*O
 assert.equal(remoteOutcome({ accepted: false, message: 'a task is queued or running here' }, 'nas-b'), 'nas-b refused: a task is queued or running here.');
 assert.deepEqual(describe({ kind: 'remote-sent', actor: 'administrator', subject: 'id-b', detail: 'restart accepted' }, { 'id-b': 'nas-b' }), { title: 'Maintenance sent to nas-b', note: 'restart accepted' });
 assert.deepEqual(describe({ kind: 'remote-received', actor: 'peer', subject: 'id-b', detail: 'update to 0.9.20 accepted' }, {}), { title: 'Maintenance asked by a linked server', note: 'update to 0.9.20 accepted' });
+// An action asked of, or by, a linked server from the Workloads view names that server (OL-084).
+assert.deepEqual(describe({ kind: 'command-sent', actor: 'administrator', subject: 'id-b', detail: 'restart docker/web accepted' }, { 'id-b': 'nas-b' }), { title: 'Action sent to nas-b', note: 'Restart Docker container web accepted' });
+assert.deepEqual(describe({ kind: 'command-received', actor: 'peer', subject: 'id-a', detail: 'maintenance-on task recorded' }, {}), { title: 'Action asked by a linked server', note: 'Enter maintenance task recorded' });
 console.log('PASS remote maintenance: wording');
 
 const peer = (hostname, last, version, items) => ({ peer: { node_id: 'id-' + hostname, fingerprint: pin(hostname.at(-1)), endpoint: `10.0.0.${last}:9443` }, reachable: true,
