@@ -714,3 +714,10 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - Built: two entry kinds, `command-sent` on the asking server (which server, the action, accepted or refused) and `command-received` on the owner (which server asked); the task entry of a linked server's request has the actor `peer`. Reads are not recorded. A request sent again after a lost answer is recorded once.
 - Unchanged: what a linked server may ask, every check, every refusal, the task itself.
 - Tests: `control/control_test.go`, `tasks/audit_test.go`, `page/tests/remote.mjs`.
+
+### 2026-12-15 · A move interrupted on purpose, on test servers with 0.9.26
+
+- The plugin on the source was restarted during the transfer step of a Compose project's move. The task ended as interrupted; the project ran on neither server and neither could start it; the source's page offered **Resume interrupted move**, which finished the move with the data unchanged.
+- No reading showed the project on two servers (190 readings over the normal move, the interrupted one and the resume).
+- Seen again: the first press of Resume did nothing (OL-083). What the page showed then was not saved.
+- Nothing was installed and the servers ended as they started.
