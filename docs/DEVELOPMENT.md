@@ -721,3 +721,9 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - No reading showed the project on two servers (190 readings over the normal move, the interrupted one and the resume).
 - Seen again: the first press of Resume did nothing (OL-083). What the page showed then was not saved.
 - Nothing was installed and the servers ended as they started.
+
+### 2026-12-15 · The press that does nothing: traced, not settled (OL-083)
+
+- Read in the page's code: after a click reaches a button, the silent paths are a confirmation answered No and a button greyed at that instant.
+- Tried on a test server with 0.9.26, changing nothing: two first presses of a button far down a freshly opened page reached the button and recorded their task; the page does not scroll smoothly there. A new line above a button moves it, which can make a press land beside it.
+- Open: the same record for **Resume interrupted move**, at the next move interrupted on purpose. Nothing was built.
