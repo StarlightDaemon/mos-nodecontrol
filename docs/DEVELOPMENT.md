@@ -699,3 +699,10 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - From the test servers with 0.9.26: the check "The destination's saved limits for this workload cover this move" was listed only when it failed.
 - Built: the destination's answer to a plan carries its saved figures also when they cover the move (`saved_covers`, next to `saved_lower`); the plan then lists the check as passed with both sets of figures. An answer field only: an older server ignores it, and an older destination sends none, so the plan stays as it was there. No step of a move and no refusal changed.
 - Test: `control/memoryraise_test.go` (after the raise on both servers the ready plan lists the passed check with its figures).
+
+### 2026-12-15 · Release evidence from test servers with 0.9.26
+
+- **Send test notification** delivered one entry to MOS's notification list (OL-025).
+- Remote Stop, Start and Restart from another server's page: an LXC container, a Docker container and a Compose project, nine tasks, all succeeded, each state read on the owner.
+- **Lock pairing** and **Unlock pairing**: the page's sentence, the Activity entries, links kept (OL-030, manual part).
+- Nothing was installed and the servers ended as they started. Notes for later are in OL-084 ([OPEN-LOOPS.md](OPEN-LOOPS.md)).
