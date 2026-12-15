@@ -112,8 +112,18 @@ func TestEvacuationPlansBeforeCutoverAndRecovers(t *testing.T) {
 		t.Helper()
 		for _, op := range []string{"preview-evacuation", "evacuate"} {
 			log, err := run(op, "")
-			if err == nil || !strings.Contains(log, reason) {
-				t.Fatalf("%s accepted or hid placement failure: %s (%v)", op, log, err)
+			if !strings.Contains(log, reason) {
+				t.Fatalf("%s hid placement failure: %s (%v)", op, log, err)
+			}
+			// A preview that found a failed check was made: it ends without
+			// an error and says what an evacuation would do. The evacuation
+			// itself is refused.
+			if op == "evacuate" {
+				if err == nil || !strings.Contains(err.Error(), "No new moves started") {
+					t.Fatalf("evacuate accepted placement failure: %s (%v)", log, err)
+				}
+			} else if err != nil || !strings.Contains(log, "an evacuation started now would move nothing. Placement checks failed for ") || strings.Contains(log, "Planned moves") {
+				t.Fatalf("preview with a failed check: %s (%v)", log, err)
 			}
 			on, err := a.s.maintenance()
 			must(t, err)

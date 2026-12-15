@@ -144,6 +144,13 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 			return err
 		}
 	}
+	// A preview that was made has done what was asked, whatever it found: it
+	// ends as succeeded and says that an evacuation would move nothing. It
+	// fails only when it could not be made (OL-084 note 6). An evacuation
+	// with a failed check is refused, as before.
+	if refused > 0 && !execute {
+		return progress(95, fmt.Sprintf("Preview finished: an evacuation started now would move nothing. Placement checks failed for %d of %d. Excluded: %d.", refused, len(owners), excluded)+notMoved)
+	}
 	if refused > 0 {
 		return fmt.Errorf("Placement checks failed for %d. No new moves started", refused)
 	}

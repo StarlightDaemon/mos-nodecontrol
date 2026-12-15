@@ -727,3 +727,11 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - Read in the page's code: after a click reaches a button, the silent paths are a confirmation answered No and a button greyed at that instant.
 - Tried on a test server with 0.9.26, changing nothing: two first presses of a button far down a freshly opened page reached the button and recorded their task; the page does not scroll smoothly there. A new line above a button moves it, which can make a press land beside it.
 - Open: the same record for **Resume interrupted move**, at the next move interrupted on purpose. Nothing was built.
+
+### 2026-12-15 · An evacuation preview with a failed check ends as succeeded (OL-084 note 6)
+
+- Before: `evacuate()` returned the "Placement checks failed" error before it looked at whether it was a preview, so a preview that found a workload that did not fit ended as a failed task. With task notifications on, a failed task is sent to MOS as an alert.
+- Now: a preview that was made ends as succeeded. Its last line is "Preview finished: an evacuation started now would move nothing. Placement checks failed for n of m. Excluded: e." The lines before it name each blocked workload and the reason, as before.
+- Unchanged: an evacuation with a failed check is refused with the same text, starts no move and does not enter maintenance. A preview that could not be made (no complete inventory, an interrupted move to that destination) still ends as failed.
+- Not changed, and open: the single-move check (**Check whether this move can run**) ends as a failed task when the check says no.
+- Test: `control/evacuation_test.go` (the three blocked cases: preview without an error and with the new line, evacuation refused, source state unchanged). Local only; not seen on a MOS server.
