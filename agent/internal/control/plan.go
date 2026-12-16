@@ -545,7 +545,7 @@ func bindFolderTie(reason, entered string) Tie {
 			"enter the folder on this server's pool that holds all of the project's bind folders (relative to the pool) in the Bind data folder field, then plan again", true}
 	case strings.Contains(reason, "every bind directory must be under the selected data directory"):
 		return Tie{"setting", "a bind folder of the project is not under the bind data folder entered (" + entered + ")",
-			"enter the folder on this server's pool that holds all of the project's bind folders in the Bind data folder field, or put them under one folder; then plan again", true}
+			"enter the folder on this server's pool that holds all of the project's bind folders in the Bind data folder field, or put them under one folder; for a project that MOS NodeControl moved to this server, leave the field empty (its bind folders are in the plugin's own folder here); then plan again", true}
 	case strings.Contains(reason, "leave the bind directory empty for named-volume-only projects"):
 		return Tie{"setting", "a bind data folder is entered, but the project has no bind folders",
 			"leave the Bind data folder field empty and plan again", true}

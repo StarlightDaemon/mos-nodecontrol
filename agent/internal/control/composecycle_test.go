@@ -606,7 +606,7 @@ func TestComposePlanSaysToFillInTheBindFolder(t *testing.T) {
 	}
 	must(t, os.Mkdir(filepath.Join(a.pool, "other"), 0o700))
 	if p := plan("other"); p.Ready || len(p.Ties) != 1 || !strings.Contains(p.Ties[0].What, "not under the bind data folder entered (other)") ||
-		!strings.Contains(p.Ties[0].Fix, "Bind data folder field") {
+		!strings.Contains(p.Ties[0].Fix, "Bind data folder field") || !strings.Contains(p.Ties[0].Fix, "moved to this server, leave the field empty") {
 		t.Fatalf("a folder that does not hold the bind folders: %+v", p.Ties)
 	}
 	if p := plan("apps/app"); !p.Ready {
