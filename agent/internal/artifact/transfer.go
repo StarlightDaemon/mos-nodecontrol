@@ -87,10 +87,10 @@ func Receive(ctx context.Context, client *http.Client, endpoint string, f *os.Fi
 		}
 		if start == 0 {
 			if resp.StatusCode != http.StatusOK {
-				return errors.New("source refused artifact read")
+				return fmt.Errorf("the source server answered the request for this move's archive with HTTP status %d instead of the archive. Choose Resume interrupted move (Manage → Moves) on the source to try again", resp.StatusCode)
 			}
 		} else if resp.StatusCode != http.StatusPartialContent || resp.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/%d", start, m.Length-1, m.Length) {
-			return errors.New("source refused exact resume range")
+			return fmt.Errorf("the source server did not send the rest of this move's archive from byte %d as asked (HTTP status %d); the part received so far is kept. Choose Resume interrupted move (Manage → Moves) on the source to try again", start, resp.StatusCode)
 		}
 		if _, err := f.Seek(start, io.SeekStart); err != nil {
 			return err

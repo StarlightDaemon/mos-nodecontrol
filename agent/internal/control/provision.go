@@ -53,7 +53,7 @@ func (s *Service) localPlacement(ctx context.Context, side, peer string, p lxcPl
 	}
 	for _, existing := range ps {
 		if existing.Name == p.Name && existing.Kind == "lxc" && existing.ID != p.ID {
-			return p, errors.New("container already has a different migration identity")
+			return p, fmt.Errorf("the %s server already has a move profile for another LXC container named %s (workload ID %s), so it does not take this one, and nothing was prepared for this move there", side, p.Name, existing.ID)
 		}
 	}
 	input := map[string]any{"side": side, "name": p.Name, "id": p.ID, "pool": s.Config.PoolMountPath(), "state": s.Config.StateDir, "fields": p.Fields}

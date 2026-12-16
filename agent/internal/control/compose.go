@@ -63,7 +63,7 @@ func retain(path string, data []byte) error {
 	old, e := os.ReadFile(path)
 	if e == nil {
 		if !bytes.Equal(old, data) {
-			return errors.New("existing preparation differs; inspect the original mapping")
+			return fmt.Errorf("a file kept from an earlier preparation of this Compose project, %s, differs from the one this preparation would write, so it was not replaced. Inspect that file and the project's original mapping before preparing again", path)
 		}
 		return nil
 	}

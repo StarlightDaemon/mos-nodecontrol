@@ -161,7 +161,7 @@ func TestFencedComposeProjectRefusesItsDockerContainer(t *testing.T) {
 	mos.mu.Lock()
 	mos.dockerDown = true
 	mos.mu.Unlock()
-	if err := run("start", "docker", "other-app"); err == nil || !strings.Contains(err.Error(), "workload discovery required") {
+	if err := run("start", "docker", "other-app"); err == nil || !strings.Contains(err.Error(), "could not read its full workload list from MOS") || !strings.Contains(err.Error(), "Nothing was started") {
 		t.Fatalf("Docker start without the workload list: %v", err)
 	}
 	if got := mos.sent(); len(got) != 1 {

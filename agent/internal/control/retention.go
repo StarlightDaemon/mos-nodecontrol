@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -70,7 +71,7 @@ func (s *Service) removeRetained(ctx context.Context, q Command) error {
 		return err
 	}
 	if !active {
-		return errors.New("destination did not confirm activation")
+		return errors.New("the destination did not confirm that it runs this workload, so no retained data was deleted. Check that the workload runs on the destination, then choose Permanently delete retained source data again")
 	}
 	a, err := s.adapter(ctx, q.Workload, g.Destination)
 	if err != nil {
@@ -92,7 +93,7 @@ func (s *Service) removeRetained(ctx context.Context, q Command) error {
 			return err
 		}
 		if !a.dir.Mounted() || !mos.MatchesMount(s.Config.MountInfoPath, s.Config.PoolMountPath(), stage) {
-			return errors.New("transfer pool disconnected")
+			return fmt.Errorf("the pool that holds MOS NodeControl's transfer folder (%s) is not mounted, or is not the one this step opened, so no retained data was deleted. When it is mounted again, choose Permanently delete retained source data again", s.Config.PoolMountPath())
 		}
 		// MOS's snapshots of an LXC container were kept with the retained
 		// data at the fence (OL-070, D-086); they go with it.

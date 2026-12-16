@@ -167,7 +167,7 @@ func TestComposeLayoutMustMatchTheSource(t *testing.T) {
 		}
 		return nil
 	}
-	const refusal = "source and destination image or data mappings differ"
+	const refusal = "its images or its volume and bind folder mappings there differ from those on the source, or the source sent none"
 	for _, sent := range []string{"layout-on-a", ""} {
 		body := moveOffer(a, b, workload, "compose", sent)
 		if code, answer := deliverMethod(b, "POST", a.id.NodeID, "preflight", body, signAs(t, a, b, "POST", "preflight", body)); code == http.StatusOK || !strings.Contains(answer, refusal) {

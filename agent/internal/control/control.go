@@ -668,7 +668,7 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 		if q.Kind == "docker" {
 			snapshot := s.Federation.Inventory.Read(ctx)
 			if snapshot.Status != "ok" {
-				return errors.New("workload discovery required before Docker start")
+				return errors.New("this server could not read its full workload list from MOS (no MOS session is connected, or MOS did not answer for every workload type), so it cannot check that this Docker container is not part of a Compose project that was moved away. Nothing was started. Select Connect MOS session on this server's MOS NodeControl page, or wait a moment, then try again")
 			}
 			for _, w := range snapshot.Items {
 				if w.Kind == "docker" && w.Name == q.Name && w.Compose != "" {

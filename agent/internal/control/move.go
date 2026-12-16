@@ -53,7 +53,7 @@ func (s *Service) profiles() ([]Profile, error) {
 	defer f.Close()
 	st, e := f.Stat()
 	if e != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0022 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return nil, errors.New("unsafe profile permissions")
+		return nil, fmt.Errorf("the list of move profiles, %s, is not read: it must be a regular file owned by the user MOS NodeControl runs as and not writable by group or others (the plugin writes it with mode 0600), and it is not, or it could not be checked. Find out what changed it", path)
 	}
 	var ps []Profile
 	if e := decode(io.LimitReader(f, 1<<20), &ps); e != nil {
@@ -189,7 +189,7 @@ func (r runtimeAdapter) invoke(op string, g migration.Grant, out any, verifiedAr
 		}
 	}
 	if !r.dir.Mounted() {
-		return errors.New("transfer pool disconnected")
+		return fmt.Errorf("the pool that holds MOS NodeControl's transfer folder (%s) is no longer mounted, so this step did not run", r.s.Config.PoolMountPath())
 	}
 	// Child processes see the pinned directory through the parent descriptor.
 	dir, err := os.Open(r.dir.Path())
@@ -569,7 +569,7 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 			var layout string
 			e = a.run("layout", g, &layout)
 			if e == nil && (layout == "" || layout != o.Layout) {
-				e = errors.New("source and destination image or data mappings differ")
+				e = fmt.Errorf("the destination refuses the move of Compose project %s: its images or its volume and bind folder mappings there differ from those on the source, or the source sent none", a.p.Name)
 			}
 		}
 		if e == nil {
@@ -760,7 +760,7 @@ func (s *Service) validateProfiles(ps []Profile) error {
 	names := map[string]bool{}
 	for _, p := range ps {
 		if !id(p.ID) || !inventory.ValidAction(p.Kind, p.Name, "start") || p.Kind == "docker" || ids[p.ID] || names[p.Kind+"/"+p.Name] {
-			return errors.New("invalid or repeated migration profile")
+			return fmt.Errorf("the move profile for %.80q is not valid (its ID, kind or name) or repeats the ID or name of another one, so the list of move profiles is not used or changed", p.Kind+"/"+p.Name)
 		}
 		ids[p.ID] = true
 		names[p.Kind+"/"+p.Name] = true

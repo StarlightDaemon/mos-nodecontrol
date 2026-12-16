@@ -106,7 +106,7 @@ func TestRetainedDataStaysWhenTheDestinationDoesNotConfirm(t *testing.T) {
 		x.answerSig = "v1;k=" + b64(b.id.PublicKey) + ";s=" + b64(ed25519.Sign(key, text))
 	})
 	cleanup := Command{Operation: "remove-retained", Workload: workload, Transaction: grant.Transaction}
-	if err := a.s.removeRetained(context.Background(), cleanup); err == nil || err.Error() != "destination did not confirm activation" {
+	if err := a.s.removeRetained(context.Background(), cleanup); err == nil || !strings.HasPrefix(err.Error(), "the destination did not confirm that it runs this workload, so no retained data was deleted.") {
 		t.Fatalf("removal after a signed \"no\" from the destination: %v", err)
 	}
 	stillThere(t, a, workload, retained)
@@ -139,7 +139,7 @@ func TestRetainedDataStaysWhenThePoolIsNotMounted(t *testing.T) {
 	unlocked := a.s.Write
 	a.s.Write = interactiveSession(t, func() { must(t, os.WriteFile(a.s.Config.MountInfoPath, []byte(other), 0o600)) })
 	cleanup := Command{Operation: "remove-retained", Workload: workload, Transaction: grant.Transaction}
-	if err := a.s.removeRetained(context.Background(), cleanup); err == nil || err.Error() != "transfer pool disconnected" {
+	if err := a.s.removeRetained(context.Background(), cleanup); err == nil || !strings.Contains(err.Error(), "("+a.s.Config.PoolMountPath()+") is not mounted, or is not the one this step opened, so no retained data was deleted") {
 		t.Fatalf("removal with the pool gone: %v", err)
 	}
 	stillThere(t, a, workload, retained)
