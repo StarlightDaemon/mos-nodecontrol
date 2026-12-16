@@ -472,7 +472,9 @@ func TestPlanCompose(t *testing.T) {
 		asked = p.Spec
 		return composeFiles{}, destCompose
 	}
-	testutil.WriteFile(t, filepath.Join(b.s.plan.proc, "net", "tcp"), "header\n   0: 00000000:1F90 00000000:0000 0A\n")
+	// An IPv6 listener on the port: whether it collides is not certain, so the
+	// plan names the port and stays a note (D-091; the certain case is in portstop_test.go).
+	testutil.WriteFile(t, filepath.Join(b.s.plan.proc, "net", "tcp6"), "header\n   0: 00000000000000000000000000000000:1F90 00000000000000000000000000000000:0000 0A\n")
 	q := Command{Node: a.id.NodeID, Operation: "plan", Kind: "compose", Name: "app", Destination: b.id.NodeID}
 	p, err := a.s.makePlan(context.Background(), q)
 	must(t, err)

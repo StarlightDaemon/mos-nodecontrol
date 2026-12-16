@@ -344,7 +344,8 @@ func composeRuntime(n composeNode) func(runtimeAdapter, string, migration.Grant,
 				}
 			}
 			*out.(*migration.Target) = migration.Target{Architecture: runtime.GOARCH, CPU: []string{}, Memory: 8 << 30, Space: 64 << 30,
-				Filesystem: "ext4", Pool: "pool", Mounted: true, Names: []string{}, MACs: []string{}, Networks: []string{"lo"}}
+				Filesystem: "ext4", Pool: "pool", Mounted: true, Names: []string{}, MACs: []string{}, Networks: []string{"lo"},
+				Published: publishedOf(stack)}
 		case "prepare":
 			raw, err := os.ReadFile(filepath.Join(stage, key+".incoming"))
 			if err != nil {

@@ -578,6 +578,11 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 			local, _ := mos.ReadRelease(s.Config.MOSReleasePath)
 			target.ID = s.NodeID()
 			target.MOS = local
+			if a.p.Kind == "compose" {
+				// The helper read the published ports from the definition
+				// registered here; the sockets are read now (D-091).
+				target.Listening = listeningV4(s.root(s.hooks().proc, "/proc"))
+			}
 			on, err := s.maintenance()
 			target.AcceptingWorkloads = !on && err == nil
 			if err := s.reserveOthers(a.p.ID, &target); err != nil {

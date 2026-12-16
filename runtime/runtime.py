@@ -590,6 +590,25 @@ def lxc_start_class(log):
     return next((key for key, _ in LXC_CLASSES if key in found), "unknown")
 
 
+def published_ports(model):
+    """The ports a Compose model publishes, one "<protocol>/<address>/<port>" each
+    (the address empty for all addresses), for the agent's check that the
+    destination has them free (D-091). An entry of another form is left out:
+    the agent then does not judge that port."""
+    out = set()
+    services = model.get("services") if isinstance(model, dict) else None
+    for service in (services.values() if isinstance(services, dict) else ()):
+        ports = service.get("ports") if isinstance(service, dict) else None
+        for port in (ports if isinstance(ports, list) else ()):
+            if not isinstance(port, dict):
+                continue
+            proto, host, number = port.get("protocol", "tcp"), port.get("host_ip", ""), str(port.get("published", ""))
+            if proto in ("tcp", "udp") and isinstance(host, str) and re.fullmatch(r"[0-9A-Fa-f:.]{0,45}", host) \
+                    and re.fullmatch(r"[0-9]{1,5}", number):
+                out.add(f"{proto}/{host}/{number}")
+    return sorted(out)[:256]
+
+
 # How Docker's own error for a container that could not get its published
 # port ends: the first when another container holds the port (seen on a MOS
 # server, 2026-12-16), the second is the kernel's text when another program
@@ -848,6 +867,7 @@ class Runtime:
         volumes = model.get("volumes", {})
         managed = set()
         ordinary = {}
+        self.published = published_ports(model)
         for service in model["services"].values():
             gated = False
             require(service.get("image") and not any(service.get(k) for k in
@@ -1164,7 +1184,8 @@ class Runtime:
         arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
         return dict(pool=self.pool.name, filesystem=fs, mounted=fs == "ext4", architecture=arch, cpu=features[1].split(),
                     available_memory_bytes=int(mem[1]) * 1024, available_pool_bytes=shutil.disk_usage(self.pool).free,
-                    workload_names=[], macs=macs, networks=os.listdir("/sys/class/net"))
+                    workload_names=[], macs=macs, networks=os.listdir("/sys/class/net"),
+                    published=[] if self.lxc else self.published)
 
     def prepare(self):
         ready = self.file("prepared")

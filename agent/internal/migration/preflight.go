@@ -5,6 +5,7 @@ package migration
 import (
 	"errors"
 	"net"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
@@ -45,7 +46,61 @@ type Target struct {
 	Names              []string `json:"workload_names"`
 	MACs               []string `json:"macs"`
 	Networks           []string `json:"networks"`
+	// Published is what the Compose project publishes on this server, one
+	// entry per port: "tcp/<address>/<port>", the address empty for all
+	// addresses. Listening is this server's listening IPv4 TCP sockets in
+	// the same form. Neither leaves the destination (D-091).
+	Published []string `json:"published,omitempty"`
+	Listening []string `json:"-"`
 }
+
+// PortInUse starts the placement reason for a published port that another
+// program on the destination holds; the ports follow it.
+const PortInUse = "published port in use on the destination: "
+
+var bindPattern = regexp.MustCompile(`^(tcp|udp)/([0-9A-Fa-f:.]{0,45})/([0-9]{1,5})$`)
+
+// PortsTaken names the published ports ("tcp/<port>") that Docker cannot bind
+// while these sockets listen, in the cases where that is certain: TCP, an
+// IPv4 listener on the same port, and either side on all addresses or both
+// on the same address. A port published on an IPv6 address, a UDP port and a
+// listener on IPv6 are not judged: whether those collide depends on socket
+// options that cannot be read (D-091).
+func PortsTaken(published, listening []string) []string {
+	taken := []string{}
+	for _, want := range published {
+		w := bindPattern.FindStringSubmatch(want)
+		if w == nil || w[1] != "tcp" {
+			continue
+		}
+		all := w[2] == ""
+		if !all {
+			a, err := netip.ParseAddr(w[2])
+			if err != nil || !a.Is4() {
+				continue
+			}
+			all, w[2] = a.IsUnspecified(), a.String()
+		}
+		for _, have := range listening {
+			h := bindPattern.FindStringSubmatch(have)
+			if h == nil || h[1] != "tcp" || h[3] != w[3] {
+				continue
+			}
+			a, err := netip.ParseAddr(h[2])
+			if err != nil || !a.Is4() {
+				continue
+			}
+			if all || a.IsUnspecified() || a.String() == w[2] {
+				if name := "tcp/" + w[3]; !slices.Contains(taken, name) {
+					taken = append(taken, name)
+				}
+				break
+			}
+		}
+	}
+	return taken
+}
+
 type Request struct {
 	SourceID  string `json:"source_id"`
 	SourceMOS string `json:"source_mos"`
@@ -116,6 +171,9 @@ func Evaluate(q Request) Result {
 		require(available, "destination requires a validated, conflict-free pinned MAC")
 	case "compose":
 		require(g.VolumeMappingsVerified, "Compose volume and bind mappings require verification")
+		if taken := PortsTaken(d.Published, d.Listening); len(taken) > 0 {
+			r.Reasons = append(r.Reasons, PortInUse+strings.Join(taken, ", "))
+		}
 	default:
 		require(false, "unsupported workload kind")
 	}

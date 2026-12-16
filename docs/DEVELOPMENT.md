@@ -841,3 +841,12 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - **A removed link.** Remove link on one server removed the link on both. From the removed server's page the other server could then not be chosen as a destination or as a server to act on, so no request could be sent, and no refusal by the other server itself was produced. Pairing again, with the two codes compared before Approve, worked at the first try; a plan between the two passed every check afterwards.
 - **A plain Docker container is never offered for a move** by the page, so the shared-network refusal (OL-066) cannot be reached from its side.
 - The press on Resume: MOS's overlay under the pointer at the first look once more, gone after 61 ms; the first press was sent (OL-083).
+
+### 2026-12-16 · A published port held on the destination stops the move
+
+- Decision D-091, taken by the build agent: the question was left open in the entry on the fourth round on test servers.
+- One rule, `migration.PortsTaken`, in the placement check that the plan and the move share (`migration.Evaluate`). It refuses only where a collision is certain: TCP, an IPv4 listener on the same port, and either side on all addresses or both on the same address.
+- The destination reads its listening sockets from `/proc/net/tcp` (`control.listeningV4`). The published ports come from the definition: for the move from the helper's destination check (`published` in its answer, `runtime.py` `published_ports`), for the plan from the definition the source sent (`control.publishedOf`).
+- The plan shows a failed check and offers no Move; a port that only might collide keeps the earlier note. A move asked for all the same is refused by the destination before the source stops anything.
+- Tests: `migration/ports_test.go` (the rule, case by case, and the placement check), `control/portstop_test.go` (the plan in three states of the destination, a move refused with the project still running on the source, the same move after the port is free; the two readers), `tests/fences_test.py` (what the helper reports). Each condition was removed by hand once and a test failed.
+- Not tried on a MOS server. Known limits are in D-091.

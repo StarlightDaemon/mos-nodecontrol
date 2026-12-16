@@ -222,6 +222,70 @@ func (s *Service) root(test, real string) string {
 	return real
 }
 
+// listeningV4 is this server's listening IPv4 TCP sockets, as
+// "tcp/<address>/<port>" (migration.PortsTaken reads them). /proc/net/tcp
+// prints the address as the kernel holds it, read as one number on this
+// machine: on amd64 and arm64, the two machines this agent is built for, the
+// first part of the address is the lowest byte. An address read the wrong way
+// round on another machine could only miss a collision, never invent one for
+// a loopback address, and "all addresses" reads the same either way.
+func listeningV4(root string) []string {
+	out := []string{}
+	raw, err := readSmall(filepath.Join(root, "net", "tcp"), 4<<20)
+	if err != nil {
+		return out
+	}
+	for i, line := range strings.Split(string(raw), "\n") {
+		f := strings.Fields(line)
+		if i == 0 || len(f) < 4 || f[3] != "0A" {
+			continue
+		}
+		addr, port, ok := strings.Cut(f[1], ":")
+		if !ok || len(addr) != 8 {
+			continue
+		}
+		a, errA := strconv.ParseUint(addr, 16, 32)
+		n, errP := strconv.ParseUint(port, 16, 16)
+		if errA != nil || errP != nil {
+			continue
+		}
+		out = append(out, fmt.Sprintf("tcp/%d.%d.%d.%d/%d", byte(a), byte(a>>8), byte(a>>16), byte(a>>24), n))
+	}
+	return out
+}
+
+// publishedOf reads the ports a Compose definition publishes, in the form of
+// migration.Target.Published. What it cannot read it leaves out: the port is
+// then not judged.
+func publishedOf(spec []byte) []string {
+	var doc struct {
+		Services map[string]struct {
+			Ports []struct {
+				Published any    `json:"published"`
+				Protocol  string `json:"protocol"`
+				HostIP    string `json:"host_ip"`
+			} `json:"ports"`
+		} `json:"services"`
+	}
+	out := []string{}
+	if len(spec) == 0 || json.Unmarshal(spec, &doc) != nil {
+		return out
+	}
+	for _, svc := range doc.Services {
+		for _, port := range svc.Ports {
+			proto := port.Protocol
+			if proto == "" {
+				proto = "tcp"
+			}
+			if len(out) < 256 {
+				out = append(out, fmt.Sprintf("%s/%s/%v", proto, port.HostIP, port.Published))
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // --- source facts -----------------------------------------------------------
 
 // readSmall reads a file that must be a small regular file, without following
@@ -736,7 +800,12 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 		}
 	}
 	// The same check the move makes, on the same facts (transfer in move.go
-	// uses this server's own release for both sides as well).
+	// uses this server's own release for both sides as well). The move reads
+	// the published ports from the definition registered here; the plan comes
+	// before that and reads them from the definition the source sent.
+	if q.Kind == "compose" {
+		t.Published, t.Listening = publishedOf(q.Spec), listeningV4(proc)
+	}
 	result := migration.Evaluate(migration.Request{SourceID: actor, SourceMOS: t.MOS, Guest: q.Guest, Target: t, Name: q.Name, MAC: q.Guest.MAC})
 	f.Reasons = result.Reasons
 	f.MOS, f.Architecture, f.Pool, f.Memory, f.Space = t.MOS, t.Architecture, t.Pool, t.Memory, t.Space
@@ -946,8 +1015,16 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 		}
 		p.Checks = append(p.Checks, Check{What: "The destination meets the workload's placement rule", OK: why == "", Detail: detail})
 	}
+	taken := []string{}
+	for _, r := range facts.Reasons {
+		if rest, ok := strings.CutPrefix(r, migration.PortInUse); ok {
+			taken = strings.Split(rest, ", ")
+		}
+	}
 	for _, port := range facts.PortsInUse {
-		if slices.Contains(p.portsWanted, port) {
+		// A port the destination's check refuses is a failed check already;
+		// the others may collide or not (D-091).
+		if slices.Contains(p.portsWanted, port) && !slices.Contains(taken, port) {
 			p.Ties = append(p.Ties, Tie{"local", "published port " + port + ", already in use on the destination",
 				"free the port on the destination, or change the project's port; a move made before that can stop at the start on the destination, and the project is then not complete on any server until the port is free and Resume interrupted move is chosen", false})
 		}
@@ -965,6 +1042,20 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 
 // planChecks lists the destination checks that preparation and the placement
 // check make, each with its outcome, from the placement check's own reasons.
+// cleanPorts keeps of a received list of ports only what has a port's form.
+func cleanPorts(list string) string {
+	keep := []string{}
+	for _, port := range strings.Split(list, ", ") {
+		if portPattern.MatchString(port) && len(keep) < 16 {
+			keep = append(keep, port)
+		}
+	}
+	if len(keep) == 0 {
+		return "a published port is"
+	}
+	return strings.Join(keep, ", ") + " is"
+}
+
 func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 	has := func(texts ...string) bool {
 		for _, r := range reasons {
@@ -1011,6 +1102,12 @@ func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 		}
 		checks = append(checks, Check{What: "The images (by digest) are on the destination, and its data folders are free",
 			OK: f.Compose == "" && !has("Compose volume and bind mappings require verification"), Detail: detail})
+	}
+	for _, r := range reasons {
+		if rest, ok := strings.CutPrefix(r, migration.PortInUse); ok {
+			checks = append(checks, Check{What: "The ports the project publishes are free on the destination",
+				Detail: cleanPorts(rest) + " in use there; free the port on the destination, or change the project's port"})
+		}
 	}
 	if f.OtherSource {
 		checks = append(checks, Check{What: "The destination accepts this workload from this server",

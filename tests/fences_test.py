@@ -247,6 +247,25 @@ class Fences(base.Moves):
 
     # The destination: target check, preparation and activation.
 
+    def test_destination_check_reports_the_ports_the_project_publishes(self):
+        # The agent compares these with the destination's listening sockets before a move (D-091).
+        b = self.setup_node("destination", "compose", False)
+        self.current = b.pool
+        self.assertEqual(b.target_check()["published"], [])
+        self.models[str(b.pool)]["services"]["web"]["ports"] = [
+            {"mode": "ingress", "target": 80, "published": "8080", "protocol": "tcp", "host_ip": "127.0.0.1"},
+            {"mode": "ingress", "target": 53, "published": "5353", "protocol": "udp"},
+            {"mode": "ingress", "target": 443, "published": "443"}]
+        self.assertEqual(b.target_check()["published"], ["tcp//443", "tcp/127.0.0.1/8080", "udp//5353"])
+
+    def test_published_ports_of_another_form_are_left_out(self):
+        # A port the helper cannot name exactly is not judged; it never becomes another port.
+        ports = [{"published": "8000-8010"}, {"published": "80", "protocol": "sctp"}, {"published": "80", "host_ip": "host name"},
+                 {"published": "80", "host_ip": 7}, {"published": ""}, {"target": 80}, "80:80", None, {"published": 8443}]
+        self.assertEqual(rt.published_ports({"services": {"web": {"ports": ports}}}), ["tcp//8443"])
+        for model in (None, {}, {"services": None}, {"services": {"web": None}}, {"services": {"web": {"ports": "80"}}}):
+            self.assertEqual(rt.published_ports(model), [])
+
     def test_destination_with_a_permission_fails_the_target_check(self):
         # A permission before the move means something there can already start the project.
         b = self.setup_node("destination", "compose", False)
