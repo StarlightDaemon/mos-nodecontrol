@@ -32,6 +32,7 @@ type startMOS struct {
 	mu         sync.Mutex
 	writes     []string
 	state      map[string]string
+	project    string // the Docker project name of web-app-1
 	dockerDown bool
 }
 
@@ -57,7 +58,7 @@ func (m *startMOS) RoundTrip(r *http.Request) (*http.Response, error) {
 		if m.dockerDown {
 			return reply(http.StatusInternalServerError, "")
 		}
-		b, _ := json.Marshal([]map[string]any{{"Names": []string{"/web-app-1"}, "State": m.state["web-app-1"], "Labels": map[string]string{"com.docker.compose.project": "web"}}})
+		b, _ := json.Marshal([]map[string]any{{"Names": []string{"/web-app-1"}, "State": m.state["web-app-1"], "Labels": map[string]string{"com.docker.compose.project": m.project}}})
 		return reply(http.StatusOK, string(b))
 	case "docker/mos/compose/stacks":
 		b, _ := json.Marshal([]map[string]any{{"name": "web", "running": m.state["web"] == "running"}})
@@ -89,7 +90,7 @@ func startHost(t *testing.T) (a testPeer, mos *startMOS, lxcID, composeID string
 	must(t, os.Mkdir(a.s.ledger().Dir, 0o700))
 	must(t, a.s.ledger().Adopt(lxcID))
 	must(t, a.s.ledger().Adopt(composeID))
-	mos = &startMOS{state: map[string]string{"guest": "stopped", "web-app-1": "stopped", "web": "stopped"}}
+	mos = &startMOS{project: "web", state: map[string]string{"guest": "stopped", "web-app-1": "stopped", "web": "stopped"}}
 	writer := inventory.WithTransport("http://127.0.0.1/api/v1", mos)
 	must(t, writer.Unlock("fixture"))
 	a.s.Write, a.s.Federation.Inventory = writer, writer
@@ -155,6 +156,15 @@ func TestFencedComposeProjectRefusesItsDockerContainer(t *testing.T) {
 	}
 	if got := mos.sent(); !slices.Equal(got, []string{"lxc/containers/guest/start"}) {
 		t.Fatalf("writes: %v", got)
+	}
+	// A container that MOS's boot autostart made carries no MOS labels, only
+	// Docker's project name, which MOS writes as compose_<name>: it is still
+	// its project's container.
+	mos.mu.Lock()
+	mos.project = "compose_web"
+	mos.mu.Unlock()
+	if err := run("start", "docker", "web-app-1"); !errors.Is(err, migration.ErrAuthority) || !strings.Contains(err.Error(), "compose/web may not start on this server") {
+		t.Fatalf("start of a container that carries only Docker's project name: %v", err)
 	}
 	// Without a full workload list the plugin cannot tell which project a
 	// Docker container belongs to, and does not start it.

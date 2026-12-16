@@ -688,8 +688,10 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 			for _, w := range snapshot.Items {
 				if w.Kind == "docker" && w.Name == q.Name && w.Compose != "" {
 					for _, p := range profiles {
-						if p.Kind == "compose" && p.Name == w.Compose && !s.ledger().MayStart(p.ID) {
-							return notOwnedHere("compose", w.Compose)
+						// MOS names the Docker project compose_<name>; a container
+						// without MOS's own labels carries only that name.
+						if p.Kind == "compose" && (p.Name == w.Compose || "compose_"+p.Name == w.Compose) && !s.ledger().MayStart(p.ID) {
+							return notOwnedHere("compose", p.Name)
 						}
 					}
 				}
