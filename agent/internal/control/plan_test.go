@@ -417,6 +417,24 @@ func TestAutoMoveStopsAtFirstRefusal(t *testing.T) {
 	if len(calls) != 3 || err == nil || !strings.Contains(err.Error(), "the move refused: destination did not approve placement. Nothing was stopped") {
 		t.Fatalf("move refusal: %v %v", calls, err)
 	}
+	// A move that stops once the workload is fenced, or after ownership has
+	// passed, says where the workload is and where Resume is pressed.
+	workload := sourceWorkload(a.id.NodeID, "guest")
+	must(t, os.MkdirAll(a.s.ledger().Dir, 0700))
+	must(t, a.s.ledger().Adopt(workload))
+	g := migration.Grant{Transaction: "33333333-3333-4333-8333-333333333333", Workload: workload, Source: a.id.NodeID, Destination: dest, Epoch: 2, Digest: strings.Repeat("0", 64)}
+	must(t, a.s.ledger().Fence(g, noRuntime{}))
+	_, _, err = run(nil, nil, errors.New("the other server could not be reached"))
+	if err == nil || !strings.Contains(err.Error(), "the move stopped: the other server could not be reached. The workload is stopped and fenced on this server and runs nowhere; use Resume interrupted move") {
+		t.Fatalf("stopped while fenced: %v", err)
+	}
+	if _, err := a.s.ledger().Relinquish(dest, g); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = run(nil, nil, errors.New("the other server could not be reached"))
+	if err == nil || !strings.Contains(err.Error(), "the move stopped after ownership passed to the destination: the other server could not be reached. The workload is stopped on this server and may not run on the destination yet; use Resume interrupted move (Manage → Moves) on this server to finish it") {
+		t.Fatalf("stopped after the hand-over: %v", err)
+	}
 }
 
 func TestPlanCompose(t *testing.T) {

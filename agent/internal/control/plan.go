@@ -1107,7 +1107,7 @@ func (s *Service) autoMove(ctx context.Context, q Command, txn string, progress 
 		case "fencing", "fenced":
 			return fmt.Errorf("the move stopped: %w. The workload is stopped and fenced on this server and runs nowhere; use Resume interrupted move (Manage → Moves) to finish it", err)
 		default:
-			return fmt.Errorf("the move stopped after ownership passed to the destination: %w. Use Resume interrupted move (Manage → Moves) to finish it", err)
+			return fmt.Errorf("the move stopped after ownership passed to the destination: %w. The workload is stopped on this server and may not run on the destination yet; use Resume interrupted move (Manage → Moves) on this server to finish it", err)
 		}
 	}
 	return nil
