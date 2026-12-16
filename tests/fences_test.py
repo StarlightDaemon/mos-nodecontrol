@@ -262,7 +262,10 @@ class Fences(base.Moves):
         # A port the helper cannot name exactly is not judged; it never becomes another port.
         ports = [{"published": "8000-8010"}, {"published": "80", "protocol": "sctp"}, {"published": "80", "host_ip": "host name"},
                  {"published": "80", "host_ip": 7}, {"published": ""}, {"target": 80}, "80:80", None, {"published": 8443}]
-        self.assertEqual(rt.published_ports({"services": {"web": {"ports": ports}}}), ["tcp//8443"])
+        nulls = [{"published": "81", "host_ip": None}, {"published": "82", "protocol": None}, {"published": 8443}, {"published": 443.0}]
+        model = {"services": {"web": {"ports": ports}, "other": "text", "more": {"ports": "80"}, "null": {"ports": nulls}}}
+        # (The agent's reader of the same list is tested on the same entries in portstop_test.go.)
+        self.assertEqual(rt.published_ports(model), ["tcp//8443"])
         for model in (None, {}, {"services": None}, {"services": {"web": None}}, {"services": {"web": {"ports": "80"}}}):
             self.assertEqual(rt.published_ports(model), [])
 

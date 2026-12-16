@@ -62,10 +62,13 @@ var bindPattern = regexp.MustCompile(`^(tcp|udp)/([0-9A-Fa-f:.]{0,45})/([0-9]{1,
 
 // PortsTaken names the published ports ("tcp/<port>") that Docker cannot bind
 // while these sockets listen, in the cases where that is certain: TCP, an
-// IPv4 listener on the same port, and either side on all addresses or both
-// on the same address. A port published on an IPv6 address, a UDP port and a
-// listener on IPv6 are not judged: whether those collide depends on socket
-// options that cannot be read (D-091).
+// IPv4 listener on the same port, and the listener is on all addresses, or
+// the project names all addresses (0.0.0.0), or both name the same address.
+// A port published with no address goes to Docker's default address, which
+// cannot be read here: only a listener on all addresses is certain to hold
+// it. A port published on an IPv6 address, a UDP port and a listener on IPv6
+// are not judged: whether those collide depends on socket options that
+// cannot be read (D-091).
 func PortsTaken(published, listening []string) []string {
 	taken := []string{}
 	for _, want := range published {
@@ -73,8 +76,8 @@ func PortsTaken(published, listening []string) []string {
 		if w == nil || w[1] != "tcp" {
 			continue
 		}
-		all := w[2] == ""
-		if !all {
+		named, all := w[2] != "", false
+		if named {
 			a, err := netip.ParseAddr(w[2])
 			if err != nil || !a.Is4() {
 				continue
@@ -90,7 +93,7 @@ func PortsTaken(published, listening []string) []string {
 			if err != nil || !a.Is4() {
 				continue
 			}
-			if all || a.IsUnspecified() || a.String() == w[2] {
+			if a.IsUnspecified() || named && (all || a.String() == w[2]) {
 				if name := "tcp/" + w[3]; !slices.Contains(taken, name) {
 					taken = append(taken, name)
 				}

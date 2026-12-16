@@ -578,9 +578,13 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 			local, _ := mos.ReadRelease(s.Config.MOSReleasePath)
 			target.ID = s.NodeID()
 			target.MOS = local
-			if a.p.Kind == "compose" {
+			if a.p.Kind == "compose" && path != "prepare" {
 				// The helper read the published ports from the definition
-				// registered here; the sockets are read now (D-091).
+				// registered here; the sockets are read now (D-091). Not at
+				// "prepare": the source is fenced by then, and a refusal
+				// there would leave the project stopped for a port that
+				// may be free at the start. A port taken that late is left
+				// to the start itself, which names it (D-090).
 				target.Listening = listeningV4(s.root(s.hooks().proc, "/proc"))
 			}
 			on, err := s.maintenance()

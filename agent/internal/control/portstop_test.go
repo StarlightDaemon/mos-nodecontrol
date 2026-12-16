@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 )
 
@@ -91,13 +93,47 @@ func TestAPublishedPortHeldOnTheDestinationStopsTheMove(t *testing.T) {
 	if !a.mos.running["app"] || b.mos.running["app"] {
 		t.Fatalf("after the refusal: running on the source %v, on the destination %v", a.mos.running["app"], b.mos.running["app"])
 	}
-	// With the port free again the same move goes through.
+	// With the port free again the same move goes through. A port taken
+	// after the source is fenced (here: while the source writes its archive)
+	// does not stop the move at the destination's preparation: the project
+	// is stopped by then, and the start itself reports a port that is still
+	// held (D-090).
 	listens(t, b)
+	helper, late := a.s.native, false
+	a.s.native = func(r runtimeAdapter, op string, g migration.Grant, out any) error {
+		if op == "export" {
+			late = true
+			listens(t, b, "00000000:46B3")
+		}
+		return helper(r, op, g, out)
+	}
 	if _, err := automaticCompose(t, a, b, ""); err != nil {
-		t.Fatalf("move with the port free: %v", err)
+		t.Fatalf("move with the port free until the fence: %v", err)
+	}
+	if !late {
+		t.Fatal("the move never wrote its archive")
 	}
 	if a.mos.running["app"] || !b.mos.running["app"] {
 		t.Fatalf("after the move: running on the source %v, on the destination %v", a.mos.running["app"], b.mos.running["app"])
+	}
+}
+
+func TestThePlanNamesTheHeldPorts(t *testing.T) {
+	many := []string{}
+	for i := range 17 {
+		many = append(many, "tcp/"+strconv.Itoa(8000+i))
+	}
+	for list, want := range map[string]string{
+		"tcp/80":                      "tcp/80 is",
+		"tcp/80, tcp/443":             "tcp/80, tcp/443 are",
+		"tcp/80, <b>, tcp/999999":     "tcp/80 is",
+		"something else":              "a published port is",
+		strings.Join(many, ", "):      strings.Join(many[:16], ", ") + " and more are",
+		strings.Join(many[:16], ", "): strings.Join(many[:16], ", ") + " are",
+	} {
+		if got := cleanPorts(list); got != want {
+			t.Errorf("%q: got %q, want %q", list, got, want)
+		}
 	}
 }
 
@@ -120,6 +156,14 @@ func TestListeningV4AndPublishedOf(t *testing.T) {
 	spec := `{"services":{"b":{"ports":[{"published":"8080","protocol":"udp","host_ip":"127.0.0.1"},{"published":443}]},"a":{"ports":[{"published":"80","target":80}]}}}`
 	if got := strings.Join(publishedOf([]byte(spec)), " "); got != "tcp//443 tcp//80 udp/127.0.0.1/8080" {
 		t.Fatalf("published: %q", got)
+	}
+	// Entry by entry, as the helper reads them (tests/fences_test.py has the
+	// same list): an entry of another form is left out and takes no other with it.
+	spec = `{"services":{"web":{"ports":[{"published":"8000-8010"},{"published":"80","protocol":"sctp"},{"published":"80","host_ip":"host name"},
+		{"published":"80","host_ip":7},{"published":""},{"target":80},"80:80",null,{"published":8443}]},"other":"text","more":{"ports":"80"},
+		"null":{"ports":[{"published":"81","host_ip":null},{"published":"82","protocol":null},{"published":8443},{"published":4.43e2}]}}}`
+	if got := strings.Join(publishedOf([]byte(spec)), " "); got != "tcp//8443" {
+		t.Fatalf("published, other forms: %q", got)
 	}
 	for _, bad := range []string{"", "not json", `{"services":[]}`} {
 		if got := publishedOf([]byte(bad)); len(got) != 0 {

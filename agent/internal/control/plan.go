@@ -192,6 +192,11 @@ type savedLower struct {
 
 var portPattern = regexp.MustCompile(`^(tcp|udp)/[0-9]{1,5}$`)
 
+// publishedPattern is one published port as the runtime helper writes it
+// (published_ports in runtime.py): protocol, address (empty when none is
+// named), port.
+var publishedPattern = regexp.MustCompile(`^(tcp|udp)/[0-9A-Fa-f:.]{0,45}/[0-9]{1,5}$`)
+
 // moveSteps are the automatic move's three steps. Tests replace them.
 type moveSteps struct {
 	prepare func(context.Context, Command, func(int, string) error) error
@@ -259,31 +264,51 @@ func listeningV4(root string) []string {
 // then not judged.
 func publishedOf(spec []byte) []string {
 	var doc struct {
-		Services map[string]struct {
-			Ports []struct {
-				Published any    `json:"published"`
-				Protocol  string `json:"protocol"`
-				HostIP    string `json:"host_ip"`
-			} `json:"ports"`
-		} `json:"services"`
+		Services map[string]json.RawMessage `json:"services"`
 	}
 	out := []string{}
 	if len(spec) == 0 || json.Unmarshal(spec, &doc) != nil {
 		return out
 	}
-	for _, svc := range doc.Services {
-		for _, port := range svc.Ports {
-			proto := port.Protocol
-			if proto == "" {
-				proto = "tcp"
+	// A text value, or the given default when the key is absent. Anything
+	// else (a number, null, a list) makes the entry one of another form.
+	text := func(port map[string]json.RawMessage, key, absent string) (string, bool) {
+		raw, ok := port[key]
+		if !ok {
+			return absent, true
+		}
+		var v string
+		if len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &v) != nil {
+			return "", false
+		}
+		return v, true
+	}
+	for _, raw := range doc.Services {
+		var svc struct {
+			Ports []json.RawMessage `json:"ports"`
+		}
+		if json.Unmarshal(raw, &svc) != nil {
+			continue
+		}
+		for _, raw := range svc.Ports {
+			var port map[string]json.RawMessage
+			if json.Unmarshal(raw, &port) != nil {
+				continue
 			}
-			if len(out) < 256 {
-				out = append(out, fmt.Sprintf("%s/%s/%v", proto, port.HostIP, port.Published))
+			proto, ok1 := text(port, "protocol", "tcp")
+			host, ok2 := text(port, "host_ip", "")
+			number := string(port["published"])
+			if v, ok := text(port, "published", ""); ok {
+				number = v
+			}
+			if entry := proto + "/" + host + "/" + number; ok1 && ok2 && publishedPattern.MatchString(entry) {
+				out = append(out, entry)
 			}
 		}
 	}
 	slices.Sort(out)
-	return out
+	out = slices.Compact(out)
+	return out[:min(len(out), 256)]
 }
 
 // --- source facts -----------------------------------------------------------
@@ -1044,16 +1069,26 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 // check make, each with its outcome, from the placement check's own reasons.
 // cleanPorts keeps of a received list of ports only what has a port's form.
 func cleanPorts(list string) string {
-	keep := []string{}
+	keep, more := []string{}, false
 	for _, port := range strings.Split(list, ", ") {
-		if portPattern.MatchString(port) && len(keep) < 16 {
-			keep = append(keep, port)
+		if !portPattern.MatchString(port) {
+			continue
 		}
+		if len(keep) == 16 {
+			more = true
+			break
+		}
+		keep = append(keep, port)
 	}
-	if len(keep) == 0 {
+	switch {
+	case len(keep) == 0:
 		return "a published port is"
+	case more:
+		return strings.Join(keep, ", ") + " and more are"
+	case len(keep) > 1:
+		return strings.Join(keep, ", ") + " are"
 	}
-	return strings.Join(keep, ", ") + " is"
+	return keep[0] + " is"
 }
 
 func planChecks(reasons []string, f planFacts, p MovePlan) []Check {

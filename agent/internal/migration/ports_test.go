@@ -16,8 +16,12 @@ func TestPortsTaken(t *testing.T) {
 	}{
 		// The control: nothing listens on the port.
 		{"free", []string{"tcp//8080"}, []string{"tcp/0.0.0.0/22"}, nil},
-		// Published on all addresses: any IPv4 listener on the port holds it.
-		{"all against loopback", []string{"tcp//8080"}, []string{"tcp/127.0.0.1/8080"}, []string{"tcp/8080"}},
+		// A listener on all addresses holds the port, whatever the project names.
+		{"no address against all", []string{"tcp//8080"}, []string{"tcp/0.0.0.0/8080"}, []string{"tcp/8080"}},
+		// No address named: Docker's default address is not known here, so a
+		// listener on one address is not certain to hold the port.
+		{"no address against loopback", []string{"tcp//8080"}, []string{"tcp/127.0.0.1/8080"}, nil},
+		// All addresses, written out: any IPv4 listener on the port holds it.
 		{"all, written out, against one address", []string{"tcp/0.0.0.0/8080"}, []string{"tcp/10.0.0.5/8080"}, []string{"tcp/8080"}},
 		// Published on one address: a listener on all addresses or on that address holds it.
 		{"loopback against all", []string{"tcp/127.0.0.1/8080"}, []string{"tcp/0.0.0.0/8080"}, []string{"tcp/8080"}},
