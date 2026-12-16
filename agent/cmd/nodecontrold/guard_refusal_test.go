@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
-	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 )
 
@@ -37,7 +36,7 @@ func TestMayStartRefusesUnsupportedMOS(t *testing.T) {
 	} {
 		testutil.WriteFile(t, release, body)
 		for _, args := range [][]string{{id}, {id, "web"}} {
-			if err := mayStart(args); err != migration.ErrAuthority {
+			if err := mayStart(args); !refused(err, "this MOS version is not one") {
 				t.Fatalf("release %q, %q: %v", body, args, err)
 			}
 		}
@@ -45,7 +44,7 @@ func TestMayStartRefusesUnsupportedMOS(t *testing.T) {
 	if err := os.Remove(release); err != nil {
 		t.Fatal(err)
 	}
-	if err := mayStart([]string{id}); err != migration.ErrAuthority {
+	if err := mayStart([]string{id}); !refused(err, "this MOS version is not one") {
 		t.Fatalf("no release file: %v", err)
 	}
 	testutil.WriteFile(t, release, `{"mos":{"version":"0.6.3","channel":"stable"}}`)
@@ -75,7 +74,7 @@ func TestMayStartRefusesWithoutIdentity(t *testing.T) {
 			}
 		}
 	}
-	if err := mayStart([]string{id}); err != migration.ErrAuthority {
+	if err := mayStart([]string{id}); !refused(err, "identity is missing") {
 		t.Fatalf("no identity: %v", err)
 	}
 }
