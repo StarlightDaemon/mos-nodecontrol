@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,6 +69,11 @@ func guardState(t *testing.T) (migration.Ledger, string) {
 	return migration.Ledger{Dir: filepath.Join(state, "authority"), Node: id.NodeID}, mounts
 }
 
+// refused: the start check's refusal, with the words for its cause.
+func refused(err error, words string) bool {
+	return errors.Is(err, migration.ErrAuthority) && strings.HasPrefix(err.Error(), "start refused: ") && strings.Contains(err.Error(), words)
+}
+
 type quarantined struct{}
 
 func (quarantined) Quarantine(migration.Grant) error { return nil }
@@ -81,7 +87,7 @@ func TestMayStartAllowsAnOwnedContainer(t *testing.T) {
 	const id = "11111111-2222-4333-8444-555555555555"
 	ledger, mounts := guardState(t)
 	t.Setenv("LXC_NAME", "web")
-	if err := mayStart([]string{id}); err != migration.ErrAuthority {
+	if err := mayStart([]string{id}); !refused(err, "may not start on this server") {
 		t.Fatalf("not adopted: %v", err)
 	}
 	if err := ledger.Adopt(id); err != nil {
@@ -99,7 +105,7 @@ func TestMayStartAllowsAnOwnedContainer(t *testing.T) {
 	t.Setenv("LXC_NAME", "web")
 	// The pool not mounted: refused.
 	testutil.WriteFile(t, mounts, "28 1 0:25 / / rw - rootfs rootfs rw\n")
-	if err := mayStart([]string{id}); err != migration.ErrAuthority {
+	if err := mayStart([]string{id}); !refused(err, "records is not mounted") {
 		t.Fatalf("pool not mounted: %v", err)
 	}
 	ledger, _ = guardState(t)
@@ -112,7 +118,7 @@ func TestMayStartAllowsAnOwnedContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{id}, {id, "web"}} {
-		if err := mayStart(args); err != migration.ErrAuthority {
+		if err := mayStart(args); !refused(err, "could run it twice") {
 			t.Fatalf("fenced container allowed (%q): %v", args, err)
 		}
 	}

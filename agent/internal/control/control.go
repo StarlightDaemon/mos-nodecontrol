@@ -532,6 +532,13 @@ func commandWords(q Command) string {
 	}
 	return q.Operation
 }
+
+// notOwnedHere is the refusal for a start of a workload that this server's
+// record does not allow to start here, in words that say where to look.
+func notOwnedHere(kind, name string) error {
+	return migration.Refused(fmt.Sprintf("start refused: by MOS NodeControl's record %s/%s may not start on this server: it was moved to another server, or a move of it is not finished. Starting it here could run it twice. See Manage → Moves", kind, name))
+}
+
 func (s *Service) ledger() migration.Ledger {
 	return migration.Ledger{Dir: filepath.Join(s.Config.StateDir, "authority"), Node: s.NodeID()}
 }
@@ -643,8 +650,11 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 	}
 	if q.Operation != "stop" {
 		on, err := s.maintenance()
-		if err != nil || on {
-			return errors.New("node is in maintenance or unavailable")
+		if err != nil {
+			return errors.New("the maintenance state of this server could not be read; nothing was started")
+		}
+		if on {
+			return errors.New("this server is in maintenance, so nothing is started on it; choose Leave maintenance first")
 		}
 		profiles, err := s.profiles()
 		if err != nil {
@@ -652,7 +662,7 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 		}
 		for _, p := range profiles {
 			if p.Kind == q.Kind && p.Name == q.Name && !s.ledger().MayStart(p.ID) {
-				return migration.ErrAuthority
+				return notOwnedHere(q.Kind, q.Name)
 			}
 		}
 		if q.Kind == "docker" {
@@ -664,7 +674,7 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 				if w.Kind == "docker" && w.Name == q.Name && w.Compose != "" {
 					for _, p := range profiles {
 						if p.Kind == "compose" && p.Name == w.Compose && !s.ledger().MayStart(p.ID) {
-							return migration.ErrAuthority
+							return notOwnedHere("compose", w.Compose)
 						}
 					}
 				}

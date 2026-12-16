@@ -34,23 +34,31 @@ func mayStart(args []string) error {
 	if err != nil {
 		return err
 	}
+	// Each refusal says its cause: the line goes into the container's start
+	// log, and "it could not be confirmed" asks for a different step than
+	// "it belongs elsewhere".
+	const unconfirmed = ", so MOS NodeControl cannot confirm that this container belongs on this server. Nothing was changed. "
 	v, err := mos.ReadRelease(cfg.MOSReleasePath)
 	if err != nil || !mos.Compatible(v) {
-		return migration.ErrAuthority
+		return migration.Refused("start refused: this MOS version is not one the installed MOS NodeControl supports, or it could not be read" + unconfirmed +
+			"Update MOS NodeControl, then start the container again")
 	}
 	if pool := cfg.StatePoolRoot(); pool != "" {
 		present, err := mos.IsMountPoint(cfg.MountInfoPath, pool)
 		if err != nil || !present {
-			return migration.ErrAuthority
+			return migration.Refused("start refused: the pool that holds MOS NodeControl's records is not mounted" + unconfirmed +
+				"Start the container again when the pool is mounted")
 		}
 	}
 	id, _, err := identity.Signer(cfg.StateDir)
 	if err != nil || cfg.ExpectedNodeID != "" && id.NodeID != cfg.ExpectedNodeID {
-		return migration.ErrAuthority
+		return migration.Refused("start refused: this server's MOS NodeControl identity is missing or is not the expected one" + unconfirmed +
+			"See \"Identity damaged or changed\" in the MOS NodeControl troubleshooting guide")
 	}
 	ledger := migration.Ledger{Dir: filepath.Join(cfg.StateDir, "authority"), Node: id.NodeID}
 	if !ledger.MayStart(args[0]) {
-		return migration.ErrAuthority
+		return migration.Refused("start refused: by MOS NodeControl's record this container may not start on this server: it was moved to another server, a move of it is not finished, or its record cannot be read. " +
+			"Starting it here could run it twice. See Manage → Moves on the MOS NodeControl page of this server")
 	}
 	return nil
 }

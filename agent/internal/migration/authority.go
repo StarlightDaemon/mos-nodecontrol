@@ -12,6 +12,16 @@ import (
 
 var ErrAuthority = errors.New("workload authority is absent, stale or conflicts with this transaction")
 
+// Refused is ErrAuthority said in words an operator can act on: which
+// cause it was and where to look. errors.Is(err, ErrAuthority) stays true,
+// so nothing that tests for the refusal changes.
+func Refused(reason string) error { return refusal(reason) }
+
+type refusal string
+
+func (r refusal) Error() string        { return string(r) }
+func (r refusal) Is(target error) bool { return target == ErrAuthority }
+
 // Grant is carried inside an authenticated peer request. Source and destination
 // must agree on every field including the digest of the prepared artifact.
 type Grant struct {
