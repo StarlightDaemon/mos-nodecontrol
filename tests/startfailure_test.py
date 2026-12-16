@@ -76,6 +76,8 @@ class Classes(unittest.TestCase):
         self.assertEqual(rt.compose_start_class([{"Status": "exited", "ExitCode": 1, "Error": docker}]), "exited")
         self.assertEqual(rt.compose_start_class([{"Status": "created", "Error": None}]), "unknown")
         self.assertEqual(rt.compose_start_class([{"Status": "created", "Error": ["port is already allocated"]}]), "unknown")
+        # An error that is not text is passed over; it does not hide another container's class.
+        self.assertEqual(rt.compose_start_class([{"Status": "created", "Error": None}, {"Status": "exited", "ExitCode": 1}]), "exited")
 
     def test_a_failed_command_names_its_fixed_words_only(self):
         compose = ["docker", "compose", "--project-directory", "/mnt/pool/apps/secret-name", "-p", "secret-name",

@@ -826,3 +826,9 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - The introduction of a new server (`federation/introduce.go`) needed no new test: each check was either caught by an existing test or by a second check behind it (the confirmation pins the key, the node ID and the address).
 - No case was found in which the unchanged code accepts a request it must refuse. Checked again by hand on the collected branch: without the epoch check `TestPreflightChecksTheGrantAndTheGuest` fails.
 - Left, known: the subnet check of an introduction and the port of a found address (the test network has one subnet and one listener per server); an activation confirmed while MOS's list is partial or names a Docker item like the container (no harness for those MOS answers); a record that cannot be read while other workloads are reserved.
+
+### 2026-12-16 · Review of the start check and of the `port` reason
+
+- An independent reading of the two newest code changes found no case in which a start now succeeds that was refused before, no skipped check, and no path by which Docker's text leaves the helper.
+- Corrected from it: three sentences said too much. A project with several services can have started in part on the destination when one service fails on its port, so "runs on no server" became "is not complete on any server"; the plan compares port numbers and not addresses, so the move "can stop" and the plan names the port "in most cases". One test case added: an error that is not text does not hide another container's class (the case fails without the type check).
+- Left, known: a container that ran before and then fails on a taken port is classed `exited` (D-090). The two endings are Docker's as seen on a MOS 0.6.4 server (the first) and the kernel's text (the second); other Docker versions may word it differently, and the class is then `unknown` as before.
