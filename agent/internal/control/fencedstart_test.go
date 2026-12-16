@@ -132,7 +132,7 @@ func TestFencedWorkloadIsNotStartedByThePlugin(t *testing.T) {
 	fenceTo(t, a, composeID)
 	for _, op := range []string{"start", "restart"} {
 		for _, w := range workloads {
-			if err := run(op, w[0], w[1]); !errors.Is(err, migration.ErrAuthority) {
+			if err := run(op, w[0], w[1]); !errors.Is(err, migration.ErrAuthority) || !strings.Contains(err.Error(), " may not start on this server") {
 				t.Errorf("%s %s %s after it moved away: %v", op, w[0], w[1], err)
 			}
 		}
@@ -147,7 +147,7 @@ func TestFencedWorkloadIsNotStartedByThePlugin(t *testing.T) {
 func TestFencedComposeProjectRefusesItsDockerContainer(t *testing.T) {
 	a, mos, _, composeID, run := startHost(t)
 	fenceTo(t, a, composeID)
-	if err := run("start", "docker", "web-app-1"); !errors.Is(err, migration.ErrAuthority) {
+	if err := run("start", "docker", "web-app-1"); !errors.Is(err, migration.ErrAuthority) || !strings.Contains(err.Error(), "may not start on this server") {
 		t.Fatalf("start of a container of a moved-away project: %v", err)
 	}
 	if err := run("start", "lxc", "guest"); err != nil {
@@ -176,7 +176,7 @@ func TestMaintenanceRefusesStartAndRestart(t *testing.T) {
 	must(t, a.s.setMaintenance(true))
 	for _, op := range []string{"start", "restart"} {
 		for _, w := range [][2]string{{"lxc", "guest"}, {"compose", "web"}, {"docker", "web-app-1"}} {
-			if err := run(op, w[0], w[1]); err == nil || !strings.Contains(err.Error(), "maintenance") {
+			if err := run(op, w[0], w[1]); err == nil || !strings.Contains(err.Error(), "this server is in maintenance") {
 				t.Errorf("%s %s %s in maintenance: %v", op, w[0], w[1], err)
 			}
 		}
