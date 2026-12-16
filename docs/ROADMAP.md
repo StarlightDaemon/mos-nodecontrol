@@ -25,10 +25,22 @@ Goal: install from GitHub and test every feature on real MOS 0.6.3-stable server
 | 6. Failure and recovery | Cut the network mid-move, interrupt the handover, fill the disk, reboot in each order, restart the agent | Every interrupted move can be resumed or reconciled; never two running copies |
 | 7. Evacuation and lifecycle | Evacuation that doesn't fit and one that does; removing retained data; updating mid-move; a late-mounting pool | Reports match what happened; fences and identity survive every step |
 
+**Where the seven steps stand (2026-12-16).** From the records of every round on test servers (MOS 0.6.4-stable, three servers). The version in brackets is the newest one a point was seen with. At no reading in any round did a workload run on two servers.
+
+| Step | Seen on test servers | Left |
+|---|---|---|
+| 1. Install and basics | A fresh install with the one-command installer (0.9.14); updates in place, the newest with the released installer (0.9.26); reboots, the agent starting at boot, the node ID unchanged (0.9.25, 0.9.26); a clean MOS boot log (0.9.23). | An install from the MOS Hub on MOS 0.6.4 (reported once, for 0.9.8 on MOS 0.6.3); MOS's own uninstall followed by a reinstall. |
+| 2. Pairing | Discovery, pairing with matching codes, removing a link and pairing again, the MOS Dashboard card (0.9.14, 0.9.15); the cluster dashboard (0.9.23). | A non-administrator MOS user; a request from a removed server refused; none of it repeated on a current version. |
+| 3. Remote control | Start, stop and restart of an LXC container, a Docker container and a Compose project from another server, one task per request (0.9.26); a plan and a Resume refused by a locked server (0.9.26, 0.9.23). | A remote start, stop or restart sent to an owner whose workload controls are locked. |
+| 4. LXC move | Moves there and back with the data unchanged (0.9.26); `may-start` and `lxc-start` refusing on the old server (0.9.23). | A check of the moved container's network identity from a third machine; a MOS backup restored on the old server. |
+| 5. Compose move | A project with a named volume (0.9.26) and one with a bind folder (0.9.25), data unchanged; the old owner's boot with autostart on created no container (0.9.25). | One project with both kinds of data; the old project started on purpose on its old owner. |
+| 6. Failure and recovery | A restart of the plugin during the transfer, on the source (0.9.26) and on the destination (0.9.23), each finished with **Resume interrupted move**; reboots after a move in each order (0.9.23). A normal reboot during a move (0.9.26, three tries, a watch reading every few seconds on every server): a reboot of the source, twice, let the running move finish before the server went down; a reboot of the destination as the move began made the move refuse before anything was stopped. No move was left interrupted. | A network cut or a power loss during a move; a pool that fills during a move; an interruption at the hand-over itself or at the destination's start. |
+| 7. Evacuation and lifecycle | An evacuation that fitted, interrupted once and finished by starting it again, and one that did not fit and moved nothing (0.9.23). | Both on a current version; removal of retained data; an update during a move; a pool that mounts late or not at all. |
+
 ### Release candidate: 0.99.x
 
 - All seven beta steps accepted on real servers.
-- **Privilege separation:** the network-facing part of the agent no longer runs as root; only a narrow local helper does. **Built, released in 0.9.15** ([PRIVSEP.md](PRIVSEP.md)); still to be accepted on real servers (the change of user, MOS's boot with two processes, an update from 0.9.14). Since then, unreleased on `main`: the network process confines itself to its own folder with Landlock where the kernel has it (OL-063), and every identity field in a request is tied to the key that sent it (THREAT-MODEL).
+- **Privilege separation:** the network-facing part of the agent no longer runs as root; only a narrow local helper does. **Built, released in 0.9.15** ([PRIVSEP.md](PRIVSEP.md)); seen on test servers: the change of user and MOS's boot with two processes (0.9.23), and the update from 0.9.14. Released since (0.9.21): the network process confines itself to its own folder with Landlock where the kernel has it (OL-063; the kernel of MOS 0.6.4 has none, so it does nothing there), and every identity field in a request is tied to the key that sent it (THREAT-MODEL; local tests only).
 - Install, update and uninstall through the MOS Hub accepted, including updating while a move is unresolved.
 - Survives a MOS OS update with its identity and fences intact.
 - Documentation matches tested behaviour.

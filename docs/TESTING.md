@@ -79,6 +79,8 @@ CI (`.github/workflows/ci.yml`) runs on a GitHub-hosted Ubuntu runner, in this o
 
 ### What local tests do not show
 
+**2026-12-16:** several items of this list have since been seen on test servers and stay here as written when they were added: second Automatic moves and moves back, raised memory figures, Compose projects moved again, the Dashboard card, multicast discovery, pairing notices, the boot disk's file modes, and the page inside MOS. What has run on a server, with which version, is in [OPEN-LOOPS.md](OPEN-LOOPS.md) ("Release evidence still required"). Still true as written: a real failed start, a shared-network pair, a renamed plugin folder, removal of retained data with snapshots, uninstall and reinstall, a late or missing pool, themes and real sensors.
+
 - The real change of user for the network process (it needs root), its view of MOS's filesystem as that user, and MOS's boot and stop with two processes (OL-029). Whether MOS's kernel has Landlock, so that the network process is confined (OL-063), is shown only by `network_confinement` on a MOS server.
 - A real failed start, a real shared-network pair refused, and a renamed plugin folder refused, on a MOS server (OL-064, OL-066, OL-062).
 - F3FIX (2026-12-11), only on MOS servers: a second Automatic move of an LXC container and of a Compose project after a first move with Advanced figures, a move back to the first server, the plan's line for data above a saved storage limit, and a return from a third server shown in the plan (OL-077, OL-079, OL-080). The tests replace the native helpers, so the real provision.py and compose_plan.py giving the same profile on a second preparation is read in the code, not run.
