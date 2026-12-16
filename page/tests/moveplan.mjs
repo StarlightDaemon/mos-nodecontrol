@@ -23,6 +23,8 @@ assert.equal(kindWord('vm'), 'vm');
 assert.equal(operationWord('remove-retained'), 'Permanent deletion of retained source data');
 assert.equal(operationWord('auto-move'), 'Automatic move');
 assert.equal(operationWord('something-new'), 'something-new');
+// A word that names a built-in property of every object stays a word.
+assert.equal(operationWord('constructor'), 'constructor');
 assert.equal(taskWords({ operation: 'auto-move', workload: 'compose/app', destination: 'id-b' }, id => id === 'id-b' ? 'nas-b' : ''), 'Automatic move · Compose project app to nas-b');
 assert.equal(taskWords({ operation: 'plan', workload: 'lxc/web', destination: 'id-c' }), 'Plan move · LXC container web to a linked server');
 assert.equal(taskWords({ operation: 'increase-storage' }), 'Increase move limits', 'an older agent, or a task without a workload');

@@ -132,7 +132,7 @@ const OPERATION_WORDS = { plan: 'Plan move', 'auto-move': 'Automatic move', 'pre
   preview: 'Check move', move: 'Move', 'preview-evacuation': 'Preview evacuation', evacuate: 'Evacuate', 'remove-retained': 'Permanent deletion of retained source data',
   'increase-storage': 'Increase move limits', start: 'Start', stop: 'Stop', restart: 'Restart', 'maintenance-on': 'Enter maintenance', 'maintenance-off': 'Leave maintenance',
   cancel: 'Cancel task', 'inventory-refresh': 'Refresh inventory' };
-export const operationWord = op => OPERATION_WORDS[op] || op;
+export const operationWord = op => (Object.prototype.hasOwnProperty.call(OPERATION_WORDS, op) ? OPERATION_WORDS[op] : op);
 // taskWords: a task as the task list shows it, with the workload its request
 // named and, for a move, the destination by its name (OL-065).
 export const taskWords = (job, nameOf = () => '') => {

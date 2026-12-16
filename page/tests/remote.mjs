@@ -20,6 +20,7 @@ assert.deepEqual(describe({ kind: 'remote-sent', actor: 'administrator', subject
 assert.deepEqual(describe({ kind: 'remote-received', actor: 'peer', subject: 'id-b', detail: 'update to 0.9.20 accepted' }, {}), { title: 'Maintenance asked by a linked server', note: 'update to 0.9.20 accepted' });
 // An action asked of, or by, a linked server from the Workloads view names that server (OL-084).
 assert.deepEqual(describe({ kind: 'command-sent', actor: 'administrator', subject: 'id-b', detail: 'restart docker/web accepted' }, { 'id-b': 'nas-b' }), { title: 'Action sent to nas-b', note: 'Restart Docker container web accepted' });
+assert.deepEqual(describe({ kind: 'command-sent', actor: 'administrator', subject: 'id-b', detail: 'stop docker/web not confirmed: peer connection interrupted check task history' }, { 'id-b': 'nas-b' }), { title: 'Action sent to nas-b', note: 'Stop Docker container web not confirmed: peer connection interrupted check task history' });
 assert.deepEqual(describe({ kind: 'command-received', actor: 'peer', subject: 'id-a', detail: 'maintenance-on task recorded' }, {}), { title: 'Action asked by a linked server', note: 'Enter maintenance task recorded' });
 console.log('PASS remote maintenance: wording');
 

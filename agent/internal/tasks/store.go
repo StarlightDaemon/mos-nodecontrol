@@ -33,6 +33,10 @@ type Task struct {
 	// workload a task is about and where it moves (OL-065). Empty otherwise.
 	Workload    string `json:"workload,omitempty"`
 	Destination string `json:"destination,omitempty"`
+	// Fresh is true only in the answer to the request that created the
+	// task; a request sent again gets the same task with Fresh false. It
+	// is not stored and not sent.
+	Fresh bool `json:"-"`
 }
 
 var (
@@ -217,6 +221,7 @@ func (s *Store) submit(actor, request, operation, payload string) (Task, error) 
 		return Task{}, err
 	}
 	s.boundTaskEntries()
+	t.Fresh = true
 	return t, nil
 }
 

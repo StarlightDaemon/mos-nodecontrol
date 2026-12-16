@@ -32,6 +32,11 @@ func TestJournalRecoveryAndIdempotency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Only the request that created the task is marked as new; the same
+	// request sent again while the task still waits is not.
+	if again, err := db.Submit("console", request, "inventory-refresh"); err != nil || !task.Fresh || again.Fresh || again.State != "queued" || again.Created != again.Updated {
+		t.Fatalf("new-task mark: first %+v again %+v %v", task, again, err)
+	}
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Add(1)

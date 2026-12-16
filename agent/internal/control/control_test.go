@@ -472,6 +472,22 @@ func TestRemoteMOSOperationsAndEvacuation(t *testing.T) {
 	if !refused {
 		t.Fatalf("the asking server's record of a refused request: %v", recorded(recordB))
 	}
+	// No answer is not a refusal: the other server may have taken the
+	// request, and the record must not say that it did not.
+	reach := b.s.clientFor
+	b.s.clientFor = func(string) (*http.Client, string, error) { return nil, "", errors.New("fixture peer offline") }
+	if code := ask(Command{Operation: "maintenance-on"}); code == 200 {
+		t.Fatal("a request that could not be sent was answered")
+	}
+	b.s.clientFor = reach
+	if n := count(recordB, "command-sent:administrator:"+a.id.NodeID+":maintenance-on not confirmed: fixture peer offline"); n != 1 {
+		t.Fatalf("the asking server's record of an unanswered request: %d in %v", n, recorded(recordB))
+	}
+	for _, e := range recorded(recordB) {
+		if strings.Contains(e, "maintenance-on refused") {
+			t.Fatalf("an unanswered request recorded as refused: %v", e)
+		}
+	}
 	// Reading is not recorded.
 	if code := ask(Command{Operation: "status"}); code != 200 {
 		t.Fatalf("status asked from the other server's page: %d", code)

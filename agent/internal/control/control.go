@@ -395,7 +395,13 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 				who = audit.Console
 			}
 			if err != nil {
-				outcome = " refused: " + err.Error()
+				// Only an answer from the other server is a refusal. With
+				// no answer, or one that could not be checked, that server
+				// may have taken the request: its own record says.
+				outcome = " not confirmed: " + err.Error()
+				if strings.HasPrefix(err.Error(), "peer refused") || errors.Is(err, errOlderPeer) {
+					outcome = " refused: " + err.Error()
+				}
 			}
 			s.audit(audit.CommandSent, who, q.Node, auditSafe(commandWords(q)+outcome))
 		}
@@ -509,9 +515,9 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 	payload, _ := json.Marshal(q)
 	t, e := s.Jobs.Enqueue(actor, q.Key, q.Operation, string(payload))
 	write(w, t, e)
-	if e == nil && !local && t.State == "queued" && t.Created == t.Updated {
+	if e == nil && !local && t.Fresh {
 		// (A request sent again after a lost answer gets the same task and
-		// is not recorded a second time once the task has moved on.)
+		// is not recorded a second time.)
 		// A linked server asked: name it. The task's own entries say only
 		// "a linked server" (OL-084).
 		s.audit(audit.CommandReceived, audit.Peer, actor, auditSafe(commandWords(q)+" task recorded"))
