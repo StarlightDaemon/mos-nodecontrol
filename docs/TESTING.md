@@ -90,7 +90,7 @@ CI (`.github/workflows/ci.yml`) runs on a GitHub-hosted Ubuntu runner, in this o
 - NEXT3 (2026-12-11), only on MOS servers: a Compose project moved again from its new owner and back to the first server (named volumes, and with one bind folder), with real Docker, MOS's real stack API and the real runtime; a container moved after its description was edited in MOS; the task list, Activity and Workloads wording inside MOS.
 
 - Anything that happens inside MOS: that MOS accepts the `.deb`, runs the hooks as expected, runs `nodecontrol-ctl` through its query API, or loads the page.
-- The page in a browser. It compiles and is packaged; it has not been rendered.
+- The page in a browser. It compiles and is packaged; it has been rendered locally in headless Firefox (next item) and has since been used inside MOS on test servers (note above).
 - The cluster dashboard on MOS: whether MOS's Dashboard shows the card, the page inside the real WebUI in both themes, real sensors, pools and network interfaces, and the sampler's cost on NAS hardware. The views were rendered locally in headless Firefox with a simulated host and fixture data only.
 - Real multicast. The UDP socket code (`multicast.go`) is not run locally; whether announcements cross a given switch or virtual bridge is only shown on real servers. The scan is the fallback.
 - MOS's notification socket for pairing requests, and whether anything on MOS filters port 9443.
@@ -99,6 +99,8 @@ CI (`.github/workflows/ci.yml`) runs on a GitHub-hosted Ubuntu runner, in this o
 - That the `arm64` package works on an arm64 MOS server. `make package ARCH=arm64` builds it and `make test-package ARCH=arm64` checks its name, control fields, contents and, by reading the binaries' headers, that they are static arm64 programs with the version built in (`tests/package_arch_test.sh`). They cannot be run on the development machine, and no arm64 server has installed one. No release carries an arm64 package yet (OL-020).
 
 ## Lab checklist for 0.0.1
+
+**2026-12-16:** this is the first lab checklist, kept for the record; the current state on test servers is in the table "Where the seven steps stand" in [ROADMAP.md](ROADMAP.md).
 
 To be run on a disposable MOS 0.6.3-stable development node, never on a node holding data that matters. Items 1 to 5 are the acceptance tests the maintainer listed; the rest come from the open loops. Record each result (pass, fail, notes) in `docs/DEVELOPMENT.md` with the date.
 
