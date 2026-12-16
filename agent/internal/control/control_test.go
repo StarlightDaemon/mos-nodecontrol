@@ -479,9 +479,22 @@ func TestRemoteMOSOperationsAndEvacuation(t *testing.T) {
 	if code := ask(Command{Operation: "maintenance-on"}); code == 200 {
 		t.Fatal("a request that could not be sent was answered")
 	}
-	b.s.clientFor = reach
 	if n := count(recordB, "command-sent:administrator:"+a.id.NodeID+":maintenance-on not confirmed: fixture peer offline"); n != 1 {
 		t.Fatalf("the asking server's record of an unanswered request: %d in %v", n, recorded(recordB))
+	}
+	// Nor is a server error on the way: a connection that broke after the
+	// request went out is answered 502 by this server's own network process.
+	olderServer(b, 502, "the other server could not be reached: connection reset")
+	if code := ask(Command{Operation: "maintenance-on"}); code == 200 {
+		t.Fatal("a server error was passed on as an answer")
+	}
+	b.s.clientFor = reach
+	gateway := false
+	for _, e := range recorded(recordB) {
+		gateway = gateway || strings.HasPrefix(e, "command-sent:administrator:"+a.id.NodeID+":maintenance-on not confirmed: no answer from the other server that can be relied on")
+	}
+	if !gateway {
+		t.Fatalf("the asking server's record of a server error on the way: %v", recorded(recordB))
 	}
 	for _, e := range recorded(recordB) {
 		if strings.Contains(e, "maintenance-on refused") {

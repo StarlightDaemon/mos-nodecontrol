@@ -432,7 +432,7 @@ func TestAutoMoveStopsAtFirstRefusal(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, err = run(nil, nil, errors.New("the other server could not be reached"))
-	if err == nil || !strings.Contains(err.Error(), "the move stopped after ownership passed to the destination: the other server could not be reached. The workload is stopped on this server and may not run on the destination yet; use Resume interrupted move (Manage → Moves) on this server to finish it") {
+	if err == nil || !strings.Contains(err.Error(), "the move stopped after ownership passed to the destination: the other server could not be reached. The workload is stopped on this server and might not be running on the destination yet; use Resume interrupted move (Manage → Moves) on this server to finish it") {
 		t.Fatalf("stopped after the hand-over: %v", err)
 	}
 }

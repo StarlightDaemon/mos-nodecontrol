@@ -598,7 +598,7 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 				e = fmt.Errorf("placement refused: %s", strings.Join(result.Reasons, ", "))
 			}
 			if phase != "" && ((phase != "relinquished" && !migration.TransferComplete(phase)) || g.Epoch <= epoch) {
-				e = migration.Refused("the destination already holds a record of this workload that this move does not fit: an earlier move of it is not finished there, or its record is newer. See Manage → Moves on both servers")
+				e = migration.Refused("the destination already holds a record of this workload that this move does not fit: by that record it owns the workload already, an earlier move of it is not finished there, or its record is newer. See Manage → Moves on both servers")
 			}
 			if e == nil && path == "plan-placement" {
 				address := a.p.Guest.MAC
@@ -779,7 +779,7 @@ func (s *Service) preview(ctx context.Context, q Command, txn string, reserved *
 		return "", e
 	}
 	if phase != "owner" {
-		return "", migration.Refused("this server is not the owner of " + a.p.Kind + "/" + a.p.Name + " by MOS NodeControl's record: it was moved to another server, or a move of it is not finished. See Manage → Moves")
+		return "", migration.Refused("this server is not the owner of " + a.p.Kind + "/" + a.p.Name + " by MOS NodeControl's record: it was moved to another server, a move of it is not finished, or this server has no record of it. See Manage → Moves")
 	}
 	if e := s.checkRule(ctx, a.p.Kind+"/"+a.p.Name, q.Destination); e != nil {
 		return "", e

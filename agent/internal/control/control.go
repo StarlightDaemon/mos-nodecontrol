@@ -221,11 +221,11 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 		if resp.StatusCode == http.StatusNotFound || (resp.StatusCode == http.StatusConflict && strings.TrimSpace(string(msg)) == "local write authority locked") {
 			return errOlderPeer
 		}
-		return peerRefusal(node, string(msg))
+		return answerError(node, resp.StatusCode, string(msg))
 	}
 	if resp.StatusCode != 200 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return peerRefusal(node, string(msg))
+		return answerError(node, resp.StatusCode, string(msg))
 	}
 	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	if err != nil || len(answer) > maxAnswer {
@@ -242,6 +242,21 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 var newerRequest = map[string]bool{"maintenance-ticket": true, "maintenance": true, "terminal": true, "deploy": true, "tags": true, "links": true, "removal-notice": true}
 
 var errOlderPeer = errors.New("that server runs an older MOS NodeControl that does not know this request; update it first")
+
+// answerError is the error for an answer that is not 200. A server error
+// (5xx) is not the other server's refusal: it comes from a process on the
+// way (a network process whose connection broke after the request went out,
+// a server that could not sign its answer), and the request may have been
+// taken. It must not read as "refused", which says nothing was done there.
+func answerError(node string, status int, msg string) error {
+	if status >= 500 {
+		if msg = strings.TrimSpace(msg); msg != "" {
+			msg = ": " + msg
+		}
+		return fmt.Errorf("no answer from the other server that can be relied on (HTTP %d%s)", status, msg)
+	}
+	return peerRefusal(node, msg)
+}
 
 // peerRefusal is the error for a refusal another server answered with. A
 // server whose workload controls are locked answers every move request with
@@ -536,7 +551,7 @@ func commandWords(q Command) string {
 // notOwnedHere is the refusal for a start of a workload that this server's
 // record does not allow to start here, in words that say where to look.
 func notOwnedHere(kind, name string) error {
-	return migration.Refused(fmt.Sprintf("start refused: by MOS NodeControl's record %s/%s may not start on this server: it was moved to another server, or a move of it is not finished. Starting it here could run it twice. See Manage → Moves", kind, name))
+	return migration.Refused(fmt.Sprintf("start refused: by MOS NodeControl's record %s/%s may not start on this server: it was moved to another server, a move of it is not finished, or its record cannot be read. Starting it here could run it twice. See Manage → Moves", kind, name))
 }
 
 func (s *Service) ledger() migration.Ledger {

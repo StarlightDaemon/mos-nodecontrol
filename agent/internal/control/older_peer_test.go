@@ -38,11 +38,15 @@ func TestAnOlderServerIsNamedAsOlder(t *testing.T) {
 		{409, "local write authority locked", "maintenance-ticket", "runs an older MOS NodeControl"},
 		{404, "404 page not found", "tags", "runs an older MOS NodeControl"},
 		{409, "something else", "deploy", "peer refused: something else"},
+		// A server error is no refusal: the request may have been taken.
+		{502, "the other server could not be reached: connection reset", "command", "no answer from the other server that can be relied on (HTTP 502: the other server could not be reached: connection reset)"},
+		{503, "", "maintenance", "no answer from the other server that can be relied on (HTTP 503)"},
+		{500, "failed", "deploy", "no answer from the other server that can be relied on (HTTP 500: failed)"},
 	} {
 		olderServer(a, c.code, c.body)
 		var out map[string]any
 		err := a.s.rpc(context.Background(), b.id.NodeID, c.path, struct{}{}, &out)
-		if err == nil || !strings.Contains(err.Error(), c.want) {
+		if err == nil || !strings.Contains(err.Error(), c.want) || (c.code >= 500 && strings.Contains(err.Error(), "refused")) {
 			t.Fatalf("%s %d %q: %v", c.path, c.code, c.body, err)
 		}
 	}
