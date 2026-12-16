@@ -859,3 +859,10 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - From MOS servers: none of these changes has run there. The rounds on 0.9.26 that led to several of them are in the entries above.
 - Verified locally, offline, on the release commit: the eight gates and `make hygiene`.
 - Not tried on a MOS server: the released package itself and an update to it from 0.9.26 with the released `install.sh` or MOS's own update; every change of this release. Still open: OL-083 (the press that does nothing), OL-084 note 4, OL-085 (what to do after an interrupted hand-over), OL-067, OL-070, OL-074, OL-079, OL-082 note 3, OL-021 (one Go version on both build machines).
+
+### 2026-12-16 · Test servers: update to 0.9.27, the port check, the bind-folder text
+
+- Three MOS 0.6.4 servers were updated from 0.9.26 to the published 0.9.27 with the released `install.sh`, one at a time. The script's checksum was compared with `SHA256SUMS` on each server first. It contacted no package source. After each update: the new version running and staged for boot, the server's identity and its links unchanged, the start permissions and the state of every workload unchanged. The plugin's controls were off after the update until its page was opened (D-081).
+- **The port check before a move (D-091).** A project publishes a TCP port on one address; another project holds that port on the same address on the destination. The plan failed its new check and named the port, left that server out of its suggestion, and did not offer Move. Not seen: a port published with no address, where only a note is expected, and so also not the `port` reason at a start (D-090); the test projects all name an address.
+- **The bind-folder text.** For a project with a bind folder that was moved to a server, the plan home with the old folder entered is refused, and the refusal now says to leave the field empty. With the field empty the project moved home; the marker files in the named volume and in the bind folder had the same checksums at every stop.
+- A watch read every server during the two moves (197 readings); none showed a workload running on two servers.
