@@ -9,7 +9,7 @@ import "path/filepath"
 // log's path. It never reads the log.
 var startClasses = map[string]bool{
 	"gate": true, "config": true, "network": true, "rootfs": true,
-	"exited": true, "unhealthy": true, "oom": true, "missing": true, "unknown": true,
+	"exited": true, "unhealthy": true, "oom": true, "missing": true, "port": true, "unknown": true,
 }
 
 func (s *Service) startFailure(p Profile) (class, log string) {

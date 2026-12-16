@@ -550,6 +550,7 @@ START_WORDS = {
     "unhealthy": "a container's health check failed",
     "oom": "a container ran out of memory",
     "missing": "Docker created no container for it",
+    "port": "a port it publishes is already in use on this server",
     "unknown": "the reason is not one the plugin recognises",
 }
 # One LXC log line: `<prefix> [<name>] <time> <LEVEL> <module> - <file>:<function>:<line> - <message>`
@@ -589,9 +590,19 @@ def lxc_start_class(log):
     return next((key for key, _ in LXC_CLASSES if key in found), "unknown")
 
 
+# How Docker's own error for a container that could not get its published
+# port ends: the first when another container holds the port (seen on a MOS
+# server, 2026-12-16), the second is the kernel's text when another program
+# holds it. Only the end is compared, and only for a container Docker created
+# and never started, so a name or command inside the text cannot choose the
+# class. The text itself is never kept or reported.
+PORT_TAKEN_ENDINGS = ("port is already allocated", "address already in use")
+
+
 def compose_start_class(states):
     """The fixed class from Docker's state of each project container (parsed
-    `docker inspect --format {{json .State}}`). Only enumerated fields are read."""
+    `docker inspect --format {{json .State}}`). Enumerated fields are read, and
+    the end of the error text is compared with PORT_TAKEN_ENDINGS."""
     try:
         if not states:
             return "missing"
@@ -599,6 +610,9 @@ def compose_start_class(states):
             return "oom"
         if any((s.get("Health") or {}).get("Status") == "unhealthy" for s in states):
             return "unhealthy"
+        if any(s.get("Status") == "created" and isinstance(s.get("Error"), str)
+               and s["Error"].rstrip().endswith(PORT_TAKEN_ENDINGS) for s in states):
+            return "port"
         if any(s.get("Status") in ("exited", "dead") for s in states):
             return "exited"
     except Exception:  # noqa: BLE001

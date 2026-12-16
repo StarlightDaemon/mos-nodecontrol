@@ -166,6 +166,7 @@ const START_WORDS = {
   unhealthy: "a container's health check failed",
   oom: 'a container ran out of memory',
   missing: 'Docker created no container for it',
+  port: 'a port it publishes is already in use on this server',
   unknown: 'the reason is not one MOS NodeControl recognises',
 };
 const SAFE_PATH = /^\/[A-Za-z0-9_./-]{1,512}$/;

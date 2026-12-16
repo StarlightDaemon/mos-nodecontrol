@@ -949,7 +949,7 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 	for _, port := range facts.PortsInUse {
 		if slices.Contains(p.portsWanted, port) {
 			p.Ties = append(p.Ties, Tie{"local", "published port " + port + ", already in use on the destination",
-				"free the port on the destination, or change the project's port", false})
+				"free the port on the destination, or change the project's port; a move made before that stops at the start on the destination, and the project runs on no server until the port is free and Resume interrupted move is chosen", false})
 		}
 	}
 	p.Ready = p.Blocked == "" && p.MemoryMiB != nil && p.ArchiveMiB != nil

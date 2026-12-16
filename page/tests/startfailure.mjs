@@ -12,6 +12,7 @@ assert.equal(startFailure({ kind: 'lxc', start_failure: '<img src=x onerror=aler
 assert.equal(startFailure({ kind: 'lxc', start_failure: 'gate', start_log: '/a/../etc/shadow' }).where, '', 'a path with .. is not shown');
 assert.equal(startFailure({ kind: 'lxc', start_failure: 'gate', start_log: '/a b; rm' }).where, '', 'a path with other characters is not shown');
 assert.equal(startFailure({ kind: 'compose', name: 'site', start_failure: 'unhealthy' }).where, "Docker's record: docker compose -p compose_site ps -a");
+assert.equal(startFailure({ kind: 'compose', name: 'site', start_failure: 'port' }).words, 'a port it publishes is already in use on this server');
 assert.equal(startFailure({ kind: 'lxc', name: 'web' }), null);
 
 const world = profiles => ({

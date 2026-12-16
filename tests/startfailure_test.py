@@ -63,6 +63,20 @@ class Classes(unittest.TestCase):
         self.assertEqual(rt.compose_start_class([{"Status": "running"}]), "unknown")
         self.assertEqual(rt.compose_start_class([None]), "unknown")
 
+    def test_a_published_port_that_is_taken(self):
+        docker = ("failed to set up container networking: driver failed programming external connectivity on endpoint "
+                  "compose_guest-web-1 (0123abcd): Bind for 127.0.0.1:18099 failed: port is already allocated")
+        kernel = "failed to bind host port for 0.0.0.0:8080:10.0.0.7:80/tcp: address already in use\n"
+        for text in (docker, kernel):
+            self.assertEqual(rt.compose_start_class([{"Status": "running"}, {"Status": "created", "ExitCode": 128, "Error": text}]), "port")
+        # Only the end of the text counts: a command or name inside it cannot choose the class.
+        named = 'exec: "port is already allocated": executable file not found in $PATH'
+        self.assertEqual(rt.compose_start_class([{"Status": "created", "Error": named}]), "unknown")
+        # Only for a container that never started: one that ran and stopped is "exited".
+        self.assertEqual(rt.compose_start_class([{"Status": "exited", "ExitCode": 1, "Error": docker}]), "exited")
+        self.assertEqual(rt.compose_start_class([{"Status": "created", "Error": None}]), "unknown")
+        self.assertEqual(rt.compose_start_class([{"Status": "created", "Error": ["port is already allocated"]}]), "unknown")
+
     def test_a_failed_command_names_its_fixed_words_only(self):
         compose = ["docker", "compose", "--project-directory", "/mnt/pool/apps/secret-name", "-p", "secret-name",
                    "-f", "/mnt/pool/apps/secret-name/compose.yaml", "down", "--remove-orphans"]
@@ -76,7 +90,7 @@ class Classes(unittest.TestCase):
         self.assertEqual(str(refused.exception), "false operation failed with status 1")
 
     def test_every_class_has_words(self):
-        keys = {k for k, _ in rt.LXC_CLASSES} | {"exited", "unhealthy", "oom", "missing", "unknown"}
+        keys = {k for k, _ in rt.LXC_CLASSES} | {"exited", "unhealthy", "oom", "missing", "port", "unknown"}
         self.assertEqual(keys, set(rt.START_WORDS))
 
 
@@ -188,6 +202,22 @@ class Activation(base.Moves):
         self.assertIn("docker compose -p compose_guest ps -a", message)
         self.assertNotIn("hunter2", message)
         self.assertEqual((b.state / "startlogs" / (self.workload + ".start")).read_text(), "exited")
+
+    def test_compose_failure_on_a_taken_port(self):
+        def command(args, **kw):
+            if args[0] in ("docker", "docker-compose") and "up" in args:
+                raise rt.Refusal("docker-compose operation failed with status 1")
+            if args[:3] == ["docker", "ps", "-aq"] and args[-1].startswith("label=com.docker.compose.project="):
+                return "c1"
+            if args[:2] == ["docker", "inspect"]:
+                return json.dumps({"Status": "created", "ExitCode": 128, "Error": "Bind for 10.0.0.5:8080 failed: port is already allocated"})
+            return self.command(args, **kw)
+
+        b, message = self.run_to_activation("compose", command)
+        self.assertIn("a port it publishes is already in use on this server (reason: port)", message)
+        self.assertNotIn("10.0.0.5", message)
+        self.assertNotIn("Bind for", message)
+        self.assertEqual((b.state / "startlogs" / (self.workload + ".start")).read_text(), "port")
 
 
 if __name__ == "__main__":

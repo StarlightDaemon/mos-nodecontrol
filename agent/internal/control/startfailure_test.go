@@ -33,6 +33,10 @@ func TestStartFailureWord(t *testing.T) {
 	if c, l := s.startFailure(lxc); c != "network" || l != filepath.Join(logs, lxc.ID+".log") {
 		t.Fatalf("lxc: got %q %q", c, l)
 	}
+	write(compose, "port")
+	if c, l := s.startFailure(compose); c != "port" || l != "" {
+		t.Fatalf("a taken port: %q %q", c, l)
+	}
 	write(compose, "unhealthy")
 	if c, l := s.startFailure(compose); c != "unhealthy" || l != "" {
 		t.Fatalf("compose: got %q %q", c, l)

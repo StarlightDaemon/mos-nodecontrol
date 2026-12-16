@@ -831,3 +831,12 @@ Built by the NEXT build agent on 2026-12-11, after a lab round on MOS servers wi
 - **Not chosen:** a larger cap for the whole preparation. The address space a Go program needs changes with the Go version and the number of processors, so any figure would fail again later.
 - **Unchanged:** every check, fence and refusal of preparation, and the order of its steps. A preparation that fails is resumed as before.
 - On MOS servers with a build of this change (2026-12-12): 32 Compose moves and 2 LXC moves, none stopped (OL-081).
+
+## D-090 A start that failed on a taken port: one more fixed class, from the end of Docker's error text (OL-064)
+
+- **Problem:** on a MOS server (2026-12-16) a Compose project was moved to a server where another container held its published port. The start failed there, and the plugin reported "the reason is not one the plugin recognises (reason: unknown)". Docker's own record named the cause. The plan had named the port before the move.
+- **Rule:** one more class, `port` ("a port it publishes is already in use on this server"). It is given when Docker created a project container, never started it (status `created`), and the container's error text ends with "port is already allocated" or "address already in use".
+- **This changes one sentence of D-049** ("No Docker or Compose text is read"). The helper now reads one text field of Docker's state. It compares only the end of that text with two fixed endings. It keeps nothing of the text and reports nothing of it: what crosses the helper boundary is still the class word and fixed words.
+- **Why only the end, and only for `created`:** a command or a name can appear inside Docker's error text (for example a command that was not found). With the end compared, and a container that ran excluded, such a name cannot choose the class.
+- **Not chosen:** refusing the move in the plan when a port is in use. The plan compares port numbers only, not addresses, so it can name a port that would not collide; a refusal there needs the address as well. Until that is decided, the plan's line says what happens when the move is made anyway.
+- **Unchanged:** every step of the move, every check and every refusal. Tried on a MOS server: the failure and the Resume after the port was freed, on the release before this class; the class itself only in local tests.
