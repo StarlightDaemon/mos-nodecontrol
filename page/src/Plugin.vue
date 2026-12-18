@@ -608,11 +608,12 @@
         <p v-else-if="!tasks.length">{{ $t('plugin_nodecontrol.empty_tasks', { server: nodeLabel(currentID) }) }}</p>
         <v-table v-else density="compact" class="nc-stack">
           <thead><tr><th>{{ $t('plugin_nodecontrol.operation') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>{{ $t('plugin_nodecontrol.progress') }}</th><th>{{ $t('plugin_nodecontrol.last_updated') }}</th></tr></thead>
-          <tbody><tr v-for="job in tasks" :key="job.id"><td :data-label="$t('plugin_nodecontrol.operation')"><v-btn variant="text" @click="inspectTask(job.id)">{{ taskWords(job, idName) }}</v-btn></td><td :data-label="$t('plugin_nodecontrol.status')">{{ stateWord(job.state) }}</td><td :data-label="$t('plugin_nodecontrol.progress')">{{ job.progress }}%</td><td :data-label="$t('plugin_nodecontrol.last_updated')">{{ new Date(job.updated_at).toLocaleString() }}</td></tr></tbody>
+          <tbody><tr v-for="job in tasks" :key="job.id"><td :data-label="$t('plugin_nodecontrol.operation')"><v-btn variant="text" @click="inspectTask(job.id)">{{ taskWords(job, idName) }}</v-btn></td><td :data-label="$t('plugin_nodecontrol.status')" :class="{ 'nc-needs-resume': resumeMarked.has(job.id) }">{{ taskState(job, resumeMarked) }}</td><td :data-label="$t('plugin_nodecontrol.progress')">{{ job.progress }}%</td><td :data-label="$t('plugin_nodecontrol.last_updated')">{{ new Date(job.updated_at).toLocaleString() }}</td></tr></tbody>
         </v-table>
         <p v-if="detailError" role="status">Could not read the task detail on {{ nodeLabel(currentID) }}: {{ detailError }}</p>
         <div v-if="detail">
           <strong>{{ taskWords(detail, idName) }} · requested by {{ actorWord(detail.actor) }}</strong>
+          <p v-if="resumeMarked.has(detail.id)" class="nc-needs-resume" role="status"><strong>{{ NEEDS_RESUME }}</strong> · {{ resumeNote(nodeLabel(currentID)) }}</p>
           <ul><li v-for="(event,i) in detail.events" :key="i">{{ event.time }} · <span v-for="(part,j) in namedParts(eventText(event.detail), idName)" :key="j" :title="part.title">{{ part.text }}</span></li></ul>
           <v-btn v-if="detail.state === 'queued' && !httpsLink" :disabled="busy" @click="submit({operation:'cancel',name:detail.id})">Cancel queued task</v-btn>
         </div>
@@ -625,7 +626,7 @@
 
 <script setup>
 import { administer, taskSubmitter } from './operator.js';
-import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, namedParts, namedText, operationWord, planFrom, refWord, serverStates, startFailure, stateWord, summary, taskWords } from './moveplan.js';
+import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, namedParts, namedText, NEEDS_RESUME, operationWord, planFrom, refWord, resumeMarks, resumeNote, serverStates, startFailure, summary, taskState, taskWords, toResume } from './moveplan.js';
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import ActivityView from './ActivityView.vue';
 import AlertsCard from './AlertsCard.vue';
@@ -1408,7 +1409,10 @@ const actionItems = computed(() => {
 // Moves of workloads away from the chosen server, apart by what is left to do:
 // resume an interrupted one; permanently delete what a finished one left behind.
 const moveRecords = computed(() => (controls.value?.profiles || []).filter(p => p.destination && !p.owner));
-const movesToResume = computed(() => moveRecords.value.filter(p => !['transferred', 'cleaned'].includes(p.phase)));
+const movesToResume = computed(() => toResume(controls.value?.profiles));
+// Failed move tasks that only wait for Resume (OL-085, D-092): read from the
+// same server's moves to resume and task list; no request of its own.
+const resumeMarked = computed(() => resumeMarks(tasks.value, controls.value?.profiles));
 const movesRetained = computed(() => moveRecords.value.filter(p => p.phase === 'transferred'));
 const movesCleaned = computed(() => moveRecords.value.filter(p => p.phase === 'cleaned'));
 // Workloads whose last start on the chosen server failed (OL-064).
@@ -1659,7 +1663,7 @@ const downloadReport=async()=>{
     peers:peers.value.map(p=>({id:p.peer.node_id,name:p.node?.hostname,status:p.node?.status,reachable:p.reachable,last_seen:p.last_seen,observed_at:p.node?.observed_at,...inventory(p.node?.workloads)})),
     peer_error:peersError.value || undefined,task_node:currentID.value,task_error:taskError.value || undefined,
     migrations:(controls.value?.profiles || []).map(({id,name,kind,phase,destination,transaction})=>({id,name,kind,phase,destination,transaction})),
-    tasks:tasks.value.map(({id,operation,state,progress,updated_at})=>({id,operation,state,progress,updated_at})),
+    tasks:tasks.value.map(({id,operation,state,progress,updated_at})=>({id,operation,state,progress,updated_at,needs_resume:resumeMarked.value.has(id) || undefined})),
     activity:await reportActivity()};
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
   const a=document.createElement('a');a.href=url;const host=(report.value.hostname || report.value.node_id || 'local').replace(/[^a-zA-Z0-9_.-]/g,'_');
@@ -1754,6 +1758,7 @@ summary { cursor: pointer; padding-block: .625rem; line-height: 1.5rem; }
 .nc-reportbar { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; margin: -1rem 0 1rem; }
 .nc-reportbar :deep(.v-btn) { min-height: 44px; }
 .nc-outcome { font-weight: 500; }
+.nc-needs-resume { color: rgb(var(--v-theme-warning)); font-weight: 500; }
 .nc-reportbar textarea { flex: 1 0 100%; max-width: 100%; padding: .5rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; font: .8rem/1.4 monospace; background: transparent; color: inherit; }
 /* The sections of Manage: the same pills the Node view uses to choose a server. */
 .nc-subtabs { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }

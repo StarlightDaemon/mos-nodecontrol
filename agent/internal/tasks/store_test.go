@@ -159,3 +159,70 @@ func TestPoolTaskService(t *testing.T) {
 	}
 	t.Fatal("task did not finish")
 }
+
+// A move names its workload by the ID of its move record. The list and the
+// detail carry that ID, so the page can tell a failed move that waits for
+// Resume from a plain failure (OL-085, D-092). Anything not shaped like an ID
+// is left out, and the activity entry does not change.
+func TestWorkloadIDNamed(t *testing.T) {
+	const id = "11111111-1111-4111-8111-111111111111"
+	const dest = "22222222-2222-4222-8222-222222222222"
+	for _, c := range []struct{ payload, workload, destination, workloadID string }{
+		{`{"operation":"move","workload":"` + id + `","destination":"` + dest + `"}`, "", dest, id},
+		{`{"operation":"auto-move","kind":"lxc","name":"web","destination":"` + dest + `"}`, "lxc/web", dest, ""},
+		{`{"operation":"move","workload":"00000000-0000-4000-8000-00000000000A"}`, "", "", ""},
+		{`{"operation":"move","workload":"../etc"}`, "", "", ""},
+		{`{"operation":"move","workload":7}`, "", "", ""},
+		{``, "", "", ""},
+	} {
+		w, d, i := named(c.payload)
+		if w != c.workload || d != c.destination || i != c.workloadID {
+			t.Errorf("named(%s) = %q %q %q", c.payload, w, d, i)
+		}
+	}
+	dir := filepath.Join(testutil.TempDir(t), "private")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	move, err := s.submit("administrator-session", uuid.NewString(), "move", `{"operation":"move","workload":"`+id+`","destination":"`+dest+`"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.change(move.ID, "queued", "running", 10, "worker started"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.change(move.ID, "running", "failed", 100, "the move stopped"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.List()
+	if err != nil || len(list) != 1 || list[0].WorkloadID != id || list[0].Destination != dest || list[0].State != "failed" {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+	raw, _ := json.Marshal(list[0])
+	if !strings.Contains(string(raw), `"workload_id":"`+id+`"`) {
+		t.Fatalf("the list sends the ID as workload_id: %s", raw)
+	}
+	if d, err := s.Get(move.ID); err != nil || d.WorkloadID != id || d.State != "failed" {
+		t.Fatalf("detail: %+v %v", d.Task, err)
+	}
+	// A task without one does not send the field at all (an older page sees nothing new).
+	refresh, err := s.Submit("local-console", uuid.NewString(), "inventory-refresh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = json.Marshal(refresh)
+	if strings.Contains(string(raw), "workload_id") {
+		t.Fatalf("an empty ID is left out: %s", raw)
+	}
+	entries, _ := s.AuditSince(0, 100)
+	for _, e := range entries {
+		if e.Subject == move.ID && strings.Contains(e.Detail, id) {
+			t.Fatalf("the activity entry names the ID: %+v", e)
+		}
+	}
+}

@@ -144,6 +144,40 @@ export const taskWords = (job, nameOf = () => '') => {
 const STATE_WORDS = { queued: 'Queued', running: 'Running', succeeded: 'Succeeded', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Interrupted' };
 export const stateWord = state => STATE_WORDS[state] || state;
 
+// Moves to resume: this server's move records that are neither finished nor
+// its own any more (the Moves section lists them with Resume interrupted move).
+export const toResume = profiles => (profiles || []).filter(p => p && p.destination && !p.owner && !['transferred', 'cleaned'].includes(p.phase));
+
+// Stopped – needs Resume (OL-085, D-092). A move that stops after the source
+// fenced or handed over the workload ends its task as "failed", but the move
+// is not lost: Resume interrupted move on the source finishes it. The page
+// marks such a task from what it already reads from the same server: its
+// moves to resume and its task list. For each move to resume, the newest task
+// that is about it (a move of that record, an automatic move of that workload,
+// an evacuation to that destination) gets the mark when it failed. Once the
+// move is finished, or its record is gone, no mark is given and the task reads
+// "Failed" again, as the agent recorded it. Nothing here sends anything.
+const about = (job, p) => {
+  if (job.destination && job.destination !== p.destination) return false;
+  if (job.operation === 'move') return !!job.workload_id && job.workload_id === p.id;
+  if (job.operation === 'auto-move') return !!job.workload && job.workload === `${p.kind}/${p.name}`;
+  return job.operation === 'evacuate' && job.destination === p.destination;
+};
+export const resumeMarks = (tasks, profiles) => {
+  const marks = new Set();
+  const jobs = (Array.isArray(tasks) ? tasks : []).filter(job => job && typeof job === 'object');
+  // Newest first; the agent sends that order, and a stable sort keeps it for equal times.
+  const newest = [...jobs].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  for (const p of toResume(profiles)) {
+    const job = newest.find(j => about(j, p));
+    if (job?.state === 'failed') marks.add(job.id);
+  }
+  return marks;
+};
+export const NEEDS_RESUME = 'Stopped – needs Resume';
+export const taskState = (job, marks) => (marks?.has?.(job?.id) ? NEEDS_RESUME : stateWord(job?.state));
+export const resumeNote = server => `The move stopped part-way and is not lost: it waits on ${server || 'this server'}. Open Manage → Moves on ${server || 'this server'} and choose Resume interrupted move to finish it.`;
+
 export const eventText = text => (typeof text === 'string' && text.startsWith(PLAN_PREFIX) ? 'Move plan recorded' : text);
 
 // What the page learns about a destination from a plan.
