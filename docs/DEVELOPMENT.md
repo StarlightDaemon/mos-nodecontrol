@@ -883,3 +883,7 @@ Each milestone was merged into `main` on its own after the eight local gates and
 - Changing a move selection invalidates pending and completed plans. The page can request a new plan after a destination lock, and clears stale controls and history when status is unavailable. The report distinguishes a control read error from empty move records.
 - Local Linux checks passed for 175 runtime tests (172 before), the 11 Go packages with tests available offline including logging under the race detector, vet for those packages and two supporting packages, shell lint, version checks, fallback release parsing, hygiene and archive metadata. JavaScript checks covered the control wording, move and Resume rules, script syntax and isolated callbacks for late answers and report errors.
 - The full Go build, package and page build were blocked before and after by missing offline dependencies. The mounted Vue regressions still need to run. No real MOS, Windows, upgrade, reboot or hosted CI result is claimed. Run the remaining checks in OL-086 before release.
+
+### 2026-12-19 — Cross-build reproducibility (OL-020, OL-086)
+
+The installer payload check exposed an incompatible build step. The arm64 reproducibility target still asked for the amd64 installer on each pass. A synthetic arm64 archive reproduced the failure. Both passes now compare the package, checksum and side-load archive for arm64 and also compare the installer for amd64. The synthetic checks passed for both architectures. The installer itself still refuses an arm64 payload.
