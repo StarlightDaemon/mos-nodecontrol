@@ -5,13 +5,48 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
+import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class InstallerBuilders(unittest.TestCase):
+    def test_only_embed_the_matching_amd64_archive(self):
+        with tempfile.TemporaryDirectory(dir=os.environ["NC_TEST_TMP"]) as tmp:
+            root = Path(tmp)
+            (root / "VERSION").write_text("0.1.0")
+            (root / "dist").mkdir()
+            (root / "packaging/windows").mkdir(parents=True)
+            for name in ("build-installer.py", "windows/build.py", "windows/install.sh.in", "windows/Install.cmd"):
+                shutil.copyfile(ROOT / "packaging" / name, root / "packaging" / name)
+            for arch in ("arm64", "amd64"):
+                with tarfile.open(root / "dist/mos-nodecontrol-0.1.0-release.tar.gz", "w:gz") as archive:
+                    deb = f"mos-nodecontrol_0.1.0_{arch}.deb"
+                    for name in (deb, deb + ".md5", "functions"):
+                        archive.addfile(tarfile.TarInfo("nodecontrol/0.1.0/" + name))
+                for script, args, output in (("build-installer.py", [], "dist/install.sh"),
+                                             ("windows/build.py", ["kit.zip"], "kit.zip")):
+                    with self.subTest(arch=arch, script=script):
+                        result = subprocess.run([sys.executable, "-I", "-B", "packaging/" + script, *args],
+                                                cwd=root, capture_output=True, text=True, timeout=10)
+                        if arch == "amd64":
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertTrue((root / output).is_file())
+                        else:
+                            self.assertNotEqual(result.returncode, 0)
+                            self.assertIn("amd64", result.stderr)
+                            self.assertFalse((root / output).exists())
+            script = (root / "dist/install.sh").read_bytes()
+            subprocess.run(["bash", "-n"], input=script, check=True, timeout=10)
+            with zipfile.ZipFile(root / "kit.zip") as bundle:
+                self.assertEqual(bundle.read("install-mos.sh"), script)
 
 
 class Installer(unittest.TestCase):
@@ -122,6 +157,31 @@ done""",
         # The same build again is accepted, as before.
         self.assertEqual(self.install("0.1.0").returncode, 0)
 
+
+    def test_retry_requires_the_same_boot_files(self):
+        result = self.install("0.1.0")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        settings = self.store / "settings.json"
+        settings.write_text('{"logPool":"my-pool"}')
+        installed = self.base / "installed"
+        installed.write_text("unchanged")
+        for name in ("functions", "mos-nodecontrol_0.1.0_amd64.deb"):
+            staged = self.store / "0.1.0" / name
+            saved = self.base / name
+            staged.rename(saved)
+            for kind in ("missing", "changed", "symlink"):
+                with self.subTest(name=name, kind=kind):
+                    if kind == "changed":
+                        staged.write_text("incomplete")
+                    elif kind == "symlink":
+                        staged.symlink_to(saved)
+                    result = self.install("0.1.0")
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn("Nothing was changed", result.stdout)
+                    self.assertEqual(installed.read_text(), "unchanged")
+                    self.assertEqual(json.loads(settings.read_text())["logPool"], "my-pool")
+                staged.unlink(missing_ok=True)
+            saved.rename(staged)
 
     def test_mos_version_gate(self):
         accepted = ('{"version":"0.6.3","channel":"stable"}', '{"mos":{"version":"0.6.3","channel":"stable"}}',

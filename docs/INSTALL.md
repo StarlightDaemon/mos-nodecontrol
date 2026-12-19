@@ -30,7 +30,11 @@ Open the MOS WebUI terminal (it runs as root) and paste:
 curl -fsSL https://github.com/StarlightDaemon/mos-nodecontrol/releases/latest/download/install.sh -o /tmp/nc-install.sh && bash /tmp/nc-install.sh
 ```
 
-It ends with `MOS NodeControl <version> is running and staged for boot.` Then do step 3 above. The installer checks the MOS version, verifies its embedded package, keeps an existing node's identity, and restores the previous version if anything fails. It also installs `zstd` and `acl` (needed for moves), as a Hub install does, unless both are installed already and MOS keeps their package files in the plugin's folder (the usual case at an update): then it fetches nothing and asks no package source; if that download fails it warns and carries on, and MOS retries at the next boot. It writes the same plugin record as a Hub install, so the MOS Hub should recognise it and offer later updates (not yet confirmed on a MOS server).
+It ends with `MOS NodeControl <version> is running and staged for boot.` Then do step 3 above. The installer checks the MOS version, verifies its embedded package, and checks the node ID and fingerprint if it could read them before the upgrade. A same-version retry requires the stored package and boot hooks to match the installer. If they differ, use a newer release.
+
+If package installation, startup or the readiness check fails during an upgrade, the installer tries to reinstall the previous staged version. A first install or same-version retry has no earlier version to restore. Check the version, identity and health afterwards even if the installer reports a successful rollback.
+
+The installer also installs `zstd` and `acl` (needed for moves), as a Hub install does, unless both are installed already and MOS keeps their package files in the plugin's folder (the usual case at an update): then it fetches nothing and asks no package source; if that download fails it warns and carries on, and MOS retries at the next boot. It writes the same plugin record as a Hub install, so the MOS Hub should recognise it and offer later updates (not yet confirmed on a MOS server).
 
 ## Verify
 
