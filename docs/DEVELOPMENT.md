@@ -891,3 +891,12 @@ The installer payload check exposed an incompatible build step. The arm64 reprod
 ### 2026-12-19 — Move refusal placement (OL-086)
 
 The mounted naming test caught a change in where a refusal appeared after adding the destination recheck button. The plan outcome now immediately follows Plan the move. The original naming assertions, the move-plan and report regressions, and all 37 page scripts passed with the locked dependencies.
+
+### 2026-12-19 — Local verification complete (OL-086)
+
+The locked Go and npm dependencies were restored without changing manifests or lockfiles. Go module verification passed. The full run used offline caches, disabled LAN access and a short fixture path. The two corrections above are included in the final package build at f2c2bf4.
+
+- `make test` passed, including vet, formatting, ShellCheck, version and hygiene checks, 20 Go packages with tests, shell hooks, 175 Python tests and the graphical command test through the built CLI. `make test-race` passed for all 20 packages. `make test-artifact` passed including ACLs and extended attributes.
+- The production page built and `make test-page` passed all 37 scripts. The unchanged naming test caught the placement issue on the first run.
+- Both architectures passed package checks and `make reproducible`. Both clean builds matched for each architecture. The arm64 binaries were cross-compiled and inspected. Neither installer builder accepted the arm64 archive. On amd64, `make installer` and the package checksums passed. The Windows kit passed ZIP integrity checks and contained the same shell script as the standalone installer.
+- No hosted CI, Windows execution, live installation or reboot was part of this run. OL-086 remains open for on-server evidence. These are local development builds with the existing version number.
