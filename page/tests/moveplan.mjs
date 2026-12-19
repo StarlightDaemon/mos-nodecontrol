@@ -83,6 +83,7 @@ const compose = plan({ kind: 'compose', name: 'app', bind_directory: 'apps/app' 
 assert.equal(autoFields(compose).bind_directory, 'apps/app');
 assert.deepEqual(summary(compose).facts.at(-1), ['Bind data folder', 'apps/app']);
 
+assert.ok(confirmText(compose, autoFields(compose)).includes('apps/app'));
 const text1 = confirmText(plan(), autoFields(plan()), () => 'nas-b', 'nas-a');
 assert.match(text1, /^Move guest \(LXC container\) from nas-a to nas-b\?/, 'the confirmation names the source and the destination');
 assert.match(text1, /Permanently delete retained source data in Moves/);
@@ -132,6 +133,29 @@ async function flow(planned, check, change = () => {}) {
   } });
   try { await check(host, host.root); } finally { host.close(); }
 }
+
+await flow(compose, async (host, root) => {
+  select(root, 'Workload').onChange({ target: { value: 'compose/app' } });
+  await host.settle();
+  select(root, 'Destination').onChange({ target: { value: 'id-nas-b' } });
+  await host.settle();
+  const bind = find(root, n => n.placeholder === 'Leave empty for named volumes only');
+  bind['onUpdate:modelValue']('apps/app');
+  await host.settle();
+  await button(root, 'Plan the move').onClick();
+  await host.settle();
+  assert.equal(button(root, 'Move app').disabled, false);
+  bind['onUpdate:modelValue']('apps/other');
+  await host.settle();
+  assert.equal(button(root, 'Move app'), undefined, 'editing the bind folder invalidates the plan');
+  bind['onUpdate:modelValue']('apps/app');
+  await host.settle();
+  const planning = button(root, 'Plan the move').onClick();
+  select(root, 'Workload').onChange({ target: { value: 'lxc/guest' } });
+  await planning;
+  await host.settle();
+  assert.equal(button(root, 'Move app'), undefined, 'a late plan cannot replace a new selection');
+}, w => w.workloads.items.push({ kind: 'compose', name: 'app', state: 'running' }));
 
 await flow(plan(), async (host, root) => {
   assert.match(text(root), /Move a workload/);
@@ -209,6 +233,11 @@ console.log('PASS moveplan: ties and failed checks are shown and block the move'
     assert.ok(!text(alert).includes(B), 'the node ID is not shown in the blocked line');
     assert.ok(findAll(alert, n => n.title === B).length === 1, 'the ID stays as hover text');
     assert.ok(!/Created on/.test(text(root)), 'a blocked plan lists nothing to create (test-server note)');
+    assert.equal(button(root, 'Plan the move').disabled, true);
+    await button(root, 'Recheck destination controls').onClick();
+    await host.settle();
+    assert.deepEqual(host.sent.filter(r => r.action === 'command').map(r => r.command.operation), ['plan', 'plan']);
+    assert.equal(button(root, 'Move guest').disabled, true, 'a second refusal still blocks the move');
   }, w => { w.peers[0].peer.node_id = B; });
   console.log('PASS moveplan: a blocked plan names the server, not its ID');
 }

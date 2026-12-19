@@ -432,6 +432,7 @@
               <option v-for="choice in moveChoices" :key="choice.id" :value="choice.id" :disabled="choice.disabled">{{ choice.label }}</option></select></label>
             <label v-if="moveItem?.kind==='compose'">Bind data folder, relative to {{ nodeLabel(currentID) }}'s pool <input v-model.trim="moveBind" placeholder="Leave empty for named volumes only" /></label>
             <v-btn :disabled="busy || !moveItem || !moveChoice || moveChoice.disabled" @click="planMove">Plan the move</v-btn>
+            <v-btn v-if="destinationState[moveDestination]?.unlocked === false" :disabled="busy || !moveItem" @click="retryPlan">Recheck destination controls</v-btn>
             <p v-if="message && messageWhere === 'auto'" class="nc-outcome" :role="messageRefused ? 'alert' : 'status'">{{ message }}</p>
             <p v-if="planWaiting" role="status">{{ planWaiting }}</p>
             <div v-if="planView" class="mt-2 nc-plan">
@@ -1385,9 +1386,16 @@ const planWaiting = computed(() => {
   if (['failed','interrupted','cancelled'].includes(detail.value.state)) return 'The plan could not be made: ' + namedText(detail.value.events?.at(-1)?.detail || detail.value.state, idName);
   return 'Planning the move…';
 });
-const chooseMove = (key, dest) => {
-  moveKey.value = key; moveDestination.value = dest;
+const currentID = computed(() => selected.value === 'local' ? report.value.node_id : selected.value);
+let planRevision = 0;
+const invalidatePlan = () => {
+  ++planRevision;
   planTask.value = ''; memoryAnswer.value = null; movePlan.value = null;
+};
+watch([moveBind, currentID], invalidatePlan, { flush: 'sync' });
+const chooseMove = (key, dest) => {
+  invalidatePlan();
+  moveKey.value = key; moveDestination.value = dest;
 };
 watch(movePlan, plan => {
   const state = learned(plan);
@@ -1396,7 +1404,6 @@ watch(movePlan, plan => {
 let selectedTask = '';
 let detailRequest = 0;
 
-const currentID = computed(() => selected.value === 'local' ? report.value.node_id : selected.value);
 const destinations = computed(() => [report.value.node_id, ...peers.value.filter(p => p.reachable).map(p => p.peer.node_id)].filter(id => id && id !== currentID.value));
 const actionItems = computed(() => {
   const inventory = inventories.value.find(row => row.live && row.id === currentID.value);
@@ -1446,23 +1453,39 @@ const limitFields = () => {
   const p = limitRecord.value;
   return {operation:'increase-storage',workload:p.id,archive_mib:newArchive.value,expanded_mib:newExpanded.value,...(p.memory_mib ? {memory_mib:newMemory.value} : {})};
 };
+let controlRequest = 0;
+const clearControlSnapshot = reason => {
+  ++controlRequest;
+  ++detailRequest;
+  controls.value = null;
+  tasks.value = [];
+  detail.value = null;
+  selectedTask = '';
+  detailError.value = '';
+  controlError.value = reason;
+  taskError.value = reason;
+  invalidatePlan();
+};
 const readControls = async () => {
   const node = selected.value;
+  const request = ++controlRequest;
+  const current = () => request === controlRequest && selected.value === node;
   try {
     const result = await query('control',node,'status');
-    if (selected.value !== node) return;
+    if (!current()) return;
     controls.value = result; controlError.value = '';
     if (!destinations.value.includes(destination.value)) destination.value = '';
     if (!destinations.value.includes(evacuateTo.value)) evacuateTo.value = '';
   } catch(e) {
-    if (selected.value === node) { controls.value = null; controlError.value = e.message; }
+    if (current()) { controls.value = null; controlError.value = e.message; }
   }
+  if (!current()) return;
   try {
     const list = await query('control',node,'history');
-    if (selected.value === node) { tasks.value = list; taskError.value = ''; }
-    if (selected.value === node && selectedTask) await inspectTask(selectedTask);
+    if (current()) { tasks.value = list; taskError.value = ''; }
+    if (current() && selectedTask) await inspectTask(selectedTask);
   } catch(e) {
-    if (selected.value === node) { tasks.value = []; taskError.value = e.message; }
+    if (current()) { tasks.value = []; taskError.value = e.message; }
   }
 };
 const selectNode = node => {
@@ -1470,12 +1493,7 @@ const selectNode = node => {
   chooseMove('', ''); moveBind.value = ''; destinationState.value = {};
   chooseLimits('');
   prepareName.value=''; composeName.value=''; targetName.value=''; bindDirectory.value='';
-  selectedTask = '';
-  detailError.value = '';
-  ++detailRequest;
-  detail.value = null;
-  controls.value = null;
-  tasks.value = [];
+  clearControlSnapshot('');
   message.value = '';
   readControls();
 };
@@ -1565,11 +1583,21 @@ const refusal = (fields, label, recovery, server, reason) => {
 const planMove = async () => {
   const item = moveItem.value;
   if (!item || !moveChoice.value || moveChoice.value.disabled) return;
-  planTask.value = ''; memoryAnswer.value = null; movePlan.value = null;
+  invalidatePlan();
+  const revision = planRevision;
   const fields = { operation: 'plan', kind: item.kind, name: item.name, destination: moveDestination.value,
     ...(item.kind === 'compose' && moveBind.value ? { bind_directory: moveBind.value } : {}) };
   const job = await submit(fields, item.name);
+  // The operator can edit the form while the server prepares its answer.
+  if (revision !== planRevision) return;
   if (job?.id) { planTask.value = job.id; if (detail.value?.id === job.id) movePlan.value = planFrom(detail.value); }
+};
+const retryPlan = () => {
+  // Forget only the previous lock response. planMove still checks reachability
+  // and placement, and the destination must answer a fresh plan request.
+  delete destinationState.value[moveDestination.value];
+  invalidatePlan();
+  return planMove();
 };
 const autoMove = async () => {
   const plan = movePlan.value;
@@ -1623,12 +1651,14 @@ const refresh = async () => {
         if (report.value.node_id) await readTerminal();
       }
     } else {
+      clearControlSnapshot('Workload information is unavailable until server status and storage are ready.');
       peers.value = [];
       localWorkloads.value = null;
       peersError.value = '';
       net.value = null;
     }
   } catch (e) {
+    clearControlSnapshot(e.message);
     report.value = { status: 'unreachable', error: e.message };
     activeAddress.value = '';
     net.value = null;
@@ -1661,7 +1691,7 @@ const downloadReport=async()=>{
   const data={observed_at:new Date().toISOString(),plugin_version:report.value.plugin_version,mos_version:report.value.mos_version,
     local:{name:report.value.hostname,id:report.value.node_id,status:report.value.status,pool:report.value.pool?.state,...inventory(localWorkloads.value)},
     peers:peers.value.map(p=>({id:p.peer.node_id,name:p.node?.hostname,status:p.node?.status,reachable:p.reachable,last_seen:p.last_seen,observed_at:p.node?.observed_at,...inventory(p.node?.workloads)})),
-    peer_error:peersError.value || undefined,task_node:currentID.value,task_error:taskError.value || undefined,
+    peer_error:peersError.value || undefined,task_node:currentID.value,control_error:controlError.value || undefined,task_error:taskError.value || undefined,
     migrations:(controls.value?.profiles || []).map(({id,name,kind,phase,destination,transaction})=>({id,name,kind,phase,destination,transaction})),
     tasks:tasks.value.map(({id,operation,state,progress,updated_at})=>({id,operation,state,progress,updated_at,needs_resume:resumeMarked.value.has(id) || undefined})),
     activity:await reportActivity()};
