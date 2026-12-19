@@ -158,3 +158,56 @@ func TestLatePoolReplacesFallback(t *testing.T) {
 		t.Fatalf("actual pool log %q %v", b, err)
 	}
 }
+
+func TestRotationRetriesAfterRenameFailure(t *testing.T) {
+	path := filepath.Join(testutil.TempDir(t), "a.log")
+	f, err := Open(path, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.Write([]byte("old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path+".1", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write([]byte("bad")); err == nil {
+		t.Fatal("rotation failure went unreported")
+	}
+	if err := os.Remove(path + ".1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write([]byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{path: "new", path + ".1": "old"} {
+		if got, err := os.ReadFile(name); err != nil || string(got) != want {
+			t.Fatalf("%s: got %q, %v; want %q", name, got, err, want)
+		}
+	}
+}
+
+func TestReopenFailureKeepsCurrentLog(t *testing.T) {
+	path := filepath.Join(testutil.TempDir(t), "a.log")
+	f, err := Open(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := os.Rename(path, path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Reopen(); err == nil {
+		t.Fatal("expected a reopen error")
+	}
+	if _, err := f.Write([]byte("still logging")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path + ".old"); err != nil || string(got) != "still logging" {
+		t.Fatalf("old log: got %q, %v", got, err)
+	}
+}
