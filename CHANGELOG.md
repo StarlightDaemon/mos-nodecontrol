@@ -4,6 +4,12 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Move plans follow the current selection.** Changing the server, workload, destination or Compose bind folder discards the old plan, including an answer still on its way. The confirmation names the bind folder when one is supplied. After unlocking a destination, choose **Recheck destination controls** to request a new plan.
+- **Cluster reports distinguish an unavailable server from an empty task list.** A failed status refresh clears the previous workload records. The report includes a control error if the page could not read the move records.
+- **A Compose folder change during startup keeps the original refusal.** The plugin stops there without running Docker diagnostics or recording an unrelated start failure.
+- **A same-version installer retry checks the stored boot hooks as well as the package.** Both installer builders now require the matching amd64 package, checksum file and hooks in the archive.
+- **Logging can recover after a failed rotation or reopen.** The agent keeps the existing file open until it has a replacement and retries an unfinished rotation on the next write.
+
 - **A move that only needs Resume no longer reads as a plain failure in Tasks.** When a move stopped after the source had stopped and fenced the workload, or after ownership passed to the destination, its task ended as "failed", although **Resume interrupted move** on the source finishes it (seen on test servers with 0.9.26, OL-085). The Tasks list now shows such a task as "Stopped – needs Resume", and its detail says to choose Resume interrupted move under Manage → Moves on that server. The page works the mark out from what it already reads from the server: the moves it lists to resume and its task list. Once the move is finished, the task reads "Failed" again, as recorded. The agent's task record is unchanged: the state stays "failed", and a move task now also names its move record's ID (`workload_id`), an added field that older pages and servers ignore. The MOS notice and Activity still say "failed". No step of a move changed (D-092). Not tried on a MOS server.
 
 ## 0.9.27 (public test release)
