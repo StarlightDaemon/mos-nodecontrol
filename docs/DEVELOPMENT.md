@@ -887,3 +887,7 @@ Each milestone was merged into `main` on its own after the eight local gates and
 ### 2026-12-19 — Cross-build reproducibility (OL-020, OL-086)
 
 The installer payload check exposed an incompatible build step. The arm64 reproducibility target still asked for the amd64 installer on each pass. A synthetic arm64 archive reproduced the failure. Both passes now compare the package, checksum and side-load archive for arm64 and also compare the installer for amd64. The synthetic checks passed for both architectures. The installer itself still refuses an arm64 payload.
+
+### 2026-12-19 — Move refusal placement (OL-086)
+
+The mounted naming test caught a change in where a refusal appeared after adding the destination recheck button. The plan outcome now immediately follows Plan the move. The original naming assertions, the move-plan and report regressions, and all 37 page scripts passed with the locked dependencies.

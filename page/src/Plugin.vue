@@ -432,8 +432,8 @@
               <option v-for="choice in moveChoices" :key="choice.id" :value="choice.id" :disabled="choice.disabled">{{ choice.label }}</option></select></label>
             <label v-if="moveItem?.kind==='compose'">Bind data folder, relative to {{ nodeLabel(currentID) }}'s pool <input v-model.trim="moveBind" placeholder="Leave empty for named volumes only" /></label>
             <v-btn :disabled="busy || !moveItem || !moveChoice || moveChoice.disabled" @click="planMove">Plan the move</v-btn>
-            <v-btn v-if="destinationState[moveDestination]?.unlocked === false" :disabled="busy || !moveItem" @click="retryPlan">Recheck destination controls</v-btn>
             <p v-if="message && messageWhere === 'auto'" class="nc-outcome" :role="messageRefused ? 'alert' : 'status'">{{ message }}</p>
+            <v-btn v-if="destinationState[moveDestination]?.unlocked === false" :disabled="busy || !moveItem" @click="retryPlan">Recheck destination controls</v-btn>
             <p v-if="planWaiting" role="status">{{ planWaiting }}</p>
             <div v-if="planView" class="mt-2 nc-plan">
               <strong>{{ planView.title }}</strong>
