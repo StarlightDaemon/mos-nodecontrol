@@ -900,3 +900,9 @@ The locked Go and npm dependencies were restored without changing manifests or l
 - The production page built and `make test-page` passed all 37 scripts. The unchanged naming test caught the placement issue on the first run.
 - Both architectures passed package checks and `make reproducible`. Both clean builds matched for each architecture. The arm64 binaries were cross-compiled and inspected. Neither installer builder accepted the arm64 archive. On amd64, `make installer` and the package checksums passed. The Windows kit passed ZIP integrity checks and contained the same shell script as the standalone installer.
 - No hosted CI, Windows execution, live installation or reboot was part of this run. OL-086 remains open for on-server evidence. These are local development builds with the existing version number.
+
+### 2026-12-20 — Move controls and recovery guidance
+
+Mounted page tests reproduced a ready Move button after the destination stopped answering and Start on a former owner's stopped project. The page now withdraws those actions when the server reports the change. It checks the returned plan against the current selection and clears project-specific paths when changing workloads. A saved folder supplied by the server is still allowed when the field was left blank for a return move. The page warns before an LXC move or evacuation about restoring a backup made before preparation (OL-070). It makes no new backup query and cannot prevent a restore.
+
+A restart during transfer and a failure after handover can both require Resume. The task list and detail now cover both recorded states under D-092. The agent's checks, journal and transfer protocol are unchanged. Focused local tests in `moveplan.mjs`, `naming.mjs` and `needsresume.mjs` passed. Real-server checks remain open.

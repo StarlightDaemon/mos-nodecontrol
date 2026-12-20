@@ -89,6 +89,8 @@ assert.match(text1, /^Move guest \(LXC container\) from nas-a to nas-b\?/, 'the 
 assert.match(text1, /Permanently delete retained source data in Moves/);
 assert.match(text1, /Memory 256 MiB · archive limit 264 MiB · unpacked data limit 264 MiB/);
 assert.match(text1, /stop at the first refusal/);
+assert.match(text1, /do not restore an LXC backup made before preparation on nas-a/);
+assert.doesNotMatch(confirmText(compose, autoFields(compose)), /LXC backup/);
 assert.deepEqual(advancedDefaults(unknown, 400), { memory: 400, archive: 264, expanded: 264, bind: '' });
 assert.deepEqual(learned(plan({ old_destination: true, blocked: 'older' })), { old: true });
 assert.deepEqual(learned(plan({ blocked: 'peer refused: local write authority locked' })), { unlocked: false });
@@ -131,7 +133,34 @@ async function flow(planned, check, change = () => {}) {
     w.history.unshift(w.tasks[id]);
     return w.tasks[id];
   } });
-  try { await check(host, host.root); } finally { host.close(); }
+  try { await check(host, host.root, w); } finally { host.close(); }
+}
+
+// A refresh can invalidate a plan even when nobody edited the form.
+for (const reason of ['offline', 'missing', 'locked', 'unavailable']) {
+  await flow(plan(), async (host, root, w) => {
+    select(root, 'Workload').onChange({ target: { value: 'lxc/guest' } });
+    select(root, 'Destination').onChange({ target: { value: 'id-nas-b' } });
+    await host.settle();
+    await button(root, 'Plan the move').onClick();
+    await host.settle();
+    await host.refresh();
+    const move = button(root, 'Move guest');
+    assert.equal(move?.disabled, false, 'an unchanged refresh preserves the plan');
+    const { peers, workloads, control } = w;
+    if (reason === 'offline') w.peers = [{ ...peers[0], reachable: false }, peers[1]];
+    if (reason === 'missing') w.workloads = { status: 'ok', items: [] };
+    if (reason === 'locked') w.control = args => args[2] === 'status' ? { unlocked: false, profiles: [] } : control(args);
+    if (reason === 'unavailable') w.control = args => args[2] === 'status' ? undefined : control(args);
+    await host.refresh();
+    assert.ok(!button(root, 'Move guest'), reason + ' must hide the old plan');
+    await move.onClick();
+    assert.equal(host.confirms.length, 0, 'a stale click must not confirm a move');
+    Object.assign(w, { peers, workloads, control });
+    await host.refresh();
+    assert.ok(!button(root, 'Move guest'), reason + ' must require a fresh plan after recovery');
+    assert.equal(host.sent.filter(r => r.action === 'command').length, 1);
+  });
 }
 
 await flow(compose, async (host, root) => {
@@ -155,7 +184,29 @@ await flow(compose, async (host, root) => {
   await planning;
   await host.settle();
   assert.equal(button(root, 'Move app'), undefined, 'a late plan cannot replace a new selection');
-}, w => w.workloads.items.push({ kind: 'compose', name: 'app', state: 'running' }));
+  select(root, 'Workload').onChange({ target: { value: 'compose/other' } });
+  await host.settle();
+  await button(root, 'Plan the move').onClick();
+  await host.settle();
+  assert.equal(host.sent.at(-1).command.bind_directory, undefined, 'a different project never inherits a bind folder');
+  assert.ok(!button(root, 'Move app'), 'the old project in a mismatched reply cannot be moved');
+  assert.match(text(root), /returned plan does not match/);
+  await button(root, 'Advanced').onClick();
+  await host.settle();
+  const project = select(root, 'Project');
+  project['onUpdate:modelValue']('app');
+  await host.settle();
+  select(root, 'Destination').onChange({ target: { value: 'id-nas-b' } });
+  find(root, n => n.placeholder === 'Leave empty for named volumes only')['onUpdate:modelValue']('apps/app');
+  await host.settle();
+  host.confirm = false;
+  await button(root, 'Prepare project').onClick();
+  assert.match(host.confirms.at(-1), /apps\/app/);
+  project['onUpdate:modelValue']('other');
+  await host.settle();
+  await button(root, 'Prepare project').onClick();
+  assert.doesNotMatch(host.confirms.at(-1), /apps\/app/);
+}, w => w.workloads.items.push(...['app', 'other'].map(name => ({ kind: 'compose', name, state: 'running' }))));
 
 await flow(plan(), async (host, root) => {
   assert.match(text(root), /Move a workload/);

@@ -410,8 +410,9 @@
             <tbody><template v-for="item in filtered(source)" :key="item.kind + '/' + item.name"><tr>
               <td :data-label="$t('plugin_nodecontrol.kind')">{{ kindWord(item.kind) }}</td><td :data-label="$t('plugin_nodecontrol.name')">{{ item.name }}</td><td :data-label="$t('plugin_nodecontrol.status')">{{ item.state }}</td><td data-label="Compose">{{ item.compose || dash }}</td>
               <td data-label="Actions" class="nc-wide"><template v-if="actsOn(source)">
-                <v-btn v-for="verb in ['start','stop','restart']" :key="verb" size="small" variant="text" :aria-label="VERBS[verb] + ' ' + item.name + ' on ' + nodeLabel(currentID)"
+                <v-btn v-for="verb in startDenied(item) ? ['stop'] : ['start','stop','restart']" :key="verb" size="small" variant="text" :aria-label="VERBS[verb] + ' ' + item.name + ' on ' + nodeLabel(currentID)"
                        :disabled="busy || (controls.maintenance && verb !== 'stop')" @click="submit({ operation: verb, kind: item.kind, name: item.name }, item.name + ' (' + kindWord(item.kind) + ')')">{{ VERBS[verb] }}</v-btn>
+                <small v-if="startDenied(item)"> Start is blocked on this server. See Manage → Moves.</small>
               </template><template v-else>{{ dash }}</template></td>
             </tr>
             <tr v-if="message && messageWhere === 'row:' + source.id + '/' + item.kind + '/' + item.name"><td colspan="5" class="nc-outcome" :role="messageRefused ? 'alert' : 'status'">{{ message }}</td></tr>
@@ -431,7 +432,7 @@
             <label>Destination <select :value="moveDestination" @change="chooseMove(moveKey, $event.target.value)"><option value="" disabled>Select destination</option>
               <option v-for="choice in moveChoices" :key="choice.id" :value="choice.id" :disabled="choice.disabled">{{ choice.label }}</option></select></label>
             <label v-if="moveItem?.kind==='compose'">Bind data folder, relative to {{ nodeLabel(currentID) }}'s pool <input v-model.trim="moveBind" placeholder="Leave empty for named volumes only" /></label>
-            <v-btn :disabled="busy || !moveItem || !moveChoice || moveChoice.disabled" @click="planMove">Plan the move</v-btn>
+            <v-btn :disabled="busy || !canPlan" @click="planMove">Plan the move</v-btn>
             <p v-if="message && messageWhere === 'auto'" class="nc-outcome" :role="messageRefused ? 'alert' : 'status'">{{ message }}</p>
             <v-btn v-if="destinationState[moveDestination]?.unlocked === false" :disabled="busy || !moveItem" @click="retryPlan">Recheck destination controls</v-btn>
             <p v-if="planWaiting" role="status">{{ planWaiting }}</p>
@@ -441,6 +442,7 @@
               <ul><li v-for="[label,value] in planView.facts" :key="label">{{ label }}: {{ value }}</li></ul>
               <p v-if="planView.saved" class="nc-saved">{{ planView.saved }}</p>
               <label v-if="planView.question">{{ planView.question }} (MiB) <input v-model.number="memoryAnswer" type="number" min="1"/></label>
+              <p v-if="movePlan.kind === 'lxc' && !planView.blocked">{{ backupWarning(nodeLabel(currentID)) }}</p>
               <p v-if="planView.stop">{{ planView.stop }}</p>
               <!-- A blocked plan creates nothing, so it lists nothing to create. -->
               <template v-if="!planView.blocked">
@@ -460,7 +462,7 @@
                 <p>{{ suggested[0] }}</p>
                 <ul v-if="suggested.length > 1"><li v-for="line in suggested.slice(1)" :key="line">{{ line }}</li></ul>
               </div>
-              <v-btn :disabled="busy || moveStarted===planTask || !canMove(movePlan, memoryAnswer)" @click="autoMove">Move {{ movePlan.name }}</v-btn>
+              <v-btn :disabled="busy || moveStarted===planTask || !canPlan || !canMove(movePlan, memoryAnswer)" @click="autoMove">Move {{ movePlan.name }}</v-btn>
               <p v-if="moveStarted===planTask" role="status">The move is running as one task on {{ nodeLabel(currentID) }}; its steps are in Tasks on {{ nodeLabel(currentID) }}. Plan again to move another workload.</p>
               <v-btn variant="text" :disabled="busy" @click="useInAdvanced">Use these values in Advanced</v-btn>
             </div>
@@ -476,7 +478,7 @@
               <label>Required RAM (MiB) <input v-model.number="memoryMiB" type="number" min="1"/></label>
               <label>Maximum archive (MiB) <input v-model.number="archiveMiB" type="number" min="1"/></label>
               <label>Maximum expanded data (MiB) <input v-model.number="expandedMiB" type="number" min="1"/></label>
-              <v-btn :disabled="busy || !destination || !prepareName || !validBudgets" @click="submit({operation:'prepare-lxc',name:prepareName,destination_name:targetName,destination,memory_mib:memoryMiB,archive_mib:archiveMiB,expanded_mib:expandedMiB})">Prepare container</v-btn>
+              <v-btn :disabled="busy || !destination || !actionItems.some(i => i.kind==='lxc' && i.name===prepareName) || !validBudgets" @click="submit({operation:'prepare-lxc',name:prepareName,destination_name:targetName,destination,memory_mib:memoryMiB,archive_mib:archiveMiB,expanded_mib:expandedMiB})">Prepare container</v-btn>
             </details>
             <details v-if="actionItems.some(item=>item.kind==='compose')" class="mt-2">
               <summary>Prepare a Compose project for a move</summary>
@@ -486,7 +488,7 @@
               <label>Required RAM (MiB) <input v-model.number="memoryMiB" type="number" min="1"/></label>
               <label>Maximum archive (MiB) <input v-model.number="archiveMiB" type="number" min="1"/></label>
               <label>Maximum expanded data (MiB) <input v-model.number="expandedMiB" type="number" min="1"/></label>
-              <v-btn :disabled="busy || !destination || !composeName || !validBudgets" @click="submit({operation:'prepare-compose',name:composeName,bind_directory:bindDirectory,destination,memory_mib:memoryMiB,archive_mib:archiveMiB,expanded_mib:expandedMiB})">Prepare project</v-btn>
+              <v-btn :disabled="busy || !destination || !actionItems.some(i => i.kind==='compose' && i.name===composeName) || !validBudgets" @click="submit({operation:'prepare-compose',name:composeName,bind_directory:bindDirectory,destination,memory_mib:memoryMiB,archive_mib:archiveMiB,expanded_mib:expandedMiB})">Prepare project</v-btn>
             </details>
             <div v-for="item in controls.profiles.filter(p => p.owner && (!destination || p.peers?.includes(destination)))" :key="item.id">
               <v-btn :disabled="!destination || busy" variant="text" @click="submit({operation:'preview', workload:item.id, destination}, item.name)">Check whether this move can run</v-btn>
@@ -627,7 +629,7 @@
 
 <script setup>
 import { administer, taskSubmitter } from './operator.js';
-import { advancedDefaults, autoFields, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, namedParts, namedText, NEEDS_RESUME, operationWord, planFrom, refWord, resumeMarks, resumeNote, serverStates, startFailure, summary, taskState, taskWords, toResume } from './moveplan.js';
+import { advancedDefaults, autoFields, backupWarning, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, namedParts, namedText, NEEDS_RESUME, operationWord, planFrom, refWord, resumeMarks, resumeNote, serverStates, startFailure, summary, taskState, taskWords, toResume } from './moveplan.js';
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import ActivityView from './ActivityView.vue';
 import AlertsCard from './AlertsCard.vue';
@@ -1364,6 +1366,32 @@ const moveBind = ref('');
 const memoryAnswer = ref(null);
 const planTask = ref('');
 const destinationState = ref({});
+const currentID = computed(() => selected.value === 'local' ? report.value.node_id : selected.value);
+// The agent reports its start decision as profile.owner. Match the same
+// Compose names as the agent, including Docker's name on a boot without labels.
+// The server still checks every request independently.
+const deniedStarts = computed(() => {
+  const refs = new Set();
+  for (const p of controls.value?.profiles || []) {
+    if (p.owner !== false) continue;
+    refs.add(p.kind + '/' + p.name);
+    if (p.kind === 'compose') refs.add('project/compose_' + p.name);
+  }
+  return refs;
+});
+const startDenied = item => {
+  const refs = deniedStarts.value;
+  if (item.kind !== 'docker' || !item.compose) return refs.has(item.kind + '/' + item.name);
+  return refs.has('compose/' + item.compose) || refs.has('project/' + item.compose);
+};
+const actionItems = computed(() => {
+  const inventory = inventories.value.find(row => row.live && row.id === currentID.value);
+  const rows = new Map();
+  for (const item of inventory?.data.items || []) {
+    if (!startDenied(item)) rows.set(item.kind + '/' + item.name, item);
+  }
+  return Array.from(rows.values());
+});
 const movableItems = computed(() => movable(actionItems.value));
 const moveItem = computed(() => movableItems.value.find(item => item.kind+'/'+item.name === moveKey.value));
 const moveTargets = computed(() => [report.value.node_id, ...peers.value.map(p => p.peer.node_id)].filter(id => id && id !== currentID.value));
@@ -1377,7 +1405,22 @@ const moveChoice = computed(() => moveChoices.value.find(choice => choice.id ===
 // The plan stays on screen after the task detail moves on to the move itself.
 const movePlan = ref(null);
 const moveStarted = ref('');
-watch(detail, value => { if (planTask.value && value?.id === planTask.value) movePlan.value = planFrom(value) || movePlan.value; });
+const acceptPlan = value => {
+  if (!planTask.value || value?.id !== planTask.value) return;
+  const plan = planFrom(value);
+  if (!plan) return;
+  // A blank folder lets the server supply the saved mapping for a return move.
+  if (plan.kind + '/' + plan.name !== moveKey.value || plan.destination !== moveDestination.value ||
+      (moveBind.value && plan.bind_directory !== moveBind.value)) {
+    invalidatePlan();
+    messageWhere.value = 'auto';
+    messageRefused.value = true;
+    message.value = 'The returned plan does not match the current selection. Plan the move again.';
+    return;
+  }
+  movePlan.value = plan;
+};
+watch(detail, acceptPlan);
 const planView = computed(() => summary(movePlan.value, nodeLabel, nodeLabel(currentID.value)));
 const suggested = computed(() => suggestionLines(movePlan.value, nodeLabel));
 const planWaiting = computed(() => {
@@ -1386,7 +1429,6 @@ const planWaiting = computed(() => {
   if (['failed','interrupted','cancelled'].includes(detail.value.state)) return 'The plan could not be made: ' + namedText(detail.value.events?.at(-1)?.detail || detail.value.state, idName);
   return 'Planning the move…';
 });
-const currentID = computed(() => selected.value === 'local' ? report.value.node_id : selected.value);
 let planRevision = 0;
 const invalidatePlan = () => {
   ++planRevision;
@@ -1395,8 +1437,17 @@ const invalidatePlan = () => {
 watch([moveBind, currentID], invalidatePlan, { flush: 'sync' });
 const chooseMove = (key, dest) => {
   invalidatePlan();
+  if (key !== moveKey.value) moveBind.value = '';
   moveKey.value = key; moveDestination.value = dest;
 };
+// A refresh can withdraw a workload, a destination or the source's controls
+// during planning. Keep a refusal visible when it disables its own destination.
+const canPlan = computed(() => !!controls.value?.unlocked && !!moveItem.value && moveChoice.value?.disabled === false);
+watch(canPlan, available => {
+  if (!available && !movePlan.value?.blocked) invalidatePlan();
+}, { flush: 'sync' });
+watch(composeName, () => { bindDirectory.value = ''; }, { flush: 'sync' });
+watch(prepareName, () => { targetName.value = ''; }, { flush: 'sync' });
 watch(movePlan, plan => {
   const state = learned(plan);
   if (state) destinationState.value = { ...destinationState.value, [plan.destination]: state };
@@ -1405,19 +1456,11 @@ let selectedTask = '';
 let detailRequest = 0;
 
 const destinations = computed(() => [report.value.node_id, ...peers.value.filter(p => p.reachable).map(p => p.peer.node_id)].filter(id => id && id !== currentID.value));
-const actionItems = computed(() => {
-  const inventory = inventories.value.find(row => row.live && row.id === currentID.value);
-  const rows = new Map();
-  for (const item of inventory?.data.items || []) {
-    rows.set(item.kind + '/' + item.name, item);
-  }
-  return Array.from(rows.values());
-});
 // Moves of workloads away from the chosen server, apart by what is left to do:
 // resume an interrupted one; permanently delete what a finished one left behind.
 const moveRecords = computed(() => (controls.value?.profiles || []).filter(p => p.destination && !p.owner));
 const movesToResume = computed(() => toResume(controls.value?.profiles));
-// Failed move tasks that only wait for Resume (OL-085, D-092): read from the
+// Failed or interrupted move tasks that wait for Resume (OL-085, D-092): read from the
 // same server's moves to resume and task list; no request of its own.
 const resumeMarked = computed(() => resumeMarks(tasks.value, controls.value?.profiles));
 const movesRetained = computed(() => moveRecords.value.filter(p => p.phase === 'transferred'));
@@ -1560,11 +1603,13 @@ const confirmation = (fields, label, recovery, dest) => {
   case 'prepare-lxc':
     return ask(`Prepare ${what} (LXC container) on ${server} for a move to ${to}${fields.destination_name ? ' as ' + fields.destination_name : ''}?`, 'The source will keep running with an ownership check installed.');
   case 'prepare-compose':
-    return ask(`Prepare ${what} (Compose project) on ${server} for a move to ${to}?`, 'MOS will redeploy the source project and stage a stopped copy on the destination.');
+    return ask(`Prepare ${what} (Compose project) on ${server} for a move to ${to}?`,
+      fields.bind_directory && `Bind data folder on ${server}: ${fields.bind_directory}`, 'MOS will redeploy the source project and stage a stopped copy on the destination.');
   case 'move':
-    return ask(`Move ${what} from ${server} to ${to}?`, 'The source will stop while its data is copied. The destination starts after ownership transfers.');
+    return ask(`Move ${what} from ${server} to ${to}?`, 'The source will stop while its data is copied. The destination starts after ownership transfers.',
+      controls.value?.profiles?.find(p => p.id === fields.workload)?.kind === 'lxc' && backupWarning(server));
   case 'evacuate':
-    return ask(`Evacuate eligible workloads from ${server} to ${to}?`, `Any interrupted moves to ${to} resume first. The source checks available space and memory for the remaining workloads before starting new moves. Workloads move one at a time while the source is in maintenance.`);
+    return ask(`Evacuate eligible workloads from ${server} to ${to}?`, `Any interrupted moves to ${to} resume first. The source checks available space and memory for the remaining workloads before starting new moves. Workloads move one at a time while the source is in maintenance.`, backupWarning(server));
   case 'maintenance-on': return ask(`Enter maintenance on ${server}?`);
   case 'maintenance-off': return ask(`Leave maintenance on ${server}?`);
   case 'start': case 'stop': case 'restart': return ask(`${VERBS[fields.operation]} ${what} on ${server}?`);
@@ -1582,7 +1627,7 @@ const refusal = (fields, label, recovery, server, reason) => {
 
 const planMove = async () => {
   const item = moveItem.value;
-  if (!item || !moveChoice.value || moveChoice.value.disabled) return;
+  if (!canPlan.value) return;
   invalidatePlan();
   const revision = planRevision;
   const fields = { operation: 'plan', kind: item.kind, name: item.name, destination: moveDestination.value,
@@ -1590,7 +1635,7 @@ const planMove = async () => {
   const job = await submit(fields, item.name);
   // The operator can edit the form while the server prepares its answer.
   if (revision !== planRevision) return;
-  if (job?.id) { planTask.value = job.id; if (detail.value?.id === job.id) movePlan.value = planFrom(detail.value); }
+  if (job?.id) { planTask.value = job.id; acceptPlan(detail.value); }
 };
 const retryPlan = () => {
   // Forget only the previous lock response. planMove still checks reachability
@@ -1602,7 +1647,7 @@ const retryPlan = () => {
 const autoMove = async () => {
   const plan = movePlan.value;
   const fields = autoFields(plan, memoryAnswer.value);
-  if (!fields || !canMove(plan, memoryAnswer.value) || busy.value || moveStarted.value === planTask.value) return;
+  if (!canPlan.value || !fields || !canMove(plan, memoryAnswer.value) || busy.value || moveStarted.value === planTask.value) return;
   if (!globalThis.confirm(confirmText(plan, fields, nodeLabel, nodeLabel(currentID.value)))) return;
   const job = await submit(fields, plan.name);
   if (job?.id) moveStarted.value = planTask.value;

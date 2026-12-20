@@ -38,7 +38,12 @@ const task = (id, over = {}) => ({ id, operation: 'move', state: 'failed', progr
   assert.equal(resumeMarks([task('t1', { destination: OTHER })], [waiting()]).size, 0);
   assert.equal(resumeMarks([task('t1', { operation: 'preview' })], [waiting()]).size, 0);
   assert.equal(resumeMarks([task('t1', { state: 'succeeded' })], [waiting()]).size, 0);
-  assert.equal(resumeMarks([task('t1', { state: 'interrupted' })], [waiting()]).size, 0);
+  // A source restart during transfer leaves the task interrupted and the source fenced.
+  const interrupted = task('t2', { state: 'interrupted' });
+  assert.deepEqual([...resumeMarks([task('t1'), interrupted], [waiting()])], ['t2']);
+  assert.equal(resumeMarks([interrupted], []).size, 0);
+  assert.equal(resumeMarks([interrupted], [waiting({ phase: 'transferred' })]).size, 0);
+  assert.equal(resumeMarks([interrupted, task('t3', { state: 'running' })], [waiting()]).size, 0);
   // An older agent sends no workload_id for a move: no mark, the task reads as before.
   assert.equal(resumeMarks([task('t1', { workload_id: undefined })], [waiting()]).size, 0);
   // An automatic move names its workload by kind and name; an evacuation by its destination.
@@ -95,6 +100,13 @@ const row = (root, word) => findAll(root, n => n.type === 'tr').find(r => text(r
     await host.refresh();
     assert.match(text(row(host.root, 'Move')), /Failed/);
     assert.ok(!text(host.root).includes('needs Resume'), 'no mark once the move is finished');
+    state.tasks[0].state = 'interrupted';
+    state.profiles = [waiting()];
+    await host.refresh();
+    assert.match(text(row(host.root, 'Move')), /Stopped – needs Resume/);
+    state.profiles = [];
+    await host.refresh();
+    assert.match(text(row(host.root, 'Move')), /Interrupted/);
     // Nothing was sent for the mark.
     assert.deepEqual(host.sent, []);
     assert.ok(host.queries.every(q => /^control \S+ (status|history|detail)/.test(q) || !q.startsWith('control')), host.queries.join('\n'));
