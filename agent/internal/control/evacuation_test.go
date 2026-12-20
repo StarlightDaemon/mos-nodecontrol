@@ -24,6 +24,12 @@ func TestEvacuationPlansBeforeCutoverAndRecovers(t *testing.T) {
 	a, b := newPeer(t, 1), newPeer(t, 2)
 	pair(t, a, b)
 	pair(t, b, a)
+	a.s.plan.native = func(_ context.Context, args ...string) (string, error) {
+		if strings.Join(args, " ") != "virsh --readonly --connect qemu:///system list --all --name" {
+			t.Fatalf("unexpected VM command %q", args)
+		}
+		return "vm-two\nvm-one", nil
+	}
 	first, second := uuid.NewString(), uuid.NewString()
 	// The service processes profiles in UUID order.
 	if second < first {
@@ -50,6 +56,14 @@ func TestEvacuationPlansBeforeCutoverAndRecovers(t *testing.T) {
 	}
 	a.s.Federation.Inventory = inventory.WithTransport("http://127.0.0.1/api/v1", browserMOS(func(r *http.Request) (*http.Response, error) {
 		body := "[]"
+		if r.URL.Path == "/api/v1/docker/containers/json" {
+			body = `[{"Names":["/solo"],"State":"running"},
+                {"Names":["/orphan"],"State":"running","Labels":{"com.docker.compose.project":"compose_other"}},
+                {"Names":["/member"],"State":"running","Labels":{"com.docker.compose.project":"compose_site"}}]`
+		}
+		if r.URL.Path == "/api/v1/docker/mos/compose/stacks" {
+			body = `[{"name":"site","running":true}]`
+		}
 		if r.URL.Path == "/api/v1/lxc/containers" {
 			body = `[{"name":"guest","state":"RUNNING"},{"name":"second","state":"RUNNING"}]`
 		}
@@ -155,7 +169,9 @@ func TestEvacuationPlansBeforeCutoverAndRecovers(t *testing.T) {
 	space = 16384
 	log, err := run("preview-evacuation", "")
 	must(t, err)
-	if !strings.Contains(log, "second planned as renamed") || !strings.Contains(log, "Planned moves: 2") {
+	if !strings.Contains(log, "second planned as renamed") || !strings.Contains(log, "Planned moves: 2. Excluded: 5.") ||
+		!strings.Contains(log, "vm-one, vm-two") || !strings.Contains(log, "solo skipped (standalone Docker") ||
+		!strings.Contains(log, "orphan skipped (no matching Compose") || strings.Contains(log, "member skipped") {
 		t.Fatal(log)
 	}
 	_, err = run("evacuate", "")
@@ -182,7 +198,7 @@ func TestEvacuationPlansBeforeCutoverAndRecovers(t *testing.T) {
 	failActivation = false
 	log, err = run("evacuate", "")
 	must(t, err)
-	if !strings.Contains(log, "1 recovered, 1 moved") || fences[first] != 1 || fences[second] != 1 {
+	if !strings.Contains(log, "1 recovered, 1 moved and 5 excluded") || !strings.Contains(log, "vm-one, vm-two") || fences[first] != 1 || fences[second] != 1 {
 		t.Fatal(log, fences)
 	}
 	for _, id := range []string{first, second} {
@@ -199,5 +215,24 @@ func TestStoppedEvacuationAtItsLastWorkload(t *testing.T) {
 	}
 	if got := notReached([]Profile{{Name: "web"}, {Name: "db"}}); got != "The evacuation stopped here. Not reached, unchanged on this server: web, db. Start the evacuation again to continue" {
 		t.Fatal(got)
+	}
+}
+
+func TestEvacuationVMInventoryUnavailable(t *testing.T) {
+	s := &Service{plan: &planHooks{}}
+	for _, raw := range []string{"", "duplicate\nduplicate", "unknown/format", "guest\tstatus"} {
+		s.plan.native = func(ctx context.Context, _ ...string) (string, error) {
+			if _, ok := ctx.Deadline(); !ok {
+				t.Fatal("unbounded VM inventory")
+			}
+			if raw == "" {
+				return "", errors.New("diagnostic must stay local")
+			}
+			return raw, nil
+		}
+		n, note := s.evacuationVMs(context.Background())
+		if n != 0 || !strings.Contains(note, "inventory unavailable") || strings.Contains(note, "diagnostic") {
+			t.Fatalf("unavailable VM inventory reported as empty or disclosed: %d %q", n, note)
+		}
 	}
 }

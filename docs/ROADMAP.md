@@ -37,7 +37,9 @@ Goal: install from GitHub and test every feature on real MOS 0.6.3-stable server
 | 6. Failure and recovery | A restart of the plugin during the transfer, on the source (0.9.26) and on the destination (0.9.23), each finished with **Resume interrupted move**; reboots after a move in each order (0.9.23). A normal reboot during a move (0.9.26, three tries, a watch reading every few seconds on every server): a reboot of the source, twice, let the running move finish before the server went down; a reboot of the destination as the move began made the move refuse before anything was stopped. No move was left interrupted. An interruption at the hand-over itself (0.9.26): the destination's plugin restarted just after ownership had passed; the workload ran on neither server until **Resume interrupted move** on the source finished the move. A start that failed on the destination (0.9.26): a Compose project moved to a server where its published port was taken did not start there and ran on no server; Resume finished the move once the port was free. A restart of all three servers at the same moment with the start-up grace on raised no "not answering" notice (0.9.26). On 0.9.27 a plugin restart after ownership passed but before the start permit was present required the destination session to be restored before Resume. An address-unspecified port conflict failed at activation with reason `port`. Resume worked after the port was freed. Both data markers survived each round trip. | A network cut or power loss, a pool filling during transfer, a failure inside the native start itself and a failed LXC start. |
 | 7. Evacuation and lifecycle | An evacuation that fitted, interrupted once and finished by starting it again, and one that did not fit and moved nothing (0.9.23). On 0.9.27 a blocked preview completed, the evacuation moved nothing, and a separate evacuation moved three workloads. Removal of one retained Compose bundle and archive left the owner’s data intact. | An update during an unresolved move and a late or missing pool. |
 
-**Next build.** Test a distinct version on disposable servers. Repeat the installer and reboot with the same identity and links. Verify that a change of bind folder, lost destination or lost source controls invalidates a ready plan. Check the former owner’s buttons, the LXC backup warning, a report with status unavailable, and the Resume guidance after each kind of interruption. See OL-085 and OL-086 in [OPEN-LOOPS.md](OPEN-LOOPS.md). The 0.9.27 results above cover the released code only.
+**Private 0.9.28.** The installer retry and reboot kept the identity and links. Former-owner Compose rows offered Stop alone. The LXC backup warning appeared and editing the bind folder cleared a blocked plan. This version is reserved and will not be published.
+
+**Next public beta target is 0.9.29.** Check automatic folder selection, invalidation of a ready plan after changes to the folder, destination or source controls, a report with status unavailable, and Resume guidance for each interruption. See OL-085 through OL-087 in [OPEN-LOOPS.md](OPEN-LOOPS.md).
 
 ### Release candidate: 0.99.x
 
@@ -50,6 +52,10 @@ Goal: install from GitHub and test every feature on real MOS 0.6.3-stable server
 ### 1.0.0
 
 Stable for everyday use on MOS 0.6.3-stable, amd64: all of the above, two identical builds from the same commit, and final release notes.
+
+## Workload migration priorities
+
+The [workload move plan](proposals/OL-088-workload-moves.md) tracks automatic storage mapping, standalone Docker and offline VM moves. Evacuations identify exclusions. Support for a new runtime depends on preserving its data and proving the former owner cannot start after a handover. The current beta moves supported LXC containers and Compose projects only.
 
 ## After 1.0 (plans and ideas, not commitments)
 
@@ -70,7 +76,6 @@ Stable for everyday use on MOS 0.6.3-stable, amd64: all of the above, two identi
 
 - arm64 packages
 - Newer MOS releases, each validated before it is accepted
-- VM moves
 - Faster incremental moves on btrfs or ZFS (shared with F-02's later snapshot copies)
 - Listing in the MOS Hub's known-repositories list, so no repository URL is needed
 - A NodeControl entry in the MOS sidebar (needs a change in MOS itself)

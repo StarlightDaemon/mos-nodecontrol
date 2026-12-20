@@ -4,6 +4,10 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Evacuation shows what stays behind.** The preview and task count local VMs, flag an unavailable VM list and explain why standalone Docker containers or containers without a matching MOS project stay on the source.
+
+- **Compose plans can find a bind folder.** Leave the field empty to check for one writable folder against the running project. Confirm the exact folder before moving. Planning and preparation check for overlapping Docker storage and nested mounts before redeploying the source.
+
 - **Workloads shows where a start is blocked.** On a server that no longer has permission to start a workload, the page keeps Stop available and points to Moves. A stale plan disappears if the source loses controls, the workload disappears or the destination becomes unavailable. Switching projects clears the bind folder in both move modes.
 - **LXC moves warn about older backups.** A backup made before preparation lacks the start check. Restoring it on the old server could let a second copy run. The page warns before moves and evacuations. MOS still controls backup restoration.
 

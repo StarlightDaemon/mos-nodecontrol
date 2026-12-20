@@ -168,7 +168,26 @@ await flow(compose, async (host, root) => {
   await host.settle();
   select(root, 'Destination').onChange({ target: { value: 'id-nas-b' } });
   await host.settle();
-  const bind = find(root, n => n.placeholder === 'Leave empty for named volumes only');
+  await button(root, 'Plan the move').onClick();
+  await host.settle();
+  assert.equal(host.sent.at(-1).command.bind_directory, undefined);
+  assert.match(text(root), /apps\/app/);
+  host.confirm = false;
+  await button(root, 'Move app').onClick();
+  assert.match(host.confirms.at(-1), /apps\/app.*\nConfirm only if the entire folder belongs/);
+  assert.equal(host.sent.filter(r => r.action === 'command').length, 1);
+  host.confirm = true;
+  await button(root, 'Move app').onClick();
+  await host.settle();
+  assert.equal(host.sent.at(-1).command.bind_directory, 'apps/app');
+}, w => w.workloads.items.push({ kind: 'compose', name: 'app', state: 'running' }));
+
+await flow(compose, async (host, root) => {
+  select(root, 'Workload').onChange({ target: { value: 'compose/app' } });
+  await host.settle();
+  select(root, 'Destination').onChange({ target: { value: 'id-nas-b' } });
+  await host.settle();
+  const bind = find(root, n => n.placeholder === 'Leave empty to detect one folder');
   bind['onUpdate:modelValue']('apps/app');
   await host.settle();
   await button(root, 'Plan the move').onClick();

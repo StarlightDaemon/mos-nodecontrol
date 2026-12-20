@@ -228,3 +228,7 @@ Checked from public sources only, for the 0.9.14 compatibility release:
 
 Not checked: whether the code inside the 0.6.4 image matches these repository commits (OL-012), and behaviour on a running 0.6.4 server. The full 0.6.4 release file has since been read from MOS's build sources (OL-003, closed 2026-12-08; see "How a plugin is installed", item 5). Accepting 0.6.4 in the version checks does not prove the plugin works there.
 
+
+## VM inventory for evacuation (2026-12-20)
+
+In mos-api at `d4455cf3b75488b39503f78ebc00db6baab71793`, `src/index.js` L175 and `src/routes/vm.routes.js` L187–197 expose the list at `GET /api/v1/vm/machines`. In `src/services/vm.service.js` L515–549 and L591–604, the list uses libvirt and can return defaults after a detail failure. It synchronizes the VM index, which writes a file even for a list request (L244–295). Evacuation uses one local read-only libvirt list including inactive guests instead. Missing access yields an explicit warning. The pinned source is a probable match for MOS 0.6.4 and does not establish the installed libvirt configuration.

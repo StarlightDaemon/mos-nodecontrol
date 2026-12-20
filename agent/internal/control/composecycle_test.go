@@ -61,7 +61,13 @@ def run(args, capture=False, **kw):
         doc.setdefault("name", "compose_" + q["name"])
         return json.dumps(doc)
     if args[:2] == ["docker", "ps"]:
-        return ""
+        return "web"
+    if args[:2] == ["docker", "inspect"]:
+        model = Path(q["appdata"]) / "compose_app" / "model.json"
+        mounts = json.loads(model.read_text())["services"]["web"]["volumes"] if model.exists() else []
+        return json.dumps([dict(Id="web", State={"Running": True}, Config={"Labels": {"com.docker.compose.service": "web"}},
+            Mounts=[dict(Type="bind", Source=m["source"], Destination=m["target"], RW=True)
+                    for m in mounts if m["type"]=="bind"])])
     if args[:3] == ["docker", "image", "inspect"]:
         return ""
     raise SystemExit("unexpected native command " + " ".join(args))
@@ -520,6 +526,29 @@ func TestComposeProjectWithABindFolderMovesAgain(t *testing.T) {
 	}
 }
 
+func TestComposeDiscoveredFolderRoundTrip(t *testing.T) {
+	a, b, c := composeHosts(t)
+	operatorProject(t, a, "apps/app")
+	workload := composeID(a.id.NodeID, "app")
+	sibling := filepath.Join(a.pool, "apps/app/other")
+	must(t, writeTree(sibling, map[string]string{"untouched": "local"}))
+	for _, hop := range []struct {
+		from, to       composeNode
+		shown, arrives string
+	}{
+		{a, b, "apps/app/www", filepath.Join(b.pool, "nodecontrol-apps", workload)},
+		{b, a, "", filepath.Join(a.pool, "apps/app/www")},
+	} {
+		p, err := automaticCompose(t, hop.from, hop.to, "")
+		must(t, err)
+		composeOwner(t, workload, hop.to, a, b, c)
+		if p.BindDirectory != hop.shown || readTree(hop.arrives)["index.html"] != "bind v1" ||
+			readTree(hop.to.volume("db"))["data.txt"] != "volume v1" || readTree(sibling)["untouched"] != "local" {
+			t.Fatalf("unexpected mapping or data after moving with %q", p.BindDirectory)
+		}
+	}
+}
+
 // What stays refused. The first server takes the project back only when
 // its own records prove it moved it away: an unrelated stack of that name
 // there, or one that was changed, is refused before anything stops.
@@ -592,7 +621,7 @@ func TestComposeMoveBackNeedsTheServersOwnProof(t *testing.T) {
 
 // LR-015 W-5: when the Bind data folder field is the fix, the plan says so,
 // not "change the project in MOS".
-func TestComposePlanSaysToFillInTheBindFolder(t *testing.T) {
+func TestComposePlanSuggestsOnlyTheMountedFolder(t *testing.T) {
 	a, b, _ := composeHosts(t)
 	operatorProject(t, a, "apps/app")
 	plan := func(bind string) MovePlan {
@@ -601,9 +630,8 @@ func TestComposePlanSaysToFillInTheBindFolder(t *testing.T) {
 		return p
 	}
 	p := plan("")
-	if p.Ready || len(p.Ties) != 1 || !p.Ties[0].Refused || !strings.Contains(p.Ties[0].What, "no bind data folder is entered") ||
-		!strings.Contains(p.Ties[0].Fix, "in the Bind data folder field") || strings.Contains(p.Ties[0].Fix, "change the project in MOS") {
-		t.Fatalf("bind project without the folder: %+v", p.Ties)
+	if !p.Ready || p.BindDirectory != "apps/app/www" {
+		t.Fatalf("expected the exact live mount: %+v", p)
 	}
 	must(t, os.Mkdir(filepath.Join(a.pool, "other"), 0o700))
 	if p := plan("other"); p.Ready || len(p.Ties) != 1 || !strings.Contains(p.Ties[0].What, "not under the bind data folder entered (other)") ||
