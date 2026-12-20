@@ -101,6 +101,34 @@ async function page(w, onCommand = () => null, stored = { 'nodecontrol.view': 'm
 }
 console.log('PASS naming: three workload kinds, each server\'s table under its name, actions only on the chosen source, buttons and confirmations name the server');
 
+// MOS still lists a former owner's stopped project. Its containers may
+// carry only Docker's project name after boot. Stop must stay available.
+{
+  const w = world();
+  const profile = { id: 'p2', name: 'site', kind: 'compose', destination: 'id-nas-b', phase: 'relinquished', owner: false };
+  w.profiles.local = [profile];
+  w.workloads.items.push({ kind: 'docker', name: 'app', compose: 'site' },
+    { kind: 'docker', name: 'proxy', compose: 'compose_site' });
+  const host = await page(w);
+  try {
+    const root = card(host.root, 'nc-workloads');
+    for (const name of ['site', 'app', 'proxy']) {
+      const row = rowOf(root, 'nas-a', name);
+      assert.equal(buttons(row, 'Start').length, 0, name);
+      assert.equal(buttons(row, 'Restart').length, 0);
+      assert.equal(buttons(row, 'Stop').length, 1);
+      assert.match(text(row), /See Manage → Moves/);
+    }
+    assert.equal(buttons(rowOf(root, 'nas-a', 'cache'), 'Start').length, 1);
+    assert.doesNotMatch(text(select(root, 'Workload')), /site/);
+    w.profiles.local = [{ ...profile, owner: true, phase: 'owner', destination: '' }];
+    await host.refresh();
+    assert.equal(buttons(rowOf(root, 'nas-a', 'site'), 'Start').length, 1);
+    assert.match(text(select(root, 'Workload')), /site/);
+    assert.deepEqual(commands(host), []);
+  } finally { host.close(); }
+}
+
 // --- a refusal (no task confirmed) is shown beside the action, with the reason whole ---
 {
   const w = world();

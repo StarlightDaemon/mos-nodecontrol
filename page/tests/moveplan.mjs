@@ -83,11 +83,14 @@ const compose = plan({ kind: 'compose', name: 'app', bind_directory: 'apps/app' 
 assert.equal(autoFields(compose).bind_directory, 'apps/app');
 assert.deepEqual(summary(compose).facts.at(-1), ['Bind data folder', 'apps/app']);
 
+assert.ok(confirmText(compose, autoFields(compose)).includes('apps/app'));
 const text1 = confirmText(plan(), autoFields(plan()), () => 'nas-b', 'nas-a');
 assert.match(text1, /^Move guest \(LXC container\) from nas-a to nas-b\?/, 'the confirmation names the source and the destination');
 assert.match(text1, /Permanently delete retained source data in Moves/);
 assert.match(text1, /Memory 256 MiB · archive limit 264 MiB · unpacked data limit 264 MiB/);
 assert.match(text1, /stop at the first refusal/);
+assert.match(text1, /do not restore an LXC backup made before preparation on nas-a/);
+assert.doesNotMatch(confirmText(compose, autoFields(compose)), /LXC backup/);
 assert.deepEqual(advancedDefaults(unknown, 400), { memory: 400, archive: 264, expanded: 264, bind: '' });
 assert.deepEqual(learned(plan({ old_destination: true, blocked: 'older' })), { old: true });
 assert.deepEqual(learned(plan({ blocked: 'peer refused: local write authority locked' })), { unlocked: false });
@@ -130,8 +133,80 @@ async function flow(planned, check, change = () => {}) {
     w.history.unshift(w.tasks[id]);
     return w.tasks[id];
   } });
-  try { await check(host, host.root); } finally { host.close(); }
+  try { await check(host, host.root, w); } finally { host.close(); }
 }
+
+// A refresh can invalidate a plan even when nobody edited the form.
+for (const reason of ['offline', 'missing', 'locked', 'unavailable']) {
+  await flow(plan(), async (host, root, w) => {
+    select(root, 'Workload').onChange({ target: { value: 'lxc/guest' } });
+    select(root, 'Destination').onChange({ target: { value: 'id-nas-b' } });
+    await host.settle();
+    await button(root, 'Plan the move').onClick();
+    await host.settle();
+    await host.refresh();
+    const move = button(root, 'Move guest');
+    assert.equal(move?.disabled, false, 'an unchanged refresh preserves the plan');
+    const { peers, workloads, control } = w;
+    if (reason === 'offline') w.peers = [{ ...peers[0], reachable: false }, peers[1]];
+    if (reason === 'missing') w.workloads = { status: 'ok', items: [] };
+    if (reason === 'locked') w.control = args => args[2] === 'status' ? { unlocked: false, profiles: [] } : control(args);
+    if (reason === 'unavailable') w.control = args => args[2] === 'status' ? undefined : control(args);
+    await host.refresh();
+    assert.ok(!button(root, 'Move guest'), reason + ' must hide the old plan');
+    await move.onClick();
+    assert.equal(host.confirms.length, 0, 'a stale click must not confirm a move');
+    Object.assign(w, { peers, workloads, control });
+    await host.refresh();
+    assert.ok(!button(root, 'Move guest'), reason + ' must require a fresh plan after recovery');
+    assert.equal(host.sent.filter(r => r.action === 'command').length, 1);
+  });
+}
+
+await flow(compose, async (host, root) => {
+  select(root, 'Workload').onChange({ target: { value: 'compose/app' } });
+  await host.settle();
+  select(root, 'Destination').onChange({ target: { value: 'id-nas-b' } });
+  await host.settle();
+  const bind = find(root, n => n.placeholder === 'Leave empty for named volumes only');
+  bind['onUpdate:modelValue']('apps/app');
+  await host.settle();
+  await button(root, 'Plan the move').onClick();
+  await host.settle();
+  assert.equal(button(root, 'Move app').disabled, false);
+  bind['onUpdate:modelValue']('apps/other');
+  await host.settle();
+  assert.equal(button(root, 'Move app'), undefined, 'editing the bind folder invalidates the plan');
+  bind['onUpdate:modelValue']('apps/app');
+  await host.settle();
+  const planning = button(root, 'Plan the move').onClick();
+  select(root, 'Workload').onChange({ target: { value: 'lxc/guest' } });
+  await planning;
+  await host.settle();
+  assert.equal(button(root, 'Move app'), undefined, 'a late plan cannot replace a new selection');
+  select(root, 'Workload').onChange({ target: { value: 'compose/other' } });
+  await host.settle();
+  await button(root, 'Plan the move').onClick();
+  await host.settle();
+  assert.equal(host.sent.at(-1).command.bind_directory, undefined, 'a different project never inherits a bind folder');
+  assert.ok(!button(root, 'Move app'), 'the old project in a mismatched reply cannot be moved');
+  assert.match(text(root), /returned plan does not match/);
+  await button(root, 'Advanced').onClick();
+  await host.settle();
+  const project = select(root, 'Project');
+  project['onUpdate:modelValue']('app');
+  await host.settle();
+  select(root, 'Destination').onChange({ target: { value: 'id-nas-b' } });
+  find(root, n => n.placeholder === 'Leave empty for named volumes only')['onUpdate:modelValue']('apps/app');
+  await host.settle();
+  host.confirm = false;
+  await button(root, 'Prepare project').onClick();
+  assert.match(host.confirms.at(-1), /apps\/app/);
+  project['onUpdate:modelValue']('other');
+  await host.settle();
+  await button(root, 'Prepare project').onClick();
+  assert.doesNotMatch(host.confirms.at(-1), /apps\/app/);
+}, w => w.workloads.items.push(...['app', 'other'].map(name => ({ kind: 'compose', name, state: 'running' }))));
 
 await flow(plan(), async (host, root) => {
   assert.match(text(root), /Move a workload/);
@@ -209,6 +284,11 @@ console.log('PASS moveplan: ties and failed checks are shown and block the move'
     assert.ok(!text(alert).includes(B), 'the node ID is not shown in the blocked line');
     assert.ok(findAll(alert, n => n.title === B).length === 1, 'the ID stays as hover text');
     assert.ok(!/Created on/.test(text(root)), 'a blocked plan lists nothing to create (test-server note)');
+    assert.equal(button(root, 'Plan the move').disabled, true);
+    await button(root, 'Recheck destination controls').onClick();
+    await host.settle();
+    assert.deepEqual(host.sent.filter(r => r.action === 'command').map(r => r.command.operation), ['plan', 'plan']);
+    assert.equal(button(root, 'Move guest').disabled, true, 'a second refusal still blocks the move');
   }, w => { w.peers[0].peer.node_id = B; });
   console.log('PASS moveplan: a blocked plan names the server, not its ID');
 }

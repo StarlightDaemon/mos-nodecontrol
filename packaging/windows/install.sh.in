@@ -43,7 +43,17 @@ done
 if [[ -e $target/$version ]]; then
   # Two builds with one version number are never mixed: which one a server
   # runs must be readable from its version.
-  cmp -s "$src/$version/$deb" "$target/$version/$deb" || { echo "This server already holds a different build of MOS NodeControl $version. Nothing was changed. Install a release with a higher version number."; exit 1; }
+  if [[ ! -f $target/$version/$deb || -L $target/$version/$deb ]] ||
+     ! cmp -s "$src/$version/$deb" "$target/$version/$deb"; then
+    echo "This server already holds a different build of MOS NodeControl $version. Nothing was changed. Install a release with a higher version number."
+    exit 1
+  fi
+  # A retry keeps the existing version directory. MOS sources this copy at boot.
+  if [[ ! -f $target/$version/functions || -L $target/$version/functions ]] ||
+     ! cmp -s "$src/$version/functions" "$target/$version/functions"; then
+    echo "The stored boot hooks for MOS NodeControl $version are missing or differ from this release. Nothing was changed. Install a release with a higher version number."
+    exit 1
+  fi
 fi
 if [[ ! -e $target/settings.json ]]; then install -m 0644 "$src/settings.json" "$target/settings.json"; fi
 

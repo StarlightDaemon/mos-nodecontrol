@@ -22,9 +22,14 @@ mkdir -p .cache
 OUT=$(mktemp -d "$ROOT/.cache/repro.XXXXXX")
 trap 'rm -rf "$OUT"' EXIT
 
+# Only amd64 has a one-command installer. Cross-builds still compare the
+# package, checksum and side-load archive on both passes.
+targets=(package)
+if [[ $ARCH == amd64 ]]; then targets+=(installer); fi
+
 for n in 1 2; do
   rm -rf agent/bin page/dist dist
-  if ! make --no-print-directory package installer ARCH="$ARCH" >"$OUT/build$n.log" 2>&1; then
+  if ! make --no-print-directory "${targets[@]}" ARCH="$ARCH" >"$OUT/build$n.log" 2>&1; then
     echo "build $n failed:" >&2
     tail -n 30 "$OUT/build$n.log" >&2
     exit 1

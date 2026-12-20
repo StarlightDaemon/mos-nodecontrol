@@ -34,13 +34,17 @@ const replies = {
     node(C, 'nas-c', [], { reachable: false, supported: false, full: false }),
   ] },
 };
-let activityFails = false;
+let activityFails = false, controlFails = false, statusFails = false;
 const asked = [];
 globalThis.fetch = async (_path, opts) => {
   const { args } = JSON.parse(opts.body);
   asked.push(args.join(' '));
   let result = replies[args[0]];
-  if (args[0] === 'control') result = args[2] === 'history' ? [] : { maintenance: false, unlocked: false, profiles: [] };
+  if ((statusFails && args[0] === 'status') || (controlFails && args[0] === 'control' && args[2] === 'status')) {
+    return { ok: true, json: async () => ({ success: false, output: 'status unavailable' }) };
+  }
+  if (args[0] === 'control') result = args[2] === 'history' ? [{ id: 'job', operation: 'move', state: 'failed' }]
+    : { maintenance: false, unlocked: false, profiles: [{ id: 'profile', kind: 'lxc', name: 'guest' }] };
   if (args[0] === 'activity' && activityFails) return { ok: true, json: async () => ({ success: false, output: 'agent busy' }) };
   return { ok: true, json: async () => ({ success: true, output: JSON.stringify(result ?? {}) }) };
 };
@@ -67,5 +71,22 @@ try {
   const second = JSON.parse(await saved.text());
   assert.equal(second.local.id, A);
   assert.match(second.activity.error, /agent busy/);
+  assert.equal(second.migrations[0].id, 'profile');
+  assert.equal(second.tasks[0].id, 'job');
+  controlFails = true;
+  await click(root, 'Download cluster report (JSON)'); await settle();
+  const partial = JSON.parse(await saved.text());
+  assert.match(partial.control_error, /status unavailable/);
+  assert.deepEqual(partial.migrations, []);
+  assert.equal(partial.tasks[0].id, 'job');
+  controlFails = false;
+  await click(root, 'Download cluster report (JSON)'); await settle();
+  assert.equal(JSON.parse(await saved.text()).migrations.length, 1);
+  statusFails = true;
+  await click(root, 'Download cluster report (JSON)'); await settle();
+  const offline = JSON.parse(await saved.text());
+  assert.match(offline.task_error, /status unavailable/);
+  assert.deepEqual(offline.tasks, []);
+  assert.deepEqual(offline.migrations, []);
   console.log('PASS cluster report with the activity timeline');
 } finally { app.unmount(); }

@@ -189,6 +189,25 @@ class Activation(base.Moves):
         self.assertFalse((b.state / "startlogs" / (self.workload + ".start")).exists())
         self.assertTrue(b.file("activated").exists())
 
+    def test_compose_folder_change_stops_diagnostics(self):
+        moved = False
+
+        def command(args, **kw):
+            nonlocal moved
+            self.assertFalse(moved, "no more commands after the folder changed")
+            if args[0] in ("docker", "docker-compose") and "up" in args:
+                folder = self.current / "appdata" / "compose_guest"
+                folder.rename(folder.with_name("moved"))
+                moved = True
+                return ""
+            return self.command(args, **kw)
+
+        b, message = self.run_to_activation("compose", command)
+        self.assertTrue(moved)
+        self.assertEqual(message, rt.CHANGED)
+        self.assertFalse((b.state / "startlogs" / (self.workload + ".start")).exists())
+        self.assertFalse(b.file("activated").exists())
+
     def test_compose_failure(self):
         def command(args, **kw):
             if args[0] in ("docker", "docker-compose") and "up" in args:

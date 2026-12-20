@@ -108,10 +108,15 @@ export const autoFields = (plan, memoryAnswer) => {
 export const canMove = (plan, memoryAnswer) => !!plan && !plan.blocked && !(plan.ties || []).some(t => t.refused)
   && !(plan.checks || []).some(c => !c.ok) && !!autoFields(plan, memoryAnswer);
 
+// MOS restores external backups independently of the plugin (OL-070).
+export const backupWarning = source => `After the move, do not restore an LXC backup made before preparation on ${source}. It lacks the start check and could run a second copy.`;
+
 // The one confirmation, as text.
 export const confirmText = (plan, fields, names = id => id, source = 'this server') => [
   `Move ${plan.name} (${kindWord(plan.kind)}) from ${source} to ${names(plan.destination)}?`,
   `It stops on ${source} while its data is copied and starts on ${names(plan.destination)} after the copy is checked.`,
+  ...(plan.kind === 'lxc' ? [backupWarning(source)] : []),
+  ...(fields.bind_directory ? [`Bind data folder on ${source}: ${fields.bind_directory}`] : []),
   `Memory ${fields.memory_mib} MiB · archive limit ${fields.archive_mib} MiB · unpacked data limit ${fields.expanded_mib} MiB.`,
   `Preparation, the move check and the move run as one task on ${source} and stop at the first refusal. The data left on ${source} is deleted only when you choose Permanently delete retained source data in Moves.`,
 ].join('\n\n');
@@ -148,15 +153,10 @@ export const stateWord = state => STATE_WORDS[state] || state;
 // its own any more (the Moves section lists them with Resume interrupted move).
 export const toResume = profiles => (profiles || []).filter(p => p && p.destination && !p.owner && !['transferred', 'cleaned'].includes(p.phase));
 
-// Stopped – needs Resume (OL-085, D-092). A move that stops after the source
-// fenced or handed over the workload ends its task as "failed", but the move
-// is not lost: Resume interrupted move on the source finishes it. The page
-// marks such a task from what it already reads from the same server: its
-// moves to resume and its task list. For each move to resume, the newest task
-// that is about it (a move of that record, an automatic move of that workload,
-// an evacuation to that destination) gets the mark when it failed. Once the
-// move is finished, or its record is gone, no mark is given and the task reads
-// "Failed" again, as the agent recorded it. Nothing here sends anything.
+// D-092. Match each unfinished move to the newest relevant task on its
+// source. A source restart leaves an interrupted task. A destination
+// failure can leave a failed task. Both may need the same Resume action.
+// Show the recorded state again once the move leaves the list.
 const about = (job, p) => {
   if (job.destination && job.destination !== p.destination) return false;
   if (job.operation === 'move') return !!job.workload_id && job.workload_id === p.id;
@@ -170,7 +170,7 @@ export const resumeMarks = (tasks, profiles) => {
   const newest = [...jobs].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
   for (const p of toResume(profiles)) {
     const job = newest.find(j => about(j, p));
-    if (job?.state === 'failed') marks.add(job.id);
+    if (job?.state === 'failed' || job?.state === 'interrupted') marks.add(job.id);
   }
   return marks;
 };

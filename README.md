@@ -2,7 +2,7 @@
 
 Manage several [MOS](https://github.com/mos-nas) servers from one dashboard, and move workloads between them.
 
-> **Early beta.** Not yet tested on real MOS servers. Use test machines only. Unofficial; not affiliated with the MOS project.
+> **Early beta.** Use test machines only. See the [release checklist](docs/ROADMAP.md) for results on MOS 0.6.4 and the checks still open. Unofficial; not affiliated with the MOS project.
 
 **Needs:** MOS 0.6.3-stable or 0.6.4-stable on amd64, a mounted ext4 pool, and servers on the same LAN.
 

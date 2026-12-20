@@ -25,11 +25,12 @@ const DefaultMaxBytes = 1 << 20
 // generation (path + ".1"). Reopen supports external rotation: after a tool
 // renames the file, a SIGHUP makes the agent start a fresh one.
 type File struct {
-	mu   sync.Mutex
-	path string
-	max  int64
-	f    *os.File
-	size int64
+	mu      sync.Mutex
+	path    string
+	max     int64
+	f       *os.File
+	size    int64
+	rotated bool // rename succeeded but the replacement could not yet be opened
 }
 
 // Open opens (creating directories as needed) the log file at path.
@@ -57,7 +58,10 @@ func (l *File) open() error {
 		f.Close()
 		return err
 	}
-	l.f, l.size = f, st.Size()
+	if l.f != nil {
+		l.f.Close()
+	}
+	l.f, l.size, l.rotated = f, st.Size(), false
 	return nil
 }
 
@@ -71,6 +75,11 @@ func (l *File) Write(p []byte) (int, error) {
 	if l.f == nil {
 		return 0, os.ErrClosed
 	}
+	if l.rotated {
+		if err := l.open(); err != nil {
+			return 0, err
+		}
+	}
 	if l.size+int64(len(p)) > l.max && l.size > 0 {
 		if err := l.rotate(); err != nil {
 			return 0, err
@@ -82,22 +91,17 @@ func (l *File) Write(p []byte) (int, error) {
 }
 
 func (l *File) rotate() error {
-	l.f.Close()
-	l.f = nil
 	if err := os.Rename(l.path, l.path+".1"); err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	l.rotated = true
 	return l.open()
 }
 
-// Reopen closes and reopens the file at its path.
+// Reopen replaces the current file only after the new one opens successfully.
 func (l *File) Reopen() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.f != nil {
-		l.f.Close()
-		l.f = nil
-	}
 	return l.open()
 }
 

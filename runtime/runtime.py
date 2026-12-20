@@ -1262,7 +1262,9 @@ class Runtime:
             require(private_file(self.permit_io) == self.p["id"].encode(), "invalid destination permission")
             try:
                 self.compose("up", "-d", "--pull", "never", "--no-build", "--wait", "--wait-timeout", "90")
-            except Refusal:
+            except Refusal as e:
+                if str(e) == CHANGED:
+                    raise
                 key = self.compose_class()
                 self.record_start(key)
                 raise Refusal(f"the Compose project did not start on this server: {START_WORDS[key]} (reason: {key}); "
