@@ -488,11 +488,11 @@ func (s *Service) readInventory(ctx context.Context) inventory.Snapshot {
 	return s.Federation.Inventory.Read(ctx)
 }
 
-func (s *Service) planCompose(ctx context.Context, p composePlacement, side, data, digest string) (composeFiles, error) {
+func (s *Service) planCompose(ctx context.Context, p composePlacement, side, data, digest string, discover bool) (composeFiles, error) {
 	if h := s.hooks(); h.compose != nil {
 		return h.compose(ctx, p, side, data, digest)
 	}
-	return s.composeFiles(ctx, p, side, data, digest)
+	return s.composeFiles(ctx, p, side, data, digest, discover)
 }
 
 func (s *Service) stackDigest(ctx context.Context, name string) (string, bool, error) {
@@ -629,6 +629,9 @@ func composeTie(reason string) Tie {
 // the plan is the fix: then it says so (LR-015 W-5).
 func bindFolderTie(reason, entered string) Tie {
 	switch {
+	case strings.Contains(reason, "enter a dedicated folder in the Bind data folder field"):
+		return Tie{"setting", "the project needs a manual bind folder mapping",
+			"enter a dedicated folder in the Bind data folder field only if the entire folder belongs to this project, then plan again", true}
 	case strings.Contains(reason, "every bind directory must be under the selected data directory") && entered == "":
 		return Tie{"setting", "the project has bind folders, and no bind data folder is entered for this plan",
 			"enter the folder on this server's pool that holds all of the project's bind folders (relative to the pool) in the Bind data folder field, then plan again", true}
@@ -820,7 +823,7 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 			// A project moved before keeps its first identity (OL-080).
 			p.ID = q.Guest.ID
 		}
-		if _, err := s.planCompose(ctx, p, "destination", "", ""); err != nil {
+		if _, err := s.planCompose(ctx, p, "destination", "", "", false); err != nil {
 			f.Compose = strings.TrimSpace(err.Error())
 		}
 	}
@@ -935,7 +938,10 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 		case !running:
 			p.Ties = append(p.Ties, Tie{"setting", "the project is not running", "start it in MOS; preparation reads it while it runs", true})
 		default:
-			files, err := s.planCompose(ctx, composePlacement{ID: guest.ID, Name: q.Name}, "source", q.DataRoot, digest)
+			// Only the read-only first plan may suggest a folder. Preparation
+			// takes the explicit path returned by the confirmation page.
+			discover := saved == nil && q.DataRoot == ""
+			files, err := s.planCompose(ctx, composePlacement{ID: guest.ID, Name: q.Name}, "source", q.DataRoot, digest, discover)
 			if err != nil {
 				p.Ties = append(p.Ties, bindFolderTie(err.Error(), q.DataRoot))
 				break
@@ -956,11 +962,17 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 			}
 			_ = json.Unmarshal(files.Spec, &spec)
 			// The bind data folder counts when the project has bind folders:
-			// the one named, or after a move the saved one (OL-080).
+			// the one named, suggested or saved after a move.
 			binds := false
 			for _, svc := range spec.Services {
 				for _, v := range svc.Volumes {
 					binds = binds || v.Type == "bind"
+				}
+			}
+			if binds && discover {
+				p.BindDirectory = s.savedDataRoot(Profile{Kind: "compose", ID: guest.ID, Data: files.Data})
+				if p.BindDirectory == "" {
+					return p, errors.New("the detected bind folder is outside the allowed pool data directories")
 				}
 			}
 			if binds && files.Data != "" {

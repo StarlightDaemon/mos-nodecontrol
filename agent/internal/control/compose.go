@@ -34,13 +34,13 @@ type composeFiles struct {
 func composeID(node, name string) string {
 	return uuid.NewSHA1(uuid.MustParse(node), []byte("compose/"+name)).String()
 }
-func (s *Service) composeFiles(ctx context.Context, p composePlacement, side, data, digest string) (composeFiles, error) {
+func (s *Service) composeFiles(ctx context.Context, p composePlacement, side, data, digest string, discover bool) (composeFiles, error) {
 	var files composeFiles
 	appdir, e := s.Federation.Inventory.AppData(ctx)
 	if e != nil {
 		return files, e
 	}
-	input, e := json.Marshal(map[string]any{"side": side, "name": p.Name, "id": p.ID, "pool": s.Config.PoolMountPath(), "state": s.Config.StateDir, "appdata": appdir, "data": data, "spec": p.Spec, "digest": digest})
+	input, e := json.Marshal(map[string]any{"side": side, "discover": discover, "name": p.Name, "id": p.ID, "pool": s.Config.PoolMountPath(), "state": s.Config.StateDir, "appdata": appdir, "data": data, "spec": p.Spec, "digest": digest})
 	if e != nil {
 		return files, e
 	}
@@ -283,7 +283,7 @@ func (s *Service) prepareCompose(ctx context.Context, q Command, progress func(i
 	if !running {
 		return errors.New("the source project must be running")
 	}
-	f, e := s.composeFiles(ctx, p, "source", q.DataRoot, original)
+	f, e := s.composeFiles(ctx, p, "source", q.DataRoot, original, false)
 	if e != nil {
 		return e
 	}
@@ -340,7 +340,7 @@ func (s *Service) receiveCompose(actor string, w http.ResponseWriter, r *http.Re
 	}
 	// Taking back a project this server moved away: its data returns to the
 	// folder saved here (formerOwner in configureStack decides).
-	f, e := s.composeFiles(r.Context(), p, "destination", s.savedComposeRoot(p.ID, p.Name), "")
+	f, e := s.composeFiles(r.Context(), p, "destination", s.savedComposeRoot(p.ID, p.Name), "", false)
 	if e == nil {
 		e = s.configureStack(r.Context(), p, actor, f, false, "")
 	}

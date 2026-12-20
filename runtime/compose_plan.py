@@ -12,7 +12,7 @@ import shutil
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from runtime import CHANGED, PRIVATE, Refusal, Tree, canonical, check_shared_networks, private_file, require, run, shared_network_target, shown_name
+from runtime import CHANGED, PRIVATE, Refusal, Tree, canonical, check_shared_networks, private_file, require, run, shared_network_target, shown_name, unescape
 
 
 def check_keys(obj, keys):
@@ -241,6 +241,64 @@ def deployment(spec, data, permit, inspect_image):
     return json.dumps(doc,sort_keys=True,indent=2)+"\n"
 
 
+def suggest_data(model, pool, appdata, permit):
+    """Only the exact directory, never a guessed parent of separate mounts."""
+    manual = "enter a dedicated folder in the Bind data folder field and plan again"
+    paths = set()
+    for service in model["services"].values():
+        for mount in service.get("volumes", []):
+            if mount["type"] != "bind" or mount.get("source") == str(permit):
+                continue
+            require(not mount.get("read_only"), manual)
+            paths.add(mount["source"])
+    if not paths:
+        return None
+    require(len(paths) == 1, manual)
+    source, = paths
+    path = Path(source)
+    require(path.is_relative_to(pool) and path != pool and not path.is_relative_to(appdata)
+            and not appdata.is_relative_to(path), manual)
+    relative = path.relative_to(pool)
+    require(relative.parts[0] not in (PRIVATE, "nodecontrol-apps", "docker", "lxc") and str(path) == source, manual)
+    safe_relative(str(relative))
+    return path
+
+
+def check_bind_mounts(pool, data):
+    # A pathname below a pool may lead to a different filesystem or a
+    # second view of the same files. Check before sizing or redeployment.
+    for line in Path("/proc/self/mountinfo").read_text().splitlines():
+        mount = Path(unescape(line.split()[4]))
+        if mount != pool and mount.is_relative_to(pool):
+            require(not mount.is_relative_to(data) and not data.is_relative_to(mount),
+                    "nested or independently mounted data refused")
+
+
+def check_bind_users(data, spec, members, inspected, discover):
+    """Verify a suggestion against running services. Include stopped outsiders."""
+    pending = {(name, m["target"]) for name, service in spec["services"].items()
+               for m in service["volumes"] if m["type"] == "bind"} if discover else set()
+    for obj in inspected:
+        if obj["Id"] in members:
+            if pending and obj["State"]["Running"]:
+                service = obj["Config"]["Labels"].get("com.docker.compose.service")
+                for m in obj["Mounts"]:
+                    if m["Type"] == "bind" and m["Source"] == str(data) and m["RW"]:
+                        pending.discard((service, m["Destination"]))
+            continue
+        for mount in obj["Mounts"]:
+            if mount["Type"] not in ("bind", "volume"):
+                continue
+            source = mount["Source"]
+            if mount["Type"] == "volume":
+                volume = json.loads(run(["docker", "volume", "inspect", mount["Name"]], capture=True))[0]
+                source = (volume.get("Options") or {}).get("device") or source
+            path = Path(source).resolve()
+            require(not path.is_relative_to(data) and not data.is_relative_to(path),
+                    "another container shares workload data")
+    require(not pending, "the running project does not confirm the bind folder in its Compose file")
+
+
 def plan(q):
     name, uid=identifier(q["name"]),q["id"]
     project_name(name)
@@ -263,14 +321,6 @@ def plan(q):
     permit=pool/PRIVATE/"transfers"/(uid+".permit")
     state=Path(q["state"])
     default=pool/"nodecontrol-apps"/uid
-    data=(pool/safe_relative(q["data"])) if q.get("data") else default
-    require(data!=pool and data.resolve()==data and not any(data.is_relative_to(x) or x.is_relative_to(data)
-            for x in (appdir,state,pool/PRIVATE)), "select a dedicated application data directory")
-    ancestor = data
-    while not ancestor.parent.exists():
-        ancestor = ancestor.parent
-    held_ancestor=tree.open(ancestor.parent)
-    data_io=held_ancestor.io/ancestor.name if ancestor==data else None
     require(held_appdir is None or not os.path.lexists(held_appdir.io/".env"),"stacks using environment files require separate handling")
     template=state/"templates"/(uid+".yaml")
     if q["side"]=="source":
@@ -285,6 +335,18 @@ def plan(q):
         tool=["docker-compose"] if shutil.which("docker-compose") else ["docker","compose"]
         model=json.loads(run([*tool,"--env-file","/dev/null","--project-directory",str(appdir),"-p","compose_"+name,
                               "-f",str(definition),"config","--no-interpolate","--format","json"],capture=True))
+    data=(pool/safe_relative(q["data"])) if q.get("data") else default
+    discover=q["side"]=="source" and q.get("discover") and not q.get("data")
+    if discover:
+        data=suggest_data(model, pool, appdata, permit) or default
+    require(data!=pool and data.resolve()==data and not any(data.is_relative_to(x) or x.is_relative_to(data)
+            for x in (appdir,state,pool/PRIVATE)), "select a dedicated application data directory")
+    ancestor = data
+    while not ancestor.parent.exists():
+        ancestor = ancestor.parent
+    held_ancestor=tree.open(ancestor.parent)
+    data_io=held_ancestor.io/ancestor.name if ancestor==data else None
+    if q["side"]=="source":
         spec=project_spec(model,data,permit,name)
         # A container outside the project that uses a project container's
         # network would lose it (OL-066, D-050).
@@ -302,9 +364,10 @@ def plan(q):
                 svc["image"]=digests[0]
         binds=[data/m["source"] for s in spec["services"].values() for m in s["volumes"] if m["type"]=="bind"]
         # project_spec has already required every bind folder under data:
-        # the folder the operator named or, after a move, the plugin's own
-        # folder for the workload (the default; OL-080).
+        # the exact suggestion, the selected folder or the saved mapping.
         if binds:
+            check_bind_mounts(pool, data)
+            check_bind_users(data, spec, members, inspected, discover)
             require(data_io is not None and data_io.is_dir() and not data_io.is_symlink() and all(
                 any(path==data or path.is_relative_to(data/entry.name) for path in binds) for entry in data_io.iterdir()),
                 "select a dedicated data root containing only the mapped directories")

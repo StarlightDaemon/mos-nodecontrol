@@ -8,6 +8,8 @@ replaced for chosen folders); MOS's `mos` account is modelled as uid 500 through
 folder is the fixture pool; one test runs the real mount check against a folder.
 """
 import contextlib
+import hashlib
+import json
 import os
 from pathlib import Path
 import sys
@@ -258,6 +260,80 @@ class StockPool(unittest.TestCase):
             tree.open(self.pool / rt.PRIVATE / "fresh", create=True)
         made = tree.open(self.pool / rt.PRIVATE / "identity" / "templates", create=True)
         self.assertEqual(os.fstat(made.fd).st_mode & 0o7777, 0o700)
+
+    def source_plan(self, paths, *, discover=True, data="", other=None, readonly=False, running=True):
+        q = dict(name="guest", id=self.workload, pool=str(self.pool), appdata=str(self.pool / "appdata"),
+                 side="source", state=str(self.pool / rt.PRIVATE / "identity"), data=data, discover=discover,
+                 digest=hashlib.sha256(b"services: {}\n").hexdigest())
+        mounts = [dict(type="bind", source=str(path), target=f"/data{i}", read_only=readonly)
+                  for i, path in enumerate(paths)]
+        web = dict(image="example/app@sha256:" + "2" * 64,
+                   volumes=mounts + [dict(type="volume", source="db", target="/db")])
+        model = dict(services={"web": web}, volumes={"db": {}})
+        member = dict(Id="member", Config={"Labels": {"com.docker.compose.service": "web"}},
+                      State={"Running": running}, Mounts=[dict(Type="bind", Source=m["source"],
+                      Destination=m["target"], RW=not readonly) for m in mounts])
+
+        def command(args, **kw):
+            if args[0] == "findmnt":
+                return "ext4"
+            if "config" in args:
+                return json.dumps(model)
+            if args[1] == "ps":
+                return "member" if "--filter" in args or not other else "member\nother"
+            if args[1] == "inspect":
+                return json.dumps([member if args[2] == "member" else dict(Id="other", Mounts=[other])])
+            if args[1:3] == ["volume", "inspect"]:
+                return json.dumps([dict(Options={"device": str(self.pool / "binddata")})])
+            if args[1:3] == ["image", "inspect"]:
+                return ""
+            self.fail(args)
+        with patch.object(compose_plan, "run", command):
+            return compose_plan.plan(q)
+
+    def test_compose_suggest_exact_bind_only_during_planning(self):
+        data = self.pool / "binddata"
+        found = self.source_plan([data, data])
+        self.assertEqual(found["data"], str(data))
+        self.assertEqual(found["spec"]["services"]["web"]["volumes"][0]["source"], ".")
+        self.assertNotIn(str(data), json.dumps(found["spec"]))
+        self.assertEqual(found, self.source_plan([data, data], discover=False, data="binddata"))
+        with self.assertRaises(rt.Refusal):
+            self.source_plan([data], discover=False)
+        self.assertEqual(self.source_plan([])["data"], str(self.pool / "nodecontrol-apps" / self.workload))
+
+    def test_compose_no_guess_for_ambiguous_or_unverified_binds(self):
+        data = self.pool / "binddata"
+        alias = self.pool / "alias"
+        alias.symlink_to(data)
+        for name in ("one", "two"):
+            (data / name).mkdir()
+        for paths, opts in [([data / "one", data / "two"], {}), ([data], {"readonly": True}),
+                            ([data], {"running": False}), ([alias], {}), ([self.pool], {}),
+                            ([self.pool / "appdata"], {}), ([self.pool / "lxc"], {}),
+                            ([self.pool / "docker"], {}), ([self.pool / rt.PRIVATE], {}), ([self.root], {})]:
+            with self.subTest(paths=paths, opts=opts), self.assertRaises(rt.Refusal):
+                self.source_plan(paths, **opts)
+        # Explicit mapping still works for a dedicated parent.
+        self.assertEqual(self.source_plan([data / "one", data / "two"], data="binddata")["data"], str(data))
+
+    def test_compose_shared_folder_refused_before_redeployment(self):
+        data = self.pool / "binddata"
+        for path in (data, data / "child", self.pool):
+            for explicit in ("", "binddata"):
+                with self.subTest(path=path, explicit=explicit), self.assertRaisesRegex(rt.Refusal, "shares"):
+                    self.source_plan([data], data=explicit, discover=not explicit,
+                                     other=dict(Type="bind", Source=str(path)))
+
+        with self.assertRaisesRegex(rt.Refusal, "shares"):
+            self.source_plan([data], other=dict(Type="volume", Source=str(self.pool / "other"), Name="external"))
+
+    def test_compose_mounted_parent_data_and_children_refused(self):
+        data = self.pool / "apps" / "data"
+        for mount in (data.parent, data, data / "child"):
+            with patch.object(Path, "read_text", return_value=f"1 2 0:1 / {mount} rw"):
+                with self.assertRaisesRegex(rt.Refusal, "mounted"):
+                    compose_plan.check_bind_mounts(self.pool, data)
 
     def plan_destination(self):
         spec = {"services": {"web": {"image": "example/app@sha256:" + "2" * 64,

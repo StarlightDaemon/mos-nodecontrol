@@ -116,7 +116,7 @@ export const confirmText = (plan, fields, names = id => id, source = 'this serve
   `Move ${plan.name} (${kindWord(plan.kind)}) from ${source} to ${names(plan.destination)}?`,
   `It stops on ${source} while its data is copied and starts on ${names(plan.destination)} after the copy is checked.`,
   ...(plan.kind === 'lxc' ? [backupWarning(source)] : []),
-  ...(fields.bind_directory ? [`Bind data folder on ${source}: ${fields.bind_directory}`] : []),
+  ...(fields.bind_directory ? [`Bind data folder on ${source}: ${fields.bind_directory}\nConfirm only if the entire folder belongs to this project.`] : []),
   `Memory ${fields.memory_mib} MiB · archive limit ${fields.archive_mib} MiB · unpacked data limit ${fields.expanded_mib} MiB.`,
   `Preparation, the move check and the move run as one task on ${source} and stop at the first refusal. The data left on ${source} is deleted only when you choose Permanently delete retained source data in Moves.`,
 ].join('\n\n');

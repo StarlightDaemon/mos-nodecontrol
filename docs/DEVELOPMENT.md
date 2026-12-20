@@ -4,7 +4,7 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
-**2026-12-20.** The released 0.9.27 passed further checks on MOS 0.6.4-stable. The remaining acceptance work is in [ROADMAP.md](ROADMAP.md). The changes in [Unreleased](../CHANGELOG.md#unreleased) need their own build number and server checks. The installer refuses a different build with the same number. Earlier checkpoints follow.
+**2026-12-20.** The released 0.9.27 passed further checks on MOS 0.6.4-stable. The remaining acceptance work is in [ROADMAP.md](ROADMAP.md). Private 0.9.28 was installed for acceptance checks. Keep 0.9.29 for the next public beta, subject to approval. Later work including Compose folder discovery still needs server checks. The installer refuses a different build with the same number. Earlier checkpoints follow.
 
 The private acceptance kit is 0.9.5. It adds local administrative peer credentials, service-owned runtime path checks and restoration of the saved cluster address when the page opens. All graphical pairing and migration evidence for these versions comes from local fixtures. Two MOS 0.0.2 guests previously demonstrated local read-only discovery.
 
@@ -922,3 +922,11 @@ A restart during transfer and a failure after handover can both require Resume. 
 On released 0.9.27, an administrator used one server’s page to start and then stop a standalone Docker container on another server. Each confirmation produced one successful task. The requester recorded `command-sent` with the owner and the accepted outcome. The owner recorded `command-received` with the requester, which matched the actor of both tasks. The container returned to its initial stopped state. This verified the underlying Activity records for successful requests (OL-084), leaving the rendered wording, refusal and lost-answer cases to separate checks.
 
 Locally, the combined unreleased changes passed `make test` (including 175 runtime tests and the CLI integration), `make test-artifact`, `make test-race` and all 37 page scripts. Two clean builds matched per architecture. Package checks passed on amd64 and arm64, and the amd64 installer was included in the comparison. These development packages still carry 0.9.27 and were never installed on a server.
+
+### 2026-12-20 · Private installer and page checks
+
+On MOS 0.6.4-stable the upgrade from 0.9.27 to private 0.9.28 preserved identity, ownership, running sets and links. The same installer ran again and the server rebooted successfully. The page showed Stop alone on former-owner Compose projects, warned about older LXC backups and discarded a stopped project's plan when the bind field changed. No transfer was attempted in these checks. Do not reuse 0.9.28.
+
+### 2026-12-20 · First Compose move with an empty bind field (OL-087)
+
+Only a first read-only plan can propose a folder. The normalized definition must agree with live writable mounts. The page displays the pool-relative folder and sends it after confirmation. Preparation still takes an explicit path and repeats overlap checks. The destination receives the portable mapping. Saved mappings take precedence on return. Local folder tests, mounted page tests and the simulated round trip with a named volume and an unrelated sibling passed. Real MOS verification is open.
