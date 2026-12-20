@@ -916,3 +916,9 @@ A restart during transfer and a failure after handover can both require Resume. 
 - A preview with insufficient archive space succeeded and explained the block. The actual evacuation started no moves. A separate evacuation moved three workloads. The plugin removed a selected retained Compose bundle and archive after verification. The current owner's data still matched.
 - Revoking a link on the receiver stopped a previously successful status request from the peer even while the sender retained its pin. Pairing with compared codes restored access.
 - Across 419 observations in three monitoring periods, no simultaneous starts were observed. These results do not test the newer page, installer or runtime changes.
+
+### 2026-12-20 — Remote action attribution and local package verification
+
+On released 0.9.27, an administrator used one server’s page to start and then stop a standalone Docker container on another server. Each confirmation produced one successful task. The requester recorded `command-sent` with the owner and the accepted outcome. The owner recorded `command-received` with the requester, which matched the actor of both tasks. The container returned to its initial stopped state. This verified the underlying Activity records for successful requests (OL-084), leaving the rendered wording, refusal and lost-answer cases to separate checks.
+
+Locally, the combined unreleased changes passed `make test` (including 175 runtime tests and the CLI integration), `make test-artifact`, `make test-race` and all 37 page scripts. Two clean builds matched per architecture. Package checks passed on amd64 and arm64, and the amd64 installer was included in the comparison. These development packages still carry 0.9.27 and were never installed on a server.
