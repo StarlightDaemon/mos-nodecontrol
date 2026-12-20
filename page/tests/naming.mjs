@@ -204,6 +204,7 @@ console.log('PASS naming: a refusal is shown beside its action, with the server,
     await evacuate.onClick(); await host.settle();
     assert.ok(!/Your last click was not sent/.test(text(root)), 'the note goes with the next accepted action');
     assert.match(host.confirms.at(-1), /^Evacuate eligible workloads from nas-a to nas-b\?\n\nAny interrupted moves to nas-b resume first\./);
+    assert.match(host.confirms.at(-1), /VMs and standalone Docker containers stay on nas-a/);
     assert.deepEqual(commands(host).at(-1), { operation: 'evacuate', destination: 'id-nas-b', node: 'local-node', request_id: undefined });
     assert.ok(!text(card(root, 'nc-workloads')).includes('Evacuate eligible'), 'evacuation is in Moves, not in Workloads');
   } finally { host.close(); }

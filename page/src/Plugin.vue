@@ -560,6 +560,7 @@
             <h4 class="mt-3">Maintenance and evacuation</h4>
             <v-btn :disabled="busy" @click="submit({ operation: controls.maintenance ? 'maintenance-off' : 'maintenance-on' })">{{ controls.maintenance ? 'Leave maintenance' : 'Enter maintenance' }}</v-btn>
             <div v-if="destinations.length" class="mt-2">
+              <p>Only prepared LXC containers and Compose projects can move. Check what stays on this server before taking it offline.</p>
               <label>Evacuate to <select :value="evacuateTo" @change="evacuateTo = $event.target.value"><option disabled value="">Select destination</option>
                 <option v-for="node in destinations" :key="node" :value="node">{{ nodeLabel(node) }}</option></select></label>
               <v-btn :disabled="!evacuateTo || busy" variant="text" @click="submit({operation:'preview-evacuation', destination: evacuateTo})">Preview evacuation</v-btn>
@@ -1609,7 +1610,7 @@ const confirmation = (fields, label, recovery, dest) => {
     return ask(`Move ${what} from ${server} to ${to}?`, 'The source will stop while its data is copied. The destination starts after ownership transfers.',
       controls.value?.profiles?.find(p => p.id === fields.workload)?.kind === 'lxc' && backupWarning(server));
   case 'evacuate':
-    return ask(`Evacuate eligible workloads from ${server} to ${to}?`, `Any interrupted moves to ${to} resume first. The source checks available space and memory for the remaining workloads before starting new moves. Workloads move one at a time while the source is in maintenance.`, backupWarning(server));
+    return ask(`Evacuate eligible workloads from ${server} to ${to}?`, `Any interrupted moves to ${to} resume first. The source checks available space and memory for the remaining workloads before starting new moves. Workloads move one at a time while the source is in maintenance.`, `VMs and standalone Docker containers stay on ${server}. Check MOS before taking it offline.`, backupWarning(server));
   case 'maintenance-on': return ask(`Enter maintenance on ${server}?`);
   case 'maintenance-off': return ask(`Leave maintenance on ${server}?`);
   case 'start': case 'stop': case 'restart': return ask(`${VERBS[fields.operation]} ${what} on ${server}?`);

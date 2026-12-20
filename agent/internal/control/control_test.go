@@ -78,6 +78,13 @@ func newPeer(t *testing.T, index byte) testPeer {
 	testutil.WriteFile(t, cfg.MountInfoPath, fmt.Sprintf("%s 1 1:1 / %s rw - ext4 pool rw\n", mid, cfg.PoolMountPath()))
 	overview := federation.NewOverview(cfg.StateDir, func() health.Report { return health.Report{NodeID: &ident.NodeID} })
 	s := &Service{Config: cfg, Federation: overview, NodeID: func() string { return ident.NodeID }, Write: inventory.New("http://127.0.0.1/api/v1")}
+	// No test peer may inspect the build host's virtual machines.
+	s.plan = &planHooks{native: func(_ context.Context, args ...string) (string, error) {
+		if strings.Join(args, " ") != "virsh --readonly --connect qemu:///system list --all --name" {
+			return "", fmt.Errorf("unexpected native read %q", args)
+		}
+		return "", nil
+	}}
 	must(t, s.Write.Unlock("fixture"))
 	s.Jobs = tasks.NewService(cfg, func(context.Context) (string, error) { return "ok", nil })
 	s.Jobs.Execute = s.Execute

@@ -930,3 +930,7 @@ On MOS 0.6.4-stable the upgrade from 0.9.27 to private 0.9.28 preserved identity
 ### 2026-12-20 · First Compose move with an empty bind field (OL-087)
 
 Only a first read-only plan can propose a folder. The normalized definition must agree with live writable mounts. The page displays the pool-relative folder and sends it after confirmation. Preparation still takes an explicit path and repeats overlap checks. The destination receives the portable mapping. Saved mappings take precedence on return. Local folder tests, mounted page tests and the simulated round trip with a named volume and an unrelated sibling passed. Real MOS verification is open.
+
+### 2026-12-20 · Evacuation exclusions (OL-088)
+
+Preview and evacuation query local libvirt on demand with a five-second timeout. They report a bounded list of VM names or a warning and count standalone Docker containers and unmatched Compose members separately. No VM operations were added to the workload action API. The evacuation fixtures cover placement failure, recovery, ownership and exclusions. The mounted confirmation names what stays on the source. Real-server comparison remains open.

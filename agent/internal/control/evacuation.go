@@ -4,12 +4,46 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/google/uuid"
 )
+
+var vmDisplayName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_. -]{0,127}$`)
+
+// An evacuation only moves prepared workloads. Report virtual machines
+// separately so a completed task cannot be mistaken for an empty server.
+// MOS's VM list endpoint rewrites its index. Read local libvirt directly,
+// without opening a writable connection or requesting XML or disk paths.
+func (s *Service) evacuationVMs(ctx context.Context) (int, string) {
+	const unknown = "VM inventory unavailable. Check VMs in MOS before taking this server offline."
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	raw, err := s.nativeRead(ctx, "virsh", "--readonly", "--connect", "qemu:///system", "list", "--all", "--name")
+	if err != nil {
+		return 0, unknown
+	}
+	if raw == "" {
+		return 0, ""
+	}
+	names := strings.Split(raw, "\n")
+	slices.Sort(names)
+	for i, name := range names {
+		if !vmDisplayName.MatchString(name) || (i > 0 && names[i-1] == name) {
+			return 0, unknown
+		}
+	}
+	// Bound the task record even on a busy server.
+	shown := strings.Join(names[:min(6, len(names))], ", ")
+	if len(names) > 6 {
+		shown += fmt.Sprintf(" and %d more", len(names)-6)
+	}
+	return len(names), fmt.Sprintf("VMs staying on this server (%d, including stopped VMs): %s.", len(names), shown)
+}
 
 func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progress func(int, string) error) error {
 	execute := q.Operation == "evacuate"
@@ -28,13 +62,33 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 	if snapshot.Status != "ok" {
 		return errors.New("complete source inventory required for evacuation")
 	}
-	excluded := 0
+	excluded, vmNote := s.evacuationVMs(ctx)
+	if vmNote != "" {
+		if err := progress(10, vmNote); err != nil {
+			return err
+		}
+	}
+	// Count a Compose member once, with its project. A stale label
+	// without a project in MOS must not hide a container left behind.
+	projects := make(map[string]bool)
 	for _, w := range snapshot.Items {
-		if w.Compose != "" || managed[w.Kind+"/"+w.Name] {
+		if w.Kind == "compose" {
+			projects[w.Name] = true
+			projects["compose_"+w.Name] = true
+		}
+	}
+	for _, w := range snapshot.Items {
+		if projects[w.Compose] || managed[w.Kind+"/"+w.Name] {
 			continue
 		}
 		excluded++
-		if err := progress(10, w.Kind+" "+w.Name+" skipped (no migration profile)"); err != nil {
+		reason := "no migration profile"
+		if w.Compose != "" {
+			reason = "no matching Compose project in MOS"
+		} else if w.Kind == "docker" {
+			reason = "standalone Docker containers cannot move yet"
+		}
+		if err := progress(10, w.Kind+" "+w.Name+" skipped ("+reason+")"); err != nil {
 			return err
 		}
 	}
@@ -130,6 +184,9 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 			word = "workload"
 		}
 		notMoved = fmt.Sprintf(" Finished with %d %s not moved: %s.", len(left), word, strings.Join(left, "; "))
+	}
+	if vmNote != "" {
+		notMoved += " " + vmNote
 	}
 	var reserved migration.Reservations
 	var refused int

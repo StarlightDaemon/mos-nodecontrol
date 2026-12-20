@@ -53,6 +53,10 @@ Goal: install from GitHub and test every feature on real MOS 0.6.3-stable server
 
 Stable for everyday use on MOS 0.6.3-stable, amd64: all of the above, two identical builds from the same commit, and final release notes.
 
+## Workload migration priorities
+
+The [workload move plan](proposals/OL-088-workload-moves.md) tracks automatic storage mapping, standalone Docker and offline VM moves. Evacuations identify exclusions. Support for a new runtime depends on preserving its data and proving the former owner cannot start after a handover. The current beta moves supported LXC containers and Compose projects only.
+
 ## After 1.0 (plans and ideas, not commitments)
 
 **Planned** (chosen 2026-12-05; plans in [FUTURE-FEATURES.md](FUTURE-FEATURES.md)), in the suggested order:
@@ -72,7 +76,6 @@ Stable for everyday use on MOS 0.6.3-stable, amd64: all of the above, two identi
 
 - arm64 packages
 - Newer MOS releases, each validated before it is accepted
-- VM moves
 - Faster incremental moves on btrfs or ZFS (shared with F-02's later snapshot copies)
 - Listing in the MOS Hub's known-repositories list, so no repository URL is needed
 - A NodeControl entry in the MOS sidebar (needs a change in MOS itself)
