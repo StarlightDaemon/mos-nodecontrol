@@ -30,6 +30,9 @@ import (
 )
 
 type Command struct {
+	ReviewID string `json:"review_id,omitempty"`
+	// Filled by the source after it checks the review. A caller cannot set it.
+	review      *planProof
 	Transaction string `json:"transaction,omitempty"`
 	RequestedBy string `json:"requested_by,omitempty"`
 	TargetName  string `json:"destination_name,omitempty"`
@@ -46,6 +49,7 @@ type Command struct {
 	Key         string `json:"request_id,omitempty"`
 }
 type Service struct {
+	reviews    moveReviews
 	Config     *config.Config
 	Federation *federation.Overview
 	Write      *inventory.Adapter
@@ -510,6 +514,10 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			return
 		}
 	case "plan", "auto-move":
+		if q.Operation == "auto-move" && !id(q.ReviewID) {
+			write(w, nil, errPlanRequired)
+			return
+		}
 		if !validPlan(q) {
 			write(w, nil, errors.New("select a container or Compose project and a linked destination; an automatic move also needs positive memory and storage sizes in MiB"))
 			return
@@ -645,12 +653,17 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 		if err != nil {
 			return err
 		}
+		s.reviewSource(ctx, &p)
+		s.reviews.issue(t.Actor, q, &p, time.Now())
 		b, err := json.Marshal(p)
 		if err != nil {
 			return err
 		}
 		return progress(95, PlanPrefix+string(b))
 	case "auto-move":
+		if err := s.verifyReview(ctx, t.Actor, &q); err != nil {
+			return err
+		}
 		return s.autoMove(ctx, q, t.ID, progress)
 	case "evacuate", "preview-evacuation":
 		return s.evacuate(ctx, q, t.ID, progress)

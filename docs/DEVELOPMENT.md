@@ -970,3 +970,9 @@ Local checks passed for the three-server notification case, the split timeline, 
 ### 2026-12-21 · Console revocation fixture
 
 The local suite passed, then the race run caught a startup ordering dependency in the console revocation test. The health socket can answer before enrollment closes. Seed a linked peer before launching the test daemon, as on an existing installation. Six repetitions passed under the race detector.
+
+### 2026-12-21 · Recheck automatic moves before preparation
+
+Reproduced unreviewed and stale-capacity requests reaching a simulated first write. D-097 binds one confirmation to its reviewed inputs, asks both nodes again and checks the mapping in preparation. The page explains the deadline and the destination start of a stopped LXC. A manually supplied memory amount now gets a real placement check.
+
+Local race tests passed for changed configurations, state, ports, capacity, mount, interface and maintenance, authority mismatches, concurrent reuse, expiry and restart. Three repeated signed third-node tests exercised real task storage, progress from a different node and request deduplication with simulated runtime steps. The LXC helper tests passed. Real MOS runtime, network reachability and recovery proof remain outstanding.

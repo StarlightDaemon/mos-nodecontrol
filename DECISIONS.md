@@ -899,3 +899,11 @@ A missing `acceptIntroductions` means direct pairing only, even on upgrade. Pair
 ## D-096 Close finished direct enrollment
 
 The last confirmed direct pairing closes the window when no other request from that window is in progress. Track the whole selected batch while the requests are sent. A close notification carries the original window identifier and a directly enrolled fingerprint. The privileged process checks both against current state. An opted-in mesh still needs time for its members to verify introductions, so its original limit applies.
+
+## D-097 Confirm the reviewed automatic move
+
+Each source keeps up to 128 pending reviews in memory for five minutes each. The identifier in the plan task selects a record tied to its authenticated actor, requesting administrator, source, destination, workload, folder and limits. A matching confirmation consumes it before contacting the destination. A retry of the same request still returns the existing task. A new request needs its own plan. Restart, expiry and eviction require another review.
+
+The source re-reads MOS and repeats the signed placement checks using the approved limits. Free capacity may vary within those limits. A change of state, configuration, placement rule, target warning, bind mapping, selected interface identity or pool mount invalidates the review. The destination also checks its local mapping during preparation. The mount table and workload definition stay out of the review record. The local LXC helper compares the bytes it actually parses. This check supplements the existing placement, start and ownership controls. It cannot prove end-to-end network connectivity, reserve capacity between reads or authorize host configuration changes.
+
+New pages and source agents require a review for automatic moves. A destination without mapping revisions can give advice only. Advanced operations retain their own explicit confirmations and authority checks.

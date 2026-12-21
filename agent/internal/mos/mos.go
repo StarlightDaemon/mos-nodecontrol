@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // supportedVersions lists every MOS version this plugin supports, as
@@ -76,18 +77,42 @@ func IsMountPoint(mountInfoPath, target string) (bool, error) {
 
 // MatchesMount checks the kernel mount ID of an open descriptor against the live mount table.
 func MatchesMount(mountInfoPath, target string, f *os.File) bool {
+	id := descriptorMountID(f)
+	if id == "" {
+		return false
+	}
+	matched, err := matchesMount(mountInfoPath, target, id, "")
+	return err == nil && matched
+}
+
+func descriptorMountID(f *os.File) string {
 	b, err := os.ReadFile(fmt.Sprintf("/proc/self/fdinfo/%d", f.Fd()))
 	if err != nil {
-		return false
+		return ""
 	}
 	for _, line := range strings.Split(string(b), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 2 && fields[0] == "mnt_id:" {
-			matched, err := matchesMount(mountInfoPath, target, fields[1], "")
-			return err == nil && matched
+			return fields[1]
 		}
 	}
-	return false
+	return ""
+}
+
+// Ext4MountIdentity identifies the actual mounted filesystem a plan saw.
+// It is local comparison data. Never send the mount record to a peer.
+func Ext4MountIdentity(mountInfoPath, target string) string {
+	f, err := os.OpenFile(target, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	id := descriptorMountID(f)
+	if id == "" {
+		return ""
+	}
+	record, _ := mountRecord(mountInfoPath, target, id, "ext4")
+	return record
 }
 
 func IsExt4Mount(mountInfoPath, target string) (bool, error) {
@@ -95,9 +120,14 @@ func IsExt4Mount(mountInfoPath, target string) (bool, error) {
 }
 
 func matchesMount(mountInfoPath, target, id, filesystem string) (bool, error) {
+	record, err := mountRecord(mountInfoPath, target, id, filesystem)
+	return record != "", err
+}
+
+func mountRecord(mountInfoPath, target, id, filesystem string) (string, error) {
 	f, err := os.Open(mountInfoPath)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	defer f.Close()
 
@@ -117,10 +147,10 @@ func matchesMount(mountInfoPath, target, id, filesystem string) (bool, error) {
 					continue
 				}
 			}
-			return true, nil
+			return sc.Text(), nil
 		}
 	}
-	return false, sc.Err()
+	return "", sc.Err()
 }
 
 // unescape decodes the octal escapes (\040 for a space and so on) that the

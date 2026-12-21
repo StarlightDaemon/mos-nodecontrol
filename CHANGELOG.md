@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Automatic moves require a fresh review.** Confirm once within five minutes from the same administrator and server. The source checks the definition, state, storage and placement again with the destination before preparation. A stopped container's confirmation explains that the move will start it. Update both servers and the page together.
+
 - **Automatic introductions now require opt-in.** Existing links stay in place. Without an explicit `acceptIntroductions` setting, each new link needs direct approval.
 
 - **Pairing starts closed, including after an upgrade.** Use **Unlock pairing (10 min)** on both ends. A full restart closes pairing. With direct pairing, confirmation of the last pending link closes it too. Existing links keep working. Older inactivity settings cannot extend this limit.

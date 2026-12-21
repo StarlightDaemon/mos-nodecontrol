@@ -1,4 +1,5 @@
 """Prepare a portable directory-backed LXC definition from typed node-local facts."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -71,11 +72,15 @@ def validate(fields):
     return fields
 
 
-def read_fields(definition, name, root, gate):
+def read_fields(definition, name, root, gate, reviewed_definition=None):
     """`definition` is read through the held container folder; `root` is that folder's
     rootfs entry, so a config naming another container's rootfs is refused."""
     fields, notes, seen = {}, {}, set()
-    for line in private_file(definition).decode().splitlines():
+    raw = private_file(definition)
+    if reviewed_definition is not None:
+        require(hashlib.sha256(raw).hexdigest() == reviewed_definition,
+                "the reviewed LXC configuration changed. Choose Plan the move again")
+    for line in raw.decode().splitlines():
         note = re.fullmatch(r"(#container_(?:description|webui))=(.*)", line)
         if note and note[1] not in seen:
             # MOS reads the first such line, trimmed. A note that does not fit
@@ -172,7 +177,8 @@ def provision(q):
     source = q["side"] == "source"
     if source:
         container = tree.open(directory)
-        fields = read_fields(container.io / "config", name, container.io / "rootfs", state / "authority" / (uid + ".hook"))
+        fields = read_fields(container.io / "config", name, container.io / "rootfs", state / "authority" / (uid + ".hook"),
+                             q.get("reviewed_definition"))
     else:
         fields = validate(carried_notes(q["fields"]) if isinstance(q["fields"], dict) else q["fields"])
     check_lxc_network(fields)

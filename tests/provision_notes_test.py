@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime"))
 import provision as p
@@ -11,6 +12,12 @@ BASE = {"lxc.include": "/usr/share/lxc/config/common.conf", "lxc.net.0.type": "v
 
 
 class Notes(unittest.TestCase):
+    def test_review_checks_the_exact_bytes_before_parsing(self):
+        with patch.object(p, "private_file", return_value=b"changed secret value") as read:
+            with self.assertRaisesRegex(p.Refusal, "reviewed LXC configuration changed"):
+                p.read_fields("config", "guest", None, None, "0" * 64)
+            read.assert_called_once_with("config")
+
     def test_no_character_that_splits_a_line(self):
         # Every character str.splitlines() breaks at must be refused, so a note
         # written on the destination is read back there as one comment line.

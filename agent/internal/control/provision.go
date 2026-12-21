@@ -18,13 +18,15 @@ import (
 )
 
 type lxcPlacement struct {
-	SourceName string            `json:"source_name"`
-	ID         string            `json:"id"`
-	Name       string            `json:"name"`
-	Memory     uint64            `json:"memory_mib"`
-	Archive    uint64            `json:"archive_mib"`
-	Expanded   uint64            `json:"expanded_mib"`
-	Fields     map[string]string `json:"fields"`
+	MappingRevision string `json:"mapping_revision,omitempty"`
+	review          *planProof
+	SourceName      string            `json:"source_name"`
+	ID              string            `json:"id"`
+	Name            string            `json:"name"`
+	Memory          uint64            `json:"memory_mib"`
+	Archive         uint64            `json:"archive_mib"`
+	Expanded        uint64            `json:"expanded_mib"`
+	Fields          map[string]string `json:"fields"`
 }
 
 func (p lxcPlacement) valid() bool {
@@ -57,6 +59,15 @@ func (s *Service) localPlacement(ctx context.Context, side, peer string, p lxcPl
 		}
 	}
 	input := map[string]any{"side": side, "name": p.Name, "id": p.ID, "pool": s.Config.PoolMountPath(), "state": s.Config.StateDir, "fields": p.Fields}
+	if side == "source" && p.review != nil {
+		if p.ID != p.review.workload || p.review.source != s.mappingRevision("lxc", p.review.network) {
+			return p, errMappingChanged
+		}
+		input["reviewed_definition"] = p.review.definition
+	}
+	if side == "destination" && p.MappingRevision != "" && p.MappingRevision != s.mappingRevision("lxc", p.Fields["lxc.net.0.link"]) {
+		return p, errMappingChanged
+	}
 	b, err := json.Marshal(input)
 	if err != nil {
 		return p, err
@@ -101,6 +112,9 @@ func (s *Service) prepareLXC(ctx context.Context, q Command, progress func(int, 
 	}
 	p.ID = uid
 	p.SourceName = q.Name
+	if q.review != nil {
+		p.review, p.MappingRevision = q.review, q.review.destination
+	}
 	p, err = s.localPlacement(ctx, "source", q.Destination, p)
 	if err != nil {
 		return err

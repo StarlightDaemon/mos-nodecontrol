@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -58,11 +59,17 @@ type Check struct {
 	// Unknown: the check could not be made yet (OK is false, so Move is
 	// not offered); the page says "Not known yet" instead of "Fails".
 	Unknown bool `json:"unknown,omitempty"`
+	// Only the memory check may be answered at confirmation. The source
+	// sends the chosen amount through the destination check before writing.
+	MemoryAvailableMiB uint64 `json:"memory_available_mib,omitempty"`
 }
 
 // MovePlan is what the plan task records. Sizes are MiB; a nil memory means
 // it could not be read, and the page asks the operator.
 type MovePlan struct {
+	ReviewID        string   `json:"review_id,omitempty"`
+	ReviewUntil     string   `json:"review_until,omitempty"`
+	SourceState     string   `json:"source_state,omitempty"`
 	Kind            string   `json:"kind"`
 	Name            string   `json:"name"`
 	Destination     string   `json:"destination"`
@@ -93,6 +100,7 @@ type MovePlan struct {
 	Saved *SavedFigures `json:"saved,omitempty"`
 
 	portsWanted []string
+	proof       planProof
 }
 
 // SavedFigures are the budgets saved when the workload was first prepared
@@ -151,15 +159,16 @@ type planAsk struct {
 // PlacementCapacity, it keeps its native details (interfaces, addresses,
 // other workloads, listening ports) to itself.
 type planFacts struct {
-	Reasons      []string `json:"reasons"`
-	MOS          string   `json:"mos"`
-	Architecture string   `json:"architecture"`
-	Pool         string   `json:"pool"`
-	Memory       uint64   `json:"available_memory_bytes"`
-	Space        uint64   `json:"available_pool_bytes"`
-	PortsInUse   []string `json:"ports_in_use"`
-	Compose      string   `json:"compose,omitempty"` // refusal of the destination Compose mapping; "" when it passed
-	Prepared     bool     `json:"prepared,omitempty"`
+	MappingRevision string   `json:"mapping_revision,omitempty"`
+	Reasons         []string `json:"reasons"`
+	MOS             string   `json:"mos"`
+	Architecture    string   `json:"architecture"`
+	Pool            string   `json:"pool"`
+	Memory          uint64   `json:"available_memory_bytes"`
+	Space           uint64   `json:"available_pool_bytes"`
+	PortsInUse      []string `json:"ports_in_use"`
+	Compose         string   `json:"compose,omitempty"` // refusal of the destination Compose mapping; "" when it passed
+	Prepared        bool     `json:"prepared,omitempty"`
 	// Tags are the destination's placement tags (D-067); missing from an
 	// older destination, which a rule then counts as not met.
 	Tags []string `json:"tags"`
@@ -326,7 +335,8 @@ func readSmall(path string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Files under /proc and /sys report size 0; read them up to the limit.
+	// procfs may report size zero. sysfs may advertise a full page even
+	// for a short address. Bound the actual read as well as the file size.
 	if !st.Mode().IsRegular() || st.Size() > limit {
 		return nil, errors.New("not a small regular file")
 	}
@@ -335,6 +345,9 @@ func readSmall(path string, limit int64) ([]byte, error) {
 	for n < len(b) {
 		m, err := f.Read(b[n:])
 		n += m
+		if err != nil && err != io.EOF {
+			return nil, err
+		}
 		if err != nil || m == 0 {
 			break
 		}
@@ -743,7 +756,7 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 	if entries, err := os.ReadDir(netdir); err == nil {
 		for _, e := range entries {
 			t.Networks = append(t.Networks, e.Name())
-			if raw, err := readSmall(filepath.Join(netdir, e.Name(), "address"), 64); err == nil {
+			if raw, err := readSmall(filepath.Join(netdir, e.Name(), "address"), int64(os.Getpagesize())); err == nil {
 				if v := strings.TrimSpace(string(raw)); validMAC(v) {
 					t.MACs = append(t.MACs, v)
 				}
@@ -848,6 +861,7 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 		}
 	}
 	f.Tags = ReadTags(s.Config.StateDir)
+	f.MappingRevision = s.mappingRevision(q.Kind, q.Guest.Network)
 	return f, nil
 }
 
@@ -878,6 +892,12 @@ func (s *Service) receivePlanFacts(actor string, w http.ResponseWriter, r *http.
 // makePlan reads what a move of one workload needs, asks the destination for
 // its facts, and lists every check with its outcome. It changes nothing.
 func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
+	return s.inspectPlan(ctx, q, nil)
+}
+
+// A second read checks the approved destination and budgets, without
+// asking other nodes for suggestions or increasing a confirmed figure.
+func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command) (MovePlan, error) {
 	p := MovePlan{Kind: q.Kind, Name: q.Name, Destination: q.Destination, BindDirectory: q.DataRoot, Ties: []Tie{}, Checks: []Check{},
 		SourcePool: s.Config.LogPool, OnSource: []string{}, OnDestination: []string{},
 		Stop: "The workload stops on this server while its data is copied, and starts on the destination after the copy is checked."}
@@ -907,6 +927,7 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 			return p, errors.New("the container's configuration could not be read")
 		}
 		lxcConfig = config
+		p.proof.definition = definitionHash(config)
 		facts := lxcTies(config)
 		p.Ties = append(p.Ties, facts.ties...)
 		if tie, ok := snapshotTie(filepath.Join(base, q.Name)); ok {
@@ -932,6 +953,7 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 		p.OnSource = []string{"the project redeployed with a read-only permission file (it is briefly unavailable)", "a move record in the plugin's folder on the pool"}
 		p.OnDestination = []string{"a stopped copy of the project registered in MOS", "after the move: the project's data and volumes; it starts there"}
 		digest, running, err := s.stackDigest(ctx, q.Name)
+		p.proof.definition = digest
 		switch {
 		case err != nil:
 			p.Ties = append(p.Ties, Tie{"setting", "the project could not be read from MOS (" + err.Error() + ")", "check the project in MOS and plan again", true})
@@ -1020,12 +1042,24 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 			}
 		}
 	}
+	if approved != nil {
+		memory := approved.Memory
+		if p.MemoryFrom == "measured" {
+			memory = withMargin(memory) // measured use already includes a margin
+		}
+		if p.SizeMiB == nil || *p.SizeMiB > approved.Archive || *p.SizeMiB > approved.Expanded ||
+			(p.Saved == nil && p.MemoryMiB != nil && *p.MemoryMiB > memory) {
+			return p, errPlanChanged
+		}
+		p.MemoryMiB, p.ArchiveMiB, p.ExpandedMiB = &approved.Memory, &approved.Archive, &approved.Expanded
+	}
 	if p.MemoryMiB != nil {
 		guest.Memory = *p.MemoryMiB << 20
 	}
 	if p.ArchiveMiB != nil {
 		guest.Archive, guest.Expanded = *p.ArchiveMiB<<20, *p.ExpandedMiB<<20
 	}
+	slices.Sort(p.portsWanted)
 	ask.Guest, ask.Ports = guest, p.portsWanted
 	var facts planFacts
 	err = s.rpc(ctx, q.Destination, "plan-facts", ask, &facts)
@@ -1040,7 +1074,8 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 	}
 	p.DestinationPool = facts.Pool
 	p.Checks = planChecks(facts.Reasons, facts, p)
-	if rule, ok := s.rules()[q.Kind+"/"+q.Name]; ok {
+	rule, hasRule := s.rules()[q.Kind+"/"+q.Name]
+	if hasRule {
 		var tags []string
 		if facts.Tags != nil {
 			tags = cleanReceived(facts.Tags)
@@ -1073,7 +1108,21 @@ func (s *Service) makePlan(ctx context.Context, q Command) (MovePlan, error) {
 	for _, c := range p.Checks {
 		p.Ready = p.Ready && c.OK
 	}
-	p.Suggestion = s.suggest(ctx, q, ask, p, facts)
+	needsMemory := p.MemoryMiB == nil && len(facts.Reasons) == 1 && facts.Reasons[0] == "insufficient or unknown available memory"
+	if (len(facts.Reasons) == 0 || needsMemory) && facts.MappingRevision != "" {
+		source := s.mappingRevision(q.Kind, guest.Network)
+		if source != "" {
+			p.proof.workload, p.proof.network = guest.ID, guest.Network
+			p.proof.source, p.proof.destination = source, facts.MappingRevision
+			if q.Kind == "compose" {
+				p.proof.composeSpec = definitionHash(ask.Spec)
+			}
+			p.proof.mapping = stablePlanHash(source, roots, saved, rule, ask, facts)
+		}
+	}
+	if approved == nil {
+		p.Suggestion = s.suggest(ctx, q, ask, p, facts)
+	}
 	return p, nil
 }
 
@@ -1128,13 +1177,17 @@ func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 		space = Check{What: space.What, Unknown: true,
 			Detail: fmt.Sprintf("the size of the workload's data is not known yet, so it cannot be compared; %d MiB available", d.Space>>20)}
 	}
+	memory := Check{What: "Enough free memory on the destination", OK: !has("insufficient or unknown available memory"),
+		Detail: fmt.Sprintf("needs %s, %d MiB available", mibOf(p.MemoryMiB), d.Memory>>20)}
+	if p.MemoryMiB == nil {
+		memory.OK, memory.Unknown, memory.MemoryAvailableMiB = false, true, d.Memory>>20
+	}
 	checks := []Check{
 		{What: "The destination accepts workloads (not in maintenance)", OK: !has("destination availability unconfirmed or in maintenance")},
 		{What: "Both servers run a supported MOS version", OK: !has("unsupported or unknown MOS release"), Detail: d.MOS},
 		{What: "Same processor type", OK: !has("architecture mismatch or unknown", "CPU capability inventory incomplete", "required CPU feature unavailable"), Detail: d.Architecture},
 		{What: "The destination's pool is mounted (ext4)", OK: !has("mounted ext4 destination pool required"), Detail: d.Pool},
-		{What: "Enough free memory on the destination", OK: !has("insufficient or unknown available memory"),
-			Detail: fmt.Sprintf("needs %s, %d MiB available", mibOf(p.MemoryMiB), d.Memory>>20)},
+		memory,
 		space,
 		{What: "The name is free on the destination", OK: !has("unknown or conflicting workload name"), Detail: p.Name},
 	}
@@ -1213,6 +1266,9 @@ func (s *Service) autoMove(ctx context.Context, q Command, txn string, progress 
 	}
 	step := fmt.Sprintf("Step 1 of 3: preparing %s for a move to %s", q.Name, q.Destination)
 	if saved != nil {
+		if q.review != nil && (q.Memory != ceilingMiB(saved.Guest.Memory) || q.Archive != ceilingMiB(saved.Guest.Archive) || q.Expanded != ceilingMiB(saved.Guest.Expanded)) {
+			return errPlanChanged
+		}
 		q.Memory, q.Archive, q.Expanded = ceilingMiB(saved.Guest.Memory), ceilingMiB(saved.Guest.Archive), ceilingMiB(saved.Guest.Expanded)
 		step += fmt.Sprintf(", with the figures saved on this server when it was first prepared (%d MiB memory, %d MiB archive, %d MiB unpacked data)", q.Memory, q.Archive, q.Expanded)
 	}

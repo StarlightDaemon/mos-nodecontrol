@@ -495,7 +495,12 @@
                 <p>{{ suggested[0] }}</p>
                 <ul v-if="suggested.length > 1"><li v-for="line in suggested.slice(1)" :key="line">{{ line }}</li></ul>
               </div>
-              <v-btn :disabled="busy || moveStarted===planTask || !canPlan || !canMove(movePlan, memoryAnswer)" @click="autoMove">Move {{ movePlan.name }}</v-btn>
+              <template v-if="moveStarted!==planTask && !planView.blocked">
+                <p v-if="movePlan.review_id && Date.parse(movePlan.review_until)>reviewNow">Confirm by {{ clock(movePlan.review_until) }}. Both servers will check the plan again before preparation.</p>
+                <p v-else-if="movePlan.review_id" role="status">This review expired. Choose Plan the move again.</p>
+                <p v-else-if="movePlan.ready" role="status">This plan cannot be confirmed. Check that both servers are updated and their pools and networks are available, then choose Plan the move again.</p>
+              </template>
+              <v-btn :disabled="busy || moveStarted===planTask || !canPlan || !canMove(movePlan, memoryAnswer, reviewNow)" @click="autoMove">Move {{ movePlan.name }}</v-btn>
               <p v-if="moveStarted===planTask" role="status">The move is running as one task on {{ nodeLabel(currentID) }}; its steps are in Tasks on {{ nodeLabel(currentID) }}. Plan again to move another workload.</p>
               <v-btn variant="text" :disabled="busy" @click="useInAdvanced">Use these values in Advanced</v-btn>
             </div>
@@ -1419,6 +1424,7 @@ const moveDestination = ref('');
 const moveBind = ref('');
 const memoryAnswer = ref(null);
 const planTask = ref('');
+const reviewNow = ref(Date.now());
 const destinationState = ref({});
 const currentID = computed(() => selected.value === 'local' ? report.value.node_id : selected.value);
 // The agent reports its start decision as profile.owner. Match the same
@@ -1472,6 +1478,7 @@ const acceptPlan = value => {
     message.value = 'The returned plan does not match the current selection. Plan the move again.';
     return;
   }
+  reviewNow.value = Date.now();
   movePlan.value = plan;
 };
 watch(detail, acceptPlan);
@@ -1699,10 +1706,13 @@ const retryPlan = () => {
   return planMove();
 };
 const autoMove = async () => {
+  reviewNow.value = Date.now();
   const plan = movePlan.value;
   const fields = autoFields(plan, memoryAnswer.value);
   if (!canPlan.value || !fields || !canMove(plan, memoryAnswer.value) || busy.value || moveStarted.value === planTask.value) return;
   if (!globalThis.confirm(confirmText(plan, fields, nodeLabel, nodeLabel(currentID.value)))) return;
+  reviewNow.value = Date.now();
+  if (plan !== movePlan.value || !canMove(plan, memoryAnswer.value, reviewNow.value)) return;
   const job = await submit(fields, plan.name);
   if (job?.id) moveStarted.value = planTask.value;
 };
@@ -1816,10 +1826,14 @@ const saveReport = (text, filename) => {
 onMounted(() => {
   refresh();
   // A hidden tab asks nothing; it catches up when it is shown again.
-  timer = setInterval(() => hidden() ? undefined : refresh(), POLL_INTERVAL);
+  timer = setInterval(() => {
+    if (hidden()) return;
+    if (movePlan.value) reviewNow.value = Date.now();
+    return refresh();
+  }, POLL_INTERVAL);
   globalThis.document?.addEventListener?.('visibilitychange', onShown);
 });
-const onShown = () => { if (!hidden()) refresh(); };
+const onShown = () => { if (!hidden()) { reviewNow.value = Date.now(); refresh(); } };
 onBeforeUnmount(() => {
   clearInterval(timer); clearTimeout(networkTimer); poller.stop(); activityPoller.stop();
   globalThis.document?.removeEventListener?.('visibilitychange', onShown);
