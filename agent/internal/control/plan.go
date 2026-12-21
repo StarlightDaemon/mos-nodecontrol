@@ -482,7 +482,7 @@ func (s *Service) hooks() planHooks {
 }
 
 // nativeRead runs a fixed, read-only native command (lxc-config, docker ps,
-// docker volume inspect, virsh list, du) and returns its output.
+// docker volume inspect, du) and returns its output.
 func (s *Service) nativeRead(ctx context.Context, args ...string) (string, error) {
 	if h := s.hooks(); h.native != nil {
 		return h.native(ctx, args...)

@@ -63,6 +63,14 @@ Numbers refresh every 5 seconds while the page is in front, and not at all while
 
 There is no NodeControl entry in the MOS sidebar: MOS does not let plugins add one. Use the Dashboard card or **Plugins → MOS NodeControl**.
 
+## Compare virtual machine requirements
+
+On the source, open **Manage → Workloads**, select **this server**, and expand **Virtual machine checks**. Choose **Check local VMs**. A KVM device by itself does not establish that MOS can run VMs. If the list is unavailable, check virtualization and the system libvirt service in MOS. Only a successful query with no names means the list is empty.
+
+Choose the local VM and an online destination, then **Compare VM requirements**. The destination must permit inventory for the source. The check uses the signed connection and does not send the guest name or definition to that server. It shows the reported host CPU, architecture and versions, the guest's requested CPU and machine type, disks, network bridges and known dependencies. Review both running and saved configurations if they differ. Use **Clear results** when finished. The comparison is excluded from **Copy this view**.
+
+**Observed** means a prerequisite was reported. **Unknown** means the check lacked evidence. **Blocked** identifies a missing or unsupported requirement. **Unverified** marks a separate test still needed. VM execution is disabled, even when both hosts report live migration. Running guests require a live move and stopped guests must stay stopped. Never infer an empty server or permission to start a second copy from this check.
+
 ## Manage workloads
 
 Open **Manage → Workloads**. Every server's workloads are listed with their type (LXC container, Compose project or Docker container) and the server they run on. Select the owning server as **Source server**: its rows get **Start**, **Stop** and **Restart**, and each confirmation names the workload and the server. The outcome, or the reason nothing was done, appears on the workload's own row. **Workloads in Manage** on a server card in the Server view opens this section with that server chosen. If the server reports that a workload may no longer start there, its row keeps **Stop** and points to **Manage → Moves**. This also applies to Docker containers belonging to a moved Compose project. Select an operation in task history to read progress and the outcome. If MOS loses a task acknowledgement, the page looks for the request in the target node’s history. If it still reports an unconfirmed task, repeat the same action with the same MOS account in that tab. The target journal uses the original request ID even after a page reload when browser session storage is available. In another browser or tab, check the target’s history first. Workload inventory refreshes every ten seconds. An offline peer displays the last successful observation from this agent's current run.

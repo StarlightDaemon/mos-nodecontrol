@@ -4,16 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/google/uuid"
 )
-
-var vmDisplayName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_. -]{0,127}$`)
 
 // An evacuation only moves prepared workloads. Report virtual machines
 // separately so a completed task cannot be mistaken for an empty server.
@@ -21,21 +17,12 @@ var vmDisplayName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_. -]{0,127}$`)
 // without opening a writable connection or requesting XML or disk paths.
 func (s *Service) evacuationVMs(ctx context.Context) (int, string) {
 	const unknown = "VM inventory unavailable. Check VMs in MOS before taking this server offline."
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	raw, err := s.nativeRead(ctx, "virsh", "--readonly", "--connect", "qemu:///system", "list", "--all", "--name")
+	names, err := s.vm.Names(ctx)
 	if err != nil {
 		return 0, unknown
 	}
-	if raw == "" {
+	if len(names) == 0 {
 		return 0, ""
-	}
-	names := strings.Split(raw, "\n")
-	slices.Sort(names)
-	for i, name := range names {
-		if !vmDisplayName.MatchString(name) || (i > 0 && names[i-1] == name) {
-			return 0, unknown
-		}
 	}
 	// Bound the task record even on a busy server.
 	shown := strings.Join(names[:min(6, len(names))], ", ")

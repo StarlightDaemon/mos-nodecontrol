@@ -88,8 +88,8 @@ Follow-ups, unknowns and decisions waiting for the maintainer. "Conservative cho
 | OL-089 | Secure enrollment and least privilege. Local coverage includes summary-only links, grants and suspension (D-102). Verify the closed default, limited pairing window, explicit introductions, non-admin refusal, per-link grants, revocation, diagnostic redaction and data retention on MOS. See D-094 through D-096. |
 | OL-090 | Reviewed transfers and managed recovery. D-097 through D-099 and stopped LXC intent (D-101) have local coverage. Prove changed resource refusal, cross-dashboard progress, stopped intent, direct return routes, conflict handling, partial restoration, reboot and activation interruption on MOS. A full state rollback can revert both local ownership files. |
 | OL-091 | Destination setup. Show separate network and pool proposals with exact local resources, consequences, authorization, expiry, rollback and verification. No ordinary move may alter host configuration. |
-| OL-092 | Offline VM support. Inventory every disk and sidecar, network and host dependency. Verify a stopped transfer, start prevention, retention and return on compatible MOS servers. |
-| OL-093 | Live VM support. Qualify running migration on compatible hosts with encrypted transport, continuous client and guest checks, local and shared disks, interruption and safe ownership. Never fall back to a cold move. |
+| OL-092 | Offline VM support. D-103 adds a read-only guest and host comparison. Verify its observations on MOS. Resolve and prove every disk, sidecar, network and host dependency, then test a stopped transfer, start prevention, retention and return. |
+| OL-093 | Live VM support. D-103 reports advertised KVM machine types and live capabilities. Qualify running migration on compatible hosts with encrypted transport, continuous client and guest checks, local and shared disks, interruption and safe ownership. Never fall back to a cold move. |
 
 ## Planned after 1.0
 

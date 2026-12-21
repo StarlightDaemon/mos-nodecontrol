@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Check VM requirements** under Manage → Workloads on the source. Compare a local guest with a linked server without starting a workload or changing either host. Missing libvirt access is shown separately from an empty list. VM transfers remain unavailable.
+
 - **Review permissions after upgrading.** Paired servers start with identity and health only, including existing links. On each receiving host open **Manage → Linked servers → Review permissions**. Grant inventory, workload control, host maintenance, Compose deployment or terminal access as needed. **Suspend remote control** clears all control grants and preserves approved inventory sharing. Finish moves before upgrading. Older versions refuse the new peer registry.
 
 - **Stopped LXC containers stay stopped.** New transfers preserve this choice across interruption and recovery. Both servers need support, and autostart must be disabled. Use Start separately on the destination. Existing in-progress transfers keep their original behaviour.

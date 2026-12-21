@@ -232,3 +232,9 @@ Not checked: whether the code inside the 0.6.4 image matches these repository co
 ## VM inventory for evacuation (2026-12-20)
 
 In mos-api at `d4455cf3b75488b39503f78ebc00db6baab71793`, `src/index.js` L175 and `src/routes/vm.routes.js` L187–197 expose the list at `GET /api/v1/vm/machines`. In `src/services/vm.service.js` L515–549 and L591–604, the list uses libvirt and can return defaults after a detail failure. It synchronizes the VM index, which writes a file even for a list request (L244–295). Evacuation uses one local read-only libvirt list including inactive guests instead. Missing access yields an explicit warning. The pinned source is a probable match for MOS 0.6.4 and does not establish the installed libvirt configuration.
+
+## Read-only VM planning
+
+The same pinned mos-api revision in the inventory note uses native domain information, block-device lists and definitions in `src/services/vm.service.js` L515–604. It can independently start guests at L809 and change autostart at L879–898. Its XML generator from L1123 includes CPU choices, firmware and writable NVRAM, TPM, disk and interface options. These are integration points to check against an installed system. The generator's validation at L1646–1676 can temporarily define a guest, so it is unsuitable for the read-only probe.
+
+D-103 uses fixed local system libvirt queries. It reads domain and block information and advertised capabilities. It does not inspect disk contents, follow paths in XML, invoke MOS definition validation or infer shared storage. A physical CPU model match, version string or advertised live support does not prove that a particular guest can move between the two hosts.

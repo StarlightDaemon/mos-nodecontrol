@@ -1,0 +1,63 @@
+// Administrator-only, on-demand VM comparison. A fresh choice invalidates
+// every previous report. No real guest, credentials or network.
+import assert from 'node:assert/strict';
+import { openPage, pin } from './pagehost.mjs';
+import { clicks, find, findAll, text } from './host.mjs';
+import { textOf } from '../src/copytext.js';
+
+const inventory = { status: 'ok', items: [] };
+const facts = { socket: true, kvm: true, probed: true, architecture: 'x86_64', cpu: 'SampleCPU', libvirt: '10.4.0', qemu: '9.1.0' };
+const replies = {
+  status: { status: 'ok', hostname: 'nas-a', cluster_address: '10.0.0.5:9443', node_id: 'local-node', public_key_fingerprint: pin('a'), resources: {}, pool: { name: 'tank', state: 'mounted' } },
+  peers: [{ peer: { node_id: 'other', fingerprint: pin('b'), endpoint: '10.0.0.6:9443' }, reachable: true, node: { hostname: 'nas-b', status: 'ok', resources: {}, workloads: inventory } }],
+  workloads: inventory, control: args => args[2] === 'history' ? [] : { maintenance: false, unlocked: false, profiles: [] },
+  alerts: { settings: {}, active: [] },
+};
+let list = { host: { kvm: true, socket: false }, known: false, names: null };
+let mismatched = false;
+const host = await openPage({ replies, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'workloads' }, onAdmin: req => {
+  if (req.action === 'vm-list') return list;
+  if (req.action === 'vm-compare') return {
+    source: facts, destination: facts, node: mismatched ? 'another' : req.vm.destination,
+    guest: { name: req.vm.name, state: 'running', mode: 'live', architecture: facts.architecture, machine: 'pc-test', firmware: 'BIOS', vcpus: 2, cpu: facts.cpu, memory_mib: 2048,
+      disks: [{ target: 'vda', bus: 'virtio', format: 'qcow2', capacity_bytes: 1073741824 }], nics: [{ model: 'virtio', bridge: 'br-private' }] },
+    checks: [{ subject: 'Ownership', status: 'blocked', detail: 'VM start protection requires validation.' }],
+  };
+  return {};
+} });
+try {
+  const panel = find(host.root, n => n.class === 'nc-vm-check');
+  assert.ok(panel);
+  panel.open = true;
+  const choose = async (i, value) => { findAll(panel, n => n.tagName === 'SELECT')[i].onChange({ target: { value } }); await host.settle(); };
+  const click = async button => { await clicks(panel, button)[0](); await host.settle(); };
+  assert.equal(host.sent.filter(q => q.action.startsWith('vm-')).length, 0);
+  await click('Check local VMs');
+  assert.match(text(panel), /VM inventory unavailable/);
+  assert.doesNotMatch(text(panel), /empty VM list/);
+  list = { host: facts, known: true, names: [] };
+  await click('Refresh VM list');
+  assert.match(text(panel), /empty VM list/);
+  list = { host: facts, known: true, names: ['private-guest', 'another-guest'] };
+  await click('Refresh VM list');
+  await choose(0, 'private-guest');
+  await choose(1, 'other');
+  await click('Compare VM requirements');
+  assert.deepEqual(host.sent.at(-1), { action: 'vm-compare', vm: { name: 'private-guest', destination: 'other' } });
+  assert.match(text(panel), /Live migration required/);
+  assert.match(text(panel), /bridge br-private/);
+  assert.match(text(panel), /VM moves are unavailable/);
+  assert.match(text(panel), /Ownership · blocked/);
+  const copied = textOf(panel);
+  assert.ok(copied.includes('[hidden]'));
+  assert.doesNotMatch(copied, /private-guest|br-private|SampleCPU/);
+  await choose(0, 'another-guest');
+  assert.doesNotMatch(text(panel), /Live migration required/);
+  mismatched = true;
+  await click('Compare VM requirements');
+  assert.match(text(panel), /Comparison unavailable/);
+  assert.doesNotMatch(text(panel), /bridge br-private/);
+  await click('Clear results');
+  assert.doesNotMatch(text(panel), /private-guest|br-private|SampleCPU/);
+  console.log('PASS VM list, verified destination comparison, privacy, stale and missing data');
+} finally { host.close(); }

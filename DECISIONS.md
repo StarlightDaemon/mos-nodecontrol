@@ -937,3 +937,11 @@ A stopped transfer uses a distinct helper operation and version 2 ownership reco
 A link grants a health summary by default. A local administrator selects inventory, workload control, host maintenance, Compose deployment and terminal permissions independently for each inbound link. Additional permissions require inventory. Existing host switches still apply. Suspension clears all control grants and keeps approved inventory sharing.
 
 Registry version 3 stores these decisions beside the pinned membership under the same lock. An invitation, introduction, address refresh or network helper cannot set them. Old registries start with summary access. Older agents refuse the new format. A fresh revision binds each review, queued command, maintenance ticket and requesting peer's move plan to the local decision. Re-pairing or granting access again cannot replay an old approval. An already dispatched MOS call may finish. Entire-state rollback remains an external isolation and recovery problem.
+
+## D-103 Check VM requirements without authorizing a move
+
+Use a read-only local system libvirt connection for inventory. The MOS VM list can modify its own index. A missing service, failed query or ambiguous output leaves inventory unknown. The source can request a signed, bounded capability summary from a destination that has granted inventory access. This request has no guest, filesystem or connection parameters.
+
+An administrator may compare a named local guest on demand. Inspect the persistent definition and, for a running guest, its active definition. Check the identity and runtime state again before returning results. Do not persist definitions, paths or native diagnostics. Only the source administrator sees guest details. Discard the comparison when the selection changes.
+
+Capability flags and matching CPU names cannot prove migration safety. This check never grants start authority, issues an execution plan or offers a live-to-offline fallback. Independent start fencing, protected disk and device state, rollback, transport encryption and continuity remain separate release gates.

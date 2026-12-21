@@ -1,0 +1,117 @@
+<template>
+  <details class="nc-vm-check">
+    <summary>Virtual machine checks on {{ server }}</summary>
+    <p>Compare a local VM with another linked server. This read-only check cannot move or start a VM. A running guest requires live migration.</p>
+    <div class="vm-controls">
+      <v-btn size="small" :disabled="busy" @click="refresh">{{ list ? 'Refresh VM list' : 'Check local VMs' }}</v-btn>
+      <v-btn v-if="list" variant="text" size="small" :disabled="busy" @click="clear">Clear results</v-btn>
+    </div>
+    <div data-nc-private="true" class="vm-results">
+      <p v-if="problem" role="alert">{{ problem }}</p>
+      <template v-if="list">
+        <p role="status">{{ hostSummary(list.host) }}</p>
+        <p v-if="!list.known" class="vm-blocked">VM inventory unavailable. Check the system libvirt service in MOS before taking this host offline.</p>
+        <p v-else-if="!list.names.length">Libvirt returned an empty VM list.</p>
+        <template v-else>
+          <div class="vm-controls">
+            <label>Local VM
+              <select :value="guest" :disabled="busy" @change="selectGuest($event.target.value)">
+                <option value="">Choose a VM</option>
+                <option v-for="name in list.names" :key="name" :value="name">{{ name }}</option>
+              </select>
+            </label>
+            <label>Compare with
+              <select :value="target" :disabled="busy" @change="selectTarget($event.target.value)">
+                <option value="">Choose a linked server</option>
+                <option v-for="id in destinations" :key="id" :value="id">{{ label(id) }}</option>
+              </select>
+            </label>
+            <v-btn size="small" :disabled="busy || !canCompare" @click="compare">Compare VM requirements</v-btn>
+          </div>
+          <p v-if="!destinations.length">A linked destination must be online and permit inventory for this server.</p>
+        </template>
+        <section v-if="report" aria-live="polite">
+          <h4>{{ report.guest.name }} · {{ report.guest.state }}</h4>
+          <p><strong>{{ mode(report.guest.mode) }}</strong> · {{ report.guest.architecture }} · {{ report.guest.machine }} · {{ report.guest.firmware }}</p>
+          <p>{{ report.guest.vcpus }} vCPUs · {{ report.guest.cpu }} · {{ report.guest.memory_mib || 'unknown' }} MiB memory</p>
+          <ul>
+            <li v-for="(disk,i) in report.guest.disks" :key="'disk'+i">Disk {{ disk.target }} · {{ disk.bus }} · {{ disk.format }} · {{ disk.capacity_bytes ? capacity(disk.capacity_bytes) : 'capacity unknown' }}</li>
+            <li v-for="(nic,i) in report.guest.nics" :key="'nic'+i">Network {{ i+1 }} · {{ nic.model }} · bridge {{ nic.bridge }}</li>
+          </ul>
+          <p><strong>{{ server }}</strong> · {{ hostSummary(report.source) }}</p>
+          <p><strong>{{ label(report.node) }}</strong> · {{ hostSummary(report.destination) }}</p>
+          <p class="vm-blocked">VM moves are unavailable. Observed capabilities alone cannot establish safe transfer.</p>
+          <ul class="vm-checks">
+            <li v-for="(check,i) in report.checks" :key="i">
+              <strong>{{ check.subject }} · {{ check.status }}</strong> — {{ check.detail }}
+            </li>
+          </ul>
+        </section>
+      </template>
+    </div>
+  </details>
+</template>
+
+<script setup>
+import { computed, ref, watch } from 'vue';
+import { bytes as capacity } from './metrics.js';
+
+const props = defineProps({
+  server: String, peers: Array, label: Function, admin: Function, run: Function, busy: Boolean,
+});
+const list = ref(null);
+const report = ref(null);
+const problem = ref('');
+const guest = ref('');
+const target = ref('');
+const destinations = computed(() => props.peers.filter(p => p.reachable && p.peer?.node_id).map(p => p.peer.node_id));
+const canCompare = computed(() => list.value?.known && list.value.names.includes(guest.value) && destinations.value.includes(target.value));
+const mode = value => ({ live: 'Live migration required', offline: 'Keep stopped', blocked: 'State needs review' })[value] || 'State unknown';
+const hostSummary = host => {
+  const kvm = host.kvm ? 'KVM device present' : 'KVM device missing';
+  if (!host.socket) return kvm + ' · no system libvirt socket detected';
+  if (!host.probed) return kvm + ' · capabilities unavailable';
+  return [kvm, host.architecture, host.cpu || 'CPU unknown', 'libvirt ' + (host.libvirt || 'unknown'), 'QEMU ' + (host.qemu || 'unknown')].join(' · ');
+};
+let revision = 0;
+const reset = () => { revision++; report.value = null; problem.value = ''; };
+const selectGuest = value => { reset(); guest.value = value; };
+const selectTarget = value => { reset(); target.value = value; };
+const clear = () => { reset(); list.value = null; guest.value = ''; target.value = ''; };
+watch(destinations, ids => { if (target.value && !ids.includes(target.value)) selectTarget(''); });
+const refresh = () => props.run(async () => {
+  clear();
+  try {
+    const result = await props.admin('vm-list');
+    if (!result?.host || (result.known && !Array.isArray(result.names))) throw new Error();
+    list.value = result;
+  } catch {
+    problem.value = 'Could not read local VMs. Check the agent version and your MOS administrator session.';
+  }
+}, 'vm');
+const compare = () => props.run(async () => {
+  if (!canCompare.value) return;
+  reset();
+  const current = revision;
+  const vm = { name: guest.value, destination: target.value };
+  try {
+    const result = await props.admin('vm-compare', { vm });
+    if (current !== revision) return;
+    if (result?.guest?.name !== vm.name || result.node !== vm.destination || !result.source || !result.destination || !Array.isArray(result.checks)) throw new Error();
+    report.value = result;
+  } catch {
+    if (current === revision) problem.value = 'Comparison unavailable. Refresh the VM list and check libvirt, agent versions and inventory permission on the destination.';
+  }
+}, 'vm');
+</script>
+
+<style scoped>
+.nc-vm-check { margin: 1rem 0; padding: .8rem; border: 1px solid rgba(var(--v-theme-on-surface), .25); border-radius: .5rem; overflow-wrap: anywhere; }
+summary { cursor: pointer; font-weight: 600; }
+.vm-controls { display: flex; gap: .75rem; align-items: end; flex-wrap: wrap; margin: .6rem 0; }
+.vm-controls label, .vm-controls select { display: block; max-width: 100%; min-width: 0; }
+.vm-controls select { padding: .45rem .65rem; border: 1px solid currentColor; border-radius: .35rem; }
+.vm-checks, .vm-results ul { padding-inline-start: 1.2rem; }
+.vm-checks li, .vm-results p, .nc-vm-check p { margin: .45rem 0; }
+.vm-blocked { font-weight: 600; }
+</style>
