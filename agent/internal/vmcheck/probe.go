@@ -38,6 +38,7 @@ var (
 type Probe struct {
 	Platform func() (kvm, socket bool)
 	Run      func(context.Context, ...string) (string, error)
+	RunInput func(context.Context, string, ...string) (string, error)
 }
 
 func (p Probe) platform() (bool, bool) {
@@ -66,20 +67,34 @@ func (o *limitedOutput) Write(p []byte) (int, error) {
 }
 
 func (p Probe) read(ctx context.Context, args ...string) (string, error) {
+	return p.readInput(ctx, "", args...)
+}
+
+func (p Probe) readInput(ctx context.Context, input string, args ...string) (string, error) {
 	if ctx.Err() != nil {
 		return "", errOutput
 	}
 	command := append([]string{"--readonly", "--connect", "qemu:///system"}, args...)
 	var text string
-	if p.Run != nil {
+	if p.Run != nil || p.RunInput != nil {
 		var err error
-		text, err = p.Run(ctx, command...)
+		switch {
+		case input == "" && p.Run != nil:
+			text, err = p.Run(ctx, command...)
+		case input != "" && p.RunInput != nil:
+			text, err = p.RunInput(ctx, input, command...)
+		default:
+			return "", errOutput
+		}
 		if err != nil {
 			return "", errOutput
 		}
 	} else {
 		cmd := exec.CommandContext(ctx, "/usr/bin/virsh", command...)
 		cmd.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/nonexistent"}
+		if input != "" {
+			cmd.Stdin = strings.NewReader(input)
+		}
 		var out limitedOutput
 		cmd.Stdout = &out
 		cmd.Stderr = io.Discard

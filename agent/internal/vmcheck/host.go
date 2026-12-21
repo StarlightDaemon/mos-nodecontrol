@@ -18,6 +18,7 @@ type Host struct {
 	Probed       bool     `json:"probed"`
 	Architecture string   `json:"architecture,omitempty"`
 	CPU          string   `json:"cpu,omitempty"`
+	FeatureCount int      `json:"cpu_feature_count,omitempty"`
 	Libvirt      string   `json:"libvirt,omitempty"`
 	QEMU         string   `json:"qemu,omitempty"`
 	Machines     []string `json:"machines,omitempty"`
@@ -32,8 +33,11 @@ type capabilities struct {
 	XMLName xml.Name `xml:"capabilities"`
 	Host    struct {
 		CPU struct {
-			Arch  string `xml:"arch"`
-			Model string `xml:"model"`
+			Arch     string `xml:"arch"`
+			Model    string `xml:"model"`
+			Features []struct {
+				Name string `xml:"name,attr"`
+			} `xml:"feature"`
 		} `xml:"cpu"`
 		Live *struct{} `xml:"migration_features>live"`
 	} `xml:"host"`
@@ -168,6 +172,20 @@ func (p Probe) Host(parent context.Context) Host {
 	h.Architecture = caps.Host.CPU.Arch
 	if identifier.MatchString(caps.Host.CPU.Model) {
 		h.CPU = caps.Host.CPU.Model
+		// Report only a count. Equal sizes cannot show feature equality.
+		features := caps.Host.CPU.Features
+		if len(features) <= maxCPUFeatures {
+			seen := make(map[string]bool, len(features))
+			for _, f := range features {
+				if !identifier.MatchString(f.Name) || seen[f.Name] {
+					break
+				}
+				seen[f.Name] = true
+			}
+			if len(seen) == len(features) {
+				h.FeatureCount = len(features)
+			}
+		}
 	}
 	h.Live = caps.Host.Live != nil
 	available := map[string]bool{}
@@ -221,6 +239,9 @@ func (h Host) Valid() bool {
 		return false
 	}
 	if h.CPU != "" && !identifier.MatchString(h.CPU) {
+		return false
+	}
+	if h.FeatureCount < 0 || h.FeatureCount > maxCPUFeatures || (h.FeatureCount != 0 && h.CPU == "") {
 		return false
 	}
 	for _, v := range []string{h.Libvirt, h.QEMU} {

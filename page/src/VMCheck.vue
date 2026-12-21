@@ -26,8 +26,14 @@
                 <option v-for="id in destinations" :key="id" :value="id">{{ label(id) }}</option>
               </select>
             </label>
+            <label>CPU model to check (optional)
+              <input type="text" :value="model" :disabled="busy" maxlength="96" spellcheck="false" autocomplete="off"
+                :aria-invalid="!validModel" aria-describedby="vm-cpu-help" @input="selectModel($event.target.value)" />
+            </label>
             <v-btn size="small" :disabled="busy || !canCompare" @click="compare">Compare VM requirements</v-btn>
           </div>
+          <p id="vm-cpu-help">Enter a named CPU model to check it on both hosts. The linked server receives the model name. This does not change the guest or prove KVM compatibility.</p>
+          <p v-if="!validModel" role="alert">Use a specific model name with letters, numbers, periods, underscores, plus signs or hyphens. Leave it empty to skip this check.</p>
           <p v-if="!destinations.length">A linked destination must be online and permit inventory for this server.</p>
         </template>
         <section v-if="report" aria-live="polite">
@@ -40,6 +46,7 @@
           </ul>
           <p><strong>{{ server }}</strong> · {{ hostSummary(report.source) }}</p>
           <p><strong>{{ label(report.node) }}</strong> · {{ hostSummary(report.destination) }}</p>
+          <p v-if="report.cpu_model">Tested CPU model · <strong>{{ report.cpu_model }}</strong></p>
           <p class="vm-blocked">VM moves are unavailable. Observed capabilities alone cannot establish safe transfer.</p>
           <ul class="vm-checks">
             <li v-for="(check,i) in report.checks" :key="i">
@@ -64,20 +71,26 @@ const report = ref(null);
 const problem = ref('');
 const guest = ref('');
 const target = ref('');
+const model = ref('');
+const validModel = computed(() => !model.value || (/^[a-z0-9][a-z0-9_.+-]{0,95}$/i.test(model.value) &&
+  !/^(host|host-model|host-passthrough|max|unknown|default|native)$/i.test(model.value)));
 const destinations = computed(() => props.peers.filter(p => p.reachable && p.peer?.node_id).map(p => p.peer.node_id));
-const canCompare = computed(() => list.value?.known && list.value.names.includes(guest.value) && destinations.value.includes(target.value));
+const canCompare = computed(() => validModel.value && list.value?.known && list.value.names.includes(guest.value) && destinations.value.includes(target.value));
 const mode = value => ({ live: 'Live migration required', offline: 'Keep stopped', blocked: 'State needs review' })[value] || 'State unknown';
 const hostSummary = host => {
   const kvm = host.kvm ? 'KVM device present' : 'KVM device missing';
   if (!host.socket) return kvm + ' · no system libvirt socket detected';
   if (!host.probed) return kvm + ' · capabilities unavailable';
-  return [kvm, host.architecture, host.cpu || 'CPU unknown', 'libvirt ' + (host.libvirt || 'unknown'), 'QEMU ' + (host.qemu || 'unknown')].join(' · ');
+  const count = host.cpu_feature_count;
+  const features = Number.isInteger(count) && count > 0 ? ['CPU features listed ' + count] : [];
+  return [kvm, host.architecture, host.cpu || 'CPU unknown', ...features, 'libvirt ' + (host.libvirt || 'unknown'), 'QEMU ' + (host.qemu || 'unknown')].join(' · ');
 };
 let revision = 0;
 const reset = () => { revision++; report.value = null; problem.value = ''; };
-const selectGuest = value => { reset(); guest.value = value; };
-const selectTarget = value => { reset(); target.value = value; };
-const clear = () => { reset(); list.value = null; guest.value = ''; target.value = ''; };
+const selectModel = value => { reset(); model.value = value; };
+const selectGuest = value => { selectModel(''); guest.value = value; };
+const selectTarget = value => { selectModel(''); target.value = value; };
+const clear = () => { selectModel(''); list.value = null; guest.value = ''; target.value = ''; };
 watch(destinations, ids => { if (target.value && !ids.includes(target.value)) selectTarget(''); });
 const refresh = () => props.run(async () => {
   clear();
@@ -94,10 +107,12 @@ const compare = () => props.run(async () => {
   reset();
   const current = revision;
   const vm = { name: guest.value, destination: target.value };
+  if (model.value) vm.cpu_model = model.value;
   try {
     const result = await props.admin('vm-compare', { vm });
     if (current !== revision) return;
-    if (result?.guest?.name !== vm.name || result.node !== vm.destination || !result.source || !result.destination || !Array.isArray(result.checks)) throw new Error();
+    if (result?.guest?.name !== vm.name || result.node !== vm.destination || result.cpu_model !== vm.cpu_model ||
+        !result.source || !result.destination || !Array.isArray(result.checks)) throw new Error();
     report.value = result;
   } catch {
     if (current === revision) problem.value = 'Comparison unavailable. Refresh the VM list and check libvirt, agent versions and inventory permission on the destination.';
@@ -109,8 +124,8 @@ const compare = () => props.run(async () => {
 .nc-vm-check { margin: 1rem 0; padding: .8rem; border: 1px solid rgba(var(--v-theme-on-surface), .25); border-radius: .5rem; overflow-wrap: anywhere; }
 summary { cursor: pointer; font-weight: 600; }
 .vm-controls { display: flex; gap: .75rem; align-items: end; flex-wrap: wrap; margin: .6rem 0; }
-.vm-controls label, .vm-controls select { display: block; max-width: 100%; min-width: 0; }
-.vm-controls select { padding: .45rem .65rem; border: 1px solid currentColor; border-radius: .35rem; }
+.vm-controls label { display: block; max-width: 100%; min-width: 0; }
+.vm-controls select, .vm-controls input { display: block; max-width: 100%; margin-top: .25rem; padding: .45rem .65rem; border: 1px solid currentColor; border-radius: .35rem; }
 .vm-checks, .vm-results ul { padding-inline-start: 1.2rem; }
 .vm-checks li, .vm-results p, .nc-vm-check p { margin: .45rem 0; }
 .vm-blocked { font-weight: 600; }

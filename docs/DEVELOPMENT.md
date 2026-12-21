@@ -1040,3 +1040,7 @@ The guest comparison accepts a completely empty backing-store terminator on a ru
 ### 2026-12-21 · Compose services that prohibit image pulls
 
 The source projection, destination specification and strict reader for previously written projects now accept an explicit `pull_policy: never`. The destination preserves it only on the services that requested it. Image inspection and the registry digest remain mandatory. Python tests cover the two directions, omitted and invalid values, and missing images. The signed mixed-storage round trip checks the saved policy at each destination. Real MOS verification remains in OL-087.
+
+### 2026-12-21 · Host CPU model check
+
+The sealed comparison can include one named model in the signed host request. Read-only host comparisons distinguish a match, superset, incompatibility and missing evidence. The administrator sees a warning when the same model name has different feature counts. Local tests cover bounded inputs, blocked links, error filtering, changed selections, privacy and compatibility with empty model requests. OL-092 and OL-093 still require hypervisor and actual guest validation.

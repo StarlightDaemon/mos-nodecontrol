@@ -946,6 +946,8 @@ An administrator may compare a named local guest on demand. Inspect the persiste
 
 Capability flags and matching CPU names cannot prove migration safety. This check never grants start authority, issues an execution plan or offers a live-to-offline fallback. Independent start fencing, protected disk and device state, rollback, transport encryption and continuity remain separate release gates.
 
+An optional CPU comparison sends only a validated model name in the signed host request. Each host uses read-only `cpu-compare` with a fixed XML shape, fallback forbidden and a short deadline. Return a bounded result and the number of features explicitly listed by the host. Absent, malformed or repeated feature names leave the count unknown. A match never authorizes a guest configuration change. The hypervisor can expose a different set of instructions.
+
 ## D-104 Approve existing LXC bridges independently on each server
 
 Two local administrators can identify the same layer-2 network with one shared label. Accept one Linux bridge per label on a host, one forwarding Ethernet uplink, optionally through a single VLAN device, and no per-port VLAN filtering. Record a local fingerprint covering the bridge, VLAN and uplink identities. The administrator is responsible for checking the switch and network. An interface name, MTU or VLAN number cannot establish reachability.
