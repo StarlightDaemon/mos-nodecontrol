@@ -976,3 +976,7 @@ The local suite passed, then the race run caught a startup ordering dependency i
 Reproduced unreviewed and stale-capacity requests reaching a simulated first write. D-097 binds one confirmation to its reviewed inputs, asks both nodes again and checks the mapping in preparation. The page explains the deadline and the destination start of a stopped LXC. A manually supplied memory amount now gets a real placement check.
 
 Local race tests passed for changed configurations, state, ports, capacity, mount, interface and maintenance, authority mismatches, concurrent reuse, expiry and restart. Three repeated signed third-node tests exercised real task storage, progress from a different node and request deduplication with simulated runtime steps. The LXC helper tests passed. Real MOS runtime, network reachability and recovery proof remain outstanding.
+
+### 2026-12-21 · Mixed-version review requests
+
+The request compatibility test flagged the three new optional keys. The source returns a review ID only when the signed destination response includes a mapping revision. The page sends the ID only to its issuing source. The source sends the revision only for that reviewed placement. Advanced moves and unreviewed commands omit both fields. The pinned request list now includes these optional keys. The request list, missing-revision case and three-server task test passed under the race detector. All 37 page scripts passed.

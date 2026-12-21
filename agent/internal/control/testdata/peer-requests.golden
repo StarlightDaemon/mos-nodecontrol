@@ -11,6 +11,7 @@ command
   operation
   request_id?
   requested_by?
+  review_id?
   transaction?
   workload?
 compose-placement
@@ -20,6 +21,7 @@ compose-placement
   Memory
   Name
   Spec
+  mapping_revision?
 deploy
   name
   request_id
@@ -35,6 +37,7 @@ placement
   expanded_mib
   fields
   id
+  mapping_revision?
   memory_mib
   name
   source_name
