@@ -87,6 +87,57 @@ func TestReadOnlyVMViews(t *testing.T) {
 	}
 }
 
+func TestVMEmptyChainTerminatorAndDisconnectedGuest(t *testing.T) {
+	p, data := simulated(t)
+	start, end := strings.Index(sampleXML, "<interface"), strings.Index(sampleXML, "</interface>")+len("</interface>")
+	isolated := sampleXML[:start] + sampleXML[end:]
+	saved, live := "dumpxml "+testID+" --inactive", "dumpxml "+testID
+	data[saved] = isolated
+	add := func(xml string) string { return strings.Replace(isolated, "</disk>", xml+"</disk>", 1) }
+	read := func() Guest {
+		t.Helper()
+		g, err := p.Guest(context.Background(), "guest-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	for _, empty := range []string{"<backingStore/>", "<backingStore> \n </backingStore>"} {
+		data[live] = add(empty)
+		g := read()
+		if len(g.Issues) != 0 || g.NICs == nil || len(g.NICs) != 0 || g.Mode != "live" {
+			t.Fatal("empty terminator changed the definition", g.Issues)
+		}
+		var offline, blocked bool
+		for _, o := range Compare(g, Host{}, Host{}) {
+			if o.Subject == "Network" && o.Status == "observed" && strings.Contains(o.Detail, "isolation") {
+				offline = true
+			}
+			if o.Subject == "Ownership" && o.Status == "blocked" {
+				blocked = true
+			}
+		}
+		if !offline || !blocked {
+			t.Fatal("disconnected guest requires preserved isolation and ownership review")
+		}
+	}
+	for _, other := range []string{`<backingStore type="file"/>`, `<backingStore index="1"/>`,
+		"<backingStore><source/></backingStore>", "<backingStore><format/></backingStore>", "<backingStore>unknown</backingStore>"} {
+		data[saved], data[live] = isolated, add(other)
+		if !strings.Contains(strings.Join(read().Issues, " "), "running definition differs") {
+			t.Fatal("active attachment ignored", other)
+		}
+		data[saved] = data[live]
+		if !strings.Contains(strings.Join(read().Issues, " "), "backing chain") {
+			t.Fatal("backing dependency ignored", other)
+		}
+	}
+	data[saved], data[live] = isolated, sampleXML
+	if !strings.Contains(strings.Join(read().Issues, " "), "running definition differs") {
+		t.Fatal("hotplugged adapter ignored")
+	}
+}
+
 func TestGuestStateAndDependencyRefusals(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct{ name, old, new, issue string }{

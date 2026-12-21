@@ -1032,3 +1032,7 @@ Added D-106. Simulated two LXC pools with separate plugin state, signed transfer
 ### 2026-12-21 · Reviewed direct return
 
 Added D-107. Local tests used signed messages between three simulated servers. They covered A → B → C → A for LXC and Compose, new volume data on C, one owner after each move, an incorrect receipt, changed link permissions, expiry, cancellation, a subsequent ownership change and the route through B. The focused Go tests passed three runs under the race detector. A local page test exercised the sealed administrator form.
+
+### 2026-12-21 · Stable VM disk descriptions
+
+The guest comparison accepts a completely empty backing-store terminator on a running disk. Attributes or contents still require review. A saved definition with no network adapters requires isolation to be preserved. A hotplugged adapter still flags a change. The read-only VM checks passed five local runs with the race detector. No migration permission follows from the comparison.

@@ -57,7 +57,11 @@ func Compare(g Guest, source, other Host) []Observation {
 		check("CPU", "unverified", "Host model names cannot prove that the destination supports every guest CPU feature.")
 	}
 	check("Storage", "unverified", "Verify disk backing chains, sidecars, capacity, writer locks and destination mappings.")
-	check("Network", "unverified", "Verify bridge mappings, VLANs, MTU, address conflicts and connectivity.")
+	if g.NICs != nil && len(g.NICs) == 0 {
+		check("Network", "observed", "The saved VM has no network adapters. Preserve this isolation on the destination.")
+	} else {
+		check("Network", "unverified", "Verify bridge mappings, VLANs, MTU, address conflicts and connectivity.")
+	}
 	check("Ownership", "blocked", "VM start protection and recovery have not been qualified. VM moves are disabled.")
 	return findings
 }

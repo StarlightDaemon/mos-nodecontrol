@@ -58,8 +58,8 @@ type domainDisk struct {
 		Bus string `xml:"bus,attr"`
 	} `xml:"target"`
 	Backing *struct {
-		Type   string    `xml:"type,attr"`
-		Source *struct{} `xml:"source"`
+		Attributes []xml.Attr `xml:",any,attr"`
+		Contents   string     `xml:",innerxml"`
 	} `xml:"backingStore"`
 	Mirror     *struct{} `xml:"mirror"`
 	ReadOnly   *struct{} `xml:"readonly"`
@@ -174,6 +174,15 @@ func inspectDomain(raw, id, name string) (domain, bool) {
 		len(d.Devices.Disks) > maxDisks || len(d.Devices.NICs) > maxNICs || len(d.CPU.Features) > 256 {
 		return domain{}, false
 	}
+	// A running disk can have an empty chain terminator where the
+	// persistent definition omits the element entirely. Any attribute
+	// or non-whitespace content still requires an independent review.
+	for i := range d.Devices.Disks {
+		b := d.Devices.Disks[i].Backing
+		if b != nil && len(b.Attributes) == 0 && strings.TrimSpace(b.Contents) == "" {
+			d.Devices.Disks[i].Backing = nil
+		}
+	}
 	return d, true
 }
 
@@ -214,9 +223,6 @@ func (g *Guest) definition(d domain) {
 	if len(d.Devices.Disks) == 0 {
 		g.issue("No virtual disk was identified.")
 	}
-	if len(d.Devices.NICs) == 0 {
-		g.issue("No network interface was identified.")
-	}
 	seen := map[string]bool{}
 	for _, disk := range d.Devices.Disks {
 		target := disk.Target.Dev
@@ -234,7 +240,7 @@ func (g *Guest) definition(d domain) {
 		if disk.Type != "file" || disk.Device != "disk" || !filepath.IsAbs(file) || filepath.Clean(file) != file || file == "/" || disk.Driver.Name != "qemu" || format == "unknown" || !slices.Contains([]string{"virtio", "scsi", "sata"}, disk.Target.Bus) {
 			g.issue("A disk or attached medium requires an unsupported storage mapping.")
 		}
-		if (disk.Backing != nil && (disk.Backing.Type != "" || disk.Backing.Source != nil)) || disk.Mirror != nil || disk.Auth != nil || disk.Encryption != nil || disk.Source.Auth != nil || disk.Source.Encryption != nil || disk.Shareable != nil || disk.ReadOnly != nil {
+		if disk.Backing != nil || disk.Mirror != nil || disk.Auth != nil || disk.Encryption != nil || disk.Source.Auth != nil || disk.Source.Encryption != nil || disk.Shareable != nil || disk.ReadOnly != nil {
 			g.issue("A backing chain, shared disk, mirror or protected disk needs separate handling.")
 		}
 	}
