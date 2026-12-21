@@ -204,20 +204,10 @@ func (n *netSide) Describe() (string, string) { return "", "" }
 
 func (n *netSide) AutoLock(ctx context.Context) error { return n.pairing.LockByServer(ctx) }
 
-// pairRequest is one administrator action on pairing or discovery. Pin and
-// Endpoint come from the discovery list; Address is typed by hand.
-type pairRequest struct {
-	Action   string `json:"Action"`
-	ID       string `json:"ID,omitempty"`
-	Address  string `json:"Address,omitempty"`
-	Pin      string `json:"Pin,omitempty"`
-	Endpoint string `json:"Endpoint,omitempty"`
-}
-
 // pair carries out one action. It is the console path (nodecontrold pair
 // ...) and, with privilege separation, also how the main process passes on
 // what an administrator chose on the page.
-func (n *netSide) pair(ctx context.Context, req pairRequest) (any, error) {
+func (n *netSide) pair(ctx context.Context, req federation.PairAction) (any, error) {
 	var out any = true
 	var err error
 	switch req.Action {
@@ -229,6 +219,8 @@ func (n *netSide) pair(ctx context.Context, req pairRequest) (any, error) {
 		ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
 		out, err = n.overview.PairAll(ctx)
+	case "selected":
+		out, err = n.overview.PairSelected(ctx, req.Targets)
 	case "lock", "unlock":
 		ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
@@ -247,9 +239,10 @@ func (n *netSide) pair(ctx context.Context, req pairRequest) (any, error) {
 	return out, err
 }
 
-func readPairRequest(w http.ResponseWriter, r *http.Request) (pairRequest, error) {
-	var req pairRequest
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+func readPairRequest(w http.ResponseWriter, r *http.Request) (federation.PairAction, error) {
+	var req federation.PairAction
+	// Room for 32 reviewed discovery entries, still bounded before decoding.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<10))
 	if err == nil {
 		err = json.Unmarshal(body, &req)
 	}

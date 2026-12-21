@@ -101,10 +101,23 @@
           <p v-if="setupMessage && setupWhere === 'pairing'" class="nc-outcome" role="status">{{ setupMessage }}</p>
           <h4 class="mt-4">Servers on this network</h4>
           <p v-if="discoveryNote">{{ discoveryNote }}</p>
+          <template v-if="!httpsLink && !net.pairing_locked">
+            <p v-if="unpaired.length">These names are unverified. Choose Pair beside one server or select several and check their addresses. Compare each code on both screens.</p>
+            <p>Linked servers can see cluster and workload details and can operate workloads where controls are enabled.
+              <span v-if="net.accept_introductions">This server also accepts links introduced by a trusted server while pairing is open.</span>
+            </p>
+          </template>
           <v-table v-if="unlinked.length" density="compact" class="nc-stack nc-servers">
             <thead><tr><th>Server</th><th>Address</th><th>Version</th><th>Key fingerprint</th><th>Last heard</th><th>State</th></tr></thead>
             <tbody><tr v-for="row in unlinked" :key="row.fingerprint">
-              <td class="nc-wide nc-lead">{{ row.hostname }}<small v-if="row.scan"> · found by scan</small></td>
+              <td class="nc-wide nc-lead">
+                <label v-if="!httpsLink && !net.pairing_locked && row.state==='not_paired'" class="nc-pick">
+                  <input type="checkbox" :aria-label="'Select ' + row.hostname + ' at ' + row.endpoint" :disabled="busy"
+                    :checked="pairChosen(row)" @change="choosePair(row,$event.target.checked)" />
+                  {{ row.hostname }}
+                </label>
+                <template v-else>{{ row.hostname }}</template><small v-if="row.scan"> · found by scan</small>
+              </td>
               <td data-label="Address">{{ row.endpoint }}</td>
               <td data-label="Version">{{ row.plugin_version }}</td>
               <td data-label="Key fingerprint">{{ shortKey(row.fingerprint) }}</td>
@@ -115,9 +128,9 @@
               </td>
             </tr></tbody>
           </v-table>
-          <p v-if="peers.length && unpaired.length && !net.pairing_locked">{{ unpaired.length }} new server{{ unpaired.length===1?'':'s' }} on this network. Choose Pair all to link {{ unpaired.length===1?'it':'them' }} to this server.</p>
+          <p v-if="pairTargets.length && !net.pairing_locked" aria-live="polite">Send requests to {{ pairTargets.map(row => row.hostname + ' (' + row.endpoint + ')').join(', ') }}</p>
           <div class="nc-actions">
-            <v-btn v-if="!httpsLink && unpaired.length && !net.pairing_locked" size="small" class="nc-main" :disabled="busy" @click="pairAll">Pair all ({{ unpaired.length }})</v-btn>
+            <v-btn v-if="!httpsLink && unpaired.length && !net.pairing_locked" size="small" class="nc-main" :disabled="busy || !pairTargets.length" @click="pairSelected">Pair selected ({{ pairTargets.length }})</v-btn>
             <v-btn v-if="!net.pairing_locked" size="small" variant="text" :disabled="busy" @click="refreshServers">Refresh servers</v-btn>
             <v-btn v-if="!httpsLink && !net.pairing_locked" size="small" variant="text" :disabled="busy || net.scan.running" @click="scanNetwork">Scan network</v-btn>
           </div>
@@ -155,7 +168,7 @@
                 <strong>{{ item.hostname }}</strong> ({{ item.endpoint }}) wants to pair · code <strong class="nc-code" data-nc-private>{{ item.code }}</strong> ·<template v-if="item.code_digits===10"> 10-digit code ·</template> {{ timeLeft(item.seconds_left) }}
                 <p>Approve only if the page on {{ item.hostname }} shows the same code.</p>
                 <div v-if="!httpsLink" class="nc-actions">
-                  <v-btn size="small" class="nc-main" :disabled="busy" @click="answer('pair-approve',item)">Approve</v-btn>
+                  <v-btn size="small" class="nc-main" :disabled="busy || net.pairing_locked || item.seconds_left <= 0" @click="answer('pair-approve',item)">Codes match · Approve</v-btn>
                   <v-btn size="small" variant="text" :disabled="busy" @click="answer('pair-decline',item)">Decline</v-btn>
                 </div>
               </template>
@@ -974,7 +987,20 @@ const saveAddress = (where = 'server') => setup(async () => {
 // Discovery and pairing. The list is public LAN data read through
 // `nodecontrol-ctl discovered`; every action goes through the sealed
 // administrator channel and needs no earlier "Connect MOS session".
+const pairTargets = ref([]);
+const sameTarget = (a,b) => a.fingerprint===b.fingerprint && a.endpoint===b.endpoint && a.hostname===b.hostname;
+const pairChosen = row => pairTargets.value.some(item => sameTarget(item,row));
+const choosePair = ({fingerprint,endpoint,hostname},checked) => {
+  const remaining = pairTargets.value.filter(item => item.fingerprint!==fingerprint);
+  if (checked) remaining.push({fingerprint,endpoint,hostname});
+  pairTargets.value = remaining;
+};
 const applyNetwork = state => {
+  // Clear the whole selection if a reviewed identity changes. Never select a
+  // server just because it appeared during a refresh or reused an address.
+  if (state.pairing_locked || pairTargets.value.some(item => !state.servers.some(row => row.state==='not_paired' && sameTarget(item,row)))) {
+    pairTargets.value = [];
+  }
   net.value = state;
   addressOptions.value = state.choices || [];
   if (!addressOptions.value.includes(chosenAddress.value)) {
@@ -1010,11 +1036,13 @@ const pairWith = row => setup(async () => {
 const addressNeeded = computed(() => !!report.value.node_id && !!net.value && !activeAddress.value && addressOptions.value.length > 0);
 const setupNeeded = computed(() => !!report.value.needs_pool_setup || addressNeeded.value);
 const unpaired = computed(() => (net.value?.servers || []).filter(row => row.state==='not_paired'));
-const pairAll = () => setup(async () => {
-  const result = await admin('pair-all',{});
+const pairSelected = () => setup(async () => {
+  if (!pairTargets.value.length || net.value?.pairing_locked) return;
+  const result = await admin('pair-selected',{targets:pairTargets.value});
+  pairTargets.value = [];
   const failed = result.failed || [];
   setupMessage.value = failed.length
-    ? `Asked ${result.requested.length} server${result.requested.length===1?'':'s'}. Not asked: ${failed.map(f => `${f.hostname} (${f.error})`).join('; ')}`
+    ? `Asked ${result.requested.length} server${result.requested.length===1?'':'s'}. Not asked: ${failed.map(f => `${f.hostname} at ${f.endpoint} (${f.error})`).join('; ')}`
     : '';
   await loadNetwork();
 });
@@ -1859,6 +1887,8 @@ summary { cursor: pointer; padding-block: .625rem; line-height: 1.5rem; }
    large, evenly spaced digits in the groups the agent sends, never split. */
 .nc-code { display: inline-block; font-size: min(1.75rem, 7.5cqi); line-height: 1.25; font-variant-numeric: tabular-nums; letter-spacing: .06em; white-space: nowrap; vertical-align: -.15em; }
 .nc-pairbox { margin: .5rem 0; padding: .6rem .75rem; border: 1px solid rgba(var(--v-theme-on-surface), .2); border-radius: 8px; }
+.nc-pick { display: inline-flex; align-items: center; min-height: 2.75rem; gap: .5rem; cursor: pointer; }
+.nc-pick input { width: 1.15rem; height: 1.15rem; }
 /* Everything on the page can be selected and copied, button names included:
    Vuetify's buttons and chips are not selectable by default. Only inside the plugin. */
 .nc-page :deep(.v-btn), .nc-page :deep(.v-btn__content), .nc-page :deep(.v-chip), .nc-page :deep(button), .nc-page :deep(summary) { -webkit-user-select: text; user-select: text; }

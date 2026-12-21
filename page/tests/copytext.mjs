@@ -168,7 +168,7 @@ async function reportOf(host, clipboard) {
     assert.ok(!seenPhrases['Manage · Pairing'].includes('Remove link'), 'a linked server is listed under Linked servers, not under Servers on this network');
     assert.match(seenPhrases['Manage · Pairing'], /nas-e \(10\.0\.0\.9:9443\) wants to pair · code \[hidden\]/);
     assert.ok(!seenPhrases['Manage · Pairing'].includes('654 321'));
-    assert.match(seenPhrases['Manage · Pairing'], /\[Approve\] \[Decline\]/);
+    assert.match(seenPhrases['Manage · Pairing'], /\[Codes match · Approve\] \[Decline\]/);
     assert.match(seenPhrases['Manage · This server'], /Key fingerprint · aaaaaaaa…aaaa/, 'this server\'s key in the short form');
     assert.match(seenPhrases['Manage · This server'], /- The private key file is readable by others\./);
     assert.match(seenPhrases['Manage · Moves'], /Workload controls locked on/);

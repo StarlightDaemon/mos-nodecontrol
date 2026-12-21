@@ -175,3 +175,38 @@ func TestPairAllWithNothingToPair(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// A name is a display hint. Only a reviewed identity at its reviewed
+// address should get a request, even if the list changes in the meantime.
+func TestPairSelectedSnapshot(t *testing.T) {
+	lan := newLAN()
+	nodes := cluster(t, lan, "source", "same-name", "same-name")
+	a, b, c := nodes[0], nodes[1], nodes[2]
+	bTarget := PairTarget{b.id.Fingerprint, b.endpoint, b.name}
+	cTarget := PairTarget{c.id.Fingerprint, c.endpoint, c.name}
+	for name, selection := range map[string][]PairTarget{
+		"missing":           nil,
+		"empty":             {},
+		"repeated":          {bTarget, bTarget},
+		"too many":          make([]PairTarget, maxOutbound+1),
+		"same address":      {bTarget, {cTarget.Fingerprint, bTarget.Endpoint, cTarget.Hostname}},
+		"different address": {bTarget, {cTarget.Fingerprint, ep4(88), cTarget.Hostname}},
+		"different key":     {bTarget, {strings.Repeat("0", 64), cTarget.Endpoint, cTarget.Hostname}},
+		"different name":    {bTarget, {cTarget.Fingerprint, cTarget.Endpoint, "replacement"}},
+	} {
+		calls := lan.dials.Load()
+		if _, err := a.view.PairSelected(bg, selection); err == nil || calls != lan.dials.Load() {
+			t.Fatalf("%s: invalid selection contacted a server or was accepted: %v", name, err)
+		}
+	}
+	d := newLANNode(t, lan, "late", 8).start()
+	d.announce()
+	hear(t, a, b, c, d)
+	result, err := a.view.PairSelected(bg, []PairTarget{bTarget, cTarget})
+	if err != nil || len(result.Requested) != 2 || len(result.Failed) != 0 || len(d.waiting()) != 0 || len(b.waiting()) != 1 || len(c.waiting()) != 1 {
+		t.Fatalf("selected %d, failed %d: %v", len(result.Requested), len(result.Failed), err)
+	}
+	if _, err := a.view.PairSelected(bg, []PairTarget{bTarget, {d.id.Fingerprint, d.endpoint, d.name}}); err == nil || len(d.waiting()) != 0 {
+		t.Fatal("already pending selection sent another request")
+	}
+}

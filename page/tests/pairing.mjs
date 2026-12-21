@@ -98,8 +98,8 @@ globalThis.fetch = async (path, opts) => {
     if (refuse) return { ok: true, json: async () => ({ success: false, output: refuse }) };
     result = true;
     if (request.action === 'pair-lock' || request.action === 'pair-unlock') network.pairing_locked = request.action === 'pair-lock';
-    if (request.action === 'pair-all') {
-      const targets = network.servers.filter(s => s.state === 'not_paired');
+    if (request.action === 'pair-selected') {
+      const targets = request.targets.map(target => network.servers.find(s => s.fingerprint === target.fingerprint && s.endpoint === target.endpoint && s.hostname === target.hostname));
       network.outgoing = targets.map((s, i) => ({ id: 'all-' + i, hostname: s.hostname, endpoint: s.endpoint, fingerprint: s.fingerprint, code: `11${i} 22${i}`, state: 'waiting', seconds_left: 600 }));
       targets.forEach((s, i) => Object.assign(s, { state: 'waiting', code: `11${i} 22${i}`, request_id: 'all-' + i }));
       result = { requested: network.outgoing, failed: [] };
@@ -141,7 +141,7 @@ try {
   await click(root, 'Lock pairing'); await settle();
   assert.equal(sent[0].action, 'pair-lock');
   assert.ok(page().includes('Pairing is locked on nas-a: it refuses pairing requests'));
-  assert.equal(clicks(root, 'Pair').length + clicks(root, 'Pair all (2)').length, 0, 'nothing can be paired while locked');
+  assert.equal(clicks(root, 'Pair').length + clicks(root, 'Pair selected (0)').length, 0, 'nothing can be paired while locked');
   assert.ok(!page().includes('Pair by address'));
   assert.ok(page().includes('Public announcements and scans are paused'));
   assert.equal(clicks(root,'Scan network').length + clicks(root,'Refresh servers').length,0);
@@ -150,13 +150,37 @@ try {
   assert.equal(clicks(root, 'Pair').length, 3);
   sent.length = 0;
 
-  // Pair all asks every unpaired server at once and lists one code per server.
-  assert.equal(clicks(root, 'Pair all (2)').length, 1, 'Pair all counts the unpaired servers');
-  await click(root, 'Pair all (2)'); await settle();
-  assert.equal(sent[0].action, 'pair-all');
+  // Only reviewed names, addresses and fingerprints go into the sealed batch.
+  const select = (name, last, checked=true) => {
+    const node = find(root, n => n['aria-label'] === `Select ${name} at 10.0.0.${last}:9443`);
+    assert.ok(node);
+    node.onChange({target:{checked}});
+  };
+  assert.ok(page().includes('These names are unverified') && page().includes('accepts links introduced'));
+  await click(root, 'Pair selected (0)'); await settle();
+  assert.deepEqual(sent, []);
+  select('nas-b',6); select('nas-c',7); await settle();
+  assert.ok(page().includes('Send requests to nas-b (10.0.0.6:9443), nas-c (10.0.0.7:9443)'));
+  // Replacement at the same address invalidates the whole selection.
+  network.servers[0].fingerprint = pin('z');
+  await refresh(); await settle();
+  assert.equal(clicks(root,'Pair selected (0)').length,1);
+  network.servers[0].fingerprint = pin('b');
+  await refresh(); await settle();
+  select('nas-b',6); select('nas-c',7); await settle();
+  select('nas-c',7,false); await settle();
+  assert.equal(clicks(root,'Pair selected (1)').length,1);
+  select('nas-c',7); await settle();
+  network.servers.push(server('nas-h',12,'not_paired'));
+  await refresh(); await settle();
+  await click(root, 'Pair selected (2)'); await settle();
+  assert.equal(sent[0].action, 'pair-selected');
+  assert.deepEqual(sent[0].targets, network.servers.slice(0,2).map(({fingerprint,endpoint,hostname})=>({fingerprint,endpoint,hostname})));
+  assert.equal(network.servers.pop().state,'not_paired');
+  await refresh(); await settle();
   for (const shown of ['Waiting for approval', 'Each server has its own code', '110 220', '111 221']) assert.ok(page().includes(shown), 'missing: ' + shown);
   assert.equal(clicks(root, 'Cancel').length, 2, 'each request can be cancelled');
-  assert.equal(clicks(root, 'Pair all (2)').length + clicks(root, 'Pair all (0)').length, 0, 'Pair all hides when nothing is left to ask');
+  assert.equal(clicks(root, 'Pair selected (2)').length + clicks(root, 'Pair selected (0)').length, 0, 'Pair selected hides when nothing is left to ask');
   network.outgoing = [];
   for (const s of network.servers.slice(0, 2)) Object.assign(s, { state: 'not_paired', code: undefined, request_id: undefined });
   sent.length = 0; polls.length = 0;
@@ -196,13 +220,13 @@ try {
   for (const shown of ['Pairing requests', 'nas-c (10.0.0.7:9443) wants to pair', '654 321', '45 s left', 'Approve only if the page on nas-c shows the same code', 'Wants to pair: see Pairing requests below']) {
     assert.ok(page().includes(shown), 'missing: ' + shown);
   }
-  await click(root, 'Approve'); await settle();
+  await click(root, 'Codes match · Approve'); await settle();
   assert.deepEqual({ action: sent.at(-1).action, id: sent.at(-1).id }, { action: 'pair-approve', id: 'request-2' });
   assert.ok(page().includes('Approved nas-c'));
   network.requests[0].state = 'approved';
   await refresh(); await settle();
   assert.ok(page().includes('Approved, waiting for nas-c to finish'));
-  assert.equal(clicks(root, 'Approve').length, 0);
+  assert.equal(clicks(root, 'Codes match · Approve').length, 0);
   network.requests[0].state = 'one-sided';
   await refresh(); await settle();
   assert.ok(page().includes('One-sided pairing: nas-c never finished. Remove nas-c under Linked servers, then pair again.'));

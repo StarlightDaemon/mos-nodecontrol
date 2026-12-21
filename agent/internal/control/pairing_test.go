@@ -84,7 +84,7 @@ func TestDesktopPairingActions(t *testing.T) {
 		}
 		return callDesk(t, n.s, encryptRequest(t, n.s, req))
 	}
-	for _, action := range []string{"pair", "pair-approve", "pair-decline", "pair-cancel", "scan"} {
+	for _, action := range []string{"pair", "pair-selected", "pair-approve", "pair-decline", "pair-cancel", "scan"} {
 		if r := invoke(a, desktopRequest{Action: action, Token: session + "x", Address: b.address}); r.Code != 403 {
 			t.Fatalf("%s without an administrator session: %d", action, r.Code)
 		}

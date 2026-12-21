@@ -135,7 +135,7 @@ const checkTables = (root, where) => {
   assert.ok(paired && text(paired).includes('nas-b'), 'Linked servers is marked as a many-column table');
   assert.ok(find(root, n => cls(n).includes('nc-pairs')), 'This server uses the name-above-value form');
   // The pairing actions sit in their own row of thumb-sized buttons.
-  assert.ok(findAll(root, n => cls(n).includes('nc-actions')).some(n => text(n).includes('Pair all (1)')), 'Pair all is in an action row');
+  assert.ok(findAll(root, n => cls(n).includes('nc-actions')).some(n => text(n).includes('Pair selected (0)')), 'Pair selected is in an action row');
 
   // The Node view's two tables.
   await find(root, n => n.role === 'tab' && text(n).trim() === 'Server').onClick(); await settle(12);

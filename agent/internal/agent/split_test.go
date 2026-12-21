@@ -667,3 +667,37 @@ func TestSplitServesLocalMetricsBeforeIdentity(t *testing.T) {
 		t.Fatal("the fixture has an identity")
 	}
 }
+
+// The page's explicit selection must reach the network process intact. A
+// missing batch must never trigger the console's unrestricted "all".
+func TestSplitPairSelected(t *testing.T) {
+	lan := newMemLAN()
+	a := startSplit(t, lan, 5)
+	b := startSplit(t, lan, 6)
+	c := startSplit(t, lan, 7)
+	var state federation.State
+	waitFor(t, "two unpaired servers", func() bool {
+		raw, err := local(t, a.cfg, http.MethodPost, "/discovery/query", map[string]string{})
+		return err == nil && json.Unmarshal(raw, &state) == nil && len(state.Servers) == 2
+	})
+	var selected federation.PairTarget
+	for _, row := range state.Servers {
+		if strings.HasPrefix(row.Endpoint, b.ip.String()+":") {
+			selected = federation.PairTarget{Hostname: row.Hostname, Fingerprint: row.Fingerprint, Endpoint: row.Endpoint}
+		}
+	}
+	if selected.Fingerprint == "" {
+		t.Fatal("missing target")
+	}
+	if _, err := local(t, a.cfg, http.MethodPost, "/pair", federation.PairAction{Action: "selected"}); err == nil {
+		t.Fatal("empty selection accepted")
+	}
+	raw, err := local(t, a.cfg, http.MethodPost, "/pair", federation.PairAction{Action: "selected", Targets: []federation.PairTarget{selected}})
+	var result federation.AllResult
+	if err != nil || json.Unmarshal(raw, &result) != nil || len(result.Requested) != 1 || result.Requested[0].Fingerprint != selected.Fingerprint || len(result.Failed) != 0 {
+		t.Fatalf("unexpected result: requested %d, failed %d, error %v", len(result.Requested), len(result.Failed), err)
+	}
+	if len(pairingView(t, b.cfg)) != 1 || len(pairingView(t, c.cfg)) != 0 {
+		t.Fatal("request went to the wrong set")
+	}
+}

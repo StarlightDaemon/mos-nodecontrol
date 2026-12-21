@@ -89,18 +89,18 @@ On a network you trust less (a shared LAN, many unknown devices), a server can a
 - The request carries `code_digits` (6 or 10): what the asking server wants at least. The challenge carries the length that will be used: the longer of the request and the approving server's own setting. Both fields are inside the signed messages.
 - The long code is `SHA-256("mos-nodecontrol/pair-code/2" ‖ pin_A ‖ pin_B ‖ nonce_a ‖ nonce_b)`, first 8 bytes as a number, modulo 10^10, shown as `123 456 7890`. Both pages say "10-digit code" next to it.
 - It is never shortened. If the other server is on 0.9.14 or older, pairing is refused with a message that says which server to update. Two servers with the setting off pair as before, also with 0.9.14.
-- **Pair all** uses the right length for each server. Introductions carry no code and do not change.
+- **Pair selected** uses the right length for each server. Introductions carry no code and do not change.
 - **Requests saved before the setting was turned on** (in `pairing.json`, with a 6-digit code) do not survive the restart that turns it on. On the approving server a waiting 6-digit request is closed when the agent starts and cannot be approved; the requester then hears that the request is gone. On the asking server a waiting 6-digit request is withdrawn: it tells the other server to cancel it (best effort) and the page says why. A request the other server had already approved is not completed here either; remove this server there and pair again. Requests the administrator had already approved on this server stay approved. (Since 2026-12-06.)
 
-## Pair all
+## Selecting servers
 
-**Pair all** sends the pairing request above to every discovered server whose state is "Not paired", all at once, each over its own TLS connection. Servers shown as key changed, clock differs or incompatible are skipped, and so is any server that already has a request waiting in either direction. Nothing about the exchange differs from a single **Pair**: each server gets its own random values, its own code and its own approval. At most 32 requests can wait on the requesting server.
+The page sends the reviewed list of names, addresses and full fingerprints in the sealed administrator request (`pair-selected`). It never selects late arrivals. The agent validates the entire selection against current discovery before starting. Empty, duplicate, changed or ineligible selections send nothing. Each selected server gets a separate TLS connection and a separate result. A stale page using `pair-all` must be reloaded. The console command `nodecontrold pair all` remains an explicit request for every eligible server. Servers shown as key changed, clock differs or incompatible are skipped, and so is any server that already has a request waiting in either direction. Nothing about the exchange differs from a single **Pair**: each server gets its own random values, its own code and its own approval. At most 32 requests can wait on the requesting server.
 
 It is deliberately not one multicast packet with one code. The code must contain a random value from the receiving server, fixed before that server learns the requester's value; a code that came from the requester alone could be learned by an attacker posing as one receiver and replayed to the others.
 
 On a server that is already in a cluster, the same action reaches only the servers that are not paired yet, so it serves as "add the new server".
 
-**Requests that are no longer needed close by themselves.** When two servers become linked another way while a request between them is waiting (usually by an introduction after the first approval of a Pair all), the receiving server closes the request and answers `linked` on the status route, and the requesting server stops asking. Both pages say so.
+**Requests that are no longer needed close by themselves.** When two servers become linked another way while a request between them is waiting (usually by an introduction after the first approval of a batch), the receiving server closes the request and answers `linked` on the status route, and the requesting server stops asking. Both pages say so.
 
 ## Pairing lock
 
@@ -110,7 +110,7 @@ While locked, a server:
 
 - answers `POST /v1/pair/request` with `403 locked`, before reading the body;
 - answers an introduction with `409 locked`, which the introducer treats like any refusal (the other side takes its half back);
-- starts no request itself (**Pair**, **Pair all** and **Pair by address** are refused) and does not complete one that was approved elsewhere;
+- starts no request itself (**Pair**, **Pair selected** and **Pair by address** are refused) and does not complete one that was approved elsewhere;
 - answers `GET /v1/pair/hello` with `403 locked` and no announcement. It stops advertising, answering discovery queries and starting scans or refreshes. A scan in progress stops scheduling addresses. An exchange already in flight can finish. The listener can still hear announcements from other servers and recent entries can stay on their lists until expiry.
 
 Existing authenticated links still carry direct address updates. If both ends change address together and neither can reach the other, briefly unlock pairing on the same trusted network to allow discovery, check the links and lock again. A lock is local to one server. It does not close the TLS listener or hide the existence of the service.

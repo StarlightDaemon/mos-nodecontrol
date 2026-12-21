@@ -107,8 +107,8 @@ type Remote interface {
 	// Client returns how to send control requests to an enrolled server.
 	Client(node string) (*http.Client, string, error)
 	// Pair carries out one pairing or discovery action chosen by the
-	// administrator: request, all, lock, unlock, approve, decline, cancel, scan.
-	Pair(ctx context.Context, action, id, address, pin, endpoint string) (any, error)
+	// administrator. The selected targets must survive the process boundary.
+	Pair(ctx context.Context, req federation.PairAction) (any, error)
 }
 
 func id(s string) bool { u, e := uuid.Parse(s); return e == nil && u != uuid.Nil && u.String() == s }

@@ -942,3 +942,7 @@ The page now previews an allowlisted support summary and saves that exact snapsh
 ### 2026-12-21 · Discovery while locked
 
 A local regression test reproduced a signed public announcement after locking. The lock now gates announcements, refresh queries, the public hello and scans, including a restart with the marker already present. Authenticated endpoint updates still work with both ends locked. The federation suite on the in-memory network, the pairing and automatic lock page tests and hygiene passed. Check real LAN traffic separately on acceptance systems.
+
+### 2026-12-21 · Reviewed pairing requests
+
+The page sends an explicit selection instead of asking the agent to pair every device it sees. The agent checks the whole list before sending, including across the process boundary. Each receiving administrator confirms that the codes match. In-memory tests covered duplicate names, stale identities, changed addresses, late arrivals, empty selections and split mode. Six mounted page tests passed. The console still has an explicit all-servers command. Test on clean systems before acceptance.

@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Pair selected** sends requests only to the servers you review. Check each code on the other server before choosing **Codes match · Approve**.
+
 - **Lock pairing** also stops public announcements, discovery replies and new scans. Unlock both servers before adding a link. Paired servers can still send each other address updates directly.
 
 - **Preview a redacted support report** before saving. The detailed JSON download now asks for confirmation. Copy this view hides pairing codes.

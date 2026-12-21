@@ -91,7 +91,7 @@ const MARK = { 'Pairing': 'Servers on this network', 'This server': 'Last update
     assert.ok(!seen(root).includes('654 321'), 'the code itself is in the pairing section');
     await clicks(root, 'Show pairing requests')[0](); await host.refresh();
     assert.equal(chosen(root), 'Pairing');
-    assert.ok(seen(root).includes('654 321') && clicks(root, 'Approve').length === 1);
+    assert.ok(seen(root).includes('654 321') && clicks(root, 'Codes match · Approve').length === 1);
     assert.ok(!find(root, n => cls(n).includes('nc-notice')), 'in the pairing section the request itself is the notice');
     // Two requests, and one of ours waiting for approval elsewhere: three things wait.
     w.discovered.requests.push({ id: 'r2', hostname: 'nas-d', endpoint: '10.0.0.8:9443', fingerprint: pin('d'), code: '111 222', state: 'pending', seconds_left: 400 });

@@ -8,7 +8,24 @@ import (
 	"time"
 )
 
-// AllResult is the outcome of Pair all: one request per unpaired server.
+// PairAction is the administrator's choice passed to the network process.
+// A selected batch carries the exact discovery entries reviewed on the page.
+type PairAction struct {
+	Action   string
+	ID       string       `json:",omitempty"`
+	Address  string       `json:",omitempty"`
+	Pin      string       `json:",omitempty"`
+	Endpoint string       `json:",omitempty"`
+	Targets  []PairTarget `json:",omitempty"`
+}
+
+type PairTarget struct {
+	Fingerprint string `json:"fingerprint"`
+	Endpoint    string `json:"endpoint"`
+	Hostname    string `json:"hostname"`
+}
+
+// AllResult is the outcome of a batch, with a separate result for each server.
 type AllResult struct {
 	Requested []OutgoingView `json:"requested"`
 	Failed    []AllFailure   `json:"failed"`
@@ -27,6 +44,17 @@ type AllFailure struct {
 // its own approval. Servers shown as key changed, clock differs or
 // incompatible are left alone.
 func (o *Overview) PairAll(ctx context.Context) (AllResult, error) {
+	return o.pairBatch(ctx, nil, true)
+}
+
+// PairSelected refuses the entire selection before contacting anyone if a
+// reviewed entry is missing, changed or no longer eligible. An empty list
+// must never mean "all". The console's explicit "pair all" remains separate.
+func (o *Overview) PairSelected(ctx context.Context, selected []PairTarget) (AllResult, error) {
+	return o.pairBatch(ctx, selected, false)
+}
+
+func (o *Overview) pairBatch(ctx context.Context, selected []PairTarget, all bool) (AllResult, error) {
 	res := AllResult{Requested: []OutgoingView{}, Failed: []AllFailure{}}
 	if o.Pair == nil || o.Discovery == nil {
 		return res, errors.New("pairing is not available on this server")
@@ -34,11 +62,29 @@ func (o *Overview) PairAll(ctx context.Context) (AllResult, error) {
 	if o.Pair.Locked() {
 		return res, errLocked
 	}
+	wanted := make(map[PairTarget]bool)
+	if !all {
+		if len(selected) == 0 || len(selected) > maxOutbound {
+			return res, errors.New("Choose between 1 and 32 servers to pair.")
+		}
+		pins := make(map[string]bool)
+		endpoints := make(map[string]bool)
+		for _, target := range selected {
+			if pins[target.Fingerprint] || endpoints[target.Endpoint] {
+				return res, errors.New("Two selections have the same identity or address. Refresh the list and check them before pairing.")
+			}
+			wanted[target] = true
+			pins[target.Fingerprint], endpoints[target.Endpoint] = true, true
+		}
+	}
 	var targets []ServerView
 	for _, row := range o.State(o.report().PluginVersion).Servers {
-		if row.State == "not_paired" {
+		if row.State == "not_paired" && (all || wanted[PairTarget{row.Fingerprint, row.Endpoint, row.Hostname}]) {
 			targets = append(targets, row)
 		}
+	}
+	if !all && len(targets) != len(selected) {
+		return res, errors.New("A selected server changed or is no longer available. Nothing was sent. Refresh the list and review your selection.")
 	}
 	if len(targets) == 0 {
 		return res, errors.New("No unpaired server is listed, so nothing was sent. If a server is missing, choose Scan network, then Pair all again.")

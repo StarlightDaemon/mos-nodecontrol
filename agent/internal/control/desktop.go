@@ -72,6 +72,7 @@ type desktopRequest struct {
 	Pin      string
 	ID       string
 	Endpoint string
+	Targets  []federation.PairTarget
 	Invite   string
 	Command  Command
 	Alerts   *alerts.Settings
@@ -211,7 +212,7 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		if err == nil && s.ReloadPeers != nil {
 			s.ReloadPeers() // the listener and discovery follow the address
 		}
-	case "pair", "pair-all", "pair-approve", "pair-decline", "pair-cancel", "pair-lock", "pair-unlock", "scan":
+	case "pair", "pair-selected", "pair-approve", "pair-decline", "pair-cancel", "pair-lock", "pair-unlock", "scan":
 		s.pairing(w, r, req)
 		return
 	case "discover":
@@ -399,7 +400,9 @@ func (s *Service) pairing(w http.ResponseWriter, r *http.Request, req desktopReq
 		// MOS's 10, so the page gets this answer (platform review F5).
 		ctx, cancel := context.WithTimeout(r.Context(), 7*time.Second)
 		defer cancel()
-		out, err := s.Network.Pair(ctx, action, req.ID, req.Address, req.Pin, req.Endpoint)
+		out, err := s.Network.Pair(ctx, federation.PairAction{
+			Action: action, ID: req.ID, Address: req.Address, Pin: req.Pin, Endpoint: req.Endpoint, Targets: req.Targets,
+		})
 		write(w, out, err)
 		return
 	}
@@ -414,10 +417,10 @@ func (s *Service) pairing(w http.ResponseWriter, r *http.Request, req desktopReq
 		defer cancel()
 		view, err := pair.Request(ctx, req.Pin, req.Endpoint, req.Address)
 		write(w, view, err)
-	case "pair-all":
+	case "pair-selected":
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
-		result, err := s.Federation.PairAll(ctx)
+		result, err := s.Federation.PairSelected(ctx, req.Targets)
 		write(w, result, err)
 	case "pair-lock", "pair-unlock":
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)

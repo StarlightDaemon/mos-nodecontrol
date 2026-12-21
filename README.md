@@ -48,9 +48,9 @@ curl -fsSL https://raw.githubusercontent.com/StarlightDaemon/mos-nodecontrol/mai
 ## Pair your servers
 
 1. Open **MOS NodeControl** on every server and choose **Connect MOS session**. Each server picks its cluster address by itself.
-2. On one server, choose **Pair all** above the list **Servers on this network** (or **Pair** next to one server). The page shows a six-digit code for each server.
-3. On each other server, within 10 minutes, check that it shows the same code and choose **Approve**.
-4. Added a server later? Choose **Pair all** again on any server in the group and approve on the new one. When the group is complete, choose **Lock pairing** on each server. To control or move workloads, choose **Enable workload controls** on each server involved.
+2. Under **Servers on this network**, choose **Pair** beside one server, or tick the servers you recognize, review their addresses and choose **Pair selected**. Each server gets its own code.
+3. Open the other server's own MOS page. Check the code against the first screen and choose **Codes match · Approve** there. Decline requests you did not initiate or whose codes differ.
+4. When the group is complete, choose **Lock pairing** on each server. To add a server later, unlock pairing on both ends first. To control or move workloads, choose **Enable workload controls** on each server involved.
 
 Full walkthrough: [operator guide](docs/OPERATOR.md).
 
