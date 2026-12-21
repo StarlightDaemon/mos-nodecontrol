@@ -159,6 +159,7 @@ type planAsk struct {
 // PlacementCapacity, it keeps its native details (interfaces, addresses,
 // other workloads, listening ports) to itself.
 type planFacts struct {
+	StoppedLXC      bool     `json:"stopped_lxc,omitempty"`
 	MappingRevision string   `json:"mapping_revision,omitempty"`
 	Reasons         []string `json:"reasons"`
 	MOS             string   `json:"mos"`
@@ -861,6 +862,7 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 		}
 	}
 	f.Tags = ReadTags(s.Config.StateDir)
+	f.StoppedLXC = true
 	f.MappingRevision = s.mappingRevision(q.Kind, q.Guest.Network)
 	return f, nil
 }
@@ -928,6 +930,7 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 		}
 		lxcConfig = config
 		p.proof.definition = definitionHash(config)
+		p.proof.autostart = lxcAutoStart.Match(config)
 		facts := lxcTies(config)
 		p.Ties = append(p.Ties, facts.ties...)
 		if tie, ok := snapshotTie(filepath.Join(base, q.Name)); ok {
@@ -1113,6 +1116,7 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 		source := s.mappingRevision(q.Kind, guest.Network)
 		if source != "" {
 			p.proof.workload, p.proof.network = guest.ID, guest.Network
+			p.proof.stoppedLXC = facts.StoppedLXC
 			p.proof.source, p.proof.destination = source, facts.MappingRevision
 			if q.Kind == "compose" {
 				p.proof.composeSpec = definitionHash(ask.Spec)
@@ -1231,7 +1235,7 @@ func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 	return checks
 }
 
-func (s *Service) steps() moveSteps {
+func (s *Service) steps(review *planProof) moveSteps {
 	if h := s.hooks(); h.steps != nil {
 		return *h.steps
 	}
@@ -1243,7 +1247,13 @@ func (s *Service) steps() moveSteps {
 			return s.prepareCompose(ctx, q, progress)
 		},
 		check: func(ctx context.Context, q Command, txn string) (string, error) { return s.preview(ctx, q, txn, nil) },
-		move:  s.move,
+		move: func(ctx context.Context, workload, destination, txn string, progress func(int, string) error) error {
+			expected := moveExpectation{}
+			if review != nil {
+				expected.state = review.state
+			}
+			return s.moveFor(ctx, workload, destination, txn, expected, progress)
+		},
 	}
 }
 
@@ -1251,7 +1261,7 @@ func (s *Service) steps() moveSteps {
 // stops at the first refusal with that refusal and one plain sentence on where
 // the workload is, and never retries around a refusal.
 func (s *Service) autoMove(ctx context.Context, q Command, txn string, progress func(int, string) error) error {
-	steps := s.steps()
+	steps := s.steps(q.review)
 	scaled := func(n, lo, hi int) func(int, string) error {
 		return func(pct int, msg string) error {
 			return progress(lo+(hi-lo)*min(max(pct, 0), 100)/100, fmt.Sprintf("Step %d of 3: %s", n, msg))
@@ -1320,8 +1330,12 @@ func (s *Service) moveFailure(workload, destination string, cause error) error {
 		detail = "New starts are blocked on the source. Its running copy may still be active. " + resume
 	case phase == "fenced":
 		detail = "The source confirmed the stop and blocks new starts. It has not handed over ownership. " + resume
+	case phase == "relinquished" && g.KeepStopped:
+		detail = "The source gave up ownership. Installation without starting is unconfirmed. " + resume
 	case phase == "relinquished":
 		detail = "The source gave up ownership. Destination activation is unconfirmed and the workload may already be running there. " + resume
+	case migration.TransferComplete(phase) && g.KeepStopped:
+		detail = "The destination previously confirmed installation without starting. Check its current state there"
 	case migration.TransferComplete(phase):
 		detail = "The destination previously confirmed activation. Check the workload there before doing anything else"
 	}

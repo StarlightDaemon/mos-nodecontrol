@@ -119,7 +119,7 @@ export const backupWarning = source => `After the move, do not restore an LXC ba
 export const confirmText = (plan, fields, names = id => id, source = 'this server') => [
   `Move ${plan.name} (${kindWord(plan.kind)}) from ${source} to ${names(plan.destination)}?`,
   plan.source_state === 'stopped'
-    ? `It is stopped on ${source} now. It will start on ${names(plan.destination)} after the copy is checked.`
+    ? `It is stopped on ${source} now and will stay stopped on ${names(plan.destination)}. Choose Start there when ready.`
     : `It stops on ${source} while its data is copied and starts on ${names(plan.destination)} after the copy is checked.`,
   ...(plan.kind === 'lxc' ? [backupWarning(source)] : []),
   ...(fields.bind_directory ? [`Bind data folder on ${source}: ${fields.bind_directory}\nConfirm only if the entire folder belongs to this project.`] : []),

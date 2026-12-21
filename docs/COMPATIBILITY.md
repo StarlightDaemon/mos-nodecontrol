@@ -8,6 +8,7 @@
 | Other or unreadable MOS release | Foundation hooks check version before startup | New migrations must remain disabled until separately validated |
 | Privileged directory-backed LXC on ext4, single LAN | Target for offline migration | Moves, data checks and refusal on the former owner observed. Independent network identity and MOS backup restoration still need verification. |
 | Docker Compose, named volumes, explicitly mapped binds | Target for offline project migration | Both data types survived round trips and recovery after a port conflict. Native and MOS starts on the former owner failed as expected. Application consistency still needs independent checks. |
+| Stopped directory-backed LXC | Ordered transfer, interrupted installation, preserved stop and return with simulated runtimes | Requires updated source and destination. Check native state, reboot and a separate Start on MOS. |
 | Standalone Docker | Inventory and exclusion from evacuation | No standalone migration acceptance. |
 | Virtual machines | Evacuation reports exclusions when libvirt is available | Both offline and live transfer remain unqualified. |
 | Destination host changes | Normal transfers cannot create pools or change host network settings | Separate administrator-approved preparation remains unqualified. |

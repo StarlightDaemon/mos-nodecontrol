@@ -159,7 +159,7 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 			return err
 		}
 		for i, p := range interrupted {
-			if err := s.moveFor(ctx, p.ID, q.Destination, moveID(p), resume[p.ID], func(_ int, msg string) error { return progress(20, p.Name+" · "+msg) }); err != nil {
+			if err := s.moveFor(ctx, p.ID, q.Destination, moveID(p), moveExpectation{resume: resume[p.ID]}, func(_ int, msg string) error { return progress(20, p.Name+" · "+msg) }); err != nil {
 				return fmt.Errorf("recovering %s: %w. %s", p.Name, err, notReached(append(interrupted[i+1:len(interrupted):len(interrupted)], owners...)))
 			}
 		}
@@ -228,7 +228,7 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 		if err := s.move(ctx, p.ID, q.Destination, moveID(p), moveProgress); err != nil {
 			return fmt.Errorf("%s: %w. %s", p.Name, err, notReached(owners[i+1:]))
 		}
-		if err := moveProgress(100, "activation confirmed"); err != nil {
+		if err := moveProgress(100, "destination confirmed the transfer"); err != nil {
 			return err
 		}
 	}

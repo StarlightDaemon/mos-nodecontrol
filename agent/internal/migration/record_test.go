@@ -157,3 +157,39 @@ func TestOlderLockUpgradesAndInterruptedUpdateRecovers(t *testing.T) {
 		t.Fatal("lock did not advance")
 	}
 }
+
+func TestStoppedGrantCannotBecomeARequestToStart(t *testing.T) {
+	m := newMove(t)
+	m.g.KeepStopped = true
+	m = m.prepared(t)
+	changed := m.g
+	changed.KeepStopped = false
+	if _, err := m.src.Relinquish(m.dst.Node, changed); !errors.Is(err, ErrAuthority) {
+		t.Fatal("lost stopped state at handover")
+	}
+	if err := m.dst.Accept(m.src.Node, changed); !errors.Is(err, ErrAuthority) {
+		t.Fatal("accepted different run state")
+	}
+	_, err := m.src.Relinquish(m.dst.Node, m.g)
+	must(t, err)
+	must(t, m.dst.Accept(m.src.Node, m.g))
+	if err := m.src.ConfirmActivation(changed); !errors.Is(err, ErrAuthority) {
+		t.Fatal("accepted different receipt")
+	}
+	must(t, m.src.ConfirmActivation(m.g))
+	if !m.dst.MayStart(m.id) || m.src.MayStart(m.id) {
+		t.Fatal("only the new owner may honor a later Start")
+	}
+	for _, l := range []Ledger{m.src, m.dst} {
+		a, err := l.readRecord(m.id)
+		must(t, err)
+		if a.Version != 2 || !a.Transfer.KeepStopped {
+			t.Fatal("older agent could misread stopped intent")
+		}
+		a.Transfer.KeepStopped = false
+		writeAuthority(t, l, m.id, a)
+		if _, _, err := l.Observation(m.id); !errors.Is(err, ErrAuthority) || l.MayStart(m.id) {
+			t.Fatal("accepted record with lost intent")
+		}
+	}
+}

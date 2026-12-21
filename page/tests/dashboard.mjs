@@ -206,6 +206,11 @@ try {
   assert.match(text(root),/original transfer ID is unavailable/);
   profiles[0].transaction='move-one';
   profiles[0].phase='transferred';
+  profiles[0].kept_stopped=true;
+  await refresh(); await nextTick();
+  assert.match(text(root),/Installed without starting/);
+  assert.equal(findClick(root,'Resume interrupted move'),undefined);
+  profiles[0].kept_stopped=false;
   await refresh(); await nextTick();
   assert.equal(findClick(root,'Resume interrupted move'),undefined);
   let question;

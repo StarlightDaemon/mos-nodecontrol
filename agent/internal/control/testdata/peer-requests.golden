@@ -65,6 +65,7 @@ preflight, prepare, commit, plan-placement
   grant
   grant.destination
   grant.epoch
+  grant.keep_stopped?
   grant.sha256
   grant.source
   grant.transaction
@@ -96,6 +97,7 @@ terminal
 verify-activation
   destination
   epoch
+  keep_stopped?
   sha256
   source
   transaction

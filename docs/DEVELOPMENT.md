@@ -992,3 +992,7 @@ Added an explicit Resume command to the managed page and console. A stale reques
 ### 2026-12-21 · Revised release gates
 
 D-100 and OL-089 through OL-093 align the product definition, compatibility matrix, operator and console instructions, roadmap and workload proposal. Use the expanded release gates alongside the seven existing beta checks. Live VM movement, separate destination preparation and managed recovery block 1.0. No build or MOS capability is inferred from this scope change.
+
+### 2026-12-21 · Move a stopped LXC without starting it
+
+D-101 supersedes the initial confirmation text in D-097. Signed transport tests exercised a stopped installation interrupted after handover, explicit Resume and a return. Runtime fixtures copied data, verified the installed hook and receipt, and rejected any start, wait or stop command. They also refused autostart and a running source. Focused race tests passed twice, along with all 19 runtime tests and 37 page scripts. The combined regression, page and race run on e68675d passed before this work. Current stopped behaviour still needs real MOS verification on updated agents.

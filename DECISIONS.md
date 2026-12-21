@@ -925,3 +925,9 @@ Resume uses a distinct command carrying the workload, destination and original t
 The 1.0 target now includes offline and compatible live VM movement. Never convert a failed live request into a shutdown. A host resource missing at the destination may be proposed and applied through a separate administrator-approved preparation task. Review the move again afterwards. Managed recovery is required. Automatic failover needs separate design and acceptance after 1.0.
 
 The release plan keeps standalone Docker as a portability target. New adapters must prove exclusive ownership and actual runtime and data outcomes. An item on the roadmap does not confer product support. Track evidence in OL-088 through OL-093 and the compatibility matrix.
+
+## D-101 Preserve stopped LXC intent
+
+Check MOS and native state for the automatic review. Check the native state for all LXC moves at execution and again before fencing. A stopped container requires an updated destination and must have autostart off. The optional stopped flag becomes part of the grant, staging identity, receipt and recovery path. Running moves omit it. Only send the field after the destination advertises the ability to install stopped.
+
+A stopped transfer uses a distinct helper operation and version 2 ownership record. Older helpers or agents must refuse it. The receiver installs the definition with its start check and confirms the stopped state without invoking a start. Only the new owner can accept a later explicit Start. Retained data removal still requires fresh evidence of a running workload. Existing transfers resume with their recorded intent.

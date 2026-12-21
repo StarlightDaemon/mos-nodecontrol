@@ -553,7 +553,7 @@
           <template v-if="movesToResume.length">
             <h4 class="mt-3">Moves to resume</h4>
             <div v-for="item in movesToResume" :key="'transfer-'+item.id" class="mt-2">
-              <strong>{{ item.name }}</strong> · {{ movePhase(item.phase) }} · to {{ nodeLabel(item.destination) }}
+              <strong>{{ item.name }}</strong> · {{ movePhase(item.phase,item.kept_stopped) }} · to {{ nodeLabel(item.destination) }}
               <p v-if="!item.transaction" role="alert">The original transfer ID is unavailable. Update and refresh the source before resuming.</p>
               <v-btn v-else-if="controls.unlocked && !httpsLink" :disabled="busy || !destinations.includes(item.destination) || resuming(item)"
                      @click="submit({operation:'resume-move',workload:item.id,destination:item.destination,transaction:item.transaction},item.name,true)">Resume interrupted move</v-btn>
@@ -562,7 +562,7 @@
           <template v-if="movesRetained.length">
             <h4 class="mt-3">Completed moves with retained source data</h4>
             <div v-for="item in movesRetained" :key="'transfer-'+item.id" class="mt-2">
-              <strong>{{ item.name }}</strong> · {{ movePhase(item.phase) }} · to {{ nodeLabel(item.destination) }}
+              <strong>{{ item.name }}</strong> · {{ movePhase(item.phase,item.kept_stopped) }} · to {{ nodeLabel(item.destination) }}
               <v-btn v-if="selected==='local' && controls.unlocked && !httpsLink"
                      :disabled="busy || !destinations.includes(item.destination)"
                      @click="submit({operation:'remove-retained',workload:item.id,transaction:item.transaction},item.name,false,item.destination)">Permanently delete retained source data</v-btn>
@@ -571,7 +571,7 @@
           <template v-if="movesCleaned.length">
             <h4 class="mt-3">Completed moves, source data deleted</h4>
             <div v-for="item in movesCleaned" :key="'transfer-'+item.id" class="mt-2">
-              <strong>{{ item.name }}</strong> · {{ movePhase(item.phase) }} · to {{ nodeLabel(item.destination) }}
+              <strong>{{ item.name }}</strong> · {{ movePhase(item.phase,item.kept_stopped) }} · to {{ nodeLabel(item.destination) }}
             </div>
           </template>
           <template v-if="startFailures.length">
@@ -1533,7 +1533,10 @@ const movesCleaned = computed(() => moveRecords.value.filter(p => p.phase === 'c
 const startFailures = computed(() => (controls.value?.profiles || []).filter(p => startFailure(p)));
 // Start, stop and restart sit on the rows of the chosen server only, while it answers and allows them.
 const actsOn = source => source.live && source.id === currentID.value && !!controls.value?.unlocked && !httpsLink;
-const movePhase = phase => ({
+const movePhase = (phase, keptStopped) => (keptStopped && ({
+  relinquished:'Source released ownership. Waiting for confirmation that the container was installed stopped',
+  transferred:'Installed without starting. Verify the container after starting it before deleting retained data'
+})[phase]) || ({
   fencing:'Source starts blocked. Its running copy may still be active', fenced:'Source stop confirmed. Ownership still held back',
   relinquished:'Source released ownership. The destination may already be running', transferred:'Activation confirmed', cleaned:'Retained source data removed after verification'
 })[phase] || phase;
@@ -1670,7 +1673,9 @@ const confirmation = (fields, label, recovery, dest) => {
     return ask(`Prepare ${what} (Compose project) on ${server} for a move to ${to}?`,
       fields.bind_directory && `Bind data folder on ${server}: ${fields.bind_directory}`, 'MOS will redeploy the source project and stage a stopped copy on the destination.');
   case 'move':
-    return ask(`Move ${what} from ${server} to ${to}?`, 'The source will stop while its data is copied. The destination starts after ownership transfers.',
+    return ask(`Move ${what} from ${server} to ${to}?`, controls.value?.stopped_lxc
+      ? 'Running workloads stop for the copy and start after handover. A stopped LXC container stays stopped.'
+      : 'This source may start a stopped container on the destination. Update the source first if it must stay stopped.',
       controls.value?.profiles?.find(p => p.id === fields.workload)?.kind === 'lxc' && backupWarning(server));
   case 'evacuate':
     return ask(`Evacuate eligible workloads from ${server} to ${to}?`, `Any interrupted moves to ${to} resume first. The source checks available space and memory for the remaining workloads before starting new moves. Workloads move one at a time while the source is in maintenance.`, `VMs and standalone Docker containers stay on ${server}. Check MOS before taking it offline.`, backupWarning(server));

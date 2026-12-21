@@ -68,7 +68,7 @@ assert.equal(canMove(plan({ review_id: undefined })), false, 'an old plan cannot
 assert.equal(canMove(plan({ review_until: 'invalid' })), false);
 assert.equal(canMove(plan(), null, Date.parse(plan().review_until)), false, 'expired at the deadline');
 assert.ok(canMove(plan()));
-assert.match(confirmText(plan({ source_state: 'stopped' }), autoFields(plan())), /stopped on this server now.*will start/);
+assert.match(confirmText(plan({ source_state: 'stopped' }), autoFields(plan())), /stopped on this server now.*will stay stopped/);
 const unknown = plan({ memory_mib: null, memory_from: '', memory_question: 'Enter the memory to reserve on the destination.' });
 assert.equal(autoFields(unknown), null, 'unknown memory is never guessed');
 assert.equal(canMove(unknown), false);

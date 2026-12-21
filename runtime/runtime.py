@@ -819,6 +819,8 @@ class Runtime:
             require(sep and not v.rstrip().endswith("\\"), "unsupported LXC config syntax")
             pairs.append((k.strip(), v.strip()))
         for k, v in pairs:
+            if self.g.get("keep_stopped") and k == "lxc.start.auto":
+                require(v == "0", "disable autostart before moving a stopped LXC container")
             if k == "lxc.include":
                 require(v in ("/usr/share/lxc/config/common.conf", "/usr/share/lxc/config/common.conf.d/"),
                         "nonstandard host configuration include")
@@ -1087,6 +1089,8 @@ class Runtime:
                 original = private_file(self.definition_io)
                 require(self.install_gate(original) == original, "LXC start gate is missing")
                 state = self.native(["lxc-info", "-n", self.name, "-sH"], capture=True)
+                if self.g.get("keep_stopped"):
+                    require(state == "STOPPED", "the source container no longer has the reviewed stopped state")
                 if state != "STOPPED":
                     self.native(["lxc-stop", "-n", self.name, "-t", "60"])
                 require(self.native(["lxc-info", "-n", self.name, "-sH"], capture=True) == "STOPPED", "source still running")
@@ -1224,7 +1228,13 @@ class Runtime:
         write(self.file("inode"), str(data.stat().st_ino).encode(), replace=True)
         write(ready, self.g["sha256"].encode())
 
-    def activate(self):
+    def install_stopped(self):
+        require(self.lxc and self.g.get("keep_stopped") is True, "stopped LXC grant required")
+        self.activate(keep_stopped=True)
+
+    def activate(self, keep_stopped=False):
+        require(self.g.get("keep_stopped", False) is keep_stopped, "activation differs from the transfer grant")
+        require(not keep_stopped or self.lxc, "only LXC supports installation without starting")
         require(self.file("prepared").read_text() == self.g["sha256"], "destination preparation receipt missing")
         if self.file("activated").exists():
             return
@@ -1252,7 +1262,11 @@ class Runtime:
             require(private_file(self.definition_io) == definition, "conflicting destination definition")
         else:
             write(self.definition_io, definition)
-        if self.lxc:
+        if keep_stopped:
+            require(self.native(["lxc-info", "-n", self.name, "-sH"], capture=True) == "STOPPED",
+                    "the destination could not confirm the container stayed stopped")
+            self.record_start(None)
+        elif self.lxc:
             if self.native(["lxc-info", "-n", self.name, "-sH"], capture=True) != "RUNNING":
                 self.start_lxc()
             self.native(["lxc-wait", "-n", self.name, "-s", "RUNNING", "-t", "60"])
@@ -1340,7 +1354,7 @@ def main():
         validate_archive(sys.stdin.buffer, int(sys.argv[2]))
         return
     actions = {"layout": "layout", "source-check": "source_check", "target-check": "target_check", "quarantine": "quarantine",
-               "prepare": "prepare", "export": "export", "activate": "activate", "adopt": "adopt"}
+               "prepare": "prepare", "export": "export", "activate": "activate", "install-stopped": "install_stopped", "adopt": "adopt"}
     runtime = Runtime(json.load(sys.stdin))
     lock = runtime.stage / (runtime.p["id"] + ".runtime-lock")
     with lock.open("ab") as handle:

@@ -32,6 +32,7 @@ type Grant struct {
 	Destination string `json:"destination"`
 	Epoch       uint64 `json:"epoch"`
 	Digest      string `json:"sha256"`
+	KeepStopped bool   `json:"keep_stopped,omitempty"`
 }
 
 func (g Grant) validMove() bool {
@@ -58,7 +59,7 @@ type authority struct {
 // source persists its next epoch in the intent first. It advances its own
 // epoch only when it hands off a verified artifact.
 func (a authority) validFor(node, id string) bool {
-	if a.Version != 1 || a.Node != node || a.Workload != id || a.Epoch == 0 ||
+	if a.Version != a.Transfer.recordVersion() || a.Node != node || a.Workload != id || a.Epoch == 0 ||
 		(a.ActivationConfirmed && a.Phase != "relinquished") || (a.RetainedRemoved && !a.ActivationConfirmed) {
 		return false
 	}
@@ -79,6 +80,15 @@ func (a authority) validFor(node, id string) bool {
 	default:
 		return false
 	}
+}
+
+// An older installation must refuse a stopped transfer rather than drop
+// its run-state requirement while reading a persisted grant on restart.
+func (g Grant) recordVersion() int {
+	if g.KeepStopped {
+		return 2
+	}
+	return 1
 }
 
 func privateFile(f *os.File) bool {
@@ -175,6 +185,7 @@ func (l Ledger) edit(id string, fn func(*authority) error) error {
 		return err
 	}
 	if before != a {
+		a.Version = a.Transfer.recordVersion()
 		if !a.validFor(l.Node, id) || !before.position().precedes(a.position()) {
 			return ErrAuthority
 		}

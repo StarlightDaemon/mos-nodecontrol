@@ -48,6 +48,7 @@ type planProof struct {
 	workload, source, destination, network string
 	composeSpec                            string
 	state, memoryFrom                      string
+	stoppedLXC, autostart                  bool
 }
 
 func definitionHash(data []byte) string {
@@ -77,8 +78,21 @@ func (s *Service) reviewSource(ctx context.Context, p *MovePlan) {
 			p.Blocked, p.Ready = "MOS could not confirm a running or stopped container on the source. Check its state and plan again.", false
 			return
 		}
+		if native, err := s.currentLXC(ctx, p.Name); err != nil || native != state {
+			p.Blocked, p.Ready = "MOS and LXC could not confirm the same state. Check this container on the source and plan again.", false
+			return
+		}
 		if state == "stopped" {
-			p.Stop = "The container is stopped now. It will start on the destination after its data is copied and checked."
+			if !p.proof.stoppedLXC {
+				p.Blocked, p.Ready = "Update the destination so it can install this container without starting it.", false
+				return
+			}
+			if p.proof.autostart {
+				p.Blocked, p.Ready = "The stopped container has autostart enabled. Disable autostart in MOS and plan again.", false
+				return
+			}
+			p.Stop = "The container will stay stopped on the destination. Choose Start there when ready."
+			p.OnDestination[len(p.OnDestination)-1] = "after the move: the container's data and configuration, with the container stopped"
 		}
 	}
 	p.SourceState, p.proof.state, p.proof.memoryFrom = state, state, p.MemoryFrom

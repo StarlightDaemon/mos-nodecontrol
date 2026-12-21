@@ -74,6 +74,7 @@ type Service struct {
 	// Serialize changes to local workload discovery, maintenance and activation.
 	clientFor func(string) (*http.Client, string, error)
 	native    func(runtimeAdapter, string, migration.Grant, any) error
+	lxcState  func(context.Context, string) (string, error)
 	// helper, in tests, replaces only the run of runtime.py: every check
 	// before it and the copy of the decision program after it still run.
 	helper func(op string, input []byte, files []*os.File) ([]byte, error)
@@ -445,6 +446,7 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			ExpandedMiB uint64   `json:"expanded_mib"`
 			MemoryMiB   uint64   `json:"memory_mib"` // the saved memory figure (D-084)
 			Transaction string   `json:"transaction,omitempty"`
+			KeptStopped bool     `json:"kept_stopped,omitempty"`
 			// Why the last start on this server failed: a fixed word, and
 			// where LXC's own log is (OL-064). Never the log's text.
 			StartFailure string `json:"start_failure,omitempty"`
@@ -462,9 +464,9 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 				dest = grant.Destination
 			}
 			class, log := s.startFailure(p)
-			rows = append(rows, row{p.ID, p.Kind, p.Name, s.ledger().MayStart(p.ID), phase, dest, p.Peers, ceilingMiB(p.Guest.Archive), ceilingMiB(p.Guest.Expanded), ceilingMiB(p.Guest.Memory), grant.Transaction, class, log})
+			rows = append(rows, row{p.ID, p.Kind, p.Name, s.ledger().MayStart(p.ID), phase, dest, p.Peers, ceilingMiB(p.Guest.Archive), ceilingMiB(p.Guest.Expanded), ceilingMiB(p.Guest.Memory), grant.Transaction, grant.KeepStopped, class, log})
 		}
-		write(w, map[string]any{"maintenance": on, "unlocked": s.Write.Available(), "controls_wanted": s.ControlsWanted(), "session": s.Federation.Inventory.Available(), "profiles": rows}, err)
+		write(w, map[string]any{"maintenance": on, "unlocked": s.Write.Available(), "controls_wanted": s.ControlsWanted(), "session": s.Federation.Inventory.Available(), "profiles": rows, "stopped_lxc": true}, err)
 		return
 	case "cancel":
 		if !id(q.Name) {
@@ -657,7 +659,7 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 		if !id(q.Transaction) || q.Node != s.NodeID() || !id(q.Workload) || !id(q.Destination) || q.Node == q.Destination {
 			return errResumeChanged
 		}
-		return s.moveFor(ctx, q.Workload, q.Destination, t.ID, q.Transaction, progress)
+		return s.moveFor(ctx, q.Workload, q.Destination, t.ID, moveExpectation{resume: q.Transaction}, progress)
 	case "plan":
 		p, err := s.makePlan(ctx, q)
 		if err != nil {

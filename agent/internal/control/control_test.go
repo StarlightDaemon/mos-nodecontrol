@@ -87,6 +87,7 @@ func newPeer(t *testing.T, index byte) testPeer {
 		return "", nil
 	}}
 	must(t, s.Write.Unlock("fixture"))
+	s.lxcState = func(context.Context, string) (string, error) { return "RUNNING", nil }
 	s.Jobs = tasks.NewService(cfg, func(context.Context) (string, error) { return "ok", nil })
 	s.Jobs.Execute = s.Execute
 	overview.Control = s.Peer
