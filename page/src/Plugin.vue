@@ -109,7 +109,7 @@
             <p v-if="unpaired.length">These names are unverified. Choose Pair beside one server or select several and check their addresses. Compare each code on both screens.</p>
             <p>Linked servers can see cluster and workload details and can operate workloads where controls are enabled.
               <span v-if="net.accept_introductions">This server also accepts links introduced by a trusted server while pairing is open.</span>
-              <span v-else>Only direct links are added here. Pair each server you want to link.</span>
+              <span v-else>Only direct links are added here. Pairing closes after the last link is confirmed.</span>
             </p>
           </template>
           <v-table v-if="unlinked.length" density="compact" class="nc-stack nc-servers">

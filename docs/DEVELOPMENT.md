@@ -960,3 +960,9 @@ Local tests passed for the federation and helper, both restart paths, the consol
 ### 2026-12-21 · Introductions require opt-in
 
 The configuration now defaults to direct links only. The direct acknowledgement still runs. The newly paired member is shared with other peers only if automatic introductions are explicitly enabled and enrollment is open. Existing registries are unchanged. Configuration and federation tests passed for the default, explicit opt-in, refusals and the case where both other servers would have accepted an introduction. Exercise both policies on MOS.
+
+### 2026-12-21 · Closing completed enrollment
+
+A confirmed direct link closes enrollment on each end when the rest of its requests have finished. The privileged process checks the exact deadline and a direct peer added during it before closing. The worker can neither reopen a window nor close the next one with an old completion. A group that opted into introductions retains its original deadline. The page and activity record distinguish completion from timeout.
+
+Local checks passed for the three-server notification case, the split timeline, restart and timeout, a closed candidate, and five repetitions of batch completion, stale completion, direct pairing and introduction refusals. The three-server helper now verifies the identities in each registry, including when the server already has links. A refusal during an open window and refusal because the other server closed early have separate tests.

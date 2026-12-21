@@ -180,6 +180,9 @@ func TestPairingOutcomesAreRecorded(t *testing.T) {
 	}
 	// c refuses introductions: pairing a-b, then a-c, makes a offer b to c.
 	c.view.Pair.AcceptIntroductions = false
+	// Keep C's window open to test the introduction refusal itself. Without
+	// this other pending request C would already be closed after pairing.
+	c.request(newLANNode(t, l, "nas-d", 8).start())
 	eventually(t, "the cancelled request to clear", func() bool { return len(b.waiting()) == 0 })
 	pair(t, a, b)
 	pair(t, a, c)

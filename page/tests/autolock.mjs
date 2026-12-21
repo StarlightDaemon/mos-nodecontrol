@@ -42,7 +42,8 @@ assert.deepEqual(autoLockLines({ minutes: 60, locked_at: '2026-01-02T04:04:05Z',
 // --- Activity ---
 const who = e => actor(e, 'nas-a');
 let e = { kind: 'pairing-locked', actor: 'server', detail: 'automatic' };
-assert.deepEqual(describe(e), { title: 'Pairing locked', note: 'by itself, after the chosen time without a new pairing' });
+assert.deepEqual(describe(e), { title: 'Pairing locked', note: 'by itself, after the pairing timeout' });
+assert.deepEqual(describe({...e,detail:"completed"}),{title:"Pairing locked",note:"after the last direct link was confirmed"});
 assert.equal(who(e), 'nas-a', 'the automatic lock is recorded as done by the server, not by a person');
 assert.deepEqual(describe({ kind: 'pairing-locked', actor: 'administrator', detail: '' }), { title: 'Pairing locked', note: '' }, 'a lock by hand reads as before');
 assert.deepEqual(describe({ kind: 'pairing-autolock', actor: 'administrator', detail: '60 minutes' }), { title: 'Automatic pairing lock set to 60 minutes', note: 'counted from the last pairing, unlock or change of this setting, whichever is latest' });

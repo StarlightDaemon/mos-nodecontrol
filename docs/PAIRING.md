@@ -124,6 +124,8 @@ Locking closes every waiting request: requests from other servers get the status
 
 ### Closing sooner
 
+By default the window closes after the final direct link is confirmed and no other request in that window is waiting. A partial batch keeps its remaining requests. Cancel or decline those you no longer need. A delayed completion cannot close a later window. With automatic introductions explicitly enabled, close the window by hand after checking all links or let it expire so that the additional approvals have time to finish.
+
 The fixed deadline is enforced on use, even with the page closed and before the next housekeeping tick. The agent ordinarily tidies expired requests and records the lock within 30 seconds. On the page you can also choose to close after five minutes without a new link. The shorter timeout counts from the latest unlock, change of that setting or new peer. It can only shorten the window. The optional inactivity period remains in `pairing-autolock.json`. A longer period saved in an earlier release cannot extend the ten-minute limit. A damaged inactivity setting can be replaced from the page. It cannot open pairing.
 
 ## Introductions

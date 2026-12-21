@@ -380,6 +380,13 @@ func pairingView(t *testing.T, cfg *config.Config) (requests []federation.Reques
 
 func pairSplit(t *testing.T, a, b *splitNode) {
 	t.Helper()
+	for _, n := range []*splitNode{a, b} {
+		if federation.PairingLocked(n.cfg.StateDir) {
+			if _, err := local(t, n.cfg, http.MethodPost, "/pair", map[string]string{"action": "unlock"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	if _, err := local(t, a.cfg, http.MethodPost, "/pair", map[string]string{"action": "request", "address": b.ip.String()}); err != nil {
 		t.Fatal("request:", err)
 	}
@@ -393,11 +400,23 @@ func pairSplit(t *testing.T, a, b *splitNode) {
 	if _, err := local(t, b.cfg, http.MethodPost, "/pair", map[string]string{"action": "approve", "id": id}); err != nil {
 		t.Fatal("approve:", err)
 	}
+	idA, errA := identity.Existing(a.cfg.StateDir)
+	idB, errB := identity.Existing(b.cfg.StateDir)
+	if errA != nil || errB != nil {
+		t.Fatal("missing identity")
+	}
 	waitFor(t, "both registries", func() bool {
 		pa, _ := federation.Peers(a.cfg.StateDir)
 		pb, _ := federation.Peers(b.cfg.StateDir)
-		return len(pa) == 1 && len(pb) == 1
+		return pa[idB.Fingerprint].NodeID == idB.NodeID && pb[idA.Fingerprint].NodeID == idA.NodeID
 	})
+	for _, n := range []*splitNode{a, b} {
+		if !n.cfg.AcceptIntroductions {
+			waitFor(t, "automatic lock after the direct link", func() bool {
+				return federation.PairingLocked(n.cfg.StateDir) && federation.PairingLocked(n.cfg.NetDir())
+			})
+		}
+	}
 }
 
 func nodeID(t *testing.T, cfg *config.Config) string {
@@ -526,6 +545,9 @@ func TestSplitNetworkHalfIsRestarted(t *testing.T) {
 	lan := newMemLAN()
 	a, b := startSplit(t, lan, 5), startSplit(t, lan, 6)
 	pairSplit(t, a, b)
+	if _, err := local(t, a.cfg, http.MethodPost, "/pair", map[string]string{"action": "unlock"}); err != nil {
+		t.Fatal(err)
+	}
 	deadline := discoveryState(t, a.cfg).PairingUntil
 	if deadline == "" {
 		t.Fatal("no active enrollment window")

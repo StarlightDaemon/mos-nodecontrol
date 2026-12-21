@@ -122,3 +122,60 @@ func TestExpiredWindowPreventsFinalAdd(t *testing.T) {
 		t.Fatal("added after expiry", err)
 	}
 }
+
+func TestDirectBatchFinishesOnlyAfterEverySelectedPeer(t *testing.T) {
+	lan := newLAN()
+	a, b, c := newLANNode(t, lan, "owner", 5), newLANNode(t, lan, "second", 6), newLANNode(t, lan, "third", 7)
+	for _, n := range []*lanNode{a, b, c} {
+		n.view.Pair.AcceptIntroductions = false
+		n.start()
+		n.announce()
+	}
+	hear(t, a, b, c)
+	result, err := a.view.PairSelected(bg, []PairTarget{{b.id.Fingerprint, b.endpoint, b.name}, {c.id.Fingerprint, c.endpoint, c.name}})
+	if err != nil || len(result.Requested) != 2 {
+		t.Fatal("batch request", err)
+	}
+	codes := map[string]string{}
+	for _, req := range result.Requested {
+		codes[req.Fingerprint] = req.Code
+	}
+	b.approveFrom(a, codes[b.id.Fingerprint])
+	eventually(t, "first link and recipient closure", func() bool { return linked(a, b) && b.view.Pair.Locked() })
+	if a.view.Pair.Locked() || c.view.Pair.Locked() || len(a.outgoing()) != 1 {
+		t.Fatal("first approval ended another pending request")
+	}
+	c.approveFrom(a, codes[c.id.Fingerprint])
+	eventually(t, "last confirmation closes both ends", func() bool { return linked(a, c) && a.view.Pair.Locked() && c.view.Pair.Locked() })
+	if linked(b, c) || len(b.peers()) != 1 || len(c.peers()) != 1 {
+		t.Fatal("an extra link was made")
+	}
+	if status, _ := rawCall(t, a, b, "GET", "/v1/node", nil); status != 200 {
+		t.Fatal("confirmed link stopped answering", status)
+	}
+}
+
+func TestStaleCompletionCannotCloseAnotherWindow(t *testing.T) {
+	a, b := newNode(t, 1), newNode(t, 2)
+	reg := FileRegistry{Dir: a.dir}
+	end, open := pairingWindow(a.dir, time.Now())
+	if !open {
+		t.Fatal("test setup")
+	}
+	closeAs := func(window int64, pin string, want bool) {
+		t.Helper()
+		got, err := reg.FinishEnrollment(window, pin)
+		if err != nil || got != want || PairingLocked(a.dir) != want {
+			t.Fatalf("closed %v, want %v, err %v", got, want, err)
+		}
+	}
+	closeAs(end.UnixNano(), b.id.Fingerprint, false)
+	if err := reg.Add(Peer{NodeID: b.id.NodeID, Fingerprint: b.id.Fingerprint, Endpoint: b.endpoint, Added: time.Now().Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	closeAs(end.UnixNano(), b.id.Fingerprint, true)
+	if err := SetPairingLock(a.dir, false); err != nil {
+		t.Fatal(err)
+	}
+	closeAs(end.UnixNano(), b.id.Fingerprint, false)
+}

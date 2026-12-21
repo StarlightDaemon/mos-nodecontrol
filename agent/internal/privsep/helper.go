@@ -133,6 +133,7 @@ func (h *Helper) Handler() http.Handler {
 	m.HandleFunc("GET /node", h.node)
 	m.HandleFunc("GET /metrics", h.metrics)
 	m.HandleFunc("POST /registry/add", h.registryAdd)
+	m.HandleFunc("POST /registry/finish", h.registryFinish)
 	m.HandleFunc("POST /registry/remove-introduced", h.registryRemoveIntroduced)
 	m.HandleFunc("POST /registry/endpoint", h.registryEndpoint)
 	m.HandleFunc("PUT /state/pairing", h.savePairing)
@@ -636,4 +637,36 @@ func (h *Helper) control(w http.ResponseWriter, r *http.Request) {
 // request is bounded in time.
 func (h *Helper) Server() *http.Server {
 	return &http.Server{Handler: h.Handler(), ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 16 << 10}
+}
+
+type finishRequest struct {
+	Window int64  `json:"window"`
+	Pin    string `json:"pin"`
+}
+
+func (h *Helper) registryFinish(w http.ResponseWriter, r *http.Request) {
+	raw, ok := body(w, r, maxSmallBody)
+	if !ok {
+		return
+	}
+	var req finishRequest
+	if !strict(raw, &req) || req.Window <= 0 || len(req.Pin) != 64 {
+		refuse(w, http.StatusBadRequest, "rejected")
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.AcceptIntroductions {
+		reply(w, false)
+		return
+	}
+	closed, err := (federation.FileRegistry{Dir: h.StateDir}).FinishEnrollment(req.Window, req.Pin)
+	if err != nil || (closed && h.SyncMirror() != nil) {
+		refuse(w, http.StatusInternalServerError, "failed")
+		return
+	}
+	if closed && h.Audit != nil {
+		h.Audit(audit.PairingLocked, audit.Server, "", "completed")
+	}
+	reply(w, closed)
 }

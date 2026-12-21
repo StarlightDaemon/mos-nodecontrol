@@ -285,20 +285,20 @@ func (p *Pairing) handleIntroduce(w http.ResponseWriter, r *http.Request) {
 		pairReply(w, map[string]string{"result": "noted"})
 		return
 	}
-	if p.Locked() {
-		p.mu.Lock()
-		p.event("introduction", "%s offered to link this server with %s. Pairing is locked here, so they are not linked. To link them, choose Unlock pairing, then Pair next to %s.", via, host, host)
-		p.mu.Unlock()
-		p.o.audit(audit.IntroductionRefused, audit.Peer, in.Peer.Fingerprint, "pairing locked")
-		pairFail(w, http.StatusConflict, "locked")
-		return
-	}
 	if !p.AcceptIntroductions {
 		p.mu.Lock()
 		p.event("introduction", "%s offered to link this server with %s. Automatic links are turned off here (acceptIntroductions), so they are not linked. To link them, choose Pair next to %s.", via, host, host)
 		p.mu.Unlock()
 		p.o.audit(audit.IntroductionRefused, audit.Peer, in.Peer.Fingerprint, "introductions off")
 		pairFail(w, http.StatusConflict, "introductions-off")
+		return
+	}
+	if p.Locked() {
+		p.mu.Lock()
+		p.event("introduction", "%s offered to link this server with %s. Pairing is locked here, so they are not linked. To link them, choose Unlock pairing, then Pair next to %s.", via, host, host)
+		p.mu.Unlock()
+		p.o.audit(audit.IntroductionRefused, audit.Peer, in.Peer.Fingerprint, "pairing locked")
+		pairFail(w, http.StatusConflict, "locked")
 		return
 	}
 	local, err := netip.ParseAddrPort(p.o.Address())
@@ -380,6 +380,8 @@ func (p *Pairing) confirmIntroduced(ctx context.Context, in Peer) string {
 	defer cancel()
 	found, name, err := p.o.helloName(one, in.Endpoint, in.Fingerprint, confirmTimeout)
 	switch {
+	case errors.Is(err, errLocked):
+		return "pairing is locked on the proposed server"
 	case err != nil:
 		return "it did not answer with the introduced key"
 	case found.Fingerprint != in.Fingerprint || found.NodeID != in.NodeID || name != in.NodeID:

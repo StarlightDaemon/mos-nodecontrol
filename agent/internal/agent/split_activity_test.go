@@ -41,9 +41,6 @@ func TestSplitActivityTimeline(t *testing.T) {
 	lan := newMemLAN()
 	a, b := startSplit(t, lan, 5), startSplit(t, lan, 6)
 	pairSplit(t, a, b)
-	if _, err := local(t, b.cfg, http.MethodPost, "/pair", map[string]string{"action": "lock"}); err != nil {
-		t.Fatal(err)
-	}
 	idA, _ := identity.Existing(a.cfg.StateDir)
 	idB, _ := identity.Existing(b.cfg.StateDir)
 	var all federation.ClusterActivity
@@ -61,10 +58,10 @@ func TestSplitActivityTimeline(t *testing.T) {
 			strings.Contains(recorded(row(idA.NodeID)), "peer-added") && strings.Contains(recorded(row(idB.NodeID)), "pairing-approved")
 	})
 	mine, theirs := row(idA.NodeID), row(idB.NodeID)
-	if !mine.Local || recorded(mine) != "pairing-unlocked:administrator: pairing-requested:administrator: peer-added:server:paired" {
+	if !mine.Local || recorded(mine) != "pairing-unlocked:administrator: pairing-requested:administrator: peer-added:server:paired pairing-locked:server:completed" {
 		t.Fatalf("requester's record: %s", recorded(mine))
 	}
-	if theirs.Local || !theirs.Reachable || !theirs.Supported || recorded(theirs) != "pairing-unlocked:administrator: peer-added:server:paired pairing-approved:administrator: pairing-locked:administrator:" {
+	if theirs.Local || !theirs.Reachable || !theirs.Supported || recorded(theirs) != "pairing-unlocked:administrator: peer-added:server:paired pairing-approved:administrator: pairing-locked:server:completed" {
 		t.Fatalf("approver's record: %s", recorded(theirs))
 	}
 	for _, e := range theirs.Entries {

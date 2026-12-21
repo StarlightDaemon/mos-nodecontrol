@@ -98,6 +98,8 @@ func (s HandshakeSigner) Sign(_ io.Reader, message []byte, opts crypto.SignerOpt
 // Registry changes the peer registry. The network process cannot write the
 // file; it asks the main process, which checks each change again.
 type Registry interface {
+	// FinishEnrollment can close only a completed direct enrollment window.
+	FinishEnrollment(window int64, pin string) (bool, error)
 	// Add enrolls one peer. It fails with ErrEnrolled or ErrPeerLimit as the
 	// file registry does.
 	Add(peer Peer) error

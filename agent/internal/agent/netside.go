@@ -327,3 +327,11 @@ func (r auditedRegistry) AddIntroduced(peer federation.Peer) (bool, error) {
 	}
 	return already, err
 }
+
+func (r auditedRegistry) FinishEnrollment(window int64, pin string) (bool, error) {
+	closed, err := r.FileRegistry.FinishEnrollment(window, pin)
+	if closed && r.add != nil {
+		r.add(audit.PairingLocked, audit.Server, "", "completed")
+	}
+	return closed, err
+}

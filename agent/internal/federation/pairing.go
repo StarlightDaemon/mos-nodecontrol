@@ -187,6 +187,10 @@ type Event struct {
 
 // Pairing runs both sides of the pairing protocol and cluster introductions.
 type Pairing struct {
+	// Local window completion bookkeeping, protected by mu.
+	starting        int
+	completedWindow int64
+	completedPeer   string
 	// AcceptIntroductions lets enrolled peers add other cluster members here.
 	AcceptIntroductions bool
 	// LongCode asks for the 10-digit code in every pairing with this
@@ -300,6 +304,7 @@ func id4(s string) bool {
 
 // save writes the waiting requests. The caller holds p.mu.
 func (p *Pairing) save() {
+	defer p.closeWhenFinished()
 	f := pairFile{Version: 1, Inbound: []*inbound{}, Outbound: p.out}
 	for _, r := range p.in {
 		if r.State != "new" {
@@ -362,10 +367,14 @@ func (p *Pairing) expire() {
 	changed := false
 	peers, _ := Peers(p.o.dir)
 	keep := p.in[:0]
+	var window int64
+	if len(p.in) > 0 {
+		window = p.window()
+	}
 	for _, r := range p.in {
 		_, linked := peers[r.From.Fingerprint]
 		switch {
-		case r.State != "approved" && !p.inWindow(r.Window):
+		case r.State != "approved" && (window == 0 || window != r.Window):
 			p.close(r.ID, "locked")
 			changed = true
 		case r.State == "pending" && linked:
@@ -766,6 +775,7 @@ func (p *Pairing) seen(peer Peer) {
 	}
 	if done != nil {
 		p.drop(done)
+		p.completedWindow, p.completedPeer = done.Window, peer.Fingerprint
 		p.event("paired", "Paired with %s.", done.Hostname)
 		p.save()
 	}
@@ -809,6 +819,7 @@ func unreachable(host string) error {
 // from the discovery list, or by address alone (the agent then asks that
 // server who it is). It returns the request with the code to compare.
 func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (OutgoingView, error) {
+	defer p.startRequests()()
 	none := OutgoingView{}
 	self, err := p.o.keys().Signing()
 	if err != nil {
@@ -1039,6 +1050,9 @@ func (p *Pairing) finish(rec *outbound, kind, format string, args ...any) bool {
 	for i, r := range p.out {
 		if r == rec {
 			p.out = append(p.out[:i], p.out[i+1:]...)
+			if kind == "paired" {
+				p.completedWindow, p.completedPeer = rec.Window, rec.Fingerprint
+			}
 			p.event(kind, format, args...)
 			p.save()
 			return true

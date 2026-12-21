@@ -131,3 +131,79 @@ func ClosePairingOnStartup(dir string) error {
 	}
 	return SetPairingLock(dir, true)
 }
+
+// FinishEnrollment may only close the exact window in which a direct peer
+// was added. A late notification cannot close another administrator's
+// window. This route has no way to open, prolong or otherwise change it.
+func (f FileRegistry) FinishEnrollment(window int64, pin string) (bool, error) {
+	closed := false
+	err := withRegistryLock(f.Dir, func() error {
+		now := time.Now()
+		end, open := pairingWindow(f.Dir, now)
+		if !open || end.UnixNano() != window {
+			return nil
+		}
+		peers, err := Peers(f.Dir)
+		if err != nil {
+			return err
+		}
+		peer, ok := peers[pin]
+		if !ok || peer.IntroducedBy != "" || peer.Added < end.Add(-enrollmentWindow).Unix() || peer.Added > now.Unix() {
+			return nil
+		}
+		if err := writePairingLock(f.Dir, true, now); err != nil {
+			return err
+		}
+		closed = true
+		return nil
+	})
+	return closed, err
+}
+
+// Hold the window while a batch is being sent. A fast response must never
+// end enrollment before the rest of the explicitly selected requests start.
+func (p *Pairing) startRequests() func() {
+	p.mu.Lock()
+	p.starting++
+	p.mu.Unlock()
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.starting--
+		p.closeWhenFinished()
+	}
+}
+
+// closeWhenFinished runs with p.mu held. Only completion of a direct
+// exchange counts. Administrators who enabled introductions keep their
+// original deadline so that the other links can finish too.
+func (p *Pairing) closeWhenFinished() {
+	window, pin := p.completedWindow, p.completedPeer
+	if window == 0 || p.AcceptIntroductions || p.starting != 0 {
+		return
+	}
+	if !p.inWindow(window) {
+		p.completedWindow, p.completedPeer = 0, ""
+		return
+	}
+	for _, req := range p.out {
+		if req.Window == window {
+			return
+		}
+	}
+	for _, req := range p.in {
+		if req.Window == window {
+			return
+		}
+	}
+	closed, err := p.o.registry().FinishEnrollment(window, pin)
+	if err != nil {
+		p.Log("cannot finish enrollment", "err", err)
+		p.event("warning", "The link was added, but pairing could not close early. Choose Lock pairing now.")
+		return
+	}
+	p.completedWindow, p.completedPeer = 0, ""
+	if closed {
+		p.event("locked", "Pairing closed after the last link was confirmed. To add a server, unlock pairing on both ends.")
+	}
+}

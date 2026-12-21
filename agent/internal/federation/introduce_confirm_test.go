@@ -131,3 +131,18 @@ func TestIntroducingALinkedServerAgainChangesNothing(t *testing.T) {
 		t.Fatalf("the linked server changed: %+v, was %+v", got, kept)
 	}
 }
+
+func TestIntroductionCannotConfirmAClosedCandidate(t *testing.T) {
+	l := newLAN()
+	a, b, c := newLANNode(t, l, "nas-a", 5).start(), newLANNode(t, l, "nas-b", 6).start(), newLANNode(t, l, "nas-c", 7).start()
+	pair(t, b, a)
+	c.lock(true)
+	status, _ := rawCall(t, a, b, http.MethodPost, "/v1/peers/introduce", introBody(t, c.id.NodeID, c, c.endpoint))
+	if status != http.StatusConflict || !b.said("pairing is locked on the proposed server") {
+		t.Fatal("missing closed-server refusal", status)
+	}
+	notBound(t, b, c.id.NodeID)
+	if len(b.peers()) != 1 || len(c.peers()) != 0 {
+		t.Fatal("closed introduction changed a registry")
+	}
+}

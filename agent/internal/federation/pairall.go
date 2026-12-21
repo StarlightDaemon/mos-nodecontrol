@@ -62,6 +62,7 @@ func (o *Overview) pairBatch(ctx context.Context, selected []PairTarget, all boo
 	if o.Pair.Locked() {
 		return res, errLocked
 	}
+	defer o.Pair.startRequests()()
 	wanted := make(map[PairTarget]bool)
 	if !all {
 		if len(selected) == 0 || len(selected) > maxOutbound {

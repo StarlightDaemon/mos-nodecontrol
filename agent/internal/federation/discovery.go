@@ -460,10 +460,9 @@ func (d *Discovery) receive(packet []byte, src netip.Addr) {
 func (d *Discovery) store(f Found) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if PairingLocked(d.o.dir) {
+	if !d.prune(f.Heard) {
 		return false
 	}
-	d.prune(f.Heard)
 	old, known := d.found[f.Fingerprint]
 	if !known && len(d.found) >= maxFound {
 		return false
@@ -474,16 +473,17 @@ func (d *Discovery) store(f Found) bool {
 	return true
 }
 
-func (d *Discovery) prune(now time.Time) {
+func (d *Discovery) prune(now time.Time) bool {
 	if PairingLocked(d.o.dir) {
 		clear(d.found)
-		return
+		return false
 	}
 	for pin, f := range d.found {
 		if now.Sub(f.Heard) >= foundLifetime {
 			delete(d.found, pin)
 		}
 	}
+	return true
 }
 
 // List returns the servers heard recently, by host name.

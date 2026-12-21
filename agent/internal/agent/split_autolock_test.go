@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 )
@@ -64,7 +65,9 @@ func checkAutoLocked(t *testing.T, n *splitNode, minutes int) {
 func TestSplitAutoLockLocksWhenThePeriodIsOver(t *testing.T) {
 	quickAutoLock(t)
 	lan := newMemLAN()
-	a, b := startSplit(t, lan, 5), startSplit(t, lan, 6)
+	// An explicitly enabled introduction window stays open after its first
+	// direct link, so the inactivity setting can still close it.
+	a, b := startSplit(t, lan, 5, func(cfg *config.Config) { cfg.AcceptIntroductions = true }), startSplit(t, lan, 6)
 
 	// Off by default: nothing in the status, nothing happens.
 	time.Sleep(120 * time.Millisecond)

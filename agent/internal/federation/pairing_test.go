@@ -432,8 +432,11 @@ func TestIntroductionsCanBeTurnedOff(t *testing.T) {
 			off, on = c, b
 		}
 		off.view.Pair.AcceptIntroductions = false
-		pair(t, b, a)
-		pair(t, c, a)
+		// Keep a second direct request pending. Otherwise the newcomer
+		// closes discovery on success, before a member can verify its identity.
+		waiting := off.request(newLANNode(t, l, "nas-d", 8).start())
+		pair(t, a, b)
+		pair(t, a, c)
 		eventually(t, "both pages to say they are not linked ("+refuser+" refuses)", func() bool {
 			return off.said("Automatic links are turned off here") && on.said(off.name+" is in this cluster but did not accept an automatic link") &&
 				a.said(off.name+" did not accept an automatic link")
@@ -448,6 +451,11 @@ func TestIntroductionsCanBeTurnedOff(t *testing.T) {
 			t.Fatal("direct pairings were lost")
 		}
 		// They can still be paired directly.
+		if err := off.view.Pair.Cancel(bg, waiting.ID); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "the completed direct link to close pairing", off.view.Pair.Locked)
+		off.lock(false)
 		pair(t, c, b)
 		for _, n := range []*lanNode{a, b, c} {
 			n.stop()

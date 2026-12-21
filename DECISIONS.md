@@ -895,3 +895,7 @@ The page sends only reviewed identities and addresses. Each direct request still
 ## D-095 Link consent
 
 A missing `acceptIntroductions` means direct pairing only, even on upgrade. Pairing with one server does not by itself authorize this server to offer or accept other links. Preserve an administrator's explicit opt-in while enrollment is open. Removing a link and removing a member across a group remain separate operations.
+
+## D-096 Close finished direct enrollment
+
+The last confirmed direct pairing closes the window when no other request from that window is in progress. Track the whole selected batch while the requests are sent. A close notification carries the original window identifier and a directly enrolled fingerprint. The privileged process checks both against current state. An opted-in mesh still needs time for its members to verify introductions, so its original limit applies.
