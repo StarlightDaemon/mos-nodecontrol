@@ -196,6 +196,15 @@ try {
   await refresh(); await nextTick();
   assert.ok(findClick(root,'Resume interrupted move'));
   assert.equal(findClick(root,'Permanently delete retained source data'),undefined);
+  assert.match(text(root),/destination may already be running/);
+  profiles[0].phase='fencing';
+  await refresh(); await nextTick();
+  assert.match(text(root),/running copy may still be active/);
+  profiles[0].transaction='';
+  await refresh(); await nextTick();
+  assert.equal(findClick(root,'Resume interrupted move'),undefined,'no unbound resume');
+  assert.match(text(root),/original transfer ID is unavailable/);
+  profiles[0].transaction='move-one';
   profiles[0].phase='transferred';
   await refresh(); await nextTick();
   assert.equal(findClick(root,'Resume interrupted move'),undefined);

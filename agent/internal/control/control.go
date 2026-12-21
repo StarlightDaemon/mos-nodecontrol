@@ -522,6 +522,11 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			write(w, nil, errors.New("select a container or Compose project and a linked destination; an automatic move also needs positive memory and storage sizes in MiB"))
 			return
 		}
+	case "resume-move":
+		if !id(q.Transaction) || !id(q.Workload) || !id(q.Destination) || q.Node == q.Destination {
+			write(w, nil, errResumeChanged)
+			return
+		}
 	case "move", "preview", "evacuate", "preview-evacuation":
 		if !id(q.Destination) || q.Destination == q.Node || q.Operation != "evacuate" && q.Operation != "preview-evacuation" && !id(q.Workload) {
 			write(w, nil, errors.New("invalid migration destination or workload"))
@@ -648,6 +653,11 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 		return progress(90, message)
 	case "move":
 		return s.move(ctx, q.Workload, q.Destination, t.ID, progress)
+	case "resume-move":
+		if !id(q.Transaction) || q.Node != s.NodeID() || !id(q.Workload) || !id(q.Destination) || q.Node == q.Destination {
+			return errResumeChanged
+		}
+		return s.moveFor(ctx, q.Workload, q.Destination, t.ID, q.Transaction, progress)
 	case "plan":
 		p, err := s.makePlan(ctx, q)
 		if err != nil {

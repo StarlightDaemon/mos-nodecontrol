@@ -83,9 +83,19 @@ Graphical Compose preparation supports ordinary services, published ports, resta
 
 If a move stops after ownership has changed, open its task on the source. Restore the reported dependency, reconnect expired sessions on both nodes, and choose **Resume interrupted move** for the recorded destination. The durable transaction determines where work resumes. Leave both nodes and their storage intact during recovery. Once the destination confirms activation, the source shows **Activation confirmed**. This confirmation survives an agent restart.
 
+**What the interrupted step means**
+
+| Source record | What to check |
+|---|---|
+| Source starts blocked | The stop may be incomplete. Check the running workload on the source. |
+| Source stop confirmed | The source cannot start it. The destination has no ownership grant yet. Resolve the reported storage or transfer problem. |
+| Source released ownership | The destination might already be running the workload. Verify it there before retrying. Never force a source start. |
+
+Resume uses the original transaction. If the source no longer recognizes it, refresh the page and check the current owner. A console administrator can read the original transaction in `nodecontrold control local status` and use `nodecontrold control local resume-move WORKLOAD_ID DESTINATION_ID TRANSACTION_ID REQUEST_ID` with a fresh request UUID. Update the source if it does not support this operation.
+
 **Restoring a server or ownership files.** Each workload has a private ownership record and a lock file that remembers how far the transfer reached. Keep both. If the records disagree or one disappears, keep the affected workload isolated and check its last transfer and actual running state on every participating server. Never erase a lock, adopt a second copy or start it manually to clear a refusal. Restoring a complete server can roll back both files together. Keep the restored copy offline with autostart disabled until the administrator can prove which copy is current and prevent all other copies from running.
 
-In **Manage → Tasks** on the source, **Stopped – needs Resume** marks the latest failed or interrupted task for a move still listed under **Moves to resume**. A restart of the source can interrupt a task during transfer. A destination error can leave a failed task after handover. Check the detail for the cause before resuming. While a retry is running, or once the move leaves that list, the page shows the recorded state again. Activity and MOS notices keep their original wording. The mark requires a page newer than 0.9.27. For a manual move or Resume, the source must also supply the move record ID added after 0.9.27 (D-092).
+In **Manage → Tasks** on the source, **Move interrupted – needs Resume** marks the latest failed or interrupted task for a move still listed under **Moves to resume**. A restart of the source can interrupt a task during transfer. A destination error can leave a failed task after handover. Check the detail for the cause before resuming. While a retry is running, or once the move leaves that list, the page shows the recorded state again. Activity and MOS notices keep their original wording. The mark requires a page newer than 0.9.27. For a manual move or Resume, the source must also supply the move record ID added after 0.9.27 (D-092).
 
 If the workload arrived but did not start on the destination, the task says why in plain words, as one of a few fixed reasons, and where to look on the destination. With the destination chosen, **Moves → Workloads that did not start on ‹server›** lists the same. For an LXC container the plugin starts it with LXC's own log, kept at error level in a root-only folder of the plugin's storage on that server (`startlogs`, one file per workload, replaced on each attempt); read that file as root on the destination. For a Compose project, use the `docker compose … ps -a` and `logs` commands on the destination. The page and the task never contain the log's text, because native output can contain settings ([TROUBLESHOOTING.md](TROUBLESHOOTING.md)).
 

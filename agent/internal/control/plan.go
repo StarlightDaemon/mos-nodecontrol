@@ -1278,7 +1278,7 @@ func (s *Service) autoMove(ctx context.Context, q Command, txn string, progress 
 		return err
 	}
 	if err := steps.prepare(ctx, prep, scaled(1, 12, 30)); err != nil {
-		return fmt.Errorf("preparation refused: %w. Nothing was moved; the workload still runs on this server", err)
+		return fmt.Errorf("preparation refused: %w. Nothing was moved. Check the workload in MOS on both servers before trying again", err)
 	}
 	initial := sourceWorkload(s.NodeID(), q.Name)
 	if q.Kind == "compose" {
@@ -1294,23 +1294,38 @@ func (s *Service) autoMove(ctx context.Context, q Command, txn string, progress 
 	check := Command{Node: q.Node, Operation: "preview", Workload: workload, Destination: q.Destination}
 	message, err := steps.check(ctx, check, txn)
 	if err != nil {
-		return fmt.Errorf("the move check refused: %w. Nothing was stopped; the workload is prepared and still runs on this server", err)
+		return fmt.Errorf("the move check refused: %w. Preparation finished. The transfer did not start. Check the workload in MOS on the source", err)
 	}
 	if err := progress(40, "Step 2 of 3: "+message); err != nil {
 		return err
 	}
 	if err := steps.move(ctx, workload, q.Destination, txn, scaled(3, 42, 99)); err != nil {
-		phase, _, _, _ := s.ledger().Status(workload)
-		switch phase {
-		case "", "owner":
-			return fmt.Errorf("the move refused: %w. Nothing was stopped; the workload still runs on this server", err)
-		case "fencing", "fenced":
-			return fmt.Errorf("the move stopped: %w. The workload is stopped and fenced on this server and runs nowhere; use Resume interrupted move (Manage → Moves) to finish it", err)
-		default:
-			return fmt.Errorf("the move stopped after ownership passed to the destination: %w. The workload is stopped on this server and might not be running on the destination yet; use Resume interrupted move (Manage → Moves) on this server to finish it", err)
-		}
+		return s.moveFailure(workload, q.Destination, err)
 	}
 	return nil
+}
+
+// An ownership decision is not a live observation of either workload.
+// A refusal while stopping can leave the source process running.
+func (s *Service) moveFailure(workload, destination string, cause error) error {
+	phase, g, readErr := s.ledger().Observation(workload)
+	const resume = "Check both servers, correct the reported problem and choose Resume interrupted move on the source under Manage → Moves"
+	detail := "Ownership could not be confirmed for this transfer. Do not start either copy. Check the ownership records and both servers"
+	switch {
+	case readErr != nil:
+	case phase == "owner":
+		detail = "The source still holds ownership. Check the workload in MOS before trying again"
+	case g.Source != s.NodeID() || g.Destination != destination:
+	case phase == "fencing":
+		detail = "New starts are blocked on the source. Its running copy may still be active. " + resume
+	case phase == "fenced":
+		detail = "The source confirmed the stop and blocks new starts. It has not handed over ownership. " + resume
+	case phase == "relinquished":
+		detail = "The source gave up ownership. Destination activation is unconfirmed and the workload may already be running there. " + resume
+	case migration.TransferComplete(phase):
+		detail = "The destination previously confirmed activation. Check the workload there before doing anything else"
+	}
+	return fmt.Errorf("the move stopped: %w. %s", cause, detail)
 }
 
 // validPlan checks a plan or automatic move request.

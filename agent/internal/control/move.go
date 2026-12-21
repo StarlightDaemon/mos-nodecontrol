@@ -312,7 +312,17 @@ func (s *Service) adopt(ctx context.Context, id string) error {
 	}
 	return e
 }
+
+var errResumeChanged = migration.Refused("this interrupted move no longer matches the source record. Refresh Moves and check both servers before acting")
+
 func (s *Service) move(ctx context.Context, workload, dest, txn string, progress func(int, string) error) error {
+	return s.moveFor(ctx, workload, dest, txn, "", progress)
+}
+
+// A Resume action is pinned to the transaction the operator saw. Check it
+// at execution, before recording the new task's intent. A completed move or
+// a return to this node must never turn a stale Resume into a fresh move.
+func (s *Service) moveFor(ctx context.Context, workload, dest, txn, resume string, progress func(int, string) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Hour)
 	defer cancel()
 	a, e := s.adapter(ctx, workload, dest)
@@ -324,6 +334,10 @@ func (s *Service) move(ctx context.Context, workload, dest, txn string, progress
 	phase, epoch, prior, e := ledger.Status(workload)
 	if e != nil {
 		return e
+	}
+	if resume != "" && (prior.Transaction != resume || prior.Workload != workload || prior.Source != s.NodeID() || prior.Destination != dest ||
+		(phase != "fencing" && phase != "fenced" && phase != "relinquished")) {
+		return errResumeChanged
 	}
 	g := migration.Grant{Transaction: txn, Workload: workload, Source: s.NodeID(), Destination: dest, Epoch: epoch + 1}
 	if phase == "owner" {

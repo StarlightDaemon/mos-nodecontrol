@@ -129,6 +129,23 @@ func fixture(t *testing.T, n, other testPeer, id string) {
 	b, _ := json.Marshal([]Profile{p})
 	must(t, os.WriteFile(filepath.Join(n.s.Config.StateDir, "profiles.json"), b, 0600))
 }
+func TestResumeArguments(t *testing.T) {
+	original, request := uuid.NewString(), uuid.NewString()
+	args := []string{"control", "local", "resume-move", uuid.NewString(), uuid.NewString(), original, request}
+	cmd, err := Parse(args)
+	must(t, err)
+	if cmd.Transaction != original || cmd.Key != request || cmd.Workload != args[3] || cmd.Destination != args[4] {
+		t.Fatal(cmd)
+	}
+	if _, err = Parse(args[:6]); err == nil {
+		t.Fatal("missing request id")
+	}
+	args[5] = ""
+	if _, err = Parse(args); err == nil {
+		t.Fatal("missing transaction")
+	}
+}
+
 func TestPeerMoveRecoveryAndAudit(t *testing.T) {
 	a, b := newPeer(t, 1), newPeer(t, 2)
 	pair(t, a, b)
@@ -225,14 +242,23 @@ func TestPeerMoveRecoveryAndAudit(t *testing.T) {
 	stage := filepath.Join(a.s.Config.PoolMountPath(), ".mos-nodecontrol", "transfers")
 	archive := filepath.Join(stage, stageKey(grant)+".archive")
 	must(t, os.Rename(archive, archive+".retained"))
-	q.Key = uuid.NewString()
-	run("succeeded")
+	q.Operation, q.Transaction, q.Key = "resume-move", uuid.NewString(), uuid.NewString()
+	rejected := run("failed")
+	if !strings.Contains(rejected.Events[len(rejected.Events)-1].Detail, "no longer matches") || starts != 0 {
+		t.Fatal("stale resume was not refused", rejected)
+	}
+	q.Key, q.Transaction = uuid.NewString(), grant.Transaction
+	if d := run("succeeded"); d.Transaction != grant.Transaction || d.WorkloadID != workload {
+		t.Fatal("lost transfer link", d)
+	}
 	phase, observed, err := a.s.ledger().Observation(workload)
 	must(t, err)
 	if phase != "transferred" || observed != grant {
 		t.Fatal("missing durable activation acknowledgement", phase, observed)
 	}
 	q.Key = uuid.NewString()
+	run("failed") // a second Resume after completion cannot start a new move
+	q.Key, q.Transaction, q.Operation = uuid.NewString(), "", "move"
 	run("succeeded")
 	if sourceRuns || !destRuns || fences != 1 || exports != 1 || starts != 1 {
 		t.Fatal("retry repeated cutover")

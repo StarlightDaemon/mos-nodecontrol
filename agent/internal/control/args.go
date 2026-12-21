@@ -13,6 +13,11 @@ func Parse(args []string) (*Command, error) {
 			return nil, errors.New("invalid control arguments")
 		}
 		q.Kind, q.Name, q.Key = args[3], args[4], args[5]
+	case "resume-move":
+		if len(args) != 7 || !id(args[5]) {
+			return nil, errors.New("resume-move needs the workload, destination, recorded transaction and a new request ID")
+		}
+		q.Workload, q.Destination, q.Transaction, q.Key = args[3], args[4], args[5], args[6]
 	case "move", "preview":
 		if len(args) != 6 {
 			return nil, errors.New("invalid control arguments")

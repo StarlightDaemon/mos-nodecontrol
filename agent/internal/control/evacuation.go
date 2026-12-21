@@ -101,6 +101,7 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 		}
 	}
 	var owners, interrupted []Profile
+	resume := make(map[string]string)
 	for _, p := range profiles {
 		if !slices.Contains(p.Peers, q.Destination) {
 			excluded++
@@ -121,6 +122,7 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 			reason = "previously transferred"
 		case g.Source == s.NodeID() && g.Destination == q.Destination:
 			interrupted = append(interrupted, p)
+			resume[p.ID] = g.Transaction
 		default:
 			excluded++
 			reason = "skipped (no local ownership for this destination)"
@@ -157,7 +159,7 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 			return err
 		}
 		for i, p := range interrupted {
-			if err := s.move(ctx, p.ID, q.Destination, moveID(p), func(_ int, msg string) error { return progress(20, p.Name+" · "+msg) }); err != nil {
+			if err := s.moveFor(ctx, p.ID, q.Destination, moveID(p), resume[p.ID], func(_ int, msg string) error { return progress(20, p.Name+" · "+msg) }); err != nil {
 				return fmt.Errorf("recovering %s: %w. %s", p.Name, err, notReached(append(interrupted[i+1:len(interrupted):len(interrupted)], owners...)))
 			}
 		}

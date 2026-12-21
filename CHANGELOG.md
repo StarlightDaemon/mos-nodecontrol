@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Resume interrupted move** checks the original transaction again when the task runs. A stale tab cannot send a returned workload away again through Resume. Recovery text distinguishes an unconfirmed stop on the source from an unconfirmed activation on the destination.
+
 - **Ownership records now have an independent check in their lock file.** A missing, inconsistent or older record can block a start, recovery or new adoption. Keep both files intact. A whole-node restore still requires isolation and manual reconciliation.
 
 - **Automatic moves require a fresh review.** Confirm once within five minutes from the same administrator and server. The source checks the definition, state, storage and placement again with the destination before preparation. A stopped container's confirmation explains that the move will start it. Update both servers and the page together.

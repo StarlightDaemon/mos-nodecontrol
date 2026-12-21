@@ -984,3 +984,7 @@ The request compatibility test flagged the three new optional keys. The source r
 ### 2026-12-21 · Detect partial restoration of ownership state
 
 Local simulations initially allowed an old source record to authorize a start after handover and allowed adoption after loss of that record. D-098 retains the last durable epoch and phase in the existing workload lock. The migration package passed the race detector. Eight additional runs covered record loss, a restored earlier phase in the same epoch, an older epoch, legacy upgrade, interrupted update, competing moves, and a complete return. Full-machine rollback remains a separate recovery hazard. This is local evidence only.
+
+### 2026-12-21 · Transaction-specific recovery
+
+Added an explicit Resume command to the managed page and console. A stale request after a return, a different transaction, a second confirmation and unknown phases are refused. The dashboard distinguishes an incomplete stop, a confirmed stop and an unconfirmed destination start. Four repeated race runs passed for peer recovery, task linkage, stale Resume after return, evacuation recovery and step-specific refusals. All 37 page scripts and the extra dashboard checks passed. Go vet, hygiene and the task race suite passed. The previous ownership checkpoint passed the full race suite. External interruption and recovery trials are still required.

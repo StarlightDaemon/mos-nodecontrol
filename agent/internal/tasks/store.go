@@ -38,6 +38,8 @@ type Task struct {
 	// The page matches it with the server's unfinished moves to mark a
 	// failed move that needs Resume (D-092). Additive; empty otherwise.
 	WorkloadID string `json:"workload_id,omitempty"`
+	// A resume task has its own ID. This is the original interrupted move.
+	Transaction string `json:"transaction,omitempty"`
 	// Fresh is true only in the answer to the request that created the
 	// task; a request sent again gets the same task with Fresh false. It
 	// is not stored and not sent.
@@ -51,12 +53,14 @@ var (
 
 // named reads the workload, destination and workload ID a task's request
 // names, each only when it has the expected shape.
-func named(payload string) (workload, destination, workloadID string) {
+func named(payload string) (workload, destination, workloadID, transaction string) {
 	var input struct {
 		Kind        string `json:"kind"`
 		Name        string `json:"name"`
 		Destination string `json:"destination"`
 		Workload    string `json:"workload"`
+		Transaction string `json:"transaction"`
+		Operation   string `json:"operation"`
 	}
 	_ = json.Unmarshal([]byte(payload), &input)
 	if (input.Kind == "lxc" || input.Kind == "compose" || input.Kind == "docker") && inputName.MatchString(input.Name) {
@@ -68,7 +72,10 @@ func named(payload string) (workload, destination, workloadID string) {
 	if inputServer.MatchString(input.Workload) {
 		workloadID = input.Workload
 	}
-	return workload, destination, workloadID
+	if input.Operation == "resume-move" && inputServer.MatchString(input.Transaction) {
+		transaction = input.Transaction
+	}
+	return workload, destination, workloadID, transaction
 }
 
 type Event struct {
@@ -286,7 +293,7 @@ func (s *Store) Get(id string) (Detail, error) {
 	if err := tx.QueryRow("SELECT COALESCE((SELECT payload FROM inputs WHERE task=?),'')", id).Scan(&payload); err != nil {
 		return Detail{}, err
 	}
-	t.Workload, t.Destination, t.WorkloadID = named(payload)
+	t.Workload, t.Destination, t.WorkloadID, t.Transaction = named(payload)
 	rows, err := tx.Query("SELECT at,state,detail FROM events WHERE task=? ORDER BY seq", id)
 	if err != nil {
 		return Detail{}, err
@@ -315,7 +322,7 @@ func (s *Store) List() ([]Task, error) {
 		if err := rows.Scan(&t.ID, &t.RequestID, &t.Actor, &t.Operation, &t.State, &t.Progress, &t.Created, &t.Updated, &payload); err != nil {
 			return nil, err
 		}
-		t.Workload, t.Destination, t.WorkloadID = named(payload)
+		t.Workload, t.Destination, t.WorkloadID, t.Transaction = named(payload)
 		list = append(list, t)
 	}
 	return list, rows.Err()
@@ -369,7 +376,7 @@ func auditTask(tx *sql.Tx, id, state, submitter string) error {
 	}
 	// "<operation> [<kind>/<name> [<destination ID>]] <state>": the page
 	// shows the destination by its name (OL-065).
-	workload, destination, _ := named(payload)
+	workload, destination, _, _ := named(payload)
 	details := []string{}
 	if workload != "" && destination != "" {
 		details = append(details, operation+" "+workload+" "+destination+" "+state)

@@ -554,8 +554,9 @@
             <h4 class="mt-3">Moves to resume</h4>
             <div v-for="item in movesToResume" :key="'transfer-'+item.id" class="mt-2">
               <strong>{{ item.name }}</strong> · {{ movePhase(item.phase) }} · to {{ nodeLabel(item.destination) }}
-              <v-btn v-if="controls.unlocked && !httpsLink" :disabled="busy || !destinations.includes(item.destination)"
-                     @click="submit({operation:'move',workload:item.id,destination:item.destination},item.name,true)">Resume interrupted move</v-btn>
+              <p v-if="!item.transaction" role="alert">The original transfer ID is unavailable. Update and refresh the source before resuming.</p>
+              <v-btn v-else-if="controls.unlocked && !httpsLink" :disabled="busy || !destinations.includes(item.destination) || resuming(item)"
+                     @click="submit({operation:'resume-move',workload:item.id,destination:item.destination,transaction:item.transaction},item.name,true)">Resume interrupted move</v-btn>
             </div>
           </template>
           <template v-if="movesRetained.length">
@@ -1521,6 +1522,8 @@ const destinations = computed(() => [report.value.node_id, ...peers.value.filter
 // resume an interrupted one; permanently delete what a finished one left behind.
 const moveRecords = computed(() => (controls.value?.profiles || []).filter(p => p.destination && !p.owner));
 const movesToResume = computed(() => toResume(controls.value?.profiles));
+const resuming = item => tasks.value.some(t => ['queued', 'running'].includes(t.state) &&
+  (t.id === item.transaction || (t.operation === 'resume-move' && t.transaction === item.transaction && t.workload_id === item.id)));
 // Failed or interrupted move tasks that wait for Resume (OL-085, D-092): read from the
 // same server's moves to resume and task list; no request of its own.
 const resumeMarked = computed(() => resumeMarks(tasks.value, controls.value?.profiles));
@@ -1531,8 +1534,8 @@ const startFailures = computed(() => (controls.value?.profiles || []).filter(p =
 // Start, stop and restart sit on the rows of the chosen server only, while it answers and allows them.
 const actsOn = source => source.live && source.id === currentID.value && !!controls.value?.unlocked && !httpsLink;
 const movePhase = phase => ({
-  fencing:'Securing the source', fenced:'Source fenced, awaiting destination preparation',
-  relinquished:'Ownership transferred, awaiting activation confirmation', transferred:'Activation confirmed', cleaned:'Retained source data removed after verification'
+  fencing:'Source starts blocked. Its running copy may still be active', fenced:'Source stop confirmed. Ownership still held back',
+  relinquished:'Source released ownership. The destination may already be running', transferred:'Activation confirmed', cleaned:'Retained source data removed after verification'
 })[phase] || phase;
 const limitProfile = ref('');
 const newArchive = ref(0);
@@ -1651,7 +1654,7 @@ const confirmation = (fields, label, recovery, dest) => {
   const server = nodeLabel(currentID.value);
   const to = fields.destination ? nodeLabel(fields.destination) : '';
   const ask = (first, ...more) => [first, ...more].filter(Boolean).join('\n\n');
-  if (recovery) return ask(`Resume the interrupted move of ${what} from ${server} to ${to}?`, 'Resume the recorded transfer from its last durable step.');
+  if (recovery) return ask(`Resume the interrupted move of ${what} from ${server} to ${to}?`, 'Continue only the recorded transfer after checking both servers. Do not start a copy manually.');
   switch (fields.operation) {
   case 'remove-retained': {
     const there = dest ? nodeLabel(dest) : 'the destination';

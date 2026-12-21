@@ -140,7 +140,7 @@ export const advancedDefaults = (plan, memoryAnswer) => plan ? {
 // Task operation and state words as the page shows them; the agent, the
 // console and the JSON report keep the raw words.
 const OPERATION_WORDS = { plan: 'Plan move', 'auto-move': 'Automatic move', 'prepare-lxc': 'Prepare LXC container', 'prepare-compose': 'Prepare Compose project',
-  preview: 'Check move', move: 'Move', 'preview-evacuation': 'Preview evacuation', evacuate: 'Evacuate', 'remove-retained': 'Permanent deletion of retained source data',
+  preview: 'Check move', move: 'Move', 'resume-move': 'Resume interrupted move', 'preview-evacuation': 'Preview evacuation', evacuate: 'Evacuate', 'remove-retained': 'Permanent deletion of retained source data',
   'increase-storage': 'Increase move limits', start: 'Start', stop: 'Stop', restart: 'Restart', 'maintenance-on': 'Enter maintenance', 'maintenance-off': 'Leave maintenance',
   cancel: 'Cancel task', 'inventory-refresh': 'Refresh inventory' };
 export const operationWord = op => (Object.prototype.hasOwnProperty.call(OPERATION_WORDS, op) ? OPERATION_WORDS[op] : op);
@@ -157,7 +157,7 @@ export const stateWord = state => STATE_WORDS[state] || state;
 
 // Moves to resume: this server's move records that are neither finished nor
 // its own any more (the Moves section lists them with Resume interrupted move).
-export const toResume = profiles => (profiles || []).filter(p => p && p.destination && !p.owner && !['transferred', 'cleaned'].includes(p.phase));
+export const toResume = profiles => (profiles || []).filter(p => p && p.destination && !p.owner && ['fencing', 'fenced', 'relinquished'].includes(p.phase));
 
 // D-092. Match each unfinished move to the newest relevant task on its
 // source. A source restart leaves an interrupted task. A destination
@@ -165,6 +165,8 @@ export const toResume = profiles => (profiles || []).filter(p => p && p.destinat
 // Show the recorded state again once the move leaves the list.
 const about = (job, p) => {
   if (job.destination && job.destination !== p.destination) return false;
+  if (job.operation === 'resume-move') return !!p.transaction && job.transaction === p.transaction && job.workload_id === p.id;
+  if (p.transaction && ['move', 'auto-move'].includes(job.operation) && job.id !== p.transaction) return false;
   if (job.operation === 'move') return !!job.workload_id && job.workload_id === p.id;
   if (job.operation === 'auto-move') return !!job.workload && job.workload === `${p.kind}/${p.name}`;
   return job.operation === 'evacuate' && job.destination === p.destination;
@@ -180,9 +182,9 @@ export const resumeMarks = (tasks, profiles) => {
   }
   return marks;
 };
-export const NEEDS_RESUME = 'Stopped – needs Resume';
+export const NEEDS_RESUME = 'Move interrupted – needs Resume';
 export const taskState = (job, marks) => (marks?.has?.(job?.id) ? NEEDS_RESUME : stateWord(job?.state));
-export const resumeNote = server => `The move stopped part-way and is not lost: it waits on ${server || 'this server'}. Open Manage → Moves on ${server || 'this server'} and choose Resume interrupted move to finish it.`;
+export const resumeNote = server => `Check the transfer step and the workload on both servers. Do not start a copy manually. Once the reported problem is fixed, open Manage → Moves on ${server || 'this server'} and choose Resume interrupted move.`;
 
 export const eventText = text => (typeof text === 'string' && text.startsWith(PLAN_PREFIX) ? 'Move plan recorded' : text);
 
