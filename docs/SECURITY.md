@@ -99,6 +99,12 @@ An administrator can compare a local guest with a linked destination that permit
 
 Both servers restrict the model to a short identifier, construct a fixed XML document in memory and supply it to the local read-only libvirt command on standard input. The result describes the host CPU. Missing or unrecognized output is inconclusive. The administrator's results are omitted from copied views and cleared when the selection changes.
 
+### VM ownership under development
+
+The VM ledger refuses a new launch if a start attempt is outstanding or the local registration no longer matches. A missing notification or a timeout never frees the reservation. Its two records can detect independent damage or rollback of one copy. An entire host restored to an old snapshot still needs external isolation and reconciliation. The container transfer API rejects VM grants.
+
+The current plugin installs no VM hook. Before enabling transfers, verify every execution path, including native starts, autostart, saved state and restores. The [libvirt hook lifecycle](https://libvirt.org/hooks.html) distinguishes preparation, launch, restore and migration. A hook must avoid calling back into libvirt. Resolve ambiguous launches outside the callback and keep the guest blocked during investigation.
+
 ## Lock pairing when you are done
 
 Pairing starts closed. Unlock only on the servers involved. Each window lasts at most ten minutes. Once every server is in the cluster, choose **Lock pairing** on each one. A locked server refuses all pairing requests and all automatic links, so the two things an unpaired or compromised machine could still try (asking for your approval, or being introduced by a paired server) stop at the door. Existing links keep working. Unlock only for as long as it takes to add or replace a server.

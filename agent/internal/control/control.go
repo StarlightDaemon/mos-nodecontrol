@@ -201,6 +201,26 @@ func (s *Service) client(node string) (*http.Client, string, error) {
 	return s.Federation.Client(node)
 }
 func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error {
+	// There is no VM transfer endpoint. Never send a VM grant to a
+	// container peer, including one that rejects unknown request fields.
+	switch v := in.(type) {
+	case migration.Grant:
+		if v.VM {
+			return migration.ErrAuthority
+		}
+	case *migration.Grant:
+		if v == nil || v.VM {
+			return migration.ErrAuthority
+		}
+	case offer:
+		if v.Grant.VM {
+			return migration.ErrAuthority
+		}
+	case *offer:
+		if v == nil || v.Grant.VM {
+			return migration.ErrAuthority
+		}
+	}
 	path = networkPath(path, in)
 	c, base, err := s.client(node)
 	if err != nil {

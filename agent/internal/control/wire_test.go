@@ -45,6 +45,36 @@ func TestReviewFieldsOnlyOnReviewedRequests(t *testing.T) {
 	}
 }
 
+func TestVMGrantsNeverChangeContainerRequests(t *testing.T) {
+	// Preserve the exact prior encoding inside an offer and on its own.
+	for _, keep := range []bool{false, true} {
+		g := migration.Grant{Transaction: "transfer", Workload: "guest", Source: "from", Destination: "to", Epoch: 2, Digest: "digest", KeepStopped: keep}
+		want := `{"transaction":"transfer","workload":"guest","source":"from","destination":"to","epoch":2,"sha256":"digest"`
+		if keep {
+			want += `,"keep_stopped":true`
+		}
+		want += "}"
+		raw, err := json.Marshal(g)
+		must(t, err)
+		if string(raw) != want {
+			t.Fatalf("changed grant encoding: %s", raw)
+		}
+		raw, err = json.Marshal(offer{Grant: g})
+		must(t, err)
+		if !strings.Contains(string(raw), `"grant":`+want+",") || strings.Contains(string(raw), "virtual_machine") {
+			t.Fatal("changed container offer")
+		}
+		g.VM = true
+		o := offer{Grant: g}
+		for _, value := range []any{g, &g, o, &o} {
+			// An empty service has no client. Refuse before looking one up.
+			if err := (&Service{}).rpc(context.Background(), "to", "prepare", value, nil); err != migration.ErrAuthority {
+				t.Fatalf("VM request reached peer path: %v", err)
+			}
+		}
+	}
+}
+
 // A server decodes a request from another server strictly: a field it does
 // not know makes it refuse the whole request. Servers of one group are
 // updated one at a time, so for a while a newer server talks to an older

@@ -42,7 +42,7 @@ func newLedger(t *testing.T) Ledger {
 func TestDurableAuthority(t *testing.T) {
 	a, b := newLedger(t), newLedger(t)
 	id := uuid.NewString()
-	g := Grant{uuid.NewString(), id, a.Node, b.Node, 2, strings.Repeat("ab", 32), false}
+	g := Grant{Transaction: uuid.NewString(), Workload: id, Source: a.Node, Destination: b.Node, Epoch: 2, Digest: strings.Repeat("ab", 32)}
 	run := &fakeRuntime{fail: true}
 	if a.MayStart(id) || b.MayStart(id) {
 		t.Fatal("started without authority")
@@ -129,7 +129,7 @@ func TestDurableAuthority(t *testing.T) {
 	if attempts != 2 {
 		t.Fatal("repeated completed removal")
 	}
-	back := Grant{uuid.NewString(), id, b.Node, a.Node, 3, g.Digest, false}
+	back := Grant{Transaction: uuid.NewString(), Workload: id, Source: b.Node, Destination: a.Node, Epoch: 3, Digest: g.Digest}
 	if err := b.Fence(back, run); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestCompetingMoves(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			g := Grant{uuid.NewString(), id, source.Node, uuid.NewString(), 2, strings.Repeat("ab", 32), false}
+			g := Grant{Transaction: uuid.NewString(), Workload: id, Source: source.Node, Destination: uuid.NewString(), Epoch: 2, Digest: strings.Repeat("ab", 32)}
 			result <- (source.Fence(g, &fakeRuntime{}) == nil)
 		}()
 	}

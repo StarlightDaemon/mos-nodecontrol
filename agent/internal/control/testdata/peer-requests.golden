@@ -77,6 +77,7 @@ preflight, prepare, commit, plan-placement
   grant.sha256
   grant.source
   grant.transaction
+  grant.virtual_machine?
   grant.workload
   guest
   guest.architecture
@@ -114,4 +115,5 @@ verify-activation
   sha256
   source
   transaction
+  virtual_machine?
   workload

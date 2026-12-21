@@ -33,10 +33,11 @@ type Grant struct {
 	Epoch       uint64 `json:"epoch"`
 	Digest      string `json:"sha256"`
 	KeepStopped bool   `json:"keep_stopped,omitempty"`
+	VM          bool   `json:"virtual_machine,omitempty"`
 }
 
 func (g Grant) validMove() bool {
-	return validID(g.Transaction) && validID(g.Workload) && validID(g.Source) && validID(g.Destination) && g.Source != g.Destination && g.Epoch > 1
+	return validID(g.Transaction) && validID(g.Workload) && validID(g.Source) && validID(g.Destination) && g.Source != g.Destination && g.Epoch > 1 && (!g.VM || g.KeepStopped)
 }
 func (g Grant) valid() bool {
 	d, err := hex.DecodeString(g.Digest)
@@ -53,13 +54,16 @@ type authority struct {
 	Transfer            Grant  `json:"transfer"`
 	ActivationConfirmed bool   `json:"activation_confirmed,omitempty"`
 	RetainedRemoved     bool   `json:"retained_removed,omitempty"`
+	VMBinding           string `json:"vm_binding,omitempty"`
+	VMRevision          uint64 `json:"vm_revision,omitempty"`
+	VMRun               string `json:"vm_run,omitempty"`
 }
 
 // Apply the same invariants before displaying, resuming or starting. The
 // source persists its next epoch in the intent first. It advances its own
 // epoch only when it hands off a verified artifact.
 func (a authority) validFor(node, id string) bool {
-	if a.Version != a.Transfer.recordVersion() || a.Node != node || a.Workload != id || a.Epoch == 0 ||
+	if !a.validRuntime() || a.Node != node || a.Workload != id || a.Epoch == 0 ||
 		(a.ActivationConfirmed && a.Phase != "relinquished") || (a.RetainedRemoved && !a.ActivationConfirmed) {
 		return false
 	}
@@ -145,7 +149,20 @@ type Runtime interface {
 }
 
 func (l Ledger) edit(id string, fn func(*authority) error) error {
-	if !validID(id) || !validID(l.Node) {
+	return writer{Ledger: l}.edit(id, fn)
+}
+
+// The unbound writer is for the original container protocols. A VM record
+// always requires its own local binding, including during retries.
+type writer struct {
+	Ledger
+	vm     string
+	try    bool
+	enroll bool
+}
+
+func (l writer) edit(id string, fn func(*authority) error) error {
+	if !validID(id) || !validID(l.Node) || (l.vm != "" && !validVMBinding(l.vm)) {
 		return ErrAuthority
 	}
 	st, err := os.Lstat(l.Dir)
@@ -156,7 +173,12 @@ func (l Ledger) edit(id string, fn func(*authority) error) error {
 		return ErrAuthority
 	}
 	base := filepath.Join(l.Dir, id)
-	lock, err := openLedgerLock(base)
+	var lock *os.File
+	if l.vm != "" && !l.enroll {
+		lock, err = os.OpenFile(base+".lock", os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	} else {
+		lock, err = openLedgerLock(base)
+	}
 	if err != nil {
 		return err
 	}
@@ -164,7 +186,11 @@ func (l Ledger) edit(id string, fn func(*authority) error) error {
 	if !privateFile(lock) {
 		return ErrAuthority
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+	flags := syscall.LOCK_EX
+	if l.try {
+		flags |= syscall.LOCK_NB
+	}
+	if err := syscall.Flock(int(lock.Fd()), flags); err != nil {
 		return err
 	}
 	floor, err := readPosition(lock)
@@ -177,7 +203,7 @@ func (l Ledger) edit(id string, fn func(*authority) error) error {
 	} else if err != nil {
 		return err
 	}
-	if a.position().precedes(floor) {
+	if !a.position().matchesFloor(floor) || (a.Epoch != 0 && a.VMBinding != l.vm) || a.VMRevision == math.MaxUint64 {
 		return ErrAuthority
 	}
 	before := a
@@ -186,6 +212,11 @@ func (l Ledger) edit(id string, fn func(*authority) error) error {
 	}
 	if before != a {
 		a.Version = a.Transfer.recordVersion()
+		if l.vm != "" {
+			a.VMBinding = l.vm
+			a.VMRevision = before.VMRevision + 1
+			a.Version = vmVersion
+		}
 		if !a.validFor(l.Node, id) || !before.position().precedes(a.position()) {
 			return ErrAuthority
 		}
@@ -225,6 +256,11 @@ func (l Ledger) edit(id string, fn func(*authority) error) error {
 // Adopt creates the first epoch only for a newly identified workload. The
 // caller must verify unique identity and never use adoption for recovery.
 func (l Ledger) Adopt(id string) error {
+	return writer{Ledger: l}.adopt(id)
+}
+
+func (l writer) adopt(id string) error {
+	l.enroll = true
 	return l.edit(id, func(a *authority) error {
 		if a.Epoch != 0 {
 			return ErrAuthority
@@ -236,8 +272,12 @@ func (l Ledger) Adopt(id string) error {
 }
 
 func (l Ledger) Fence(g Grant, r Runtime) error {
+	return writer{Ledger: l}.fence(g, r)
+}
+
+func (l writer) fence(g Grant, r Runtime) error {
 	g = g.intent() // the immutable archive is produced only after a successful fence
-	if !g.validMove() || g.Source != l.Node {
+	if !g.validMove() || g.Source != l.Node || g.VM != (l.vm != "") {
 		return ErrAuthority
 	}
 	// Persist the start denial before calling the external helper. A crash
@@ -246,7 +286,7 @@ func (l Ledger) Fence(g Grant, r Runtime) error {
 		if a.Transfer == g && (a.Phase == "fencing" || a.Phase == "fenced") {
 			return nil
 		}
-		if a.Phase != "owner" || a.Epoch == math.MaxUint64 || g.Epoch != a.Epoch+1 {
+		if a.Phase != "owner" || a.VMRun != "" || a.Epoch == math.MaxUint64 || g.Epoch != a.Epoch+1 {
 			return ErrAuthority
 		}
 		a.Transfer = g
@@ -275,9 +315,14 @@ func (l Ledger) Fence(g Grant, r Runtime) error {
 }
 
 func (l Ledger) Prepare(g Grant, r Runtime) error {
-	if !g.valid() || g.Destination != l.Node {
+	return writer{Ledger: l}.prepare(g, r)
+}
+
+func (l writer) prepare(g Grant, r Runtime) error {
+	if !g.valid() || g.Destination != l.Node || g.VM != (l.vm != "") {
 		return ErrAuthority
 	}
+	l.enroll = true
 	return l.edit(g.Workload, func(a *authority) error {
 		if a.Transfer == g && a.Phase == "prepared" {
 			return nil
@@ -300,6 +345,10 @@ func (l Ledger) Prepare(g Grant, r Runtime) error {
 // Relinquish returns the only grant this source can send, strictly after the
 // local record has been synced. A lost response can retransmit the same grant.
 func (l Ledger) Relinquish(preparedBy string, g Grant) (Grant, error) {
+	return writer{Ledger: l}.relinquish(preparedBy, g)
+}
+
+func (l writer) relinquish(preparedBy string, g Grant) (Grant, error) {
 	if !g.valid() || g.Source != l.Node || g.Destination != preparedBy {
 		return Grant{}, ErrAuthority
 	}
@@ -324,6 +373,10 @@ func (l Ledger) Relinquish(preparedBy string, g Grant) (Grant, error) {
 // ConfirmActivation records the destination's acknowledgement for this exact
 // relinquished epoch. It never grants execution permission to the source.
 func (l Ledger) ConfirmActivation(g Grant) error {
+	return writer{Ledger: l}.confirmActivation(g)
+}
+
+func (l writer) confirmActivation(g Grant) error {
 	if !g.valid() || g.Source != l.Node {
 		return ErrAuthority
 	}
@@ -362,6 +415,10 @@ func TransferComplete(phase string) bool {
 }
 
 func (l Ledger) Accept(authenticatedSource string, g Grant) error {
+	return writer{Ledger: l}.accept(authenticatedSource, g)
+}
+
+func (l writer) accept(authenticatedSource string, g Grant) error {
 	if !g.valid() || authenticatedSource != g.Source || l.Node != g.Destination {
 		return ErrAuthority
 	}
@@ -404,7 +461,7 @@ func (l Ledger) MayStart(id string) bool {
 		return false
 	}
 	a, err := l.readRecord(id)
-	return err == nil && a.Phase == "owner" && !a.position().precedes(floor)
+	return err == nil && a.VMBinding == "" && a.Phase == "owner" && a.position().matchesFloor(floor)
 }
 
 // Status returns the durable phase and the last transaction for reconciliation.
@@ -470,7 +527,7 @@ func (l Ledger) inspect(id string, shared bool) (string, uint64, Grant, error) {
 	if e != nil {
 		return "", 0, Grant{}, e
 	}
-	if lock == nil || a.position().precedes(floor) {
+	if lock == nil || !a.position().matchesFloor(floor) {
 		return "", 0, Grant{}, ErrAuthority
 	}
 	return a.observedPhase(), a.Epoch, a.Transfer, nil
