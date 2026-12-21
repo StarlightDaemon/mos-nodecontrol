@@ -12,7 +12,7 @@ const okChecks = [{ what: 'Enough free memory on the destination', ok: true, det
 const review_id = '22222222-2222-4222-8222-222222222222';
 const plan = (over = {}) => ({ kind: 'lxc', name: 'guest', destination: 'id-nas-b', memory_mib: 256, memory_from: 'limit', size_mib: 200, archive_mib: 264, expanded_mib: 264,
   source_pool: 'tank', destination_pool: 'tank', ties: [], checks: okChecks, on_source: ['a start check (hook)'], on_destination: ['an empty container folder'],
-  review_id, review_until: '2099-01-01T00:00:00Z', stop: 'The workload stops on this server while its data is copied.', ready: true, ...over });
+  review_id, review_until: '2099-01-01T00:00:00Z', source_state: 'running', stop: 'The workload stops on this server while its data is copied.', ready: true, ...over });
 
 // --- the words and decisions ---
 assert.equal(kindWord('lxc'), 'LXC container');
@@ -41,9 +41,17 @@ assert.match(choices[1].label, /^nas-c \(not answering\)$/);
 assert.match(choices[2].label, /older MOS NodeControl.*advanced mode/);
 assert.match(choices[3].label, /workload controls are off on that server/);
 
-const detail = { id: 't1', state: 'succeeded', events: [{ detail: 'request accepted' }, { detail: 'plan ' + JSON.stringify(plan()) }, { detail: 'operation completed' }] };
+const detail = { id: 't1', operation: 'plan', state: 'succeeded', events: [{ detail: 'request accepted' }, { detail: 'plan ' + JSON.stringify(plan()) }, { detail: 'operation completed' }] };
 assert.equal(planFrom(detail).name, 'guest', 'the plan is read from its own task event');
-assert.equal(planFrom({ events: [{ detail: 'plan {broken' }] }), null, 'a damaged plan is no plan');
+assert.equal(planFrom({ ...detail, events: [{ detail: 'plan {broken' }] }), null, 'a damaged plan is no plan');
+for (const state of ['running', 'queued', 'failed', 'interrupted', 'cancelled']) {
+  assert.equal(planFrom({ ...detail, state }), null, 'wait for a completed planning task');
+}
+assert.equal(planFrom({ ...detail, operation: 'auto-move' }), null);
+for (const bad of [null, [], { ties: {} }, { ties: [null] }, { checks: [null] }, { on_source: [{}] }]) {
+  const value = bad === null || Array.isArray(bad) ? bad : plan(bad);
+  assert.equal(planFrom({ ...detail, events: [{ detail: 'plan ' + JSON.stringify(value) }] }), null);
+}
 assert.equal(planFrom({ events: [{ detail: 'request accepted' }] }), null);
 assert.equal(eventText('plan {"kind":"lxc"}'), 'Move plan recorded', 'the task list does not show the raw plan');
 assert.equal(eventText('worker started'), 'worker started');
@@ -51,11 +59,11 @@ assert.equal(eventText('worker started'), 'worker started');
 let view = summary(plan(), id => id === 'id-nas-b' ? 'nas-b' : id);
 assert.equal(view.title, 'Move guest (LXC container) from this server to nas-b');
 assert.equal(summary(plan(), id => id === 'id-nas-b' ? 'nas-b' : id, 'nas-a').title, 'Move guest (LXC container) from nas-a to nas-b', 'the plan names its source server');
-assert.deepEqual(summary(plan(), id => id === 'id-nas-b' ? 'nas-b' : id, 'nas-a').facts[4], ['Pool', 'tank on nas-a → tank on nas-b']);
-assert.deepEqual(view.facts[0], ['Memory to reserve on the destination', "256 MiB (the workload's own limit, unchanged)"]);
-assert.deepEqual(view.facts[4], ['Pool', 'tank on this server → tank on nas-b']);
+assert.deepEqual(summary(plan(), id => id === 'id-nas-b' ? 'nas-b' : id, 'nas-a').facts.at(-1), ['Pool', 'tank on nas-a → tank on nas-b']);
+assert.deepEqual(view.facts[1], ['Memory to reserve on the destination', "256 MiB (the workload's own limit, unchanged)"]);
+assert.deepEqual(view.facts.at(-1), ['Pool', 'tank on this server → tank on nas-b']);
 assert.equal(view.checks[0].line, 'Passes: Enough free memory on the destination (needs 256 MiB, 3906 MiB available)');
-assert.equal(summary(plan({ memory_mib: 300, memory_from: 'measured' })).facts[0][1], '300 MiB (measured use plus a margin)');
+assert.equal(summary(plan({ memory_mib: 300, memory_from: 'measured' })).facts[1][1], '300 MiB (measured use plus a margin)');
 // A check that could not be made yet reads as unknown, and Move is still not offered (LR-015 W-5).
 const sizeUnknown = plan({ archive_mib: 264, checks: [...okChecks, { what: 'Enough pool space on the destination for the archive and the unpacked data', ok: false, unknown: true,
   detail: 'the size of the workload\'s data is not known yet, so it cannot be compared; 10240 MiB available' }] });
@@ -69,7 +77,8 @@ assert.equal(canMove(plan({ review_until: 'invalid' })), false);
 assert.equal(canMove(plan(), null, Date.parse(plan().review_until)), false, 'expired at the deadline');
 assert.ok(canMove(plan()));
 assert.match(confirmText(plan({ source_state: 'stopped' }), autoFields(plan())), /stopped on this server now.*will stay stopped/);
-const unknown = plan({ memory_mib: null, memory_from: '', memory_question: 'Enter the memory to reserve on the destination.' });
+const unknown = plan({ memory_mib: null, ready: false, memory_from: '', memory_question: 'Enter the memory to reserve on the destination.',
+  checks: [...okChecks, { ok: false, unknown: true, memory_available_mib: 1024 }] });
 assert.equal(autoFields(unknown), null, 'unknown memory is never guessed');
 assert.equal(canMove(unknown), false);
 assert.equal(canMove(unknown, 0), false);
@@ -78,6 +87,23 @@ assert.equal(autoFields(unknown, 512).memory_mib, 512);
 const manual = { ...unknown, checks: [{ ok: false, unknown: true, memory_available_mib: 256 }] };
 assert.equal(canMove(manual, 256), true);
 assert.equal(canMove(manual, 257), false);
+assert.equal(summary(unknown).preview, true);
+assert.equal(autoFields(manual, 257), null);
+assert.equal(canMove({ ...unknown, checks: okChecks }, 512), false, 'there must be a destination limit for a manual answer');
+assert.equal(canMove({ ...manual, checks: manual.checks.concat(manual.checks) }, 100), false);
+for (const incomplete of [
+  { ready: false }, { old_destination: true }, { source_state: undefined }, { source_state: 'paused' },
+  { source_state: 'stopped', kind: 'compose' }, { kind: 'vm' }, { checks: [] }, { checks: null },
+  { checks: [{ ok: true, unknown: true }] }, { ties: [{ refused: true }] }, { expanded_mib: 0 },
+]) {
+  const p = plan(incomplete);
+  assert.equal(summary(p).preview, false);
+  assert.equal(canMove(p), false);
+  assert.equal(autoFields(p), null, 'an old review alone is insufficient');
+}
+const stopped = plan({ source_state: 'stopped' });
+assert.match(summary(stopped, () => 'nas-b', 'nas-a').stop, /stopped on nas-a now and will stay stopped on nas-b/);
+assert.ok(confirmText(stopped, autoFields(stopped), () => 'nas-b', 'nas-a').includes(summary(stopped, () => 'nas-b', 'nas-a').stop));
 assert.equal(summary(unknown).question, 'Enter the memory to reserve on the destination.');
 assert.equal(canMove(plan({ archive_mib: null, expanded_mib: null })), false, 'unknown size: no automatic move');
 assert.equal(canMove(plan({ ties: [{ class: 'networked', what: 'a NFS mount', fix: 'set up the share', refused: true }] })), false, 'a refused tie blocks the move');
@@ -137,7 +163,7 @@ async function flow(planned, check, change = () => {}) {
     const id = 'task-' + (++n);
     const events = [{ time: 't', detail: 'request accepted' }];
     if (c.operation === 'plan') events.push({ time: 't', detail: 'plan ' + JSON.stringify(w.planned) });
-    w.tasks[id] = { id, operation: c.operation, state: 'succeeded', actor: 'fixture-admin', request_id: c.request_id, events };
+    w.tasks[id] = { id, operation: c.operation, state: w.testTaskState || 'succeeded', actor: 'fixture-admin', request_id: c.request_id, events };
     w.history.unshift(w.tasks[id]);
     return w.tasks[id];
   } });
@@ -254,7 +280,10 @@ await flow(plan(), async (host, root) => {
   const shown = text(root);
   assert.match(shown, /Move guest \(LXC container\) from nas-a to nas-b/);
   assert.match(shown, /Passes: Enough free memory on the destination/);
-  assert.match(shown, /Created on nas-b:/);
+  assert.match(shown, /Planned changes on nas-a/);
+  assert.match(shown, /Planned changes on nas-b/);
+  assert.match(shown, /It stops on nas-a while its data is copied and starts on nas-b/);
+  assert.doesNotMatch(shown, /Created on nas-|stops on this server/);
   assert.match(shown, /Move plan recorded/, 'the task detail shows the plan as a sentence');
   assert.equal(button(root, 'Move guest').disabled, false);
   host.confirm = false;
@@ -289,9 +318,47 @@ await flow(plan({ ready: false, ties: [{ class: 'networked', what: 'a NFS4 mount
   const shown = text(root);
   assert.match(shown, /Networked connection: a NFS4 mount from 10\.0\.0\.5:\/media\. Set up the same share/);
   assert.match(shown, /Fails: The name is free on the destination \(guest\)/);
+  assert.match(shown, /This move is blocked\. Planning left the workload unchanged/);
+  assert.doesNotMatch(shown, /Created on|Planned changes on|an empty container folder|It stops on|Confirm by/);
   assert.equal(button(root, 'Move guest').disabled, true, 'a refused tie or a failed check: no move is offered');
 });
 console.log('PASS moveplan: ties and failed checks are shown and block the move');
+
+for (const bad of ['failed', 'interrupted', 'corrupt', 'shared', 'ambiguous']) {
+  const refused = ['shared', 'ambiguous'].includes(bad);
+  const why = bad === 'shared' ? 'another container uses this data folder' : 'the project needs a manual bind folder mapping';
+  const p = bad === 'corrupt' ? { ...compose, ties: [null] } : !refused ? compose : {
+    ...compose, ready: false, source_state: undefined, review_id: undefined,
+    ties: [{ class: 'setting', what: why, fix: 'check the data directory', refused: true }],
+    checks: [{ ok: false, unknown: true, what: 'Enough space' }],
+  };
+  await flow(p, async (host, root) => {
+    select(root, 'Workload').onChange({ target: { value: 'compose/app' } });
+    await host.settle();
+    select(root, 'Destination').onChange({ target: { value: 'id-nas-b' } });
+    await host.settle();
+    await button(root, 'Plan the move').onClick();
+    await host.settle();
+    const shown = text(root);
+    assert.doesNotMatch(shown, /Created on|Planned changes on|Confirm by|It stops on|review_id|apps\/app.*review_until/);
+    if (refused) {
+      assert.ok(shown.includes(why));
+      assert.match(shown, /Planning left the workload unchanged/);
+      const move = button(root, 'Move app');
+      assert.equal(move.disabled, true);
+      await move.onClick();
+    } else {
+      assert.match(shown, bad === 'corrupt' ? /no usable plan/ : /Planning failed/);
+      assert.ok(!button(root, 'Move app'));
+    }
+    assert.equal(host.confirms.length, 0);
+    assert.deepEqual(host.sent.filter(r => r.action === 'command').map(r => r.command.operation), ['plan']);
+  }, w => {
+    if (bad === 'failed' || bad === 'interrupted') w.testTaskState = bad;
+    w.workloads.items.push({ kind: 'compose', name: 'app', state: 'running' });
+  });
+}
+console.log('PASS incomplete and refused Compose plans never report changes or offer execution');
 
 // A blocked plan names a server by its name, with the ID as hover text
 // (test-server finding: the locked-controls refusal showed the node ID).
@@ -310,7 +377,7 @@ console.log('PASS moveplan: ties and failed checks are shown and block the move'
     assert.match(text(alert), /workload controls are locked on nas-b \(open the MOS NodeControl page of that server/);
     assert.ok(!text(alert).includes(B), 'the node ID is not shown in the blocked line');
     assert.ok(findAll(alert, n => n.title === B).length === 1, 'the ID stays as hover text');
-    assert.ok(!/Created on/.test(text(root)), 'a blocked plan lists nothing to create (test-server note)');
+    assert.doesNotMatch(text(root), /Planned changes on|Created on|It stops on|Confirm by/);
     assert.equal(button(root, 'Plan the move').disabled, true);
     await button(root, 'Recheck destination controls').onClick();
     await host.settle();

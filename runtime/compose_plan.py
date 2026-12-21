@@ -10,6 +10,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -312,6 +313,14 @@ def check_bind_users(data, spec, members, inspected, discover):
     require(not pending, "the running project does not confirm the bind folder in its Compose file")
 
 
+def verify_local_image(image):
+    """Report a missing prerequisite without including the registry or native output."""
+    try:
+        run(["docker", "image", "inspect", image])
+    except (Refusal, OSError, subprocess.TimeoutExpired):
+        raise Refusal("a pinned image could not be verified locally. Check Docker and make the exact image digest available on both servers before planning again") from None
+
+
 def plan(q):
     name, uid=identifier(q["name"]),q["id"]
     project_name(name)
@@ -394,7 +403,7 @@ def plan(q):
             permit_present=False
         require(not permit_present and (data_io is None or not os.path.lexists(data_io)),
                 "destination permission or data already exists")
-    yaml=deployment(spec,data,permit,lambda image: run(["docker","image","inspect",image]))
+    yaml=deployment(spec,data,permit,verify_local_image)
     require((held_appdir.resolves(appdir) if held_appdir else held_appdata.resolves(appdata)) and held_ancestor.resolves(ancestor.parent),CHANGED)
     return {"spec":spec,"yaml":yaml,"data":str(data),"definition":str(definition),"template":str(template)}
 
