@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-21 · Stopped VM registration.** D-109 checks one saved KVM definition and verifies local disk identity and access. Continue OL-092 with a protected mount, native execution controls and an interruption-safe copy. Reserve 0.9.29 for private acceptance. The next public beta target is 0.9.30, subject to approval.
+
 **2026-12-21 · VM launch protection.** D-108 adds the local reservation and stopped ownership protocol. Continue OL-092 with a verified registration, native pre-execution enforcement, durable recovery and isolated guest proof. Keep live execution separate under OL-093.
 
 **2026-12-21 · Direct returns.** D-107 covers one intervening handoff for LXC and Compose. Check signed evidence, cancellation and a direct return with all three participants on MOS before closing OL-079.
@@ -1050,3 +1052,7 @@ The sealed comparison can include one named model in the signed host request. Re
 ### 2026-12-21 · VM start reservation
 
 The internal VM ownership API binds each registration to a local digest. A pending launch and an offline handover are mutually exclusive. Tests race three starts against fencing, repeat transfers in both directions, reload reservations and exercise missing, altered and inconsistent records. Signed container requests cannot deliver VM grants. The tests use a simulated runtime. They provide no evidence of native interception.
+
+### 2026-12-21 · Saved layout and disk identity
+
+Stopped VM comparisons now classify the full saved definition. The separate local registration verifier checks the selected mount and the access list of each object and binds the result to D-108. Local tests cover malformed or extended definitions, identical-size replacements, mount changes, access drift, hard links, special files and a substituted registration. The plugin still has no VM start hook, disk transport or migration command.

@@ -11,6 +11,7 @@ Two kinds of evidence exist here, and they are kept apart: what runs on the deve
 | Check | Where | Covers |
 |---|---|---|
 | gofmt, `go vet` | `make lint-go` | Formatting and static checks. |
+| VM registration (D-109) | `vmguard`, `vmcheck/probe_test.go` | Closed XML profile, disk replacement, hard links, unexpected attributes, permissions, mount identity and binding to the ledger. Requires Linux access lists for a synthetic user ID inside an owner-only test directory. No system accounts are created. |
 | VM launch reservations (D-108) | `migration/vm_test.go`, `control/identitybinding_test.go` | Start versus fence races, a stopped round trip, process restart, delayed release, altered registration, damaged records and signed VM requests on container paths. Native callbacks remain unqualified. |
 | Reviewed direct return (D-107, OL-079) | `returnroute_test.go`, `return-route.mjs` | Local administrator review, signed matching receipts, expiry, cancellation, changed trust and ownership, one eligible owner and updates to a Compose volume on the third server. |
 | Separate LXC storage (D-106) | `placement_test.go`, `storagepool_test.go`, `make test-runtime`, `make test-page` | Directory and filesystem identity, private local approval, changed and missing storage, signed round trip, separate templates and start checks, interrupted activation, privacy and HTTPS. |

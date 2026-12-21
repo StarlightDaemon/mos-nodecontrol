@@ -1,0 +1,217 @@
+package vmguard
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+	"golang.org/x/sys/unix"
+)
+
+var (
+	ErrRegistration = errors.New("the VM identity or approved raw disk could not be verified")
+	ErrPoolAccess   = errors.New("the VM pool root lacks verified ownership or permissions")
+	ErrParent       = errors.New("a disk ancestor lacks verified ownership or permissions")
+	ErrChanged      = errors.New("the approved VM registration changed")
+)
+
+// Approval must come from independent local configuration. Do not fill in
+// the identity, path or runtime UID from a peer or untrusted domain XML.
+type Approval struct {
+	Name, UUID, Bridge string `json:"-"`
+	Pool, RelativeDisk string `json:"-"`
+	Bytes              uint64 `json:"-"`
+	RuntimeUID         uint32 `json:"-"`
+}
+
+func (a Approval) String() string   { return "[local VM approval]" }
+func (a Approval) GoString() string { return a.String() }
+
+// Registration is local and valid only for the observed mount and layout.
+// A native start needs a fresh comparison under native exclusion as well.
+type Registration struct{ binding [32]byte }
+
+func (r Registration) String() string   { return "[VM registration]" }
+func (r Registration) GoString() string { return r.String() }
+
+func (r Registration) Check(current Registration) error {
+	if r.binding == ([32]byte{}) || r != current {
+		return ErrChanged
+	}
+	return nil
+}
+
+// Guard binds an existing approval to the ownership ledger. It creates no
+// records. CPU, backup, native interception and transport checks remain
+// independent requirements for enabling a migration.
+func (r Registration) Guard(l migration.Ledger, workload string, current Registration) (migration.VMGuard, error) {
+	if err := r.Check(current); err != nil {
+		return migration.VMGuard{}, err
+	}
+	return l.BindVM(workload, r.binding)
+}
+
+type localSystem struct {
+	mountinfo string
+	uid, gid  uint32
+}
+
+func (d Definition) Inspect(a Approval) (Registration, error) {
+	if os.Geteuid() != 0 || filepath.Dir(a.Pool) != "/mnt" || !component.MatchString(filepath.Base(a.Pool)) || !safePath(a.Pool) {
+		return Registration{}, ErrRegistration
+	}
+	return d.inspect(a, localSystem{mountinfo: "/proc/self/mountinfo"})
+}
+
+func (d Definition) approved(a Approval) bool {
+	if d.digest == ([32]byte{}) || a.Name != d.name || a.UUID != d.id || a.Bridge != d.bridge || a.RuntimeUID == 0 || a.RuntimeUID >= 65534 ||
+		a.Bytes < 512 || a.Bytes >= 1<<53 || a.Bytes%512 != 0 || !filepath.IsAbs(a.Pool) || filepath.Clean(a.Pool) != a.Pool ||
+		a.Pool == "/" || !safePath("/"+a.RelativeDisk) || filepath.Join(a.Pool, a.RelativeDisk) != d.disk {
+		return false
+	}
+	parts := strings.Split(a.RelativeDisk, "/")
+	n := len(parts)
+	if n < 3 || n > 8 || parts[n-2] != a.Name || !strings.HasSuffix(parts[n-1], ".raw") {
+		return false
+	}
+	switch parts[0] {
+	case "docker", "lxc", "nodecontrol-apps":
+		return false
+	}
+	return true
+}
+
+// Read only metadata. Two independently opened paths must name the same
+// files and permissions. A writer lock is still needed for an actual copy.
+func (d Definition) inspect(a Approval, sys localSystem) (Registration, error) {
+	if !d.approved(a) || a.RuntimeUID == sys.uid {
+		return Registration{}, ErrRegistration
+	}
+	first, e := sys.observe(d, a)
+	if e != nil {
+		return Registration{}, e
+	}
+	next, e := sys.observe(d, a)
+	if e != nil {
+		return Registration{}, e
+	}
+	if first != next {
+		return Registration{}, ErrChanged
+	}
+	return next, nil
+}
+
+// Bind the inode and birth time as well as the pathname. Guest writes may
+// legitimately change modification time and allocated blocks.
+type object struct {
+	Mount, Inode    uint64
+	Birth           int64
+	Nanos, UID, GID uint32
+	Mode            uint16
+}
+
+func identify(fd int, dir bool, size uint64) (object, error) {
+	var st unix.Statx_t
+	const need = unix.STATX_TYPE | unix.STATX_MODE | unix.STATX_MNT_ID | unix.STATX_INO | unix.STATX_BTIME | unix.STATX_UID | unix.STATX_GID | unix.STATX_SIZE | unix.STATX_NLINK
+	if err := unix.Statx(fd, "", unix.AT_EMPTY_PATH|unix.AT_SYMLINK_NOFOLLOW, need, &st); err != nil || st.Mask&need != need || st.Btime.Sec <= 0 || st.Ino == 0 || st.Mnt_id == 0 {
+		return object{}, ErrRegistration
+	}
+	if dir {
+		if st.Mode&unix.S_IFMT != unix.S_IFDIR {
+			return object{}, ErrRegistration
+		}
+	} else if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || st.Size != size {
+		return object{}, ErrRegistration
+	}
+	return object{st.Mnt_id, st.Ino, st.Btime.Sec, st.Btime.Nsec, st.Uid, st.Gid, st.Mode & 07777}, nil
+}
+
+// Open a path-only descriptor first. Never open a device, FIFO or socket
+// for I/O while examining a proposed disk.
+func heldChild(parent int, name string, dir bool, size uint64) (*os.File, object, error) {
+	fd, err := unix.Openat2(parent, name, &unix.OpenHow{
+		Flags:   unix.O_PATH | unix.O_CLOEXEC,
+		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV,
+	})
+	if err != nil {
+		return nil, object{}, ErrRegistration
+	}
+	defer unix.Close(fd)
+	obj, err := identify(fd, dir, size)
+	if err != nil {
+		return nil, object{}, err
+	}
+	f, err := os.OpenFile(fmt.Sprintf("/proc/self/fd/%d", fd), os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOCTTY, 0)
+	if err != nil {
+		return nil, object{}, ErrRegistration
+	}
+	again, err := identify(int(f.Fd()), dir, size)
+	if err != nil || again != obj {
+		f.Close()
+		return nil, object{}, ErrChanged
+	}
+	return f, obj, nil
+}
+
+func (s localSystem) observe(d Definition, a Approval) (Registration, error) {
+	fd, err := unix.Openat2(unix.AT_FDCWD, a.Pool, &unix.OpenHow{
+		Flags:   unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC,
+		Resolve: unix.RESOLVE_NO_SYMLINKS,
+	})
+	if err != nil {
+		return Registration{}, ErrRegistration
+	}
+	root := os.NewFile(uintptr(fd), "VM pool")
+	defer root.Close()
+	mount, err := mos.PinnedPoolRecord(s.mountinfo, a.Pool, root)
+	if err != nil {
+		return Registration{}, ErrRegistration
+	}
+	obj, err := identify(fd, true, 0)
+	if err != nil {
+		return Registration{}, err
+	}
+	if obj.UID != s.uid || obj.GID != s.gid || !accessOK(fd, obj.Mode, a.RuntimeUID, true, false) {
+		return Registration{}, ErrPoolAccess
+	}
+	objects := []object{obj}
+	parts := strings.Split(a.RelativeDisk, "/")
+	for i, c := range parts {
+		directory := i < len(parts)-1
+		f, child, e := heldChild(fd, c, directory, a.Bytes)
+		if e != nil {
+			return Registration{}, e
+		}
+		defer f.Close()
+		fd = int(f.Fd())
+		dedicated := i >= len(parts)-3
+		if child.Mount != obj.Mount || child.UID != s.uid || child.GID != s.gid || !accessOK(fd, child.Mode, a.RuntimeUID, directory, dedicated) {
+			if directory {
+				return Registration{}, ErrParent
+			}
+			return Registration{}, ErrRegistration
+		}
+		objects = append(objects, child)
+	}
+	again, err := mos.PinnedPoolRecord(s.mountinfo, a.Pool, root)
+	if err != nil || again != mount {
+		return Registration{}, ErrChanged
+	}
+	raw, err := json.Marshal(struct {
+		Definition [32]byte
+		Mount      string
+		Objects    []object
+		Runtime    uint32
+		Bytes      uint64
+	}{d.digest, mount, objects, a.RuntimeUID, a.Bytes})
+	if err != nil {
+		return Registration{}, ErrRegistration
+	}
+	return Registration{binding: sha256.Sum256(raw)}, nil
+}

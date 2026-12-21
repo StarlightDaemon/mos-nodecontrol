@@ -36,6 +36,14 @@ func Compare(g Guest, source, other Host) []Observation {
 	for _, note := range g.Issues {
 		check("Guest", "blocked", note)
 	}
+	switch g.offlineLayout {
+	case "host":
+		check("Offline layout", "blocked", "The single raw disk layout is recognized. This guest uses the host CPU directly. A portable CPU configuration still needs verification.")
+	case "named":
+		check("Offline layout", "observed", "The saved definition has a recognized single raw disk layout and a named CPU. Disk identity, permissions and CPU compatibility still need verification.")
+	case "unsupported":
+		check("Offline layout", "blocked", "The full saved definition falls outside the limited offline profile. Check the machine, CPU, devices and disk format.")
+	}
 	if g.Mode == "live" {
 		switch {
 		case !source.Probed || !other.Probed:

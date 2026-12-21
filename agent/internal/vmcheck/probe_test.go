@@ -87,6 +87,33 @@ func TestReadOnlyVMViews(t *testing.T) {
 	}
 }
 
+func TestCompareRecognizesRestrictedOfflineLayout(t *testing.T) {
+	p, data := simulated(t)
+	ctx := context.Background()
+	for _, ref := range []string{"guest-a", testID} {
+		data["dominfo "+ref] = strings.Replace(details, "running", "shut off", 1)
+	}
+	g, err := p.Guest(ctx, "guest-a")
+	if err != nil || g.offlineLayout != "unsupported" {
+		t.Fatal("unsupported definition passed the offline profile")
+	}
+	for profile, want := range map[string]string{"host": "blocked", "unsupported": "blocked", "named": "observed", "": ""} {
+		g.offlineLayout = profile
+		seen := ""
+		for _, item := range Compare(g, Host{}, Host{}) {
+			if item.Subject == "Offline layout" {
+				seen = item.Status
+			}
+			if strings.Contains(item.Detail, "private-marker") || strings.Contains(item.Detail, testID) {
+				t.Fatal("private domain details in report")
+			}
+		}
+		if seen != want {
+			t.Fatalf("%q gave %q, expected %q", profile, seen, want)
+		}
+	}
+}
+
 func TestVMEmptyChainTerminatorAndDisconnectedGuest(t *testing.T) {
 	p, data := simulated(t)
 	start, end := strings.Index(sampleXML, "<interface"), strings.Index(sampleXML, "</interface>")+len("</interface>")

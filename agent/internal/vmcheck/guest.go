@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/vmguard"
 )
 
 // These projections are for an interactive local administrator. No XML,
@@ -27,18 +29,19 @@ type NIC struct {
 	Model  string `json:"model"`
 }
 type Guest struct {
-	Name      string   `json:"name"`
-	State     string   `json:"state"`
-	Mode      string   `json:"mode"`
-	Arch      string   `json:"architecture"`
-	Machine   string   `json:"machine"`
-	CPU       string   `json:"cpu"`
-	VCPUs     uint32   `json:"vcpus"`
-	MemoryMiB uint64   `json:"memory_mib"`
-	Firmware  string   `json:"firmware"`
-	Disks     []Disk   `json:"disks"`
-	NICs      []NIC    `json:"nics"`
-	Issues    []string `json:"issues"`
+	Name          string   `json:"name"`
+	State         string   `json:"state"`
+	Mode          string   `json:"mode"`
+	Arch          string   `json:"architecture"`
+	Machine       string   `json:"machine"`
+	CPU           string   `json:"cpu"`
+	VCPUs         uint32   `json:"vcpus"`
+	MemoryMiB     uint64   `json:"memory_mib"`
+	Firmware      string   `json:"firmware"`
+	Disks         []Disk   `json:"disks"`
+	NICs          []NIC    `json:"nics"`
+	Issues        []string `json:"issues"`
+	offlineLayout string
 }
 
 type domainDisk struct {
@@ -337,6 +340,19 @@ func (p Probe) Guest(parent context.Context, name string) (Guest, error) {
 		return Guest{}, ErrGuest
 	}
 	g.definition(d)
+	// Check the entire saved definition against the restricted offline
+	// layout. Inventory never opens a path supplied by the definition.
+	if g.State == "stopped" {
+		layout, err := vmguard.Parse(raw)
+		switch {
+		case err != nil:
+			g.offlineLayout = "unsupported"
+		case layout.HostCPU():
+			g.offlineLayout = "host"
+		default:
+			g.offlineLayout = "named"
+		}
+	}
 	if g.State == "running" {
 		live, err := p.read(ctx, "dumpxml", info.id)
 		active, ok := inspectDomain(live, info.id, name)
