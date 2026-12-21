@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Map existing LXC bridges with different names.** An administrator can label a verified network under Manage → This server on each end. Plans show the two bridges, label, MTU and VLAN. Moving a single veth container keeps each server's local bridge name. Upgrade both servers before using labels. Host networks remain unchanged.
+
 - **Check VM requirements** under Manage → Workloads on the source. Compare a local guest with a linked server without starting a workload or changing either host. Missing libvirt access is shown separately from an empty list. VM transfers remain unavailable.
 
 - **Review permissions after upgrading.** Paired servers start with identity and health only, including existing links. On each receiving host open **Manage → Linked servers → Review permissions**. Grant inventory, workload control, host maintenance, Compose deployment or terminal access as needed. **Suspend remote control** clears all control grants and preserves approved inventory sharing. Finish moves before upgrading. Older versions refuse the new peer registry.

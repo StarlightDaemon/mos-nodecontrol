@@ -67,29 +67,30 @@ type Check struct {
 // MovePlan is what the plan task records. Sizes are MiB; a nil memory means
 // it could not be read, and the page asks the operator.
 type MovePlan struct {
-	ReviewID        string   `json:"review_id,omitempty"`
-	ReviewUntil     string   `json:"review_until,omitempty"`
-	SourceState     string   `json:"source_state,omitempty"`
-	Kind            string   `json:"kind"`
-	Name            string   `json:"name"`
-	Destination     string   `json:"destination"`
-	MemoryMiB       *uint64  `json:"memory_mib"`
-	MemoryFrom      string   `json:"memory_from"` // "limit", "measured" or ""
-	MemoryQuestion  string   `json:"memory_question,omitempty"`
-	SizeMiB         *uint64  `json:"size_mib"`
-	ArchiveMiB      *uint64  `json:"archive_mib"`
-	ExpandedMiB     *uint64  `json:"expanded_mib"`
-	BindDirectory   string   `json:"bind_directory,omitempty"`
-	SourcePool      string   `json:"source_pool"`
-	DestinationPool string   `json:"destination_pool"`
-	Ties            []Tie    `json:"ties"`
-	Checks          []Check  `json:"checks"`
-	OnSource        []string `json:"on_source"`
-	OnDestination   []string `json:"on_destination"`
-	Stop            string   `json:"stop"`
-	Ready           bool     `json:"ready"`
-	Blocked         string   `json:"blocked,omitempty"`
-	OldDestination  bool     `json:"old_destination,omitempty"`
+	Network         *networkRoute `json:"network_mapping,omitempty"`
+	ReviewID        string        `json:"review_id,omitempty"`
+	ReviewUntil     string        `json:"review_until,omitempty"`
+	SourceState     string        `json:"source_state,omitempty"`
+	Kind            string        `json:"kind"`
+	Name            string        `json:"name"`
+	Destination     string        `json:"destination"`
+	MemoryMiB       *uint64       `json:"memory_mib"`
+	MemoryFrom      string        `json:"memory_from"` // "limit", "measured" or ""
+	MemoryQuestion  string        `json:"memory_question,omitempty"`
+	SizeMiB         *uint64       `json:"size_mib"`
+	ArchiveMiB      *uint64       `json:"archive_mib"`
+	ExpandedMiB     *uint64       `json:"expanded_mib"`
+	BindDirectory   string        `json:"bind_directory,omitempty"`
+	SourcePool      string        `json:"source_pool"`
+	DestinationPool string        `json:"destination_pool"`
+	Ties            []Tie         `json:"ties"`
+	Checks          []Check       `json:"checks"`
+	OnSource        []string      `json:"on_source"`
+	OnDestination   []string      `json:"on_destination"`
+	Stop            string        `json:"stop"`
+	Ready           bool          `json:"ready"`
+	Blocked         string        `json:"blocked,omitempty"`
+	OldDestination  bool          `json:"old_destination,omitempty"`
 	// Suggestion ranks the linked servers that would take this move (D-068);
 	// advice only.
 	Suggestion *DestinationPick `json:"suggestion,omitempty"`
@@ -147,11 +148,12 @@ func (p *MovePlan) useSaved(saved Profile) {
 // planAsk is the body of the signed, read-only plan-facts request: the
 // workload as the placement check describes it, and the ports it publishes.
 type planAsk struct {
-	Kind  string          `json:"kind"`
-	Name  string          `json:"name"`
-	Guest migration.Guest `json:"guest"`
-	Ports []string        `json:"ports,omitempty"`
-	Spec  json.RawMessage `json:"spec,omitempty"`
+	Segment *networkSegment `json:"network_segment,omitempty"`
+	Kind    string          `json:"kind"`
+	Name    string          `json:"name"`
+	Guest   migration.Guest `json:"guest"`
+	Ports   []string        `json:"ports,omitempty"`
+	Spec    json.RawMessage `json:"spec,omitempty"`
 }
 
 // planFacts is the destination's answer. The destination runs the placement
@@ -159,17 +161,19 @@ type planAsk struct {
 // PlacementCapacity, it keeps its native details (interfaces, addresses,
 // other workloads, listening ports) to itself.
 type planFacts struct {
-	StoppedLXC      bool     `json:"stopped_lxc,omitempty"`
-	MappingRevision string   `json:"mapping_revision,omitempty"`
-	Reasons         []string `json:"reasons"`
-	MOS             string   `json:"mos"`
-	Architecture    string   `json:"architecture"`
-	Pool            string   `json:"pool"`
-	Memory          uint64   `json:"available_memory_bytes"`
-	Space           uint64   `json:"available_pool_bytes"`
-	PortsInUse      []string `json:"ports_in_use"`
-	Compose         string   `json:"compose,omitempty"` // refusal of the destination Compose mapping; "" when it passed
-	Prepared        bool     `json:"prepared,omitempty"`
+	NetworkConflict bool          `json:"network_conflict,omitempty"`
+	Network         *networkRoute `json:"network_mapping,omitempty"`
+	StoppedLXC      bool          `json:"stopped_lxc,omitempty"`
+	MappingRevision string        `json:"mapping_revision,omitempty"`
+	Reasons         []string      `json:"reasons"`
+	MOS             string        `json:"mos"`
+	Architecture    string        `json:"architecture"`
+	Pool            string        `json:"pool"`
+	Memory          uint64        `json:"available_memory_bytes"`
+	Space           uint64        `json:"available_pool_bytes"`
+	PortsInUse      []string      `json:"ports_in_use"`
+	Compose         string        `json:"compose,omitempty"` // refusal of the destination Compose mapping; "" when it passed
+	Prepared        bool          `json:"prepared,omitempty"`
 	// Tags are the destination's placement tags (D-067); missing from an
 	// older destination, which a rule then counts as not met.
 	Tags []string `json:"tags"`
@@ -544,9 +548,9 @@ var networkedFS = map[string]bool{"nfs": true, "nfs4": true, "cifs": true, "smb3
 
 // lxcFacts is what the plan reads from a container's configuration.
 type lxcFacts struct {
-	ties             []Tie
-	network, address string
-	memory           uint64
+	ties                   []Tie
+	network, address, mode string
+	memory                 uint64
 }
 
 // webLink is the web link MOS NodeControl carries to the destination
@@ -580,6 +584,8 @@ func lxcTies(config []byte) lxcFacts {
 			continue
 		}
 		switch {
+		case key == "lxc.net.0.type":
+			f.mode = value
 		case key == "lxc.net.0.link":
 			f.network = value
 		case key == "lxc.net.0.hwaddr":
@@ -713,6 +719,18 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 	if err := s.writeAuthority(ctx, actor); err != nil {
 		return f, err
 	}
+	if q.Kind == "lxc" {
+		local, err := s.destinationNetwork(q.Guest.Network, q.Segment)
+		if err != nil {
+			return f, err
+		}
+		if q.Segment != nil {
+			f.Network = &networkRoute{Source: q.Guest.Network, Destination: local, Segment: *q.Segment}
+		}
+		q.Guest.Network = local
+	} else if q.Segment != nil {
+		return f, errSegmentType
+	}
 	// A destination that has never taken part in a move has no ownership
 	// folder yet; the reads below need it. Create the empty folder as the
 	// target check of a real move does, and refuse as it does when the
@@ -778,6 +796,9 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 		}
 		switch {
 		case slices.Contains(p.Peers, actor):
+			if q.Kind == "lxc" && p.ID == q.Guest.ID && !canPrepareNetwork(p, q.Guest.Network, q.Segment) {
+				f.NetworkConflict = true
+			}
 			f.Prepared = true
 			// The move check compares the source's saved figures with the
 			// ones saved here and refuses a higher one. Say so now. Whole
@@ -881,7 +902,7 @@ func removeAll(list []string, v string) []string {
 
 func (s *Service) receivePlanFacts(actor string, w http.ResponseWriter, r *http.Request) {
 	var q planAsk
-	if err := decode(http.MaxBytesReader(w, r.Body, 131072), &q); err != nil {
+	if err := decode(http.MaxBytesReader(w, r.Body, 131072), &q); err != nil || !networkRequest(r, q.Segment) {
 		write(w, nil, errors.New("invalid plan request"))
 		return
 	}
@@ -937,6 +958,15 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 			p.Ties = append(p.Ties, tie)
 		}
 		guest.Network, guest.MAC, configured = facts.network, facts.address, facts.memory
+		ask.Segment, err = s.sourceSegment(guest.Network, facts.mode)
+		if err != nil {
+			p.Blocked = err.Error()
+			return p, nil
+		}
+		if saved != nil && !canPrepareNetwork(*saved, guest.Network, ask.Segment) {
+			p.Blocked = errProfileNetwork.Error()
+			return p, nil
+		}
 		roots = []string{filepath.Join(base, q.Name, "rootfs")}
 		p.OnSource = []string{"a start check (hook) in the container's configuration", "a move record in the plugin's folder on the pool"}
 		p.OnDestination = []string{"an empty container folder named " + q.Name + " with its prepared configuration", "after the move: the container's data; it starts there"}
@@ -1075,6 +1105,11 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 		p.Blocked = "the destination could not be asked: " + err.Error()
 		return p, nil
 	}
+	if err = networkAnswer(ask, facts); err != nil {
+		p.Blocked = err.Error()
+		return p, nil
+	}
+	p.Network = facts.Network
 	p.DestinationPool = facts.Pool
 	p.Checks = planChecks(facts.Reasons, facts, p)
 	rule, hasRule := s.rules()[q.Kind+"/"+q.Name]
@@ -1196,8 +1231,20 @@ func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 		{What: "The name is free on the destination", OK: !has("unknown or conflicting workload name"), Detail: p.Name},
 	}
 	if p.Kind == "lxc" {
+		networkCheck := Check{What: "The network bridge or parent interface exists on the destination", OK: !has("network mapping unavailable")}
+		if route := f.Network; route != nil {
+			networkCheck.What = "Both approved bridges match the network label, MTU and VLAN"
+			vlan := "untagged"
+			if route.Segment.VLAN > 0 {
+				vlan = fmt.Sprintf("VLAN %d", route.Segment.VLAN)
+			}
+			networkCheck.Detail = fmt.Sprintf("%s → %s · %s · MTU %d · %s", route.Source, route.Destination, route.Segment.Label, route.Segment.MTU, vlan)
+		}
+		if f.NetworkConflict {
+			networkCheck = Check{What: "The network agrees with the saved destination profile", Detail: errProfileNetwork.Error()}
+		}
 		checks = append(checks,
-			Check{What: "The network bridge or parent interface exists on the destination", OK: !has("network mapping unavailable")},
+			networkCheck,
 			Check{What: "The container's fixed MAC address is free on the destination", OK: !has("destination requires a validated, conflict-free pinned MAC")})
 	} else {
 		detail := strings.TrimSpace(strings.TrimPrefix(f.Compose, "Compose mapping: "))
@@ -1251,6 +1298,7 @@ func (s *Service) steps(review *planProof) moveSteps {
 			expected := moveExpectation{}
 			if review != nil {
 				expected.state = review.state
+				expected.review = review
 			}
 			return s.moveFor(ctx, workload, destination, txn, expected, progress)
 		},

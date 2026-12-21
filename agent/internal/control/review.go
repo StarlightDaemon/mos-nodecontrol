@@ -123,6 +123,16 @@ func (s *Service) mappingRevision(kind, network string) string {
 		}
 		dir := filepath.Join(s.root(s.hooks().net, "/sys/class/net"), network)
 		parts = append(parts, network)
+		book, err := s.segments()
+		if err != nil {
+			return ""
+		}
+		if entry, ok := book.find(network); ok {
+			if s.verifyBinding(entry) != nil {
+				return ""
+			}
+			parts = append(parts, entry.Segment.Label, entry.Identity, entry.Revision)
+		}
 		for _, field := range []string{"address", "ifindex", "iflink", "mtu", "master/ifindex", "bridge/vlan_filtering"} {
 			value, err := readSmall(filepath.Join(dir, field), int64(os.Getpagesize()))
 			if field == "address" && (err != nil || len(value) == 0) {

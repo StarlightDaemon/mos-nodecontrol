@@ -13,6 +13,7 @@ import (
 var lxcAutoStart = regexp.MustCompile(`(?m)^[ \t]*lxc\.start\.auto[ \t]*=[ \t]*1(?:[ \t\r#]|$)`)
 
 type moveExpectation struct {
+	review *planProof
 	resume string
 	state  string
 }

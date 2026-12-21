@@ -7,6 +7,7 @@
 | MOS 0.6.3-stable, arm64 | Foundation binaries cross-compiled in scaffold record | Runtime untested |
 | Other or unreadable MOS release | Foundation hooks check version before startup | New migrations must remain disabled until separately validated |
 | Privileged directory-backed LXC on ext4, single LAN | Target for offline migration | Moves, data checks and refusal on the former owner observed. Independent network identity and MOS backup restoration still need verification. |
+| Single veth with differently named Linux bridges | Local signed move and return with simulated hosts and native helpers | Both ends must support labels. Check physical switching, application traffic, interrupted activation and return on MOS. Bonds, per-port VLAN filtering, multiple uplinks and macvlan translation are excluded. |
 | Docker Compose, named volumes, explicitly mapped binds | Target for offline project migration | Both data types survived round trips and recovery after a port conflict. Native and MOS starts on the former owner failed as expected. Application consistency still needs independent checks. |
 | Stopped directory-backed LXC | Ordered transfer, interrupted installation, preserved stop and return with simulated runtimes | Requires updated source and destination. Check native state, reboot and a separate Start on MOS. |
 | Standalone Docker | Inventory and exclusion from evacuation | No standalone migration acceptance. |

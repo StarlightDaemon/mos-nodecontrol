@@ -66,6 +66,7 @@ func (s *Service) Challenge(w http.ResponseWriter, _ *http.Request) {
 
 type sealed struct{ Server, Client, IV, Data string }
 type desktopRequest struct {
+	Bridge   *bridgeChange
 	VM       *vmRequest
 	Address  string
 	Token    string
@@ -194,6 +195,9 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Action {
+	case "bridge-list", "bridge-set":
+		s.bridgeDesktop(w, req)
+		return
 	case "access-list", "access-set", "access-suspend":
 		s.desktopAccess(w, req)
 		return

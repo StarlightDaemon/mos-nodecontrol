@@ -22,6 +22,9 @@ func (s *Service) checkPaths(ps []Profile) error {
 	pool, state := s.Config.PoolMountPath(), s.Config.StateDir
 	var roots []string
 	for _, p := range ps {
+		if p.Segment != nil && (p.Kind != "lxc" || !p.Segment.valid() || !bridgeName.MatchString(p.Guest.Network)) {
+			return errProfileNetwork
+		}
 		if len(p.Peers) == 0 {
 			return errors.New("profile needs at least one approved peer UUID")
 		}
@@ -65,6 +68,12 @@ func (s *Service) RegisterProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
+	if p.Segment != nil {
+		if err := s.checkSourceNetwork(p); err != nil {
+			write(w, nil, err)
+			return
+		}
+	}
 	err := s.addProfile(p)
 	if err == nil {
 		s.audit(audit.ProfileApproved, audit.Console, p.ID, "")
@@ -204,10 +213,24 @@ func (s *Service) addPlacement(p Profile, source bool) error {
 		}
 		wanted := p.Peers[0]
 		p.Peers = old.Peers
+		// The local administrator has labelled a bridge that was already
+		// prepared by name. Pin it on the next otherwise identical
+		// preparation, keeping all local paths, budgets and peer checks.
+		upgrade := old.Segment == nil && p.Segment != nil && p.Kind == "lxc"
+		if upgrade {
+			if err := s.checkSourceNetwork(p); err != nil {
+				return err
+			}
+			old.Segment = p.Segment
+			ps[i].Segment = p.Segment
+		}
 		if !reflect.DeepEqual(p, old) {
 			return profileDifference(p, old)
 		}
 		if slices.Contains(old.Peers, wanted) {
+			if upgrade {
+				return s.saveProfiles(ps)
+			}
 			return nil
 		}
 		if !source || !s.ledger().MayStart(p.ID) {

@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-21 · Existing LXC bridges.** D-104 maps a labelled bridge without altering host configuration. Verify the physical path on MOS. Continue OL-090 and OL-091 for cross-server recovery, storage selection and separately authorized host setup.
+
 **2026-12-21 · VM diagnostics.** D-103 compares local VM requirements with signed host capabilities. Verify the reported prerequisites on MOS before proceeding to any transfer. OL-092 and OL-093 remain open for offline and live migration.
 
 **2026-12-21.** Direct pairing, private support exports, reviewed moves, managed recovery and stopped LXC intent have local coverage. Per-link permissions are in D-102. Retest pairing and upgrade behavior on MOS before release. VM migration and separate network and pool approvals remain open. See [release evidence](OPEN-LOOPS.md#release-evidence-still-required).
@@ -1008,3 +1010,7 @@ D-102 adds summary-only pairing, local administrator review, independent grants 
 ### 2026-12-21 · Read-only VM comparison
 
 Added D-103. The guest projection and signed capability exchange passed two focused race-test rounds with synthetic libvirt replies. The page test covered absent and empty inventories, a running guest, a changed selection, mismatched answers, clearing and private copy behavior. No VM transfer or real hardware compatibility is claimed.
+
+### 2026-12-21 · Approved LXC bridge mapping
+
+Added D-104. Tested a signed move and return between different local bridge names, label adoption by an older profile, blocked downgrade, interrupted activation and recovery with simulated links and native helpers. The focused bridge, network and request compatibility tests passed three times with the race detector. All 39 local page test scripts passed. A separate test helper change retries short temporary directory collisions without claiming another test's files. The full VM diagnostics race rerun passed with that fix.

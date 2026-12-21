@@ -945,3 +945,11 @@ Use a read-only local system libvirt connection for inventory. The MOS VM list c
 An administrator may compare a named local guest on demand. Inspect the persistent definition and, for a running guest, its active definition. Check the identity and runtime state again before returning results. Do not persist definitions, paths or native diagnostics. Only the source administrator sees guest details. Discard the comparison when the selection changes.
 
 Capability flags and matching CPU names cannot prove migration safety. This check never grants start authority, issues an execution plan or offers a live-to-offline fallback. Independent start fencing, protected disk and device state, rollback, transport encryption and continuity remain separate release gates.
+
+## D-104 Approve existing LXC bridges independently on each server
+
+Two local administrators can identify the same layer-2 network with one shared label. Accept one Linux bridge per label on a host, one forwarding Ethernet uplink, optionally through a single VLAN device, and no per-port VLAN filtering. Record a local fingerprint covering the bridge, VLAN and uplink identities. The administrator is responsible for checking the switch and network. An interface name, MTU or VLAN number cannot establish reachability.
+
+Labelled moves use dedicated signed requests with workload permission. The source asks for a segment, never a chosen destination interface. The destination verifies its own approval and renders the portable veth setting with its own interface. Both keep the same guest identity and MAC. The profile pins the segment. An older profile can acquire a verified label during otherwise identical preparation. An approval file alone cannot change a pinned segment and a profile alone cannot authorize a new bridge.
+
+Recheck the local wiring and the approved segment on both sides before fencing and on receipt, including preparation and activation. A failed check after relinquishment leaves the ownership protocol in charge of recovery. Reconfirm the same segment locally if the device identity changed. Unlabelled moves keep the earlier same-name protocol. Host network creation and storage changes require independent proposals and authorizations.

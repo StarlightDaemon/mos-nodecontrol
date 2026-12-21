@@ -65,6 +65,8 @@ const (
 // Requests that make this server take a placement or a workload are never
 // accepted without a signature, whoever sends them.
 var signedOnly = map[string]bool{"placement": true, "compose-placement": true, "prepare": true, "commit": true,
+	"network-plan-facts": true, "network-placement": true, "network-preflight": true,
+	"network-plan-placement": true, "network-prepare": true, "network-commit": true,
 	"vm-host":   true,
 	"preflight": true, "plan-placement": true, "verify-activation": true, "placement-proof": true,
 	// plan-facts decides nothing and writes no ownership record (it may

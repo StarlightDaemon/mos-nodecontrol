@@ -20,10 +20,11 @@ func TestReviewFieldsOnlyOnReviewedRequests(t *testing.T) {
 	for _, request := range []any{
 		Command{Operation: "plan"}, Command{Operation: "move"}, Command{Operation: "prepare-compose"},
 		lxcPlacement{Name: "guest"}, composePlacement{Name: "app"},
+		planAsk{Kind: "lxc"}, offer{Guest: migration.Guest{Kind: "lxc", Network: "br0"}},
 	} {
 		raw, err := json.Marshal(request)
 		must(t, err)
-		if strings.Contains(string(raw), "review_id") || strings.Contains(string(raw), "mapping_revision") {
+		if strings.Contains(string(raw), "review_id") || strings.Contains(string(raw), "mapping_revision") || strings.Contains(string(raw), "network_segment") {
 			t.Fatalf("unexpected field in legacy request: %s", raw)
 		}
 	}

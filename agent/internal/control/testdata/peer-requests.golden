@@ -40,6 +40,10 @@ placement
   mapping_revision?
   memory_mib
   name
+  network_segment?
+  network_segment?.label
+  network_segment?.mtu
+  network_segment?.vlan
   source_name
 plan-facts
   guest
@@ -59,6 +63,10 @@ plan-facts
   guest.volume_mappings_verified
   kind
   name
+  network_segment?
+  network_segment?.label
+  network_segment?.mtu
+  network_segment?.vlan
   ports?
   spec?
 preflight, prepare, commit, plan-placement
@@ -89,6 +97,11 @@ preflight, prepare, commit, plan-placement
   manifest
   manifest.length
   manifest.sha256
+  mapping_revision?
+  network_segment?
+  network_segment?.label
+  network_segment?.mtu
+  network_segment?.vlan
 removal-notice
   fingerprint
   node_id

@@ -31,6 +31,7 @@ import (
 // Profiles are installed on each participating node by its local administrator.
 // All execution paths and import specifications come from that node's profile.
 type Profile struct {
+	Segment    *networkSegment `json:"network_segment,omitempty"`
 	ID         string          `json:"id"`
 	Kind       string          `json:"kind"`
 	Name       string          `json:"name"`
@@ -134,10 +135,12 @@ func (s *Service) profile(workload, peer string) (Profile, error) {
 }
 
 type offer struct {
-	Layout   string            `json:"layout,omitempty"`
-	Grant    migration.Grant   `json:"grant"`
-	Manifest artifact.Manifest `json:"manifest"`
-	Guest    migration.Guest   `json:"guest"`
+	Segment         *networkSegment   `json:"network_segment,omitempty"`
+	MappingRevision string            `json:"mapping_revision,omitempty"`
+	Layout          string            `json:"layout,omitempty"`
+	Grant           migration.Grant   `json:"grant"`
+	Manifest        artifact.Manifest `json:"manifest"`
+	Guest           migration.Guest   `json:"guest"`
 }
 
 func stageKey(g migration.Grant) string {
@@ -381,7 +384,13 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 	guest.ID = workload
 	guest.Kind = a.p.Kind
 	guest.Name = a.p.Name
-	o := offer{Grant: g, Guest: guest}
+	o := offer{Grant: g, Guest: guest, Segment: a.p.Segment}
+	if e = s.checkSourceNetwork(a.p); e != nil {
+		return e
+	}
+	if expected.review != nil && phase == "owner" && a.p.Segment != nil {
+		o.MappingRevision = expected.review.destination
+	}
 	if phase == "relinquished" {
 		return s.finishMove(ctx, o, progress)
 	}
@@ -421,6 +430,12 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 				e = errRunStateChanged
 			}
 		}
+	}
+	if e == nil {
+		e = s.checkSourceNetwork(a.p)
+	}
+	if e == nil && expected.review != nil && phase == "owner" && a.p.Segment != nil && expected.review.source != s.mappingRevision("lxc", a.p.Guest.Network) {
+		e = errMappingChanged
 	}
 	if e == nil {
 		// Only now: a refusal above must not read as starts being denied.
@@ -550,6 +565,9 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/v1/control/")
+	if strings.HasPrefix(path, "network-") && signedOnly[path] {
+		path = strings.TrimPrefix(path, "network-")
+	}
 	if r.Method == "POST" && path == "verify-activation" {
 		var grant migration.Grant
 		if err := decode(http.MaxBytesReader(w, r.Body, 4096), &grant); err != nil {
@@ -589,6 +607,10 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		write(w, nil, err)
 		return
 	}
+	if !networkRequest(r, o.Segment) || (o.MappingRevision != "" && o.Segment == nil) {
+		write(w, nil, errProfileNetwork)
+		return
+	}
 	g := o.Grant
 	if g.Source != actor || g.Destination != s.NodeID() || !id(g.Transaction) || g.Epoch < 2 || o.Guest.ID != g.Workload {
 		write(w, nil, migration.ErrAuthority)
@@ -612,6 +634,11 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		return
 	}
 	phase, epoch, prior, e := s.ledger().Status(g.Workload)
+	if e != nil {
+		write(w, nil, e)
+		return
+	}
+	localGuest, e := s.resolveOffer(a.p, o)
 	if e != nil {
 		write(w, nil, e)
 		return
@@ -647,7 +674,7 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 				write(w, nil, err)
 				return
 			}
-			result := migration.Evaluate(migration.Request{SourceID: actor, SourceMOS: local, Guest: o.Guest, Target: target, Name: a.p.Name, MAC: a.p.Guest.MAC})
+			result := migration.Evaluate(migration.Request{SourceID: actor, SourceMOS: local, Guest: localGuest, Target: target, Name: a.p.Name, MAC: a.p.Guest.MAC})
 			switch {
 			case o.Guest.Kind != a.p.Kind:
 				e = errors.New("destination profile has a different workload kind")
@@ -865,7 +892,10 @@ func (s *Service) preview(ctx context.Context, q Command, txn string, reserved *
 	guest.ID = q.Workload
 	guest.Kind = a.p.Kind
 	guest.Name = a.p.Name
-	o := offer{Grant: g, Guest: guest}
+	if e = s.checkSourceNetwork(a.p); e != nil {
+		return "", e
+	}
+	o := offer{Grant: g, Guest: guest, Segment: a.p.Segment}
 	if e := a.run("source-check", g, nil); e != nil {
 		return "", e
 	}

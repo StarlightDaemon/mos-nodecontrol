@@ -271,6 +271,8 @@
         <p v-if="httpsLink">Open the secure MOS page to connect your MOS session and change these settings. <a :href="httpsLink">Open over HTTPS</a></p>
         <template v-else-if="!report.needs_pool_setup">
           <v-btn :disabled="busy" @click="discover">Connect MOS session</v-btn>
+          <NetworkLabels v-if="report.node_id && sub === 'node'" :key="report.node_id"
+            :server="serverName" :admin="admin" :run="setup" :busy="busy" />
           <v-btn v-if="selected==='local' && controls && (controls.unlocked || localWorkloads?.status==='ok')" :disabled="busy" @click="toggleWrite">{{ controls.unlocked ? 'Lock workload controls' : 'Enable workload controls' }}</v-btn>
           <p v-if="poolOptions.length && !report.pool?.name">
             <label>Plugin storage <select v-model="chosenPool"><option disabled value="">Select mounted pool</option><option v-for="pool in poolOptions" :key="pool">{{ pool }}</option></select></label>
@@ -716,6 +718,7 @@ import { createActivityStore, describe as describeActivity, notes as activityNot
 import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
 import VMCheck from './VMCheck.vue';
+import NetworkLabels from './NetworkLabels.vue';
 import { RANGES, createPoller, createStore, query, shownRange } from './metrics.js';
 import { supportReport } from './support.js';
 import { reportText, selectionPart, textOf } from './copytext.js';
