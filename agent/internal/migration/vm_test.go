@@ -52,6 +52,8 @@ func startVM(t *testing.T, v VMGuard) VMRun {
 	return run
 }
 
+func diskOK() error { return nil }
+
 func TestVMGuardRoundTrip(t *testing.T) {
 	src, dst, g := vmMove(t)
 	refuseVMStart(t, src)
@@ -67,6 +69,8 @@ func TestVMGuardRoundTrip(t *testing.T) {
 	if src.Adopt() == nil || src.ledger.MayStart(src.id) {
 		t.Fatal("duplicate adoption or untyped start")
 	}
+	var retained VMGuard
+	var previous Grant
 	for leg := 0; leg < 2; leg++ {
 		run := startVM(t, src)
 		rt := &fakeRuntime{}
@@ -91,40 +95,46 @@ func TestVMGuardRoundTrip(t *testing.T) {
 		if !rt.quarantined {
 			t.Fatal("no quarantine")
 		}
+		prepare := func() error {
+			if leg == 0 {
+				return dst.Prepare(g, rt)
+			}
+			return dst.PrepareReturn(retained, previous, g, rt)
+		}
 		rt.fail = true
-		if dst.Prepare(g, rt) == nil {
+		if prepare() == nil {
 			t.Fatal("accepted failed preparation")
 		}
 		refuseVMStart(t, dst)
 		rt.fail = false
-		must(t, dst.Prepare(g, rt))
-		must(t, dst.Prepare(g, rt))
+		must(t, prepare())
+		must(t, prepare())
 		refuseVMStart(t, dst)
 		if !rt.prepared {
 			t.Fatal("no preparation")
 		}
-		if _, e := src.Relinquish(g.Source, g); e == nil {
+		if _, e := src.Relinquish(g.Source, g, diskOK); e == nil {
 			t.Fatal("wrong recipient")
 		}
-		granted, e := src.Relinquish(g.Destination, g)
+		granted, e := src.Relinquish(g.Destination, g, diskOK)
 		must(t, e)
-		retry, e := src.Relinquish(g.Destination, g)
+		retry, e := src.Relinquish(g.Destination, g, diskOK)
 		must(t, e)
 		if granted != g || retry != g {
 			t.Fatal("grant changed")
 		}
 		refuseVMStart(t, src)
 		refuseVMStart(t, dst)
-		if dst.Accept(g.Destination, g) == nil {
+		if dst.Accept(g.Destination, g, diskOK) == nil {
 			t.Fatal("wrong source")
 		}
 		changed := g
 		changed.Digest = strings.Repeat("42", 32)
-		if dst.Accept(g.Source, changed) == nil {
+		if dst.Accept(g.Source, changed, diskOK) == nil {
 			t.Fatal("accepted the wrong disk digest")
 		}
-		must(t, dst.Accept(g.Source, g))
-		must(t, dst.Accept(g.Source, g))
+		must(t, dst.Accept(g.Source, g, diskOK))
+		must(t, dst.Accept(g.Source, g, diskOK))
 		must(t, src.ConfirmActivation(g))
 		refuseVMStart(t, src)
 		if dst.ledger.MayStart(dst.id) || dst.Recheck(run) == nil {
@@ -133,7 +143,8 @@ func TestVMGuardRoundTrip(t *testing.T) {
 		if active, e := dst.Outstanding(); e != nil || active != (VMRun{}) {
 			t.Fatal("handover must leave the VM off")
 		}
-		src, dst = dst, src
+		retained, previous = src, g
+		src, dst = dst, testVM(t, retained.ledger, retained.id, byte(3+leg))
 		g.Source, g.Destination = g.Destination, g.Source
 		g.Transaction = uuid.NewString()
 		g.Epoch++
@@ -142,6 +153,7 @@ func TestVMGuardRoundTrip(t *testing.T) {
 		t.Fatal("stale epoch after return")
 	}
 	refuseVMStart(t, dst)
+	refuseVMStart(t, retained)
 }
 
 func TestVMGuardRestartAndDelayedRelease(t *testing.T) {
@@ -204,10 +216,10 @@ func TestVMGuardIsolation(t *testing.T) {
 	other.Workload = uuid.NewString()
 	rt := &fakeRuntime{}
 	for _, bad := range []Grant{plain, live, other} {
-		if src.Fence(bad, rt) == nil || dst.Prepare(bad, rt) == nil || dst.Accept(bad.Source, bad) == nil || src.ConfirmActivation(bad) == nil {
+		if src.Fence(bad, rt) == nil || dst.Prepare(bad, rt) == nil || dst.Accept(bad.Source, bad, diskOK) == nil || src.ConfirmActivation(bad) == nil {
 			t.Fatal("wrong protocol")
 		}
-		if _, err := src.Relinquish(bad.Destination, bad); err == nil {
+		if _, err := src.Relinquish(bad.Destination, bad, diskOK); err == nil {
 			t.Fatal("issued invalid grant")
 		}
 	}
@@ -300,7 +312,8 @@ func TestVMGuardNeverWaitsInCallback(t *testing.T) {
 	done := make(chan bool, 1)
 	go func() {
 		_, e := src.ReserveStart()
-		done <- e != nil && src.Recheck(run) != nil
+		_, checkErr := src.Outstanding()
+		done <- e != nil && src.Recheck(run) != nil && checkErr != nil
 	}()
 	select {
 	case ok := <-done:

@@ -168,6 +168,13 @@ func heldChild(parent int, name string, dir bool, size uint64) (*os.File, object
 // disk exists. If requested, keep a duplicate of the last verified handle.
 // Never resolve an incoming file against a path that a peer supplies.
 func (s localSystem) observe(d Definition, a Approval, directoryOnly bool, keep **os.File) (Registration, error) {
+	return s.inspectPath(d, a, directoryOnly, keep, nil)
+}
+
+// The installer can calculate the binding of a staged file after rename
+// before it takes the destination ledger lock. This value is provisional.
+// Check the live registration inside the lock and again before acceptance.
+func (s localSystem) inspectPath(d Definition, a Approval, directoryOnly bool, keep **os.File, planned *object) (Registration, error) {
 	if !d.approved(a) || a.RuntimeUID == s.uid {
 		return Registration{}, ErrRegistration
 	}
@@ -212,6 +219,12 @@ func (s localSystem) observe(d Definition, a Approval, directoryOnly bool, keep 
 			return Registration{}, ErrRegistration
 		}
 		objects = append(objects, child)
+	}
+	if planned != nil {
+		if !directoryOnly || keep != nil || planned.Mount != obj.Mount || planned.UID != s.uid || planned.GID != s.gid || planned.Mode != 0660 {
+			return Registration{}, ErrRegistration
+		}
+		objects = append(objects, *planned)
 	}
 	again, err := mos.PinnedPoolRecord(s.mountinfo, a.Pool, root)
 	if err != nil || again != mount {

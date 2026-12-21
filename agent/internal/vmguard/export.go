@@ -80,79 +80,155 @@ func diskStamp(f *os.File, size uint64) (stamp, error) {
 // validates the full observation, including the post-transfer checks.
 type Stream func(DiskOffer, *io.SectionReader) error
 
-// Export requires separate native writer exclusion for the full operation.
-// The advisory lock here only guards other cooperating file users. No
-// endpoint, launch hook or native migration is enabled by this API.
-func (d Definition) Export(ctx context.Context, a Approval, approved Registration, l migration.Ledger, intent migration.Grant, send Stream) (DiskOffer, error) {
-	sys, err := trustedSystem(a)
-	if err != nil {
-		return DiskOffer{}, err
-	}
-	return d.export(ctx, a, approved, l, intent, send, sys)
+// StoppedSource is local configuration, never input supplied by a peer.
+type StoppedSource struct {
+	d        Definition
+	a        Approval
+	approved Registration
+	ledger   migration.Ledger
+	intent   migration.Grant
+	sys      localSystem
 }
 
-func (d Definition) export(ctx context.Context, a Approval, approved Registration, l migration.Ledger, intent migration.Grant, send Stream, sys localSystem) (DiskOffer, error) {
-	if ctx.Err() != nil || send == nil || d.HostCPU() || !intent.ValidVMIntent() || l.Node != intent.Source {
-		return DiskOffer{}, ErrTransfer
-	}
-	first, err := d.inspect(a, sys)
+func (s StoppedSource) String() string   { return "[local stopped VM source]" }
+func (s StoppedSource) GoString() string { return s.String() }
+
+func (d Definition) Source(a Approval, approved Registration, l migration.Ledger, intent migration.Grant) (StoppedSource, error) {
+	sys, err := trustedSystem(a)
 	if err != nil {
-		return DiskOffer{}, err
+		return StoppedSource{}, err
 	}
-	guard, err := approved.Guard(l, intent.Workload, first)
-	if err != nil {
-		return DiskOffer{}, err
+	if d.HostCPU() || !d.approved(a) || approved == (Registration{}) || !intent.ValidVMIntent() || l.Node != intent.Source {
+		return StoppedSource{}, ErrTransfer
 	}
-	var offer DiskOffer
-	err = guard.WithFenced(intent, func() error {
-		var f *os.File
-		current, err := sys.observe(d, a, false, &f)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		if approved.Check(current) != nil {
-			return ErrChanged
-		}
-		if unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
-			return ErrBusy
-		}
-		before, err := diskStamp(f, a.Bytes)
-		if err != nil {
-			return err
-		}
-		manifest, err := diskManifest(ctx, f, a.Bytes)
-		if err != nil {
-			return err
-		}
-		if now, e := diskStamp(f, a.Bytes); e != nil || now != before {
-			return ErrChanged
-		}
-		offer, err = d.offer(a, intent, manifest)
-		if err != nil {
-			return err
-		}
-		if send(offer, artifact.Section(ctx, f, int64(a.Bytes))) != nil || ctx.Err() != nil {
+	return StoppedSource{d, a, approved, l, intent, sys}, nil
+}
+
+// Require the independently authenticated destination both at export
+// and at handover. Only disclose fixed errors across the caller boundary.
+func (s StoppedSource) withStopped(ctx context.Context, peer string, native NativeExclusion, op func(migration.VMGuard) error) error {
+	if ctx.Err() != nil || native == nil || s.d.HostCPU() || !s.intent.ValidVMIntent() || s.ledger.Node != s.intent.Source || peer != s.intent.Destination {
+		return ErrTransfer
+	}
+	var called, completed bool
+	err := native.WithStopped(ctx, s.a, func() error {
+		if called || ctx.Err() != nil {
 			return ErrTransfer
 		}
-		again, err := d.inspect(a, sys)
-		if err != nil || approved.Check(again) != nil {
-			return ErrChanged
+		called = true
+		now, err := s.d.inspect(s.a, s.sys)
+		if err != nil {
+			return err
 		}
-		if now, e := diskStamp(f, a.Bytes); e != nil || now != before {
-			return ErrChanged
+		guard, err := s.approved.Guard(s.ledger, s.intent.Workload, now)
+		if err != nil {
+			return err
 		}
-		return nil
+		err = op(guard)
+		completed = err == nil
+		return err
 	})
 	if err != nil {
-		// An authority I/O error can include local paths. Keep native
-		// diagnostics inside the source process.
 		switch err {
 		case ErrBusy, ErrChanged, ErrTransfer, ErrRegistration, ErrParent, ErrPoolAccess, migration.ErrAuthority:
-			return DiskOffer{}, err
+			return err
 		default:
-			return DiskOffer{}, ErrTransfer
+			return ErrTransfer
 		}
+	}
+	if !completed || ctx.Err() != nil {
+		return ErrTransfer
+	}
+	return nil
+}
+
+// Export holds native writer exclusion and the ledger throughout the read.
+// The advisory lock is only for other cooperating file users.
+func (s StoppedSource) Export(ctx context.Context, peer string, native NativeExclusion, send Stream) (DiskOffer, error) {
+	if send == nil {
+		return DiskOffer{}, ErrTransfer
+	}
+	var offer DiskOffer
+	err := s.withStopped(ctx, peer, native, func(guard migration.VMGuard) error {
+		return guard.WithFenced(s.intent, func() error {
+			var err error
+			offer, err = s.readFenced(ctx, send)
+			return err
+		})
+	})
+	if err != nil {
+		return DiskOffer{}, err
+	}
+	return offer, nil
+}
+
+// Handover must follow authenticated preparation of this exact offer.
+// Recompute the hash under exclusion inside the ledger transition. No
+// uncommitted grant can escape, even if verification or persistence fails.
+func (s StoppedSource) Handover(ctx context.Context, preparedBy string, native NativeExclusion, offer DiskOffer) (migration.Grant, error) {
+	expected, err := s.d.offer(s.a, s.intent, offer.Manifest)
+	if err != nil || expected != offer {
+		return migration.Grant{}, ErrTransfer
+	}
+	var grant migration.Grant
+	err = s.withStopped(ctx, preparedBy, native, func(guard migration.VMGuard) error {
+		var e error
+		grant, e = guard.Relinquish(preparedBy, offer.Grant, func() error {
+			current, err := s.readFenced(ctx, nil)
+			if err != nil {
+				return err
+			}
+			if current != offer {
+				return ErrChanged
+			}
+			return nil
+		})
+		return e
+	})
+	if err != nil {
+		return migration.Grant{}, err
+	}
+	return grant, nil
+}
+
+// Call only inside both locks. A nil stream is a local verification.
+func (s StoppedSource) readFenced(ctx context.Context, send Stream) (DiskOffer, error) {
+	var f *os.File
+	current, err := s.sys.observe(s.d, s.a, false, &f)
+	if err != nil {
+		return DiskOffer{}, err
+	}
+	defer f.Close()
+	if s.approved.Check(current) != nil {
+		return DiskOffer{}, ErrChanged
+	}
+	if unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
+		return DiskOffer{}, ErrBusy
+	}
+	before, err := diskStamp(f, s.a.Bytes)
+	if err != nil {
+		return DiskOffer{}, err
+	}
+	manifest, err := diskManifest(ctx, f, s.a.Bytes)
+	if err != nil {
+		return DiskOffer{}, err
+	}
+	if now, e := diskStamp(f, s.a.Bytes); e != nil || now != before {
+		return DiskOffer{}, ErrChanged
+	}
+	offer, err := s.d.offer(s.a, s.intent, manifest)
+	if err != nil {
+		return DiskOffer{}, err
+	}
+	if send != nil && send(offer, artifact.Section(ctx, f, int64(s.a.Bytes))) != nil {
+		return DiskOffer{}, ErrTransfer
+	}
+	again, err := s.d.inspect(s.a, s.sys)
+	if err != nil || s.approved.Check(again) != nil {
+		return DiskOffer{}, ErrChanged
+	}
+	if now, e := diskStamp(f, s.a.Bytes); e != nil || now != before || ctx.Err() != nil {
+		return DiskOffer{}, ErrChanged
 	}
 	return offer, nil
 }

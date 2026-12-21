@@ -101,6 +101,8 @@ Both servers restrict the model to a short identifier, construct a fixed XML doc
 
 ### VM ownership under development
 
+The internal disk installer requires native exclusion of starts and writers. It never overwrites an existing disk. A private receipt identifies the approved temporary object through the rename and access change. Recovery reopens only the expected object, rechecks the approval and hashes every byte. The source rechecks before relinquishing and the destination rechecks before accepting. Missing evidence leaves the guest blocked. A retained disk needs a separate explicit approval before it can ever be removed.
+
 The offline disk code requires a matching durable fence before reading guest bytes. It binds the full supported layout, transaction, length and content digest together. The two local filenames and bridge names can differ. Network equivalence and guest CPU compatibility need independent verification. The [advisory file lock](https://www.man7.org/linux/man-pages/man2/flock.2.html) coordinates cooperating processes only. A native writer must be excluded separately.
 
 Only a private file in a verified destination directory receives bytes. The staging marker binds the transaction, offer, mount, parent and file identity. Reopening a partial copy requires the original marker and file. The receiver independently checks the entire content before acknowledging it. An authenticated peer transport is required separately. An interruption confers no rights on either server.

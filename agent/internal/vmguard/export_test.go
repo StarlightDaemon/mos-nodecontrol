@@ -65,7 +65,15 @@ func newPair(t *testing.T) pair {
 }
 
 func (p pair) stream(ctx context.Context, send Stream) (DiskOffer, error) {
-	return p.src.d.export(ctx, p.src.a, p.approved, p.owner, p.intent, send, p.src.s)
+	return p.stopped().Export(ctx, p.receiver.Node, exclusive{a: p.src.a}, send)
+}
+
+func (p pair) stopped() StoppedSource {
+	return StoppedSource{p.src.d, p.src.a, p.approved, p.owner, p.intent, p.src.s}
+}
+
+func (p pair) handover(ctx context.Context, o DiskOffer) (migration.Grant, error) {
+	return p.stopped().Handover(ctx, p.receiver.Node, exclusive{a: p.src.a}, o)
 }
 
 func (p pair) seal(t *testing.T) (DiskOffer, []byte) {
@@ -136,7 +144,7 @@ func TestExportRequiresExactDurableFence(t *testing.T) {
 			t.Fatal("local metadata in manifest")
 		}
 	}
-	_, err = p.guard.Relinquish(p.receiver.Node, offer.Grant)
+	_, err = p.handover(t.Context(), offer)
 	must(t, err)
 	reject(p)
 }

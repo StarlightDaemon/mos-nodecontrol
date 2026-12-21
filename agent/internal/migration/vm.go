@@ -1,7 +1,9 @@
 package migration
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 
 	"github.com/google/uuid"
 )
@@ -20,6 +22,9 @@ func validVMBinding(binding string) bool {
 }
 
 func (a authority) validRuntime() bool {
+	if a.VMReturn != "" && (a.Phase != "prepared" || a.VMBinding == "" || !validVMBinding(a.VMReturn)) {
+		return false
+	}
 	if a.VMBinding == "" {
 		return !a.Transfer.VM && a.VMRevision == 0 && a.VMRun == "" && a.Version == a.Transfer.recordVersion()
 	}
@@ -115,7 +120,9 @@ func (v VMGuard) Recheck(run VMRun) error {
 // result is meaningful only on a successful lookup of the bound record.
 func (v VMGuard) Outstanding() (VMRun, error) {
 	var run VMRun
-	err := v.writer().edit(v.id, func(a *authority) error {
+	w := v.writer()
+	w.try = true
+	err := w.edit(v.id, func(a *authority) error {
 		if a.Epoch == 0 {
 			return ErrAuthority
 		}
@@ -184,19 +191,78 @@ func (v VMGuard) Prepare(g Grant, r Runtime) error {
 	if !v.accepts(g) || r == nil {
 		return ErrAuthority
 	}
-	return v.writer().prepare(g, r)
+	w := v.writer()
+	w.try = true
+	return w.prepare(g, r)
 }
-func (v VMGuard) Relinquish(preparedBy string, g Grant) (Grant, error) {
+
+type previousVM struct {
+	binding string
+	grant   Grant
+}
+
+// Bind a prepared return to the earlier grant even on a crash retry.
+// Store only this digest until acceptance. The ledger floor covers it.
+func (p *previousVM) digest() string {
+	if p == nil {
+		return ""
+	}
+	raw, _ := json.Marshal(struct {
+		Binding  string
+		Previous Grant
+	}{p.binding, p.grant})
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func (w writer) matchesBinding(a authority) bool {
+	if w.returning == nil {
+		return a.Epoch == 0 || a.VMBinding == w.vm
+	}
+	// The only replay on the new binding is the same prepared operation.
+	// prepare compares every grant field before accepting that replay.
+	if a.VMBinding == w.vm {
+		return a.Phase == "prepared"
+	}
+	return a.Phase == "relinquished" && a.ActivationConfirmed && !a.RetainedRemoved &&
+		a.VMBinding == w.returning.binding && a.Transfer == w.returning.grant
+}
+
+// PrepareReturn permits a different inode only on a direct return to the
+// exact verified, retained registration. Never rewrite the old disk or
+// allow a missing ledger to turn a return into an initial preparation.
+func (v VMGuard) PrepareReturn(old VMGuard, previous, g Grant, r Runtime) error {
+	if r == nil || !v.accepts(g) || !old.accepts(previous) || !previous.valid() ||
+		old.ledger != v.ledger || old.id != v.id || old.binding == v.binding ||
+		previous.Source != g.Destination || previous.Destination != g.Source ||
+		previous.Epoch+1 != g.Epoch || previous.Transaction == g.Transaction {
+		return ErrAuthority
+	}
+	w := v.writer()
+	w.returning = &previousVM{old.binding, previous}
+	w.try = true
+	return w.prepare(g, r)
+}
+
+// Relinquish checks the source disk inside the final locked transition.
+// A committed grant can be retransmitted unchanged without another copy.
+func (v VMGuard) Relinquish(preparedBy string, g Grant, verify func() error) (Grant, error) {
 	if !v.accepts(g) {
 		return Grant{}, ErrAuthority
 	}
-	return v.writer().relinquish(preparedBy, g)
+	w := v.writer()
+	w.try = true
+	return w.relinquish(preparedBy, g, verify)
 }
-func (v VMGuard) Accept(authenticatedSource string, g Grant) error {
+
+// Accept rechecks the installed disk under the same lock as the decision.
+func (v VMGuard) Accept(authenticatedSource string, g Grant, verify func() error) error {
 	if !v.accepts(g) {
 		return ErrAuthority
 	}
-	return v.writer().accept(authenticatedSource, g)
+	w := v.writer()
+	w.try = true
+	return w.accept(authenticatedSource, g, verify)
 }
 func (v VMGuard) ConfirmActivation(g Grant) error {
 	if !v.accepts(g) {

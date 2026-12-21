@@ -57,6 +57,7 @@ type authority struct {
 	VMBinding           string `json:"vm_binding,omitempty"`
 	VMRevision          uint64 `json:"vm_revision,omitempty"`
 	VMRun               string `json:"vm_run,omitempty"`
+	VMReturn            string `json:"vm_return,omitempty"`
 }
 
 // Apply the same invariants before displaying, resuming or starting. The
@@ -156,9 +157,10 @@ func (l Ledger) edit(id string, fn func(*authority) error) error {
 // always requires its own local binding, including during retries.
 type writer struct {
 	Ledger
-	vm     string
-	try    bool
-	enroll bool
+	vm        string
+	try       bool
+	enroll    bool
+	returning *previousVM
 }
 
 func (l writer) edit(id string, fn func(*authority) error) error {
@@ -174,7 +176,7 @@ func (l writer) edit(id string, fn func(*authority) error) error {
 	}
 	base := filepath.Join(l.Dir, id)
 	var lock *os.File
-	if l.vm != "" && !l.enroll {
+	if l.vm != "" && (!l.enroll || l.returning != nil) {
 		lock, err = os.OpenFile(base+".lock", os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	} else {
 		lock, err = openLedgerLock(base)
@@ -203,7 +205,7 @@ func (l writer) edit(id string, fn func(*authority) error) error {
 	} else if err != nil {
 		return err
 	}
-	if !a.position().matchesFloor(floor) || (a.Epoch != 0 && a.VMBinding != l.vm) || a.VMRevision == math.MaxUint64 {
+	if !a.position().matchesFloor(floor) || !l.matchesBinding(a) || a.VMRevision == math.MaxUint64 {
 		return ErrAuthority
 	}
 	before := a
@@ -325,9 +327,15 @@ func (l writer) prepare(g Grant, r Runtime) error {
 	l.enroll = true
 	return l.edit(g.Workload, func(a *authority) error {
 		if a.Transfer == g && a.Phase == "prepared" {
+			if a.VMReturn != l.returning.digest() {
+				return ErrAuthority
+			}
 			return nil
 		}
 		if a.Epoch != 0 && (a.Phase != "relinquished" || g.Epoch <= a.Epoch) {
+			return ErrAuthority
+		}
+		if g.VM && a.Epoch != 0 && (l.returning == nil || !a.ActivationConfirmed) {
 			return ErrAuthority
 		}
 		if err := r.Prepare(g); err != nil {
@@ -337,6 +345,7 @@ func (l writer) prepare(g Grant, r Runtime) error {
 		a.Epoch = g.Epoch
 		a.ActivationConfirmed = false
 		a.RetainedRemoved = false
+		a.VMReturn = l.returning.digest()
 		a.Phase = "prepared"
 		return nil
 	})
@@ -345,11 +354,11 @@ func (l writer) prepare(g Grant, r Runtime) error {
 // Relinquish returns the only grant this source can send, strictly after the
 // local record has been synced. A lost response can retransmit the same grant.
 func (l Ledger) Relinquish(preparedBy string, g Grant) (Grant, error) {
-	return writer{Ledger: l}.relinquish(preparedBy, g)
+	return writer{Ledger: l}.relinquish(preparedBy, g, nil)
 }
 
-func (l writer) relinquish(preparedBy string, g Grant) (Grant, error) {
-	if !g.valid() || g.Source != l.Node || g.Destination != preparedBy {
+func (l writer) relinquish(preparedBy string, g Grant, verify func() error) (Grant, error) {
+	if !g.valid() || g.Source != l.Node || g.Destination != preparedBy || g.VM != (l.vm != "") || g.VM != (verify != nil) {
 		return Grant{}, ErrAuthority
 	}
 	err := l.edit(g.Workload, func(a *authority) error {
@@ -358,6 +367,11 @@ func (l writer) relinquish(preparedBy string, g Grant) (Grant, error) {
 		}
 		if a.Transfer != g.intent() || a.Phase != "fenced" {
 			return ErrAuthority
+		}
+		if verify != nil {
+			if err := verify(); err != nil {
+				return err
+			}
 		}
 		a.Epoch = g.Epoch
 		a.Transfer = g
@@ -415,17 +429,26 @@ func TransferComplete(phase string) bool {
 }
 
 func (l Ledger) Accept(authenticatedSource string, g Grant) error {
-	return writer{Ledger: l}.accept(authenticatedSource, g)
+	return writer{Ledger: l}.accept(authenticatedSource, g, nil)
 }
 
-func (l writer) accept(authenticatedSource string, g Grant) error {
-	if !g.valid() || authenticatedSource != g.Source || l.Node != g.Destination {
+func (l writer) accept(authenticatedSource string, g Grant, verify func() error) error {
+	if !g.valid() || authenticatedSource != g.Source || l.Node != g.Destination || g.VM != (l.vm != "") || g.VM != (verify != nil) {
 		return ErrAuthority
 	}
 	return l.edit(g.Workload, func(a *authority) error {
 		if a.Transfer != g || a.Epoch != g.Epoch || (a.Phase != "prepared" && a.Phase != "owner") {
 			return ErrAuthority
 		}
+		if verify != nil {
+			if a.VMRun != "" {
+				return ErrAuthority
+			}
+			if err := verify(); err != nil {
+				return err
+			}
+		}
+		a.VMReturn = ""
 		a.Phase = "owner"
 		return nil
 	})

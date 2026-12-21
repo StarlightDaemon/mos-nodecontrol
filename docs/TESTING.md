@@ -11,6 +11,7 @@ Two kinds of evidence exist here, and they are kept apart: what runs on the deve
 | Check | Where | Covers |
 |---|---|---|
 | gofmt, `go vet` | `make lint-go` | Formatting and static checks. |
+| Stopped VM handover (D-111) | `vmguard/install_test.go`, `vmguard/return_test.go`, `vmguard/handover_test.go`, `migration/vm_return_test.go` | Recovery after the receipt, rename, marker and access-list steps. Changed bytes on either side, stale history, concurrent checks, retransmission and a direct return with new writes and original file retention. Native exclusion is simulated. |
 | Stopped VM disk staging (D-110) | `vmguard/export_test.go`, `vmguard/stage_test.go`, `artifact/fetch_test.go` | Exact fence, cross-host mapping, private partial files, replacement, missing capacity, changed approval, cancellation, resume, corruption, concurrent reads and transfers. The tests use temporary files and an in-memory transport. |
 | Reviewed move previews | `moveplan.mjs`, `moveagain.mjs`, `plan_test.go`, `compose_plan_test.py` | Failed and interrupted tasks, malformed records, rejected shared directories, stale approvals, bounded manual memory and local-only image inspection. |
 | VM registration (D-109) | `vmguard`, `vmcheck/probe_test.go` | Closed XML profile, disk replacement, hard links, unexpected attributes, permissions, mount identity and binding to the ledger. Requires Linux access lists for a synthetic user ID inside an owner-only test directory. No system accounts are created. |

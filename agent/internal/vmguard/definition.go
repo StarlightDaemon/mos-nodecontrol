@@ -1,6 +1,7 @@
 // Package vmguard checks a deliberately limited, inactive KVM definition and
-// the local resources that an administrator approved for it. It has no client,
-// host mutation or guest execution path.
+// the local resources that an administrator approved for it. Disk staging
+// and installation are separate operations. It has no peer client, native
+// hook or guest execution path.
 package vmguard
 
 import (
