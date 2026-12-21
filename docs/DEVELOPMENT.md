@@ -946,3 +946,7 @@ A local regression test reproduced a signed public announcement after locking. T
 ### 2026-12-21 · Reviewed pairing requests
 
 The page sends an explicit selection instead of asking the agent to pair every device it sees. The agent checks the whole list before sending, including across the process boundary. Each receiving administrator confirms that the codes match. In-memory tests covered duplicate names, stale identities, changed addresses, late arrivals, empty selections and split mode. Six mounted page tests passed. The console still has an explicit all-servers command. Test on clean systems before acceptance.
+
+### 2026-12-21 · One pairing lock for every enrollment path
+
+A local regression test reproduced the older invitation commands enrolling a server while locked. Invitation creation and acceptance now check the lock. Registry additions and lock changes share the same file lock, so a request that began before a lock cannot add a peer afterwards. The focused invitation, lock and address tests passed, including revocation while locked.

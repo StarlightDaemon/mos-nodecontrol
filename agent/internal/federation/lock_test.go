@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func (n *lanNode) lock(on bool) {
@@ -134,5 +135,47 @@ func TestLockMakesEnrollmentPrivate(t *testing.T) {
 	}
 	if _, err := a.view.hello(bg, b.endpoint, "", 0); err != nil {
 		t.Fatalf("unlocked hello: %v", err)
+	}
+}
+
+// The legacy invitation commands and the final registry write have to
+// honor the same boundary as the page, including requests begun earlier.
+func TestLockCoversInvitationsAndRegistryAdds(t *testing.T) {
+	a, b := newNode(t, 1), newNode(t, 2)
+	now := time.Now()
+	inv, err := Invite(a.dir, a.endpoint, b.id.Fingerprint, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = SetPairingLock(b.dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Invite(b.dir, b.endpoint, a.id.Fingerprint, now); !errors.Is(err, errLocked) {
+		t.Errorf("invite: %v", err)
+	}
+	for _, fn := range []func(string, string, string, time.Time) error{Accept, AcceptMatching} {
+		if err = fn(b.dir, a.id.Fingerprint, inv, now); !errors.Is(err, errLocked) {
+			t.Errorf("accept: %v", err)
+		}
+	}
+	reg := FileRegistry{Dir: b.dir}
+	p := Peer{Fingerprint: a.id.Fingerprint, NodeID: a.id.NodeID, Endpoint: a.endpoint}
+	if err = reg.Add(p); !errors.Is(err, errLocked) {
+		t.Errorf("registry add: %v", err)
+	}
+	if peers, e := Peers(b.dir); e != nil || len(peers) != 0 {
+		t.Fatal("a locked server gained a peer")
+	}
+	if err = SetPairingLock(b.dir, false); err != nil {
+		t.Fatal(err)
+	}
+	if err = Accept(b.dir, a.id.Fingerprint, inv, now); err != nil {
+		t.Fatal("lock refusal consumed an invitation:", err)
+	}
+	if err = SetPairingLock(b.dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = Revoke(b.dir, a.id.Fingerprint); err != nil {
+		t.Fatal("cannot revoke while locked:", err)
 	}
 }

@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
-	"os"
-	"path/filepath"
 	"time"
 )
 
@@ -17,13 +15,10 @@ const lockFile = "pairing.lock"
 
 var errLocked = errors.New("Pairing is locked on this server. Choose Unlock pairing first.")
 
-func (p *Pairing) lockPath() string { return filepath.Join(p.o.dir, lockFile) }
-
 // Locked reports whether the lock is on. Any doubt (the marker cannot be
 // examined) counts as locked.
 func (p *Pairing) Locked() bool {
-	_, err := os.Lstat(p.lockPath())
-	return err == nil || !errors.Is(err, os.ErrNotExist)
+	return PairingLocked(p.o.dir)
 }
 
 // SetLocked turns the lock on or off. Turning it on closes every waiting
@@ -50,7 +45,7 @@ func (p *Pairing) setLocked(ctx context.Context, locked bool, actor, detail stri
 		if err := AutoLockUnlocked(p.o.dir, time.Now()); err != nil {
 			return errors.New("Pairing could not be unlocked: the automatic pairing lock setting cannot be updated (" + err.Error() + ").")
 		}
-		if err := os.Remove(p.lockPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := SetPairingLock(p.o.dir, false); err != nil {
 			return errors.New("Pairing could not be unlocked: the lock marker cannot be removed from this server's storage.")
 		}
 		p.mu.Lock()
@@ -60,14 +55,7 @@ func (p *Pairing) setLocked(ctx context.Context, locked bool, actor, detail stri
 		p.o.audit(audit.PairingUnlocked, actor, "", "")
 		return nil
 	}
-	f, err := os.OpenFile(p.lockPath(), os.O_WRONLY|os.O_CREATE, 0o600)
-	if err == nil {
-		err = f.Sync()
-		if e := f.Close(); err == nil {
-			err = e
-		}
-	}
-	if err != nil {
+	if err := SetPairingLock(p.o.dir, true); err != nil {
 		return errors.New("Pairing could not be locked: this server's storage is not writable.")
 	}
 	p.mu.Lock()

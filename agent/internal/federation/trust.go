@@ -92,6 +92,9 @@ type envelope struct {
 }
 
 func Invite(dir, endpoint, recipient string, now time.Time) (string, error) {
+	if PairingLocked(dir) {
+		return "", errLocked
+	}
 	if err := LANEndpoint(endpoint); err != nil {
 		return "", err
 	}
@@ -153,8 +156,10 @@ func Peers(dir string) (map[string]Peer, error) {
 	return r.Peers, err
 }
 
-func edit(dir string, fn func(registry) error) error {
-	lock, err := os.OpenFile(filepath.Join(dir, "peers.lock"), os.O_CREATE|os.O_RDWR, 0600)
+// Serialize the local operator, the network helper and lock changes on the
+// same file. Opening a request before a lock cannot authorize a later add.
+func withRegistryLock(dir string, fn func() error) error {
+	lock, err := os.OpenFile(filepath.Join(dir, "peers.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
 		return err
 	}
@@ -162,6 +167,14 @@ func edit(dir string, fn func(registry) error) error {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		return err
 	}
+	return fn()
+}
+
+func edit(dir string, fn func(registry) error) error {
+	return withRegistryLock(dir, func() error { return editLocked(dir, fn) })
+}
+
+func editLocked(dir string, fn func(registry) error) error {
 	r, err := read(dir)
 	if err != nil {
 		return err
@@ -172,6 +185,11 @@ func edit(dir string, fn func(registry) error) error {
 	}
 	if err := fn(r); err != nil {
 		return err
+	}
+	for pin, p := range r.Peers {
+		if old, exists := before[pin]; (!exists || old.NodeID != p.NodeID) && PairingLocked(dir) {
+			return errLocked
+		}
 	}
 	// A node ID stays tied to the key it was first enrolled with (D-041).
 	if err := bindNodeKeys(dir, before, r.Peers); err != nil {
@@ -217,6 +235,9 @@ func AcceptMatching(dir, expected, packet string, now time.Time) error {
 	return accept(dir, expected, packet, now, true)
 }
 func accept(dir, expected, packet string, now time.Time, matching bool) error {
+	if PairingLocked(dir) {
+		return errLocked
+	}
 	if len(packet) > 8192 {
 		return errors.New("invitation too large")
 	}

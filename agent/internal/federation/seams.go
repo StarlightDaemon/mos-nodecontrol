@@ -318,6 +318,20 @@ func PairingLocked(dir string) bool {
 
 // SetPairingLock creates or removes the lock marker in dir.
 func SetPairingLock(dir string, locked bool) error {
+	return withRegistryLock(dir, func() error {
+		if err := writePairingLock(dir, locked); err != nil {
+			return err
+		}
+		d, err := os.Open(dir)
+		if err != nil {
+			return err
+		}
+		defer d.Close()
+		return d.Sync()
+	})
+}
+
+func writePairingLock(dir string, locked bool) error {
 	path := filepath.Join(dir, lockFile)
 	if !locked {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {

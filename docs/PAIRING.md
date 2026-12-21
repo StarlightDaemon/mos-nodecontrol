@@ -108,6 +108,8 @@ A server can be locked from its page (**Lock pairing**) or with `nodecontrold pa
 
 While locked, a server:
 
+- refuses invitation creation, invitation acceptance and every registry addition. Lock changes serialize with registry writes. Revoking an existing peer remains available.
+
 - answers `POST /v1/pair/request` with `403 locked`, before reading the body;
 - answers an introduction with `409 locked`, which the introducer treats like any refusal (the other side takes its half back);
 - starts no request itself (**Pair**, **Pair selected** and **Pair by address** are refused) and does not complete one that was approved elsewhere;
