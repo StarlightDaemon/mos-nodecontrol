@@ -14,15 +14,17 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/health"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 )
 
 // A link removed with `nodecontrold peers revoke` while the agent runs shows
 // in the Activity view as done at the console (D-060), and the note file is
 // gone afterwards.
 func TestConsoleRevokeIsRecorded(t *testing.T) {
-	a := startAgent(t, `{}`)
-	eventually(t, "the agent's socket", func() bool { _, err := a.report(); return err == nil })
-	state := filepath.Join(a.dir, "state")
+	// Seed a previously linked peer before the supervisor closes enrollment.
+	// Its health socket can answer while that startup check is still running.
+	dir := testutil.TempDir(t)
+	state := filepath.Join(dir, "state")
 	if err := os.MkdirAll(state, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -37,6 +39,8 @@ func TestConsoleRevokeIsRecorded(t *testing.T) {
 	if err := federation.SetPairingLock(state, true); err != nil {
 		t.Fatal(err)
 	}
+	a := startAgentIn(t, `{}`, dir)
+	eventually(t, "the agent's socket", func() bool { _, err := a.report(); return err == nil })
 	for k, v := range map[string]string{
 		config.EnvSettings: filepath.Join(a.dir, "settings.json"), config.EnvStateDir: state,
 		config.EnvRunDir: filepath.Join(a.dir, "r"), config.EnvLogDir: filepath.Join(a.dir, "log"),

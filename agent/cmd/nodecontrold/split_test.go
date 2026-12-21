@@ -39,7 +39,11 @@ type agentProcess struct {
 
 func startAgent(t *testing.T, settings string) *agentProcess {
 	t.Helper()
-	dir := testutil.TempDir(t)
+	return startAgentIn(t, settings, testutil.TempDir(t))
+}
+
+func startAgentIn(t *testing.T, settings, dir string) *agentProcess {
+	t.Helper()
 	release, mounts := filepath.Join(dir, "release.json"), filepath.Join(dir, "mountinfo")
 	testutil.WriteFile(t, release, `{"mos":{"version":"0.6.3","channel":"stable"}}`)
 	testutil.WriteFile(t, mounts, "28 1 0:25 / / rw - rootfs rootfs rw\n")

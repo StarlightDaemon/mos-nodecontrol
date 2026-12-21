@@ -966,3 +966,7 @@ The configuration now defaults to direct links only. The direct acknowledgement 
 A confirmed direct link closes enrollment on each end when the rest of its requests have finished. The privileged process checks the exact deadline and a direct peer added during it before closing. The worker can neither reopen a window nor close the next one with an old completion. A group that opted into introductions retains its original deadline. The page and activity record distinguish completion from timeout.
 
 Local checks passed for the three-server notification case, the split timeline, restart and timeout, a closed candidate, and five repetitions of batch completion, stale completion, direct pairing and introduction refusals. The three-server helper now verifies the identities in each registry, including when the server already has links. A refusal during an open window and refusal because the other server closed early have separate tests.
+
+### 2026-12-21 · Console revocation fixture
+
+The local suite passed, then the race run caught a startup ordering dependency in the console revocation test. The health socket can answer before enrollment closes. Seed a linked peer before launching the test daemon, as on an existing installation. Six repetitions passed under the race detector.
