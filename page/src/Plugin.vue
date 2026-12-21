@@ -271,6 +271,8 @@
         <p v-if="httpsLink">Open the secure MOS page to connect your MOS session and change these settings. <a :href="httpsLink">Open over HTTPS</a></p>
         <template v-else-if="!report.needs_pool_setup">
           <v-btn :disabled="busy" @click="discover">Connect MOS session</v-btn>
+          <NetworkLabels v-if="report.node_id && sub === 'node'" :key="report.node_id"
+            :server="serverName" :admin="admin" :run="setup" :busy="busy" />
           <v-btn v-if="selected==='local' && controls && (controls.unlocked || localWorkloads?.status==='ok')" :disabled="busy" @click="toggleWrite">{{ controls.unlocked ? 'Lock workload controls' : 'Enable workload controls' }}</v-btn>
           <p v-if="poolOptions.length && !report.pool?.name">
             <label>Plugin storage <select v-model="chosenPool"><option disabled value="">Select mounted pool</option><option v-for="pool in poolOptions" :key="pool">{{ pool }}</option></select></label>
@@ -463,6 +465,8 @@
           <p v-for="state in serverStates(controls, nodeLabel(currentID))" :key="state.key" :class="'nc-state nc-state-' + state.key"><strong>{{ state.title }}</strong> · <small>{{ state.note }}</small></p>
           <p v-if="controls && !controls.unlocked && controls.workload_access !== false" class="nc-hint">{{ selected === 'local' ? `To start, stop or move workloads on ${serverName}, choose Enable workload controls under This server.` : `To start, stop or move workloads on ${nodeLabel(currentID)}, enable workload controls on ${nodeLabel(currentID)} itself.` }}</p>
         </template>
+        <VMCheck v-if="!httpsLink && selected === 'local' && report.node_id && sub === 'workloads'"
+          :server="serverName" :peers="peers" :label="nodeLabel" :admin="admin" :run="setup" :busy="busy" />
         <div v-for="source in inventories" :key="source.id" class="mb-3 nc-source">
           <strong>{{ nodeLabel(source.id) }}</strong><small v-if="source.id === report.node_id"> · this server</small>
           <span v-if="!source.live"> · {{ $t('plugin_nodecontrol.offline') }}</span>
@@ -713,6 +717,8 @@ import { allowText as terminalAllowText, KEEP as TERMINAL_KEEP, resultText as te
 import { createActivityStore, describe as describeActivity, notes as activityNotes } from './activity.js';
 import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
+import VMCheck from './VMCheck.vue';
+import NetworkLabels from './NetworkLabels.vue';
 import { RANGES, createPoller, createStore, query, shownRange } from './metrics.js';
 import { supportReport } from './support.js';
 import { reportText, selectionPart, textOf } from './copytext.js';

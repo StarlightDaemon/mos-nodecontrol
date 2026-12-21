@@ -10,6 +10,7 @@ const TITLES = {
   'pairing-cancelled': 'Cancelled the pairing request to',
   'peer-added': 'Server added:',
   'peer-access': 'Linked server permissions changed',
+  'network-mapping': 'Local network label changed',
   'peer-removed': 'Link removed:',
   'pairing-locked': 'Pairing locked',
   'pairing-unlocked': 'Pairing unlocked',

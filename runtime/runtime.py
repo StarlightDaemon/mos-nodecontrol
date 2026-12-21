@@ -217,7 +217,8 @@ class Tree:
       only for group 0.
     """
 
-    def __init__(self, pool, bases=()):
+    def __init__(self, pool, bases=(), *, readonly=False):
+        self.readonly = readonly
         self.pool = canonical(pool)
         require(self.pool != SYSTEM_ROOT, "select a mounted pool")
         self.bases = set()
@@ -256,7 +257,7 @@ class Tree:
             require(root and not mode & 0o022, PRIVATE_FOLDER)
             if mode != 0o700:
                 # Never on the top folder: its parent's owner can rename a stranger's folder in.
-                require(path.parent != self.pool, PRIVATE_FOLDER)
+                require(not self.readonly and path.parent != self.pool, PRIVATE_FOLDER)
                 os.fchmod(fd, 0o700)
         elif place == "base":
             require(root, BASE)
@@ -266,6 +267,7 @@ class Tree:
     def open(self, path, create=False):
         """Hold the folder at `path`. `create` makes a missing plugin folder (mode 700)
         below an existing `.mos-nodecontrol/<child>`; nothing else is ever created."""
+        require(not create or not self.readonly, "a preview cannot create a folder")
         path = canonical(path)
         if path in self.held:
             return self.held[path]
@@ -727,19 +729,34 @@ class Runtime:
             require(self.definition.name in ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"),
                     "expected the MOS Compose project definition")
         # The LXC folder, or the Compose AppData folder, is the base the workload folder sits in.
-        self.tree = Tree(self.pool, [self.definition.parent.parent])
-        self.tree.open(self.pool)
+        self.preview = "poolfd" in request
+        self.tree = Tree(self.pool, [self.definition.parent.parent], readonly=self.preview)
+        mount = self.tree.open(self.pool)
         transfers = self.pool / PRIVATE / "transfers"
-        held = self.tree.open(transfers)
-        if "stagefd" in request:
-            # The agent pinned the transfer folder; it must be the folder checked here.
-            fd = request["stagefd"]
-            st = os.fstat(fd)
-            require((st.st_dev, st.st_ino) == held.identity(), CHANGED)
-            self.stage = Path(f"/proc/{os.getpid()}/fd/{fd}")
-        else:
-            require(canonical(request["stage"]) == transfers, "the transfer folder must be the plugin's folder on the pool")
+        if self.preview:
+            require("stagefd" not in request and "stage" not in request and self.archive_fd is None,
+                    "a placement preview cannot use a transfer descriptor")
+            st = os.fstat(request["poolfd"])
+            require((st.st_dev, st.st_ino) == mount.identity(), CHANGED)
+            try:
+                held = self.tree.open(transfers)
+            except FileNotFoundError:
+                # Before the first LXC move only the pool is needed to
+                # compare the device. Compose always needs its permit path.
+                require(self.lxc, "the prepared Compose transfer folder is missing")
+                held = mount
             self.stage = held.io
+        else:
+            held = self.tree.open(transfers)
+            if "stagefd" in request:
+                # The agent pinned the transfer folder. Match the checked folder here.
+                fd = request["stagefd"]
+                st = os.fstat(fd)
+                require((st.st_dev, st.st_ino) == held.identity(), CHANGED)
+                self.stage = Path(f"/proc/{os.getpid()}/fd/{fd}")
+            else:
+                require(canonical(request["stage"]) == transfers, "the transfer folder must be the plugin's folder on the pool")
+                self.stage = held.io
         self.stage_folder = held
         state = self.state_folder = self.tree.open(self.state)
         self.workdir = self.tree.open(self.definition.parent)
@@ -756,7 +773,12 @@ class Runtime:
             require(os.fstat(folder.fd).st_dev == os.fstat(held.fd).st_dev, "workload must be on the selected pool")
         self.gate_name = self.state / "authority" / (p["id"] + ".hook")
         require(re.fullmatch(r"[/a-zA-Z0-9_.-]+", str(self.gate_name)), "unsupported hook pathname")
-        self.gate = self.tree.open(self.gate_name.parent, create=self.state.is_relative_to(self.pool)).io / self.gate_name.name
+        if self.preview:
+            # An LXC target may have no start check until its first move.
+            if os.path.lexists(state.io / "authority"):
+                self.tree.open(self.gate_name.parent)
+        else:
+            self.gate = self.tree.open(self.gate_name.parent, create=self.state.is_relative_to(self.pool)).io / self.gate_name.name
         self.template_bytes = private_file(self.template_io)
         if self.lxc:
             # MOS takes the execute permission off everything under /boot at every boot
@@ -1349,6 +1371,28 @@ class Runtime:
         return compose_start_class(states)
 
 
+def preview_operation(runtime, action):
+    """Observe an existing lock if present. A preview never creates it."""
+    require(action in ("layout", "source_check", "target_check"), "a placement preview cannot change a workload")
+    if runtime.stage_folder.name == runtime.pool:
+        return getattr(runtime, action)()
+    try:
+        fd = os.open(runtime.stage / (runtime.p["id"] + ".runtime-lock"), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return getattr(runtime, action)()
+    try:
+        st = os.fstat(fd)
+        require(stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid() and not st.st_mode & 0o022,
+                "invalid runtime lock")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Refusal("a workload operation is in progress. Check again when it finishes") from None
+        return getattr(runtime, action)()
+    finally:
+        os.close(fd)
+
+
 def main():
     if sys.argv[1] == "validate-archive":
         validate_archive(sys.stdin.buffer, int(sys.argv[2]))
@@ -1356,6 +1400,9 @@ def main():
     actions = {"layout": "layout", "source-check": "source_check", "target-check": "target_check", "quarantine": "quarantine",
                "prepare": "prepare", "export": "export", "activate": "activate", "install-stopped": "install_stopped", "adopt": "adopt"}
     runtime = Runtime(json.load(sys.stdin))
+    if runtime.preview:
+        print(json.dumps(preview_operation(runtime, actions[sys.argv[1]])))
+        return
     lock = runtime.stage / (runtime.p["id"] + ".runtime-lock")
     with lock.open("ab") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)

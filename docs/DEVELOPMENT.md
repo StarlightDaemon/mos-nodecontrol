@@ -4,6 +4,12 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-21 · Non-mutating placement checks.** D-105 keeps planning separate from authority and staging. Verify first use on MOS alongside OL-075. Next check that the selected storage matches the runtime's native folder before offering a move.
+
+**2026-12-21 · Existing LXC bridges.** D-104 maps a labelled bridge without altering host configuration. Verify the physical path on MOS. Continue OL-090 and OL-091 for cross-server recovery, storage selection and separately authorized host setup.
+
+**2026-12-21 · VM diagnostics.** D-103 compares local VM requirements with signed host capabilities. Verify the reported prerequisites on MOS before proceeding to any transfer. OL-092 and OL-093 remain open for offline and live migration.
+
 **2026-12-21.** Direct pairing, private support exports, reviewed moves, managed recovery and stopped LXC intent have local coverage. Per-link permissions are in D-102. Retest pairing and upgrade behavior on MOS before release. VM migration and separate network and pool approvals remain open. See [release evidence](OPEN-LOOPS.md#release-evidence-still-required).
 
 **2026-12-20.** The released 0.9.27 passed further checks on MOS 0.6.4-stable. The remaining acceptance work is in [ROADMAP.md](ROADMAP.md). Private 0.9.28 was installed for acceptance checks. Keep 0.9.29 for the next public beta, subject to approval. Later work including Compose folder discovery still needs server checks. The installer refuses a different build with the same number. Earlier checkpoints follow.
@@ -1002,3 +1008,15 @@ D-101 supersedes the initial confirmation text in D-097. Signed transport tests 
 ### 2026-12-21 · Inbound access by link
 
 D-102 adds summary-only pairing, local administrator review, independent grants and suspension. Local tests passed for the split agent, federation, control, privilege separation, audit and all 37 page scripts. Repeated race checks included concurrent approvals, stale dialogs, re-enrollment, forged queue metadata and withdrawal before fencing. The browser-to-CLI test verified access in only the approved direction, a single restart after a lost reply and local control after suspension. Withdrawing inventory while monitoring clears stored chart samples and shows a health-only view. A separate MOS non-administrator observation and upgrade exercise remain in OL-089.
+
+### 2026-12-21 · Read-only VM comparison
+
+Added D-103. The guest projection and signed capability exchange passed two focused race-test rounds with synthetic libvirt replies. The page test covered absent and empty inventories, a running guest, a changed selection, mismatched answers, clearing and private copy behavior. No VM transfer or real hardware compatibility is claimed.
+
+### 2026-12-21 · Approved LXC bridge mapping
+
+Added D-104. Tested a signed move and return between different local bridge names, label adoption by an older profile, blocked downgrade, interrupted activation and recovery with simulated links and native helpers. The focused bridge, network and request compatibility tests passed three times with the race detector. All 39 local page test scripts passed. A separate test helper change retries short temporary directory collisions without claiming another test's files. The full VM diagnostics race rerun passed with that fix.
+
+### 2026-12-21 · Read-only placement and ownership checks
+
+Added D-105. Signed single and evacuation placement tests checked descriptor identity and the absence of new staging and authority files. Repeated the ledger and selected control tests three times under the race detector. All 192 runtime tests passed locally, including busy and absent runtime locks, changed permissions and mismatched descriptors. Host acceptance remains open.

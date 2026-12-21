@@ -63,7 +63,28 @@ Numbers refresh every 5 seconds while the page is in front, and not at all while
 
 There is no NodeControl entry in the MOS sidebar: MOS does not let plugins add one. Use the Dashboard card or **Plugins → MOS NodeControl**.
 
+## Compare virtual machine requirements
+
+On the source, open **Manage → Workloads**, select **this server**, and expand **Virtual machine checks**. Choose **Check local VMs**. A KVM device by itself does not establish that MOS can run VMs. If the list is unavailable, check virtualization and the system libvirt service in MOS. Only a successful query with no names means the list is empty.
+
+Choose the local VM and an online destination, then **Compare VM requirements**. The destination must permit inventory for the source. The check uses the signed connection and does not send the guest name or definition to that server. It shows the reported host CPU, architecture and versions, the guest's requested CPU and machine type, disks, network bridges and known dependencies. Review both running and saved configurations if they differ. Use **Clear results** when finished. The comparison is excluded from **Copy this view**.
+
+**Observed** means a prerequisite was reported. **Unknown** means the check lacked evidence. **Blocked** identifies a missing or unsupported requirement. **Unverified** marks a separate test still needed. VM execution is disabled, even when both hosts report live migration. Running guests require a live move and stopped guests must stay stopped. Never infer an empty server or permission to start a second copy from this check.
+
 ## Manage workloads
+
+### Use an existing LXC bridge with a different name
+
+1. Check the switch, cabling and intended guest network on both servers. Finish any earlier move and update both agents before assigning a label.
+2. On **each** server open **Manage → This server → Network labels for LXC moves → Check local bridges** over HTTPS. Choose the local Linux bridge. Check the uplink, VLAN and MTU. Use the same short label on each end. Linked move participants can see the label in plans. Keep it free of private details.
+3. Confirm the wiring, then choose **Confirm local mapping**. This saves a local rule. It does not alter the bridge, switch or MOS settings. A server can have only one bridge with that label.
+4. Plan the move again. Check the direction, both bridge names, the label, MTU and VLAN. After the move check the application from a different machine. Plan the return and check the reverse mapping.
+
+Both bridges must be up with carrier and one forwarding Ethernet uplink, optionally on a single tagged VLAN. The MTU and VLAN must agree. Per-port VLAN filtering, multiple uplinks, bonding and unknown extra ports block approval. A MAC, device index or uplink change can invalidate an approval. Check the wiring, refresh the list and reconfirm locally before resuming. If the original workload is already fenced, use **Resume interrupted move** for that transfer.
+
+Preparing an existing profile again pins the local label, VLAN and MTU. A saved profile keeps those requirements even after a restart. You can remove a label only while no saved profile requires it. Without labels the original same-name check applies. Always verify actual traffic.
+
+### Prepare a move
 
 Open **Manage → Workloads**. Every server's workloads are listed with their type (LXC container, Compose project or Docker container) and the server they run on. Select the owning server as **Source server**: its rows get **Start**, **Stop** and **Restart**, and each confirmation names the workload and the server. The outcome, or the reason nothing was done, appears on the workload's own row. **Workloads in Manage** on a server card in the Server view opens this section with that server chosen. If the server reports that a workload may no longer start there, its row keeps **Stop** and points to **Manage → Moves**. This also applies to Docker containers belonging to a moved Compose project. Select an operation in task history to read progress and the outcome. If MOS loses a task acknowledgement, the page looks for the request in the target node’s history. If it still reports an unconfirmed task, repeat the same action with the same MOS account in that tab. The target journal uses the original request ID even after a page reload when browser session storage is available. In another browser or tab, check the target’s history first. Workload inventory refreshes every ten seconds. An offline peer displays the last successful observation from this agent's current run.
 
@@ -91,7 +112,7 @@ A change of workload clears the bind folder. If the workload disappears, the des
 
 To move an eligible LXC container step by step, choose a server in **Destination**. Open **Prepare an LXC container for a move**, choose the container, optionally enter a new destination name, and set memory and disk budgets large enough for its data. Preparation reads the source configuration, registers matching local mappings, and installs the source start check. Its task reports unsupported settings or occupied slots. Select **Check whether this move can run** and inspect that task before choosing **Move**. The container will stop during transfer. Check the application on the destination and keep source recovery data until independent verification succeeds.
 
-Graphical preparation supports privileged directory-backed LXC on mounted ext4, a standard LXC include, one interface and a fixed MAC. A veth interface needs the same Linux bridge on both nodes. A macvlan interface needs an active Ethernet parent with the same name on each node. The wizard preserves the configured macvlan mode and accepts bridge, private, vepa or the LXC default. Verify that both parent interfaces reach the intended LAN. Check macvlan application reachability from a third machine. Existing 0.0.2 profiles remain readable.
+Graphical preparation supports privileged directory-backed LXC on mounted ext4, a standard LXC include, one interface and a fixed MAC. A veth interface needs the same bridge name on both nodes or matching approved network labels. A macvlan interface needs an active Ethernet parent with the same name on each node. The wizard preserves the configured macvlan mode and accepts bridge, private, vepa or the LXC default. Verify that both parent interfaces reach the intended LAN. Check macvlan application reachability from a third machine. Existing 0.0.2 profiles remain readable.
 
 For a running MOS Compose stack, open **Prepare a Compose project for a move**. Choose the project and the destination. For named volumes alone, leave the bind directory empty. For bind mounts, enter the dedicated directory relative to the source pool, such as `apps/site-data`. Confirm the budgets and choose **Prepare project**. Source preparation redeploys the project and may briefly interrupt it. The destination stages its own stopped MOS definition. The task checks exact image identities and verifies the ownership mount before cutover. Once preparation succeeds, use **Check whether this move can run** and **Move**. Check your service and its stored data on the destination.
 

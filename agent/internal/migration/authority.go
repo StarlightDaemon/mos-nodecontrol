@@ -419,15 +419,30 @@ func (l Ledger) Status(id string) (string, uint64, Grant, error) {
 // Observation reads the last atomic ledger record for display without taking
 // the execution lock. Mutations always recheck under the lock.
 func (l Ledger) Observation(id string) (string, Grant, error) {
+	phase, _, g, err := l.inspect(id, false)
+	if phase == "" && err == nil {
+		phase = "registered"
+	}
+	return phase, g, err
+}
+
+// Inspect returns the planning snapshot of Status without creating a
+// directory, lock or record. A busy writer makes the check inconclusive.
+// Actual transitions always validate again under their exclusive lock.
+func (l Ledger) Inspect(id string) (string, uint64, Grant, error) {
+	return l.inspect(id, true)
+}
+
+func (l Ledger) inspect(id string, shared bool) (string, uint64, Grant, error) {
 	if !validID(id) || !validID(l.Node) {
-		return "", Grant{}, ErrAuthority
+		return "", 0, Grant{}, ErrAuthority
 	}
 	st, e := os.Lstat(l.Dir)
 	if errors.Is(e, os.ErrNotExist) {
-		return "registered", Grant{}, nil
+		return "", 0, Grant{}, nil
 	}
 	if e != nil || !st.IsDir() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return "", Grant{}, ErrAuthority
+		return "", 0, Grant{}, ErrAuthority
 	}
 	// Read the position first. An active writer can advance the record
 	// between these reads without making a valid observation look stale.
@@ -435,25 +450,28 @@ func (l Ledger) Observation(id string) (string, Grant, error) {
 	var floor position
 	if e == nil {
 		defer lock.Close()
+		if shared && syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) != nil {
+			return "", 0, Grant{}, ErrAuthority
+		}
 		floor, e = readPosition(lock)
 		if e != nil {
-			return "", Grant{}, e
+			return "", 0, Grant{}, e
 		}
 	} else if !errors.Is(e, os.ErrNotExist) {
-		return "", Grant{}, e
+		return "", 0, Grant{}, e
 	}
 	a, e := l.readRecord(id)
 	if errors.Is(e, os.ErrNotExist) {
 		if floor.epoch != 0 {
-			return "", Grant{}, ErrAuthority
+			return "", 0, Grant{}, ErrAuthority
 		}
-		return "registered", Grant{}, nil
+		return "", 0, Grant{}, nil
 	}
 	if e != nil {
-		return "", Grant{}, e
+		return "", 0, Grant{}, e
 	}
 	if lock == nil || a.position().precedes(floor) {
-		return "", Grant{}, ErrAuthority
+		return "", 0, Grant{}, ErrAuthority
 	}
-	return a.observedPhase(), a.Transfer, nil
+	return a.observedPhase(), a.Epoch, a.Transfer, nil
 }

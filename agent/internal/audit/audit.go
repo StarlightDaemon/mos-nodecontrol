@@ -40,6 +40,7 @@ const (
 	ControlsEnabled     = "controls-enabled"
 	ControlsDisabled    = "controls-disabled"
 	ProfileApproved     = "profile-approved"
+	NetworkMapping      = "network-mapping"
 	AddressChanged      = "address-changed"
 	AlertRaised         = "alert-raised"
 	AlertCleared        = "alert-cleared"
@@ -103,7 +104,7 @@ const (
 
 var kinds = map[string]bool{PairingRequested: true, PairingApproved: true, PairingDeclined: true, PairingCancelled: true,
 	PeerAdded: true, PeerRemoved: true, PeerAccess: true, PairingLocked: true, PairingUnlocked: true, IntroductionRefused: true,
-	ControlsEnabled: true, ControlsDisabled: true, ProfileApproved: true, AddressChanged: true,
+	ControlsEnabled: true, ControlsDisabled: true, ProfileApproved: true, NetworkMapping: true, AddressChanged: true,
 	AlertRaised: true, AlertCleared: true, AlertSettings: true, PairingAutoLock: true, ControlRefused: true, ControlUnsigned: true, Task: true,
 	RemovalSuggested: true, RemovalDismissed: true, TagsChanged: true, RuleChanged: true,
 	RemoteAllowed: true, RemoteSent: true, RemoteReceived: true, WakeSent: true, DeployAllowed: true, DeploySent: true, DeployReceived: true, TerminalAllowed: true, TerminalSent: true, TerminalReceived: true,

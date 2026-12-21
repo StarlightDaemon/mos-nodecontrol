@@ -122,6 +122,8 @@ test-page:
 	cd page && node tests/ratelimit.mjs
 	cd page && node tests/moveagain.mjs
 	cd page && node tests/needsresume.mjs
+	cd page && node tests/vmcheck.mjs
+	cd page && node tests/network-labels.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp

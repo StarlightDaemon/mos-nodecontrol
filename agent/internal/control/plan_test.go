@@ -311,8 +311,7 @@ func TestPlanOldDestination(t *testing.T) {
 
 // Lab finding F-1: a destination that has the move profile from the
 // preparation but has never taken part in a move has no ownership folder
-// yet. The plan asks it like the target check of a real move does, so it
-// answers with facts and the empty folder then exists.
+// yet. It must answer with facts without creating the folder or a lock.
 func TestPlanDestinationWithoutOwnershipFolder(t *testing.T) {
 	a, b := newPeer(t, 1), newPeer(t, 2)
 	pair(t, a, b)
@@ -330,13 +329,24 @@ func TestPlanDestinationWithoutOwnershipFolder(t *testing.T) {
 	if strings.Contains(p.Blocked, "could not be asked") || p.DestinationPool != "pool" || len(p.Checks) == 0 {
 		t.Fatalf("plan blocked by a missing ownership folder: %+v", p)
 	}
-	st, err := os.Lstat(b.s.ledger().Dir)
-	if err != nil || !st.IsDir() || st.Mode().Perm() != 0700 {
-		t.Fatalf("ownership folder after plan-facts: %v %v", st, err)
+	if _, err := os.Lstat(b.s.ledger().Dir); !os.IsNotExist(err) {
+		t.Fatalf("plan-facts changed the ownership directory: %v", err)
 	}
-	// The plan decides nothing: no ownership record was written.
-	if records, _ := filepath.Glob(filepath.Join(b.s.ledger().Dir, "*.json")); len(records) != 0 {
-		t.Fatalf("plan-facts wrote ownership records: %v", records)
+	must(t, b.s.ensureLedgerDir())
+	_, err = a.s.makePlan(context.Background(), q)
+	must(t, err)
+	if files, err := os.ReadDir(b.s.ledger().Dir); err != nil || len(files) != 0 {
+		t.Fatalf("plan-facts created ownership files: %v %v", files, err)
+	}
+	// A lost record with an existing ledger position is different
+	// from the first use of a clean server.
+	workload := sourceWorkload(a.id.NodeID, "guest")
+	must(t, b.s.ledger().Adopt(workload))
+	must(t, os.Rename(filepath.Join(b.s.ledger().Dir, workload+".json"), filepath.Join(b.s.ledger().Dir, "missing")))
+	p, err = a.s.makePlan(context.Background(), q)
+	must(t, err)
+	if p.Ready || p.Blocked == "" {
+		t.Fatal("lost ownership was treated as an empty ledger")
 	}
 }
 

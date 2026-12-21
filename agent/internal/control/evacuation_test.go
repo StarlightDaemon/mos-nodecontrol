@@ -219,9 +219,10 @@ func TestStoppedEvacuationAtItsLastWorkload(t *testing.T) {
 }
 
 func TestEvacuationVMInventoryUnavailable(t *testing.T) {
-	s := &Service{plan: &planHooks{}}
+	s := &Service{}
+	s.vm.Platform = func() (bool, bool) { return true, true }
 	for _, raw := range []string{"", "duplicate\nduplicate", "unknown/format", "guest\tstatus"} {
-		s.plan.native = func(ctx context.Context, _ ...string) (string, error) {
+		s.vm.Run = func(ctx context.Context, _ ...string) (string, error) {
 			if _, ok := ctx.Deadline(); !ok {
 				t.Fatal("unbounded VM inventory")
 			}

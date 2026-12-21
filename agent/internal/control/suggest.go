@@ -90,6 +90,10 @@ func (s *Service) suggest(ctx context.Context, q Command, ask planAsk, p MovePla
 		}
 		pp := p
 		pp.Destination = r.id
+		if err := networkAnswer(ask, r.f); err != nil {
+			out.Left = append(out.Left, LeftOut{r.id, err.Error()})
+			continue
+		}
 		why := ""
 		for _, c := range planChecks(r.f.Reasons, r.f, pp) {
 			if !c.OK {

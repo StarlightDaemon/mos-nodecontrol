@@ -26,6 +26,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/storage"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/tasks"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/vmcheck"
 	"github.com/google/uuid"
 )
 
@@ -56,6 +57,8 @@ type Command struct {
 	Key         string `json:"request_id,omitempty"`
 }
 type Service struct {
+	vm         vmcheck.Probe
+	vmGate     sync.Mutex
 	reviews    moveReviews
 	Config     *config.Config
 	Federation *federation.Overview
@@ -196,6 +199,7 @@ func (s *Service) client(node string) (*http.Client, string, error) {
 	return s.Federation.Client(node)
 }
 func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error {
+	path = networkPath(path, in)
 	c, base, err := s.client(node)
 	if err != nil {
 		return err
@@ -225,7 +229,7 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 	if path == "plan-placement" && resp.StatusCode == http.StatusNotFound {
 		return errors.New("update the destination to MOS NodeControl 0.9.3 or later for evacuation planning")
 	}
-	if newerRequest[path] && resp.StatusCode != 200 {
+	if (newerRequest[path] || strings.HasPrefix(path, "network-")) && resp.StatusCode != 200 {
 		// 0.9.20 and older pass a request they do not know to the move
 		// handler: 404, or 409 "local write authority locked" when their
 		// workload controls are off.
@@ -251,7 +255,7 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 
 // newerRequest lists the requests added after 0.9.20; errOlderPeer is what
 // the sender says when the other server does not know one.
-var newerRequest = map[string]bool{"maintenance-ticket": true, "maintenance": true, "terminal": true, "deploy": true, "tags": true, "links": true, "removal-notice": true}
+var newerRequest = map[string]bool{"maintenance-ticket": true, "maintenance": true, "terminal": true, "deploy": true, "tags": true, "links": true, "removal-notice": true, "vm-host": true}
 
 var errOlderPeer = errors.New("that server runs an older MOS NodeControl that does not know this request; update it first")
 
@@ -371,6 +375,8 @@ func (s *Service) Peer(actor string, w http.ResponseWriter, r *http.Request) {
 		s.receiveRemote(actor, w, r)
 	case "/v1/control/terminal":
 		s.receiveTerminal(actor, w, r)
+	case "/v1/control/vm-host":
+		s.vmHost(actor, w, r)
 	case "/v1/control/deploy":
 		s.receiveDeploy(actor, w, r)
 	case "/v1/control/tags":

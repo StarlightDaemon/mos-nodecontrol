@@ -101,7 +101,7 @@ class Moves(unittest.TestCase):
         self.volume_names[str(pool)][name] = path
         return path
 
-    def setup_node(self, label, kind, source):
+    def setup_node(self, label, kind, source, request_only=False):
         pool = self.base / label
         self.current = pool
         state = pool / ".mos-nodecontrol" / "identity"
@@ -143,7 +143,48 @@ class Moves(unittest.TestCase):
                    profile=dict(id=self.workload,name="guest",kind=kind,definition=str(definition),data=str(data),
                                 template=str(state / "template"),guest=dict(memory_bytes=100,archive_bytes=32<<20,expanded_bytes=32<<20,
                                 network="guestnet",mac="02:00:00:00:00:01")))
-        return rt.Runtime(req)
+        return req if request_only else rt.Runtime(req)
+
+    def test_readonly_placement_without_runtime_lock(self):
+        with fixture_root(self.base), patch.object(rt, "run", self.command):
+            for kind in ("lxc", "compose"):
+                req = self.setup_node(kind, kind, False, request_only=True)
+                stage = Path(req.pop("stage"))
+                lock = stage / (self.workload + ".runtime-lock")
+                pool = self.current
+                fd = os.open(pool, rt.OPEN_FOLDER)
+                self.addCleanup(os.close, fd)
+                req["poolfd"] = fd
+                before = set(pool.rglob("*"))
+                runtime = rt.Runtime(req)
+                self.assertTrue(rt.preview_operation(runtime, "target_check")["mounted"])
+                self.assertEqual(before, set(pool.rglob("*")))
+                self.assertFalse(lock.exists())
+                with self.assertRaisesRegex(rt.Refusal, "cannot change"):
+                    rt.preview_operation(runtime, "activate")
+                with self.assertRaisesRegex(rt.Refusal, "cannot create"):
+                    runtime.tree.open(stage / "new", create=True)
+                with lock.open("xb") as held:
+                    rt.fcntl.flock(held, rt.fcntl.LOCK_EX)
+                    with self.assertRaisesRegex(rt.Refusal, "in progress"):
+                        rt.preview_operation(runtime, "target_check")
+                self.assertTrue(rt.preview_operation(runtime, "target_check")["mounted"])
+                lock.unlink()
+                stage.chmod(0o750)
+                with self.assertRaises(rt.Refusal):
+                    rt.Runtime(req)
+                self.assertEqual(stage.stat().st_mode & 0o777, 0o750)
+                stage.rmdir()
+                if kind == "lxc":
+                    self.assertTrue(rt.preview_operation(rt.Runtime(req), "target_check")["mounted"])
+                else:
+                    with self.assertRaisesRegex(rt.Refusal, "transfer folder"):
+                        rt.Runtime(req)
+                self.assertFalse(stage.exists())
+                other = os.open(self.base, rt.OPEN_FOLDER)
+                self.addCleanup(os.close, other)
+                with self.assertRaises(rt.Refusal):
+                    rt.Runtime(dict(req, poolfd=other))
 
     def drive(self, kind, interrupt=False):
         # Project worktrees on the test host have shared writable ancestors, and the

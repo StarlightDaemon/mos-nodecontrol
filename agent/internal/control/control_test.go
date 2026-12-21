@@ -80,6 +80,13 @@ func newPeer(t *testing.T, index byte) testPeer {
 	overview := federation.NewOverview(cfg.StateDir, func() health.Report { return health.Report{NodeID: &ident.NodeID} })
 	s := &Service{Config: cfg, Federation: overview, NodeID: func() string { return ident.NodeID }, Write: inventory.New("http://127.0.0.1/api/v1")}
 	// No test peer may inspect the build host's virtual machines.
+	s.vm.Platform = func() (bool, bool) { return true, true }
+	s.vm.Run = func(ctx context.Context, args ...string) (string, error) {
+		if s.hooks().native == nil {
+			return "", errors.New("no simulated VM inventory")
+		}
+		return s.hooks().native(ctx, append([]string{"virsh"}, args...)...)
+	}
 	s.plan = &planHooks{native: func(_ context.Context, args ...string) (string, error) {
 		if strings.Join(args, " ") != "virsh --readonly --connect qemu:///system list --all --name" {
 			return "", fmt.Errorf("unexpected native read %q", args)

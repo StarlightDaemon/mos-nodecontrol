@@ -4,16 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 	"github.com/google/uuid"
 )
-
-var vmDisplayName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_. -]{0,127}$`)
 
 // An evacuation only moves prepared workloads. Report virtual machines
 // separately so a completed task cannot be mistaken for an empty server.
@@ -21,21 +18,12 @@ var vmDisplayName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_. -]{0,127}$`)
 // without opening a writable connection or requesting XML or disk paths.
 func (s *Service) evacuationVMs(ctx context.Context) (int, string) {
 	const unknown = "VM inventory unavailable. Check VMs in MOS before taking this server offline."
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	raw, err := s.nativeRead(ctx, "virsh", "--readonly", "--connect", "qemu:///system", "list", "--all", "--name")
+	names, err := s.vm.Names(ctx)
 	if err != nil {
 		return 0, unknown
 	}
-	if raw == "" {
+	if len(names) == 0 {
 		return 0, ""
-	}
-	names := strings.Split(raw, "\n")
-	slices.Sort(names)
-	for i, name := range names {
-		if !vmDisplayName.MatchString(name) || (i > 0 && names[i-1] == name) {
-			return 0, unknown
-		}
 	}
 	// Bound the task record even on a busy server.
 	shown := strings.Join(names[:min(6, len(names))], ", ")
@@ -92,11 +80,8 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 			return err
 		}
 	}
-	// A server with a profile that has never taken part in a move has no
-	// ownership folder yet: create the empty folder as a move does (lab
-	// finding F-1). A missing plugin folder still refuses (OL-062).
 	if len(profiles) > 0 {
-		if err := s.ensureLedgerDir(); err != nil {
+		if err := mos.CheckPrivateFolder(s.Config.StatePoolRoot()); err != nil {
 			return err
 		}
 	}
@@ -110,7 +95,7 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 			}
 			continue
 		}
-		phase, _, g, err := s.ledger().Status(p.ID)
+		phase, _, g, err := s.ledger().Inspect(p.ID)
 		if err != nil {
 			return err
 		}

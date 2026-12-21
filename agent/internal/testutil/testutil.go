@@ -9,6 +9,7 @@ package testutil
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -27,16 +28,31 @@ func TempDir(t testing.TB) string {
 	if err := os.MkdirAll(base, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	var b [3]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(base, hex.EncodeToString(b[:]))
-	if err := os.Mkdir(dir, 0o755); err != nil {
+	dir, err := shortDir(base, rand.Reader)
+	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	return dir
+}
+
+// Parallel packages share the short base. Keep the six-character limit
+// for sockets and only claim a directory that this call actually created.
+func shortDir(base string, random io.Reader) (string, error) {
+	var b [3]byte
+	for range 8 {
+		if _, err := io.ReadFull(random, b[:]); err != nil {
+			return "", err
+		}
+		dir := filepath.Join(base, hex.EncodeToString(b[:]))
+		if err := os.Mkdir(dir, 0o755); !os.IsExist(err) {
+			if err != nil {
+				return "", err
+			}
+			return dir, nil
+		}
+	}
+	return "", os.ErrExist
 }
 
 // RunDir returns a short run directory inside a fresh temp dir and checks

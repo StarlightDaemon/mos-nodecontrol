@@ -267,7 +267,12 @@ func writeTree(root string, files map[string]string) error {
 func composeRuntime(n composeNode) func(runtimeAdapter, string, migration.Grant, any) error {
 	return func(r runtimeAdapter, op string, g migration.Grant, out any) error {
 		key := stageKey(g)
-		stage := r.dir.Path()
+		// A preview gets only the pool descriptor. Only the transfer
+		// operations below need a staging directory.
+		stage := ""
+		if r.dir != nil {
+			stage = r.dir.Path()
+		}
 		template, err := os.ReadFile(r.p.Template)
 		if err != nil {
 			return err

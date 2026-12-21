@@ -937,3 +937,25 @@ A stopped transfer uses a distinct helper operation and version 2 ownership reco
 A link grants a health summary by default. A local administrator selects inventory, workload control, host maintenance, Compose deployment and terminal permissions independently for each inbound link. Additional permissions require inventory. Existing host switches still apply. Suspension clears all control grants and keeps approved inventory sharing.
 
 Registry version 3 stores these decisions beside the pinned membership under the same lock. An invitation, introduction, address refresh or network helper cannot set them. Old registries start with summary access. Older agents refuse the new format. A fresh revision binds each review, queued command, maintenance ticket and requesting peer's move plan to the local decision. Re-pairing or granting access again cannot replay an old approval. An already dispatched MOS call may finish. Entire-state rollback remains an external isolation and recovery problem.
+
+## D-103 Check VM requirements without authorizing a move
+
+Use a read-only local system libvirt connection for inventory. The MOS VM list can modify its own index. A missing service, failed query or ambiguous output leaves inventory unknown. The source can request a signed, bounded capability summary from a destination that has granted inventory access. This request has no guest, filesystem or connection parameters.
+
+An administrator may compare a named local guest on demand. Inspect the persistent definition and, for a running guest, its active definition. Check the identity and runtime state again before returning results. Do not persist definitions, paths or native diagnostics. Only the source administrator sees guest details. Discard the comparison when the selection changes.
+
+Capability flags and matching CPU names cannot prove migration safety. This check never grants start authority, issues an execution plan or offers a live-to-offline fallback. Independent start fencing, protected disk and device state, rollback, transport encryption and continuity remain separate release gates.
+
+## D-104 Approve existing LXC bridges independently on each server
+
+Two local administrators can identify the same layer-2 network with one shared label. Accept one Linux bridge per label on a host, one forwarding Ethernet uplink, optionally through a single VLAN device, and no per-port VLAN filtering. Record a local fingerprint covering the bridge, VLAN and uplink identities. The administrator is responsible for checking the switch and network. An interface name, MTU or VLAN number cannot establish reachability.
+
+Labelled moves use dedicated signed requests with workload permission. The source asks for a segment, never a chosen destination interface. The destination verifies its own approval and renders the portable veth setting with its own interface. Both keep the same guest identity and MAC. The profile pins the segment. An older profile can acquire a verified label during otherwise identical preparation. An approval file alone cannot change a pinned segment and a profile alone cannot authorize a new bridge.
+
+Recheck the local wiring and the approved segment on both sides before fencing and on receipt, including preparation and activation. A failed check after relinquishment leaves the ownership protocol in charge of recovery. Reconfirm the same segment locally if the device identity changed. Unlabelled moves keep the earlier same-name protocol. Host network creation and storage changes require independent proposals and authorizations.
+
+## D-105 Read placement state without preparing a host
+
+Use a shared, nonblocking check of existing move records for planning, evacuation and maintenance readiness. A missing first-use directory can have no ownership record. A missing record with a saved position or an active writer prevents a decision. Keep task history and audit records separate from workload authority.
+
+During advanced previews and signed placement checks the native helper receives a pinned pool descriptor. It can check existing definitions, storage and locks. It may neither create staging and authority folders nor repair permissions. Only the three inspection operations accept this descriptor. An actual transfer acquires the ordinary execution locks and rechecks its inputs.
