@@ -731,11 +731,10 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 	} else if q.Segment != nil {
 		return f, errSegmentType
 	}
-	// A destination that has never taken part in a move has no ownership
-	// folder yet; the reads below need it. Create the empty folder as the
-	// target check of a real move does, and refuse as it does when the
-	// plugin's folder has gone from the state pool (OL-062, lab finding F-1).
-	if err := s.ensureLedgerDir(); err != nil {
+	// A first placement may have a profile and no authority directory.
+	// Planning observes it without creating a directory or taking locks.
+	// Still refuse a missing private folder on a state pool (OL-062).
+	if err := mos.CheckPrivateFolder(s.Config.StatePoolRoot()); err != nil {
 		return f, err
 	}
 	h := s.hooks()
@@ -827,7 +826,7 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 			}
 		}
 	}
-	if err := s.reserveOthers("", &t); err != nil {
+	if err := s.reserveOthers("", &t, true); err != nil {
 		return f, err
 	}
 	if f.Prepared {

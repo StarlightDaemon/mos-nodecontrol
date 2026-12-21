@@ -953,3 +953,9 @@ Two local administrators can identify the same layer-2 network with one shared l
 Labelled moves use dedicated signed requests with workload permission. The source asks for a segment, never a chosen destination interface. The destination verifies its own approval and renders the portable veth setting with its own interface. Both keep the same guest identity and MAC. The profile pins the segment. An older profile can acquire a verified label during otherwise identical preparation. An approval file alone cannot change a pinned segment and a profile alone cannot authorize a new bridge.
 
 Recheck the local wiring and the approved segment on both sides before fencing and on receipt, including preparation and activation. A failed check after relinquishment leaves the ownership protocol in charge of recovery. Reconfirm the same segment locally if the device identity changed. Unlabelled moves keep the earlier same-name protocol. Host network creation and storage changes require independent proposals and authorizations.
+
+## D-105 Read placement state without preparing a host
+
+Use a shared, nonblocking check of existing move records for planning, evacuation and maintenance readiness. A missing first-use directory can have no ownership record. A missing record with a saved position or an active writer prevents a decision. Keep task history and audit records separate from workload authority.
+
+During advanced previews and signed placement checks the native helper receives a pinned pool descriptor. It can check existing definitions, storage and locks. It may neither create staging and authority folders nor repair permissions. Only the three inspection operations accept this descriptor. An actual transfer acquires the ordinary execution locks and rechecks its inputs.

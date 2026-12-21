@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 	"github.com/google/uuid"
 )
 
@@ -79,11 +80,8 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 			return err
 		}
 	}
-	// A server with a profile that has never taken part in a move has no
-	// ownership folder yet: create the empty folder as a move does (lab
-	// finding F-1). A missing plugin folder still refuses (OL-062).
 	if len(profiles) > 0 {
-		if err := s.ensureLedgerDir(); err != nil {
+		if err := mos.CheckPrivateFolder(s.Config.StatePoolRoot()); err != nil {
 			return err
 		}
 	}
@@ -97,7 +95,7 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 			}
 			continue
 		}
-		phase, _, g, err := s.ledger().Status(p.ID)
+		phase, _, g, err := s.ledger().Inspect(p.ID)
 		if err != nil {
 			return err
 		}

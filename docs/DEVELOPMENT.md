@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-21 · Non-mutating placement checks.** D-105 keeps planning separate from authority and staging. Verify first use on MOS alongside OL-075. Next check that the selected storage matches the runtime's native folder before offering a move.
+
 **2026-12-21 · Existing LXC bridges.** D-104 maps a labelled bridge without altering host configuration. Verify the physical path on MOS. Continue OL-090 and OL-091 for cross-server recovery, storage selection and separately authorized host setup.
 
 **2026-12-21 · VM diagnostics.** D-103 compares local VM requirements with signed host capabilities. Verify the reported prerequisites on MOS before proceeding to any transfer. OL-092 and OL-093 remain open for offline and live migration.
@@ -1014,3 +1016,7 @@ Added D-103. The guest projection and signed capability exchange passed two focu
 ### 2026-12-21 · Approved LXC bridge mapping
 
 Added D-104. Tested a signed move and return between different local bridge names, label adoption by an older profile, blocked downgrade, interrupted activation and recovery with simulated links and native helpers. The focused bridge, network and request compatibility tests passed three times with the race detector. All 39 local page test scripts passed. A separate test helper change retries short temporary directory collisions without claiming another test's files. The full VM diagnostics race rerun passed with that fix.
+
+### 2026-12-21 · Read-only placement and ownership checks
+
+Added D-105. Signed single and evacuation placement tests checked descriptor identity and the absence of new staging and authority files. Repeated the ledger and selected control tests three times under the race detector. All 192 runtime tests passed locally, including busy and absent runtime locks, changed permissions and mismatched descriptors. Host acceptance remains open.

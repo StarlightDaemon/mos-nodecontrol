@@ -19,6 +19,34 @@ import (
 
 var guardDigest = strings.Repeat("ab", 32)
 
+func TestInspectNeverManufacturesEvidenceAndRefusesBusyWriter(t *testing.T) {
+	m := newMove(t)
+	if phase, epoch, g, err := m.src.Inspect(m.id); err != nil || phase != "" || epoch != 0 || g != (Grant{}) {
+		t.Fatal("not a clean first use", phase, epoch, err)
+	}
+	if files, err := os.ReadDir(m.src.Dir); err != nil || len(files) != 0 {
+		t.Fatal("inspection created files", err)
+	}
+	m.prepared(t)
+	for _, l := range []Ledger{m.src, m.dst} {
+		wantPhase, wantEpoch, wantGrant, err := l.Status(m.id)
+		must(t, err)
+		if phase, epoch, g, err := l.Inspect(m.id); err != nil || phase != wantPhase || epoch != wantEpoch || g != wantGrant {
+			t.Fatal("inspection did not match a stable ownership record", phase, epoch, err)
+		}
+		lock, err := os.Open(filepath.Join(l.Dir, m.id+".lock"))
+		must(t, err)
+		must(t, syscall.Flock(int(lock.Fd()), syscall.LOCK_EX))
+		if _, _, _, err = l.Inspect(m.id); !errors.Is(err, ErrAuthority) {
+			t.Fatal("writer did not block a planning decision", err)
+		}
+		if phase, _, err := l.Observation(m.id); err != nil || phase != wantPhase {
+			t.Fatal("display snapshot should not wait on a busy writer")
+		}
+		must(t, lock.Close())
+	}
+}
+
 // move is one source, one destination and one workload, with the grant the
 // source would issue for the next epoch.
 type move struct {

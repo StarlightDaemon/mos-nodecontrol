@@ -150,11 +150,12 @@ func stageKey(g migration.Grant) string {
 }
 
 type runtimeAdapter struct {
-	s     *Service
-	ctx   context.Context
-	p     Profile
-	dir   *mos.PoolDir
-	offer offer
+	inspection *os.File
+	s          *Service
+	ctx        context.Context
+	p          Profile
+	dir        *mos.PoolDir
+	offer      offer
 }
 
 func (r runtimeAdapter) run(op string, g migration.Grant, out any) error {
@@ -162,6 +163,9 @@ func (r runtimeAdapter) run(op string, g migration.Grant, out any) error {
 }
 
 func (r runtimeAdapter) invoke(op string, g migration.Grant, out any, verifiedArchive *os.File) error {
+	if r.inspection != nil && (verifiedArchive != nil || (op != "layout" && op != "source-check" && op != "target-check")) {
+		return errors.New("a placement preview cannot change a workload")
+	}
 	if r.s.native != nil {
 		return r.s.native(r, op, g, out)
 	}
@@ -194,16 +198,27 @@ func (r runtimeAdapter) invoke(op string, g migration.Grant, out any, verifiedAr
 			return e
 		}
 	}
-	if !r.dir.Mounted() {
-		return fmt.Errorf("the pool that holds MOS NodeControl's transfer folder (%s) is no longer mounted, so this step did not run", r.s.Config.PoolMountPath())
+	pool := r.s.Config.PoolMountPath()
+	input := map[string]any{"profile": r.p, "pool": pool, "state": r.s.Config.StateDir, "grant": g, "stagekey": stageKey(g)}
+	dir := r.inspection
+	if dir != nil {
+		if !mos.MatchesMount(r.s.Config.MountInfoPath, pool, dir) {
+			return errors.New("the pool changed during the placement preview")
+		}
+		input["poolfd"] = 3
+	} else {
+		if !r.dir.Mounted() {
+			return fmt.Errorf("the pool that holds MOS NodeControl's transfer folder (%s) is no longer mounted, so this step did not run", pool)
+		}
+		// Child processes see the pinned directory through the parent descriptor.
+		var err error
+		dir, err = os.Open(r.dir.Path())
+		if err != nil {
+			return err
+		}
+		defer dir.Close()
+		input["stagefd"] = 3
 	}
-	// Child processes see the pinned directory through the parent descriptor.
-	dir, err := os.Open(r.dir.Path())
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	input := map[string]any{"profile": r.p, "pool": r.s.Config.PoolMountPath(), "state": r.s.Config.StateDir, "stagefd": 3, "grant": g, "stagekey": stageKey(g)}
 	files := []*os.File{dir}
 	if verifiedArchive != nil {
 		input["archivefd"] = 4
@@ -285,9 +300,36 @@ func (r runtimeAdapter) Prepare(g migration.Grant) error {
 	return r.invoke("prepare", g, nil, f)
 }
 func (s *Service) adapter(ctx context.Context, workload, peer string) (runtimeAdapter, error) {
+	return s.openAdapter(ctx, workload, peer, false)
+}
+
+func (a runtimeAdapter) close() {
+	if a.inspection != nil {
+		a.inspection.Close()
+	} else {
+		a.dir.Close()
+	}
+}
+
+func (s *Service) openAdapter(ctx context.Context, workload, peer string, inspect bool) (runtimeAdapter, error) {
 	p, e := s.profile(workload, peer)
 	if e != nil {
 		return runtimeAdapter{}, e
+	}
+	if inspect {
+		if e := mos.CheckPrivateFolder(s.Config.StatePoolRoot()); e != nil {
+			return runtimeAdapter{}, e
+		}
+		pool := s.Config.PoolMountPath()
+		anchor, err := os.OpenFile(pool, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+		if err != nil {
+			return runtimeAdapter{}, errors.New("the migration pool could not be opened for inspection")
+		}
+		if !mos.MatchesMount(s.Config.MountInfoPath, pool, anchor) {
+			anchor.Close()
+			return runtimeAdapter{}, errors.New("configured pool is unavailable")
+		}
+		return runtimeAdapter{s: s, ctx: ctx, p: p, inspection: anchor}, nil
 	}
 	if e := s.ensureLedgerDir(); e != nil {
 		return runtimeAdapter{}, e
@@ -616,12 +658,13 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		write(w, nil, migration.ErrAuthority)
 		return
 	}
-	a, e := s.adapter(r.Context(), g.Workload, actor)
+	inspect := path == "plan-placement" || path == "preflight"
+	a, e := s.openAdapter(r.Context(), g.Workload, actor, inspect)
 	if e != nil {
 		write(w, nil, e)
 		return
 	}
-	defer a.dir.Close()
+	defer a.close()
 	if g.KeepStopped && (a.p.Kind != "lxc" || o.Guest.Kind != "lxc") {
 		write(w, nil, migration.ErrAuthority)
 		return
@@ -633,7 +676,11 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		write(w, nil, e)
 		return
 	}
-	phase, epoch, prior, e := s.ledger().Status(g.Workload)
+	status := s.ledger().Status
+	if inspect {
+		status = s.ledger().Inspect
+	}
+	phase, epoch, prior, e := status(g.Workload)
 	if e != nil {
 		write(w, nil, e)
 		return
@@ -670,7 +717,7 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 			}
 			on, err := s.maintenance()
 			target.AcceptingWorkloads = !on && err == nil
-			if err := s.reserveOthers(a.p.ID, &target); err != nil {
+			if err := s.reserveOthers(a.p.ID, &target, inspect); err != nil {
 				write(w, nil, err)
 				return
 			}
@@ -829,7 +876,7 @@ func (s *Service) serveArchive(actor string, w http.ResponseWriter, r *http.Requ
 
 // A prepared guest may not appear in native inventory yet. Reserve its name,
 // memory and pinned MAC until its ownership transaction has been resolved.
-func (s *Service) reserveOthers(current string, t *migration.Target) error {
+func (s *Service) reserveOthers(current string, t *migration.Target, inspect bool) error {
 	ps, e := s.profiles()
 	if e != nil {
 		return e
@@ -838,7 +885,14 @@ func (s *Service) reserveOthers(current string, t *migration.Target) error {
 		if p.ID == current {
 			continue
 		}
-		phase, _, g, e := s.ledger().Status(p.ID)
+		var phase string
+		var g migration.Grant
+		if inspect {
+			// The transfer itself rechecks under the normal execution lock.
+			phase, _, g, e = s.ledger().Inspect(p.ID)
+		} else {
+			phase, _, g, e = s.ledger().Status(p.ID)
+		}
 		if e != nil {
 			return e
 		}
@@ -869,12 +923,12 @@ func (s *Service) validateProfiles(ps []Profile) error {
 }
 
 func (s *Service) preview(ctx context.Context, q Command, txn string, reserved *migration.Reservations) (string, error) {
-	a, e := s.adapter(ctx, q.Workload, q.Destination)
+	a, e := s.openAdapter(ctx, q.Workload, q.Destination, true)
 	if e != nil {
 		return "", e
 	}
-	defer a.dir.Close()
-	phase, epoch, _, e := s.ledger().Status(q.Workload)
+	defer a.close()
+	phase, epoch, _, e := s.ledger().Inspect(q.Workload)
 	if e != nil {
 		return "", e
 	}

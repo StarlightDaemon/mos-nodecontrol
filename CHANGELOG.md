@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Preview without preparing a workload.** Planning, advanced placement and evacuation previews can check a first-use destination without creating ownership or transfer folders. When a writer has a move record open, the check asks you to try again.
+
 - **Map existing LXC bridges with different names.** An administrator can label a verified network under Manage → This server on each end. Plans show the two bridges, label, MTU and VLAN. Moving a single veth container keeps each server's local bridge name. Upgrade both servers before using labels. Host networks remain unchanged.
 
 - **Check VM requirements** under Manage → Workloads on the source. Compare a local guest with a linked server without starting a workload or changing either host. Missing libvirt access is shown separately from an empty list. VM transfers remain unavailable.
