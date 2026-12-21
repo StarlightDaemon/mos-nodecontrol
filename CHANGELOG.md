@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Check a stopped VM's saved layout.** The comparison flags unsupported devices and host-dependent CPU settings. Recognizing a single raw disk does not enable a move.
+
 - **Reserve VM starts in the ownership ledger.** Local tests cover concurrent starts, stopped handovers and interrupted writes. The existing transfer API refuses VM grants. Native VM moves remain disabled.
 
 - **Check a CPU model on both hosts.** Under Manage → Workloads → Virtual machine checks, enter an optional CPU model name. Each host reports whether its CPU supports that model. The results also flag matching model names with different feature counts. KVM and guest compatibility still require separate verification.

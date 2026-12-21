@@ -101,6 +101,10 @@ Both servers restrict the model to a short identifier, construct a fixed XML doc
 
 ### VM ownership under development
 
+The saved layout check for stopped guests never opens the disk. A separate local verifier requires a matching administrator-approved name, UUID, network, raw disk location, size and runtime account. It checks the mount root and each parent before opening a child. If a non-root account owns the pool root, stop there. It could rename a directory even if that directory belongs to root. Do not change ownership across a pool to satisfy this check.
+
+The two dedicated disk directories must give the runtime user traversal alone. Only the disk grants that user read and write access. The verifier checks the complete [Linux access list](https://github.com/torvalds/linux/blob/master/include/uapi/linux/posix_acl_xattr.h) and rejects additional extended attributes. It uses [openat2](https://www.man7.org/linux/man-pages/man2/openat2.2.html) to disallow symbolic links and crossings into another mount. The resulting local digest includes mount and inode identities. A changed mount after reboot needs fresh verification. The digest does not establish disk contents or exclude concurrent writers.
+
 The VM ledger refuses a new launch if a start attempt is outstanding or the local registration no longer matches. A missing notification or a timeout never frees the reservation. Its two records can detect independent damage or rollback of one copy. An entire host restored to an old snapshot still needs external isolation and reconciliation. The container transfer API rejects VM grants.
 
 The current plugin installs no VM hook. Before enabling transfers, verify every execution path, including native starts, autostart, saved state and restores. The [libvirt hook lifecycle](https://libvirt.org/hooks.html) distinguishes preparation, launch, restore and migration. A hook must avoid calling back into libvirt. Resolve ambiguous launches outside the callback and keep the guest blocked during investigation.

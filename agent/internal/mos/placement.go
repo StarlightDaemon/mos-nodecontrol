@@ -80,6 +80,35 @@ func visibleDirectory(mountInfoPath, id, path string) (mountedDirectory, bool) {
 	return mountedDirectory{}, false
 }
 
+// PinnedPoolRecord is for local bindings only. Require the held descriptor
+// to be the root of the selected writable ext4 mount. The record changes
+// after a remount and can contain local device and path details.
+func PinnedPoolRecord(mountInfoPath, pool string, held *os.File) (string, error) {
+	if held == nil || !filepath.IsAbs(pool) || pool == "/" || filepath.Clean(pool) != pool {
+		return "", ErrDirectoryPlacement
+	}
+	id := descriptorMountID(held)
+	m, ok := visibleDirectory(mountInfoPath, id, pool)
+	if id == "" || !ok || m.target != pool || m.root != "/" {
+		return "", ErrDirectoryPlacement
+	}
+	f, err := unix.Openat2(unix.AT_FDCWD, pool, &unix.OpenHow{Flags: unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: unix.RESOLVE_NO_SYMLINKS})
+	if err != nil {
+		return "", ErrDirectoryPlacement
+	}
+	now := os.NewFile(uintptr(f), "selected mount")
+	defer now.Close()
+	current, err := now.Stat()
+	if err != nil {
+		return "", ErrDirectoryPlacement
+	}
+	prior, err := held.Stat()
+	if err != nil || !os.SameFile(current, prior) || descriptorMountID(now) != id {
+		return "", ErrDirectoryPlacement
+	}
+	return m.record, nil
+}
+
 // InspectDirectory checks the open directories, including paths reached
 // through a bind mount. A matching string or device number is insufficient.
 func InspectDirectory(mountInfoPath, pool, native string) (DirectoryPlacement, error) {
