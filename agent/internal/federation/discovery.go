@@ -402,7 +402,7 @@ func (d *Discovery) Query() error {
 }
 
 func (d *Discovery) receive(packet []byte, src netip.Addr) {
-	if len(packet) > maxPacket {
+	if len(packet) > maxPacket || PairingLocked(d.o.dir) {
 		return
 	}
 	var kind struct {
@@ -460,6 +460,9 @@ func (d *Discovery) receive(packet []byte, src netip.Addr) {
 func (d *Discovery) store(f Found) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if PairingLocked(d.o.dir) {
+		return false
+	}
 	d.prune(f.Heard)
 	old, known := d.found[f.Fingerprint]
 	if !known && len(d.found) >= maxFound {
@@ -472,6 +475,10 @@ func (d *Discovery) store(f Found) bool {
 }
 
 func (d *Discovery) prune(now time.Time) {
+	if PairingLocked(d.o.dir) {
+		clear(d.found)
+		return
+	}
 	for pin, f := range d.found {
 		if now.Sub(f.Heard) >= foundLifetime {
 			delete(d.found, pin)
@@ -500,6 +507,7 @@ func (d *Discovery) List() []Found {
 func (d *Discovery) lookup(pin string) (Found, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.prune(d.Now())
 	f, ok := d.found[pin]
 	return f, ok
 }

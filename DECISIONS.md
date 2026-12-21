@@ -885,3 +885,9 @@ Chosen by the build agent on 2026-12-18, on the maintainer's word that such desi
 ## D-093 Review a minimal report before sharing
 
 The default support export builds a new object solely from known states, validated versions, counts and report-local aliases. It never reads the full activity timeline. A separate private download preserves detailed local troubleshooting after explicit confirmation. The clipboard remains a copy of the view with pairing codes hidden. Visible names and addresses still make it private.
+
+## D-094 Enrollment lasts at most ten minutes
+
+Start closed even on an upgrade from an untimed setup. A direct administrator action opens a fixed window on one server. A full restart closes it. A network worker restart cannot extend it. Check the deadline on discovery, incoming and outgoing requests, privileged signatures and the final registry update. In-flight approvals belong to the original window. A closed node still completes the acknowledgement of an enrolled peer and continues to serve established links. Optional inactivity timeouts can only shorten the window. This supersedes the open-by-default behavior and longer periods in D-039.
+
+The page sends only reviewed identities and addresses. Each direct request still needs its own comparison code and approval. The local console retains its explicit batch command. A downgrade treats an existing window marker as a lock.

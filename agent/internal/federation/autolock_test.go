@@ -18,6 +18,9 @@ func autoLockDir(t *testing.T) string {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if err := SetPairingLock(dir, false); err != nil {
+		t.Fatal(err)
+	}
 	return dir
 }
 

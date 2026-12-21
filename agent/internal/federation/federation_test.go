@@ -37,6 +37,9 @@ func newNode(t *testing.T, idx byte) *testNode {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := SetPairingLock(n.dir, false); err != nil {
+		t.Fatal(err)
+	}
 	n.view = NewOverview(n.dir, func() health.Report {
 		return health.Report{NodeID: &n.id.NodeID, PluginVersion: "test", Status: "ok", Warnings: []string{"local-only detail"}}
 	})

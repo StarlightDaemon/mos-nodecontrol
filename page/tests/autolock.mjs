@@ -153,4 +153,28 @@ const select = root => find(picker(root), n => n.type === 'select');
   try { assert.equal(select(old.root).value, 0); assert.ok(!seen(old.root).includes('lock itself at')); } finally { old.close(); }
 }
 
+// A current agent advertises a hard limit even if a longer inactivity
+// timeout was chosen before the upgrade. The old page remains readable.
+{
+  const w = world({minutes:60});
+  Object.assign(w.discovered,{pairing_locked:true,pairing_window_minutes:10});
+  const host = await openPage({replies:w,stored:{'nodecontrol.view':'manage'},onAdmin:req=>{
+    if (req.action==='pair-unlock') Object.assign(w.discovered,{pairing_locked:false,pairing_until:'2030-01-02T04:04:05Z'});
+    if (req.action==='pair-autolock') w.status.pairing_auto_lock={minutes:req.minutes};
+    return true;
+  }});
+  try {
+    const {root}=host;
+    assert.ok(seen(root).includes('unlock pairing on both screens'));
+    assert.ok(seen(root).includes('cannot extend pairing beyond 10 minutes'));
+    assert.deepEqual(findAll(select(root),n=>n.type==='option').map(n=>n.value),[0,5,60]);
+    assert.ok(!seen(root).includes('Never (lock it yourself)'));
+    await find(root,n=>n.type==='button' && text(n).trim()==='Unlock pairing (10 min)').onClick();
+    await host.settle();
+    assert.match(seen(root),/Pairing is unlocked on nas-a until .*2030.* at the latest/);
+    await select(root).onChange({target:{value:'0'}}); await host.settle();
+    assert.ok(seen(root).includes('Pairing still closes after 10 minutes at most.'));
+    assert.ok(!seen(root).includes('no longer locks itself'));
+  } finally {host.close();}
+}
 console.log('autolock tests passed');

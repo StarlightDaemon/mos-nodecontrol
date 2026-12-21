@@ -90,11 +90,15 @@
         <template v-if="net && activeAddress">
           <p class="mt-2">
             <template v-if="net.pairing_locked">Pairing is locked on {{ serverName }}: it refuses pairing requests and automatic links. Existing links keep working.</template>
+            <template v-else-if="net.pairing_until">Pairing is unlocked on {{ serverName }} until {{ clock(net.pairing_until) }} at the latest. Lock it as soon as you finish.</template>
             <template v-else>Pairing is unlocked on {{ serverName }}: other servers can ask to pair. Lock it when every server you want is linked.</template>
-            <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="setLock(!net.pairing_locked)">{{ net.pairing_locked ? 'Unlock pairing' : 'Lock pairing' }}</v-btn>
+            <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="setLock(!net.pairing_locked)">{{ net.pairing_locked ? (windowMinutes ? 'Unlock pairing (' + windowMinutes + ' min)' : 'Unlock pairing') : 'Lock pairing' }}</v-btn>
           </p>
+          <p v-if="windowMinutes && net.pairing_locked">To add a server, unlock pairing on both screens. Each server can advertise its identity on this network while unlocked. You have up to {{ windowMinutes }} minutes to compare codes.</p>
           <p v-for="line in autoLockText" :key="line.text" :class="line.warn ? 'nc-warn' : 'nc-hint'" :role="line.warn ? 'status' : null">{{ line.text }}</p>
-          <label v-if="!httpsLink" class="nc-autolock">Lock pairing by itself, counted from the last pairing, unlock or change of this setting, whichever is latest
+          <label v-if="!httpsLink" class="nc-autolock">
+            <template v-if="windowMinutes">Close pairing sooner if no server joins</template>
+            <template v-else>Lock pairing by itself, counted from the last pairing, unlock or change of this setting, whichever is latest</template>
             <select :key="autoLockDrawn" :value="autoLockMinutes" :disabled="busy" @change="setAutoLock($event.target.value)"><option v-for="c in autoLockOptions" :key="c.minutes" :value="c.minutes">{{ c.label }}</option></select>
           </label>
           <p v-if="net.long_code">This server asks for 10-digit pairing codes (the setting "longPairingCode" is on). A server on 0.9.14 or older cannot pair with it.</p>
@@ -1054,8 +1058,9 @@ const setLock = on => setup(async () => {
 });
 // The automatic pairing lock: the agent reports it in the status answer.
 const autoLockMinutes = computed(() => report.value.pairing_auto_lock?.minutes || 0);
-const autoLockOptions = computed(() => autoLockChoices(report.value.pairing_auto_lock));
-const autoLockText = computed(() => autoLockLines(report.value.pairing_auto_lock, !!net.value?.pairing_locked));
+const windowMinutes = computed(() => net.value?.pairing_window_minutes || 0);
+const autoLockOptions = computed(() => autoLockChoices(report.value.pairing_auto_lock, windowMinutes.value));
+const autoLockText = computed(() => autoLockLines(report.value.pairing_auto_lock, !!net.value?.pairing_locked, undefined, windowMinutes.value));
 const readAutoLock = async () => { report.value = { ...report.value, pairing_auto_lock: (await query('status')).pairing_auto_lock }; };
 // The list is drawn again after every try, so that after a refusal it shows
 // the period in force and not the one that was picked.
@@ -1063,7 +1068,9 @@ const autoLockDrawn = ref(0);
 const setAutoLock = minutes => setup(async () => {
   try {
     await admin('pair-autolock',{minutes:Number(minutes)});
-    setupMessage.value = Number(minutes) ? `Pairing will lock itself ${period(Number(minutes))} from now, or that long after a later pairing or unlock.` : 'Pairing no longer locks itself.';
+    setupMessage.value = windowMinutes.value
+      ? 'Pairing still closes after ' + period(windowMinutes.value) + ' at most.'
+      : Number(minutes) ? `Pairing will lock itself ${period(Number(minutes))} from now, or that long after a later pairing or unlock.` : 'Pairing no longer locks itself.';
     await readAutoLock();
   } finally { autoLockDrawn.value++; }
 });

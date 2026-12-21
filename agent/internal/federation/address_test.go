@@ -91,6 +91,9 @@ func TestAutomaticClusterAddress(t *testing.T) {
 		t.Fatalf("address not renewed: %q, %v", got, err)
 	}
 	// ...but never once a peer relies on it.
+	if err := SetPairingLock(dir, false); err != nil {
+		t.Fatal(err)
+	}
 	if err := enrollPeer(dir, Peer{NodeID: "6f1c2c1e-8c0a-4f0e-9d3b-1a2b3c4d5e6f", Fingerprint: strings.Repeat("ab", 32), Endpoint: ep4(9)}); err != nil {
 		t.Fatal(err)
 	}

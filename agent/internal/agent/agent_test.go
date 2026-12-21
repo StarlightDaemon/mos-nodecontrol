@@ -352,7 +352,7 @@ func discoveryState(t *testing.T, cfg *config.Config) federation.State {
 }
 
 // A fresh node picks its cluster address, starts the peer listener with no
-// peers and announces itself, all without an administrator. The network is
+// peers and keeps enrollment closed until an administrator opens it. The network is
 // injected: a route table file, a Unix socket and an in-memory packet socket.
 func TestLANWiringWithInjectedNetwork(t *testing.T) {
 	cfg := testConfig(t)
@@ -408,7 +408,7 @@ func TestLANWiringWithInjectedNetwork(t *testing.T) {
 	for deadline := time.Now().Add(3 * time.Second); state.Discovery.State != "on" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		state = discoveryState(t, cfg)
 	}
-	if state.ClusterAddress != address.String() || state.Discovery.State != "on" || len(state.Choices) != 1 || state.Choices[0] != address.String() || !state.AcceptIntroductions {
+	if !state.PairingLocked || state.PairingUntil != "" || state.ClusterAddress != address.String() || state.Discovery.State != "on" || len(state.Choices) != 1 || state.Choices[0] != address.String() || !state.AcceptIntroductions {
 		t.Fatalf("state = %+v", state)
 	}
 	if got := waitHealthy(t, cfg).Discovery; got == nil || got.State != "on" {
@@ -498,5 +498,26 @@ func TestMetricsOnLocalSocketWithLANOff(t *testing.T) {
 	read("/metrics/cluster?current=1", &now)
 	if now.Nodes[0].Series != nil || now.Nodes[0].Current == nil {
 		t.Fatalf("current only: %+v", now.Nodes[0])
+	}
+}
+
+// A normal restart or boot after a restore must not reopen discovery.
+func TestPluginRestartClosesPairing(t *testing.T) {
+	cfg := testConfig(t)
+	first := start(t, cfg, Options{})
+	waitHealthy(t, cfg)
+	if _, err := local(t, cfg, "POST", "/pair", map[string]string{"action": "unlock"}); err != nil {
+		t.Fatal(err)
+	}
+	if federation.PairingLocked(cfg.StateDir) {
+		t.Fatal("setup did not open pairing")
+	}
+	if err := first.stop(t); err != nil {
+		t.Fatal(err)
+	}
+	start(t, cfg, Options{})
+	waitHealthy(t, cfg)
+	if !federation.PairingLocked(cfg.StateDir) || !discoveryState(t, cfg).PairingLocked {
+		t.Fatal("plugin restart reopened enrollment")
 	}
 }

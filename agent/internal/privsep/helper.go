@@ -226,6 +226,10 @@ func (h *Helper) message(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "rejected")
 		return
 	}
+	if federation.PairingLocked(h.StateDir) && !federation.ApprovedPeerReply(h.StateDir, raw) {
+		refuse(w, http.StatusForbidden, "locked")
+		return
+	}
 	h.sign(w, raw)
 }
 

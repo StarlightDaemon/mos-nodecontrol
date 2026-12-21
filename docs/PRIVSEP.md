@@ -4,6 +4,8 @@ How MOS NodeControl keeps the code that talks to the network away from root. Dec
 
 **Status:** built and tested on the development machine. Not yet run on a MOS server.
 
+The main process owns the ten-minute enrollment deadline. It checks the current window when adding peers and signing enrollment or discovery messages, independently of the copy in the network process. While locked, the only pairing message it can sign is an approval for a peer already in the registry. TLS handshakes remain available. See [pairing lock](PAIRING.md#pairing-lock).
+
 ## Why
 
 Until 0.9.14 one root process did everything: it listened on TCP 9443, read multicast packets, parsed pairing messages from hosts that are not paired yet, and also started and stopped workloads and imported archives. A mistake in the code that reads the network would have been a root compromise of a NAS.

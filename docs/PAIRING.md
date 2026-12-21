@@ -5,9 +5,9 @@ How MOS NodeControl servers find each other on a LAN and become paired, as built
 ## Summary
 
 1. Each server picks its **cluster address** by itself: the private IPv4 address of the interface that holds the default route.
-2. Each server **announces** itself on the LAN with a signed UDP multicast packet. The page lists what it hears under **Servers on this network**. **Scan network** finds servers on networks that drop multicast.
+2. Choose **Unlock pairing (10 min)** on each intended server. While open, each server **announces** itself on the LAN with a signed UDP multicast packet. The page lists what it hears under **Servers on this network**. **Scan network** finds servers on networks that drop multicast.
 3. The operator clicks **Pair** next to a server. The two agents talk directly over TLS and each shows the same six-digit **code**.
-4. On the other server, at any time within 10 minutes, the operator compares the code and clicks **Approve**.
+4. On the other server, before either window closes, the operator compares the code and clicks **Codes match · Approve**.
 5. If either server already belongs to a cluster, the member that took part **introduces** the newcomer and the other members to each other, so they link without more clicks.
 
 Trust is unchanged: Ed25519 node keys, pinned by fingerprint, mutual TLS 1.3 for all enrolled traffic, private-LAN literal addresses only, and an administrator's approval on the receiving server.
@@ -104,31 +104,27 @@ On a server that is already in a cluster, the same action reaches only the serve
 
 ## Pairing lock
 
-A server can be locked from its page (**Lock pairing**) or with `nodecontrold pair lock`. The lock is a marker file, `pairing.lock`, in the state directory; if the marker cannot be examined the server counts as locked.
+New installations and upgrades from the older, untimed setting start closed. Existing links, address updates and workload control settings are preserved. Choose **Unlock pairing (10 min)** on each intended server or run `nodecontrold pair unlock`. The deadline uses the server clock. Restarting the plugin closes enrollment. A restart of only the unprivileged network worker preserves the original deadline. Repeated unlocks, a successful pairing or a page refresh cannot extend it. Close early with **Lock pairing** or `nodecontrold pair lock`.
+
+The `pairing.lock` file in the state directory is a private, atomic permission record. A missing or empty file, an old lock, invalid data, a symlink, a time before opening or a time at or past the deadline means locked. Older builds treat the presence of a timed permission as locked. In split mode the main process owns the deadline and checks it independently of the network process. The helper can still sign an approval reply for an enrolled peer. It refuses discovery signatures and new handshakes for enrollment while closed. TLS connections remain available.
+
+Each direct request belongs to one local window. The code expires no later than its deadline. If either side expires or is locked, open a new window and send a new request. Pending requests from an older release cannot carry over. The receiving server can still finish telling an already approved peer about its decision.
 
 While locked, a server:
 
 - refuses invitation creation, invitation acceptance and every registry addition. Lock changes serialize with registry writes. Revoking an existing peer remains available.
-
 - answers `POST /v1/pair/request` with `403 locked`, before reading the body;
 - answers an introduction with `409 locked`, which the introducer treats like any refusal (the other side takes its half back);
 - starts no request itself (**Pair**, **Pair selected** and **Pair by address** are refused) and does not complete one that was approved elsewhere;
-- answers `GET /v1/pair/hello` with `403 locked` and no announcement. It stops advertising, answering discovery queries and starting scans or refreshes. A scan in progress stops scheduling addresses. An exchange already in flight can finish. The listener can still hear announcements from other servers and recent entries can stay on their lists until expiry.
+- answers `GET /v1/pair/hello` with `403 locked` and no announcement. It stops advertising, ignores incoming discovery packets and refuses new scans or refreshes. A scan in progress stops scheduling addresses. An exchange already in flight can finish. Other servers can remember this one until the previous announcement expires.
 
 Existing authenticated links still carry direct address updates. If both ends change address together and neither can reach the other, briefly unlock pairing on the same trusted network to allow discovery, check the links and lock again. A lock is local to one server. It does not close the TLS listener or hide the existence of the service.
 
 Locking closes every waiting request: requests from other servers get the status `locked`, and the server's own requests are cancelled where they wait. Requests this server had already approved are left to finish. Enrolled routes are not affected.
 
-### Automatic lock (optional)
+### Closing sooner
 
-A server can lock pairing by itself, so that a forgotten **Lock pairing** does not leave it open. It is **off until you turn it on**, per server: under the lock on the page, **Lock pairing by itself** offers Never, 15 minutes, 1 hour, 4 hours and 24 hours (D-039).
-
-- **When.** The chosen time after the latest of: the last server that was added to this server's registry, the moment the period was chosen, and the moment pairing was last unlocked. So a new pairing moves the time, and unlocking to add a server gives the full period again. The agent looks every 30 seconds.
-- **What the page says.** While it counts: "Pairing will lock itself at …". After it happened: "This server locked pairing by itself at …, 1 hour after the last pairing", until pairing is unlocked.
-- **What it does** is exactly what **Lock pairing** does, including closing waiting requests. It never unlocks, and it does nothing while pairing is already locked.
-- **The record.** The Activity view shows the lock as done by the server ("Pairing locked", "by itself, after the chosen time without a new pairing") and each change of the period as done by the administrator.
-- **The setting** is `pairing-autolock.json` in the state folder: the period in minutes (5 to 10080, or 0 for off) and three times. It is changed only by the administrator action `pair-autolock`. If the file is damaged, the automatic lock is off, the page says so, and a lock that is on stays on. Without a selected pool there is no state folder and nothing to choose.
-- **Limits.** It is a convenience, not a guard: until the time comes the server is as open as before. A request that is waiting for approval when the time comes is closed. The clock is the server's own; a clock set back delays the lock by that much. An "added" time that lies in the future is not counted, so it cannot put the lock off.
+The fixed deadline is enforced on use, even with the page closed and before the next housekeeping tick. The agent ordinarily tidies expired requests and records the lock within 30 seconds. On the page you can also choose to close after five minutes without a new link. The shorter timeout counts from the latest unlock, change of that setting or new peer. It can only shorten the window. The optional inactivity period remains in `pairing-autolock.json`. A longer period saved in an earlier release cannot extend the ten-minute limit. A damaged inactivity setting can be replaced from the page. It cannot open pairing.
 
 ## Introductions
 

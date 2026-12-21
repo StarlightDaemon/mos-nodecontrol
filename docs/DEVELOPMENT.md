@@ -950,3 +950,9 @@ The page sends an explicit selection instead of asking the agent to pair every d
 ### 2026-12-21 · One pairing lock for every enrollment path
 
 A local regression test reproduced the older invitation commands enrolling a server while locked. Invitation creation and acceptance now check the lock. Registry additions and lock changes share the same file lock, so a request that began before a lock cannot add a peer afterwards. The focused invitation, lock and address tests passed, including revocation while locked.
+
+### 2026-12-21 · Timed enrollment (D-094)
+
+Pairing starts closed. A local administrator opens at most ten minutes on each server. Missing, damaged, expired or replaced permission files close enrollment. A full plugin restart closes pairing, and restarting its network worker alone cannot extend an existing window. Requests cannot carry over into a later window. The privileged process checks the deadline on signed discovery, new pairing messages and registry additions. Existing links remain available. The page shows the actual deadline, including for upgrades with a longer inactivity setting.
+
+Local tests passed for the federation and helper, both restart paths, the console removal, the activity timeline and the page's new and legacy timeout displays. Expiry and cancellation tests passed five times. The first full run exposed an old console fixture adding a peer while locked. The corrected fixture passed separately. Repeat the full suite and check a clean install and upgrade on MOS.

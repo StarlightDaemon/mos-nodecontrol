@@ -139,7 +139,11 @@ func autoLockAt(a AutoLock, peers map[string]Peer, now time.Time) (at time.Time,
 // setting or registry that cannot be read) is "not due": this function only
 // ever asks for the lock to be turned on, and a damaged file must not act.
 func AutoLockDue(dir string, now time.Time) (due bool, minutes int) {
-	if PairingLocked(dir) {
+	if end, open := pairingWindow(dir, time.Now()); !open {
+		// Expiry is enforced by every request before this cleanup tick.
+		if !end.IsZero() {
+			return true, int(enrollmentWindow / time.Minute)
+		}
 		return false, 0
 	}
 	a, err := ReadAutoLock(dir)

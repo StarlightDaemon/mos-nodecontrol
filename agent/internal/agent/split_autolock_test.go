@@ -140,6 +140,9 @@ func TestSingleProcessAutoLock(t *testing.T) {
 	cfg := testConfig(t)
 	start(t, cfg, Options{})
 	waitHealthy(t, cfg)
+	if err := federation.SetPairingLock(cfg.StateDir, false); err != nil {
+		t.Fatal(err)
+	}
 	expired(t, cfg.StateDir, 15)
 	waitFor(t, "the server to lock pairing by itself", func() bool { return federation.PairingLocked(cfg.StateDir) })
 	waitFor(t, "the activity entry", func() bool {
@@ -169,6 +172,9 @@ func TestAutoLockDamagedSettingIsReported(t *testing.T) {
 	cfg := testConfig(t)
 	start(t, cfg, Options{})
 	waitHealthy(t, cfg)
+	if err := federation.SetPairingLock(cfg.StateDir, false); err != nil {
+		t.Fatal(err)
+	}
 	testutil.WriteFile(t, filepath.Join(cfg.StateDir, federation.AutoLockFile), "{")
 	time.Sleep(150 * time.Millisecond)
 	if federation.PairingLocked(cfg.StateDir) {

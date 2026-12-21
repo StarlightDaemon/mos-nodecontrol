@@ -121,6 +121,7 @@ func codeNote(digits int) string {
 
 // inbound is a request another server made to this one.
 type inbound struct {
+	Window     int64  `json:"window"`
 	ID         string `json:"id"`
 	From       Peer   `json:"from"`
 	Hostname   string `json:"hostname"`
@@ -135,6 +136,7 @@ type inbound struct {
 
 // outbound is a request this server made to another one.
 type outbound struct {
+	Window      int64  `json:"window"`
 	ID          string `json:"id"`
 	Fingerprint string `json:"fingerprint"`
 	Endpoint    string `json:"endpoint"`
@@ -363,6 +365,9 @@ func (p *Pairing) expire() {
 	for _, r := range p.in {
 		_, linked := peers[r.From.Fingerprint]
 		switch {
+		case r.State != "approved" && !p.inWindow(r.Window):
+			p.close(r.ID, "locked")
+			changed = true
 		case r.State == "pending" && linked:
 			// Linked another way meanwhile (an introduction, or a request in
 			// the other direction): nothing is left to approve.
@@ -455,7 +460,8 @@ func (p *Pairing) handleRequest(w http.ResponseWriter, r *http.Request) {
 		pairFail(w, http.StatusTooManyRequests, "busy")
 		return
 	}
-	if p.Locked() {
+	window := p.window()
+	if window == 0 {
 		pairFail(w, http.StatusForbidden, "locked")
 		return
 	}
@@ -513,7 +519,7 @@ func (p *Pairing) handleRequest(w http.ResponseWriter, r *http.Request) {
 		pairFail(w, http.StatusServiceUnavailable, "not-ready")
 		return
 	}
-	rec := &inbound{ID: uuid.NewString(), From: Peer{NodeID: name, Fingerprint: pin, Endpoint: m.From.Endpoint}, Hostname: m.Hostname,
+	rec := &inbound{Window: window, ID: uuid.NewString(), From: Peer{NodeID: name, Fingerprint: pin, Endpoint: m.From.Endpoint}, Hostname: m.Hostname,
 		Commitment: m.Commitment, NonceB: nonce, Created: now.Unix(), Expires: now.Add(pairLifetime).Unix(), State: "new"}
 	if digits == longCode {
 		rec.Digits = longCode
@@ -528,6 +534,11 @@ func (p *Pairing) handleRequest(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	p.load()
 	p.expire()
+	if rec.Expires, err = p.boundExpiry(rec.Expires, window); err != nil {
+		p.mu.Unlock()
+		pairFail(w, http.StatusForbidden, "locked")
+		return
+	}
 	if _, replay := p.used[hash]; replay {
 		p.mu.Unlock()
 		pairFail(w, http.StatusBadRequest, "rejected")
@@ -807,7 +818,8 @@ func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (O
 	if LANEndpoint(local) != nil {
 		return none, errors.New("Choose this server's cluster address first, then choose Pair again.")
 	}
-	if p.Locked() {
+	window := p.window()
+	if window == 0 {
 		return none, errLocked
 	}
 	host := ""
@@ -919,7 +931,7 @@ func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (O
 	if err != nil || status != http.StatusOK {
 		return none, unreachable(host)
 	}
-	rec := &outbound{ID: challenge.ID, Fingerprint: pin, Endpoint: endpoint, Hostname: host, NonceA: nonce, NonceB: challenge.NonceB,
+	rec := &outbound{Window: window, ID: challenge.ID, Fingerprint: pin, Endpoint: endpoint, Hostname: host, NonceA: nonce, NonceB: challenge.NonceB,
 		Expires: now.Add(pairLifetime).Unix()}
 	if digits == longCode {
 		rec.Digits = longCode
@@ -927,6 +939,9 @@ func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (O
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.load()
+	if rec.Expires, err = p.boundExpiry(rec.Expires, window); err != nil {
+		return none, err
+	}
 	keep := p.out[:0]
 	for _, old := range p.out {
 		if old.Fingerprint != pin {
@@ -974,12 +989,16 @@ func (p *Pairing) Cancel(ctx context.Context, id string) error {
 	if rec == nil {
 		return errors.New("That pairing request is no longer waiting.")
 	}
+	p.withdraw(ctx, rec)
+	return nil
+}
+
+func (p *Pairing) withdraw(ctx context.Context, rec *outbound) {
 	if client, err := p.pairClient(rec.Fingerprint); err == nil {
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
-		_, _, _, _ = exchange(ctx, client, http.MethodPost, "https://"+rec.Endpoint+"/v1/pair/cancel/"+id, nil)
+		_, _, _, _ = exchange(ctx, client, http.MethodPost, "https://"+rec.Endpoint+"/v1/pair/cancel/"+rec.ID, nil)
 	}
-	return nil
 }
 
 // kick starts the poller if requests are waiting. The caller holds p.mu.
@@ -1030,6 +1049,12 @@ func (p *Pairing) finish(rec *outbound, kind, format string, args ...any) bool {
 
 func (p *Pairing) poll(ctx context.Context, rec *outbound) {
 	host := rec.Hostname
+	if !p.inWindow(rec.Window) {
+		if p.finish(rec, "locked", "Pairing with %s ended when this server closed pairing.", host) {
+			p.withdraw(ctx, rec)
+		}
+		return
+	}
 	if p.tooShort(rec.Digits) {
 		// Saved before the long code was turned on: withdraw it, also on
 		// the other server, rather than complete it with 6 digits.
@@ -1111,7 +1136,7 @@ func (p *Pairing) complete(ctx context.Context, rec *outbound, raw []byte, cs *t
 		invalid()
 		return
 	}
-	if p.Locked() {
+	if !p.inWindow(rec.Window) {
 		p.finish(rec, "failed", "%s approved, but pairing was locked on this server meanwhile, so nothing was added here. Remove this server on %s, choose Unlock pairing here, then choose Pair again.", host, host)
 		return
 	}

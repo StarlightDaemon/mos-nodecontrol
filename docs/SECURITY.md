@@ -89,7 +89,7 @@ Anyone who can open the MOS WebUI page of one server sees these numbers for all 
 
 ## Lock pairing when you are done
 
-Once every server is in the cluster, choose **Lock pairing** on each one. A locked server refuses all pairing requests and all automatic links, so the two things an unpaired or compromised machine could still try (asking for your approval, or being introduced by a paired server) stop at the door. Existing links keep working. Unlock only for as long as it takes to add or replace a server.
+Pairing starts closed. Unlock only on the servers involved. Each window lasts at most ten minutes. Once every server is in the cluster, choose **Lock pairing** on each one. A locked server refuses all pairing requests and all automatic links, so the two things an unpaired or compromised machine could still try (asking for your approval, or being introduced by a paired server) stop at the door. Existing links keep working. Unlock only for as long as it takes to add or replace a server.
 
 A lock protects the server it is set on. Lock each member. A locked server stops broadcasting its name, address, public identity and version, and declines discovery probes. It keeps its TLS listener and authenticated links. Other machines can still detect the service, see its public certificate or remember an earlier announcement. Use a trusted network.
 

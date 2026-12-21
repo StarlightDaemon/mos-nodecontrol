@@ -28,7 +28,13 @@ func TestConsoleRevokeIsRecorded(t *testing.T) {
 	}
 	pin := "ab" + string(bytes.Repeat([]byte("c"), 62))
 	peer := federation.Peer{NodeID: "44444444-4444-4444-8444-444444444444", Fingerprint: pin, Endpoint: "10.0.0.5:9443"}
+	if err := federation.SetPairingLock(state, false); err != nil {
+		t.Fatal(err)
+	}
 	if err := (federation.FileRegistry{Dir: state}).Add(peer); err != nil {
+		t.Fatal(err)
+	}
+	if err := federation.SetPairingLock(state, true); err != nil {
 		t.Fatal(err)
 	}
 	for k, v := range map[string]string{

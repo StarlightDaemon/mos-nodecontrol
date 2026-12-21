@@ -113,6 +113,14 @@ func TestLockMakesEnrollmentPrivate(t *testing.T) {
 	defer observer.Close()
 	b.announce()
 	d := b.view.Discovery
+	announcement, err := a.view.Announcement(a.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.receive(announcement, a.ip)
+	if len(d.List()) != 0 {
+		t.Fatal("closed enrollment learned a candidate")
+	}
 	if err := d.announce(); !errors.Is(err, errLocked) {
 		t.Fatalf("announcement while locked: %v", err)
 	}

@@ -47,7 +47,7 @@ curl -fsSL https://raw.githubusercontent.com/StarlightDaemon/mos-nodecontrol/mai
 
 ## Pair your servers
 
-1. Open **MOS NodeControl** on every server and choose **Connect MOS session**. Each server picks its cluster address by itself.
+1. Open **MOS NodeControl** on every server and choose **Connect MOS session**. Each server picks its cluster address by itself. Under **Manage → Pairing**, choose **Unlock pairing (10 min)** on both ends.
 2. Under **Servers on this network**, choose **Pair** beside one server, or tick the servers you recognize, review their addresses and choose **Pair selected**. Each server gets its own code.
 3. Open the other server's own MOS page. Check the code against the first screen and choose **Codes match · Approve** there. Decline requests you did not initiate or whose codes differ.
 4. When the group is complete, choose **Lock pairing** on each server. To add a server later, unlock pairing on both ends first. To control or move workloads, choose **Enable workload controls** on each server involved.
@@ -63,7 +63,7 @@ Full walkthrough: [operator guide](docs/OPERATOR.md).
 |---|---|
 | Cluster dashboard | Live CPU, memory, load, network, temperature and pool space for every paired server, with 1-hour and 24-hour history; a card on MOS's Dashboard |
 | Server view | One server in detail: hardware, per-core use, history charts, disks, pools and workloads |
-| Pairing | Servers on your LAN are listed by themselves; one click to ask, one to approve, with a matching code; mutual TLS with pinned identities |
+| Pairing | Open a ten-minute window on both servers, select the intended peers and compare codes. Enrolled links use mutual TLS with pinned identities. |
 | Remote control | Start, stop and restart LXC, Docker and Compose workloads, with task history |
 | Move LXC | Offline move of a container to another server; the original stays fenced until you remove it |
 | Move Compose | Offline move of a stack with its named volumes and a bind folder |

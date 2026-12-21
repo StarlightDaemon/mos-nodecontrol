@@ -59,6 +59,7 @@ func newPeer(t *testing.T, index byte) testPeer {
 	testutil.WriteFile(t, cfg.MOSReleasePath, `{"version":"0.6.3","channel":"stable"}`)
 	ident, _, e := identity.LoadOrCreate(cfg.StateDir)
 	must(t, e)
+	must(t, federation.SetPairingLock(cfg.StateDir, false))
 	must(t, os.Mkdir(cfg.PoolMountPath(), 0700))
 	f, e := os.Open(cfg.PoolMountPath())
 	must(t, e)

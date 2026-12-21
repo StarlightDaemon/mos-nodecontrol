@@ -171,6 +171,9 @@ func newLANNode(t *testing.T, l *fakeLAN, name string, last byte) *lanNode {
 	if n.id, _, err = identity.LoadOrCreate(n.dir); err != nil {
 		t.Fatal(err)
 	}
+	if err := SetPairingLock(n.dir, false); err != nil {
+		t.Fatal(err)
+	}
 	n.build()
 	t.Cleanup(func() {
 		if n.stop != nil {

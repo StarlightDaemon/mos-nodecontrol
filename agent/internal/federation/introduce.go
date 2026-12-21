@@ -404,7 +404,9 @@ type State struct {
 	Events              []Event         `json:"events"`
 	AcceptIntroductions bool            `json:"accept_introductions"`
 	// PairingLocked: this server refuses pairing requests and introductions.
-	PairingLocked bool `json:"pairing_locked"`
+	PairingLocked        bool   `json:"pairing_locked"`
+	PairingUntil         string `json:"pairing_until,omitempty"`
+	PairingWindowMinutes int    `json:"pairing_window_minutes,omitempty"`
 	// LongCode: this server asks for the 10-digit pairing code.
 	LongCode bool `json:"long_code"`
 }
@@ -426,7 +428,12 @@ func (o *Overview) State(pluginVersion string) State {
 		s.Requests, s.Outgoing, s.Events = o.Pair.View()
 		s.AcceptIntroductions = o.Pair.AcceptIntroductions
 		s.LongCode = o.Pair.LongCode
-		s.PairingLocked = o.Pair.Locked()
+		end, open := pairingWindow(o.dir, time.Now())
+		s.PairingWindowMinutes = int(enrollmentWindow / time.Minute)
+		s.PairingLocked = !open
+		if open {
+			s.PairingUntil = end.UTC().Format(time.RFC3339)
+		}
 	}
 	if o.Discovery == nil {
 		s.Discovery.State = "off"

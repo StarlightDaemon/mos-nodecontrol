@@ -7,10 +7,8 @@ import (
 	"time"
 )
 
-// The pairing lock is a marker file in the state directory. While it exists
-// this server refuses pairing requests and introductions and starts none
-// itself. Existing links are untouched. A marker file, rather than a field in
-// pairing.json, so that a damaged requests file can never unlock the server.
+// The pairing marker is separate from saved requests. Only a valid,
+// time-limited permit opens enrollment. Existing links are untouched.
 const lockFile = "pairing.lock"
 
 var errLocked = errors.New("Pairing is locked on this server. Choose Unlock pairing first.")
@@ -46,17 +44,26 @@ func (p *Pairing) setLocked(ctx context.Context, locked bool, actor, detail stri
 			return errors.New("Pairing could not be unlocked: the automatic pairing lock setting cannot be updated (" + err.Error() + ").")
 		}
 		if err := SetPairingLock(p.o.dir, false); err != nil {
-			return errors.New("Pairing could not be unlocked: the lock marker cannot be removed from this server's storage.")
+			return errors.New("Pairing could not be unlocked: the temporary pairing permission cannot be saved on this server's storage.")
 		}
 		p.mu.Lock()
 		p.event("unlocked", "Pairing is unlocked. This server accepts pairing requests again.")
 		p.mu.Unlock()
+		if p.o.Discovery != nil {
+			_ = p.o.Discovery.announce()
+			_ = p.o.Discovery.Query()
+		}
 		p.Log("pairing unlocked")
 		p.o.audit(audit.PairingUnlocked, actor, "", "")
 		return nil
 	}
 	if err := SetPairingLock(p.o.dir, true); err != nil {
 		return errors.New("Pairing could not be locked: this server's storage is not writable.")
+	}
+	if d := p.o.Discovery; d != nil {
+		d.mu.Lock()
+		clear(d.found)
+		d.mu.Unlock()
 	}
 	p.mu.Lock()
 	p.load()
