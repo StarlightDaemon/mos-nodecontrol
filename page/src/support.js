@@ -16,7 +16,7 @@ function server(snapshot, alias) {
   return {
     server: alias,
     status: choice(snapshot.status, ['ok', 'stopped', 'degraded', 'error', 'warning']),
-    inventory: choice(snapshot.inventory_status, ['ok', 'partial', 'locked', 'unavailable', 'error']),
+    inventory: choice(snapshot.inventory_status, ['ok', 'partial', 'locked', 'restricted', 'unavailable', 'error']),
     workloads: snapshot.inventory_status === 'ok'
       ? counts(snapshot.workloads, 'kind', ['lxc', 'docker', 'compose', 'vm']) : null,
   };

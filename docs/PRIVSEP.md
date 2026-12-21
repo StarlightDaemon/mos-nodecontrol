@@ -49,6 +49,7 @@ The main process treats every helper request as if an attacker had written it. U
 | `GET /node` | none | Returns the same reviewed answer `/v1/node` always gave. |
 | `GET /metrics` | resolution, cursor, run ID, two flags | Returns this server's metrics answer; arguments are bounded numbers and fixed words. |
 | `POST /registry/add` | one peer: node ID, fingerprint, endpoint, introducer, time | Validates every field as the registry reader does, applies the peer limit, and **refuses while pairing is locked**. Writes the registry itself. |
+| `GET /registry/view` | node ID and fingerprint | Returns only whether inventory is allowed for that exact current link. Rejects missing or mismatched links. |
 | `POST /registry/finish` | exact window deadline and fingerprint | Closes a matching window after a direct link has been added. It cannot open enrollment or extend the deadline. Administrators who enable introductions retain the original timeout. |
 | `POST /registry/remove-introduced` | fingerprint, node ID, introducer | Removes a peer only if it was added by that introducer (taking back a refused introduction). |
 | `PUT /state/pairing` | the waiting-requests file, at most 1 MiB of JSON | Stores it, so requests survive a restart. It is data for the network process only; the main process never acts on it. |
@@ -75,6 +76,12 @@ Assume the worst: a bug lets someone on the LAN run code inside the network proc
 - **They can fake or hide whether a paired server answers.** The once-a-minute liveness check of the notifications feature (D-030, off by default) runs in the network process on request of the main process. A false "offline" or "back" notice, or a missing one, is possible; nothing else follows from an alert.
 - **They can read what paired servers may see** (the `/v1/node` and `/v1/metrics` answers) and disturb discovery and pairing.
 
+## Local access decisions
+
+The network process authenticates the peer certificate and asks the helper for the current inventory decision. A missing or invalid decision fails closed even with a stale network mirror. The network process can read local dashboard data for its own work. This check limits the normal HTTP routes and cannot prevent deliberate disclosure by an already compromised network process.
+
+Only an authenticated local administrator may edit permissions. The helper offers no route to write them. The main process checks the actual sender and capability separately for commands, transfers, host maintenance, Compose deployment and terminal requests. Queued peer commands keep the local permission revision privately. Revocation, suspension and re-grant invalidate earlier requests at their next check. Existing MOS calls cannot be recalled.
+
 ## Signed control messages
 
 Since 0.9.16 (D-041). TLS between two servers ends in the network processes, so TLS alone no longer tells a main process who wrote a control message. The main processes therefore sign for each other, and the network processes only carry the bytes.
@@ -93,12 +100,12 @@ Since 0.9.16 (D-041). TLS between two servers ends in the network processes, so 
 | Anything unsigned in the name of a server that has signed before | Refused, request or answer, whatever it asks. Also refused: that node ID under another key. |
 | An unsigned request from a server that has never signed (0.9.15 or older): `placement`, `compose-placement`, `prepare`, `commit` | Always refused. These make this server take a placement or a workload. |
 | An unsigned request, from any server, for `plan-facts`, `links`, `removal-notice` (D-066), `tags` (D-067), `maintenance-ticket` or `maintenance` (D-069) | Always refused. These are newer than 0.9.15: a server that sends them also signs, so an unsigned one is made up. |
-| Other unsigned requests from a server that has never signed | Handled as 0.9.15 handled them. |
+| Other unsigned requests from a server that has never signed | Only a status read with an inventory grant or disconnecting its own link is accepted. Tasks, writes, preflight, placement proofs, archive requests and activation checks require signatures. |
 | An unsigned answer from a server that has never signed, to `command` or `disconnect` | Accepted. It reports on that server's own tasks and decides nothing about a move. |
 | An unsigned answer to anything else (`preflight`, `plan-placement`, `prepare`, `commit`, `verify-activation`, `placement`, `compose-placement`, `placement-proof`) | Refused: "the other server does not sign its control messages; update MOS NodeControl on it first". |
 | The record of signers cannot be read | Refused. It is never read as "nobody has signed". |
 
-**What that means between versions.** Two servers on this version or later work as before. Between this version and 0.9.15 or older, a workload cannot be moved in either direction, a placement cannot be registered, and retained source data cannot be removed, until both are updated; a move that is started to an older server stops at the first check, before anything is stopped or fenced, with the message above. A move that was already under way when one of the two servers was updated is different: its later steps are refused too, so it stays where it was (the workload fenced, started on neither server) until both servers run this version and the move is tried again. That is the safe side, but it is an outage for that workload; finish every move before updating. Starting, stopping and reading the workloads of an older server from this server's page still works, and so does the older server asking this one for what it could before, except to hand it a workload. Nothing an older server could do before is taken on trust that was not taken on trust already. Update every server before moving workloads; the Versions section on the Cluster view shows which are behind.
+**Between versions.** Finish every move before upgrading. Older hosts may still share inventory or accept commands more broadly. Upgrade both ends and grant the required permissions before starting a move. An interrupted move can remain fenced until compatible peers and permissions are restored. Never downgrade or replace registry files to bypass a refusal.
 
 **A refusal is recorded.** The Activity view of the refusing server shows "Refused a control message in the name of …" with the reason, at most once an hour for each server and reason. The main process writes it; the network process cannot.
 

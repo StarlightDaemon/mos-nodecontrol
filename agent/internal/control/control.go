@@ -29,6 +29,13 @@ import (
 	"github.com/google/uuid"
 )
 
+// Only the root process may bind a queued request to a permission decision.
+// Neither peer nor desktop request decoders accept this local field.
+type queuedCommand struct {
+	Command
+	AccessReview string `json:"access_review,omitempty"`
+}
+
 type Command struct {
 	ReviewID string `json:"review_id,omitempty"`
 	// Filled by the source after it checks the review. A caller cannot set it.
@@ -319,6 +326,17 @@ func (s *Service) Peer(actor string, w http.ResponseWriter, r *http.Request) {
 		}()
 		w = answer
 	}
+	if sig == nil && path != "command" && path != "disconnect" {
+		http.Error(w, "a signed control request is required", http.StatusForbidden)
+		return
+	}
+	access, err := s.requireAccess(actor, path)
+	if err != nil {
+		s.refused(actor, "link permission required")
+		write(w, nil, err)
+		return
+	}
+	r = r.WithContext(context.WithValue(r.Context(), callerAccessKey{}, access))
 	switch r.URL.Path {
 	case "/v1/control/disconnect":
 		if r.Method != "POST" {
@@ -393,6 +411,23 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 		return
 	}
 	read := slices.Contains([]string{"status", "history", "detail"}, q.Operation)
+	var accessReview string
+	if !local && q.Operation != "status" && r.Header.Get(SignatureHeader) == "" {
+		http.Error(w, "a signed workload request is required", http.StatusForbidden)
+		return
+	}
+	if !local && !read {
+		a, ok := r.Context().Value(callerAccessKey{}).(federation.LinkAccess)
+		if !ok || a.NodeID != actor {
+			http.Error(w, "a signed workload request is required", http.StatusForbidden)
+			return
+		}
+		if err := s.checkAccess(r.Context(), actor, "workload"); err != nil {
+			write(w, nil, err)
+			return
+		}
+		accessReview = a.Review
+	}
 	if !read && !s.Write.Authorized(r.Context()) {
 		write(w, nil, errors.New("administrator control is locked on this server"))
 		return
@@ -466,7 +501,9 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			class, log := s.startFailure(p)
 			rows = append(rows, row{p.ID, p.Kind, p.Name, s.ledger().MayStart(p.ID), phase, dest, p.Peers, ceilingMiB(p.Guest.Archive), ceilingMiB(p.Guest.Expanded), ceilingMiB(p.Guest.Memory), grant.Transaction, grant.KeepStopped, class, log})
 		}
-		write(w, map[string]any{"maintenance": on, "unlocked": s.Write.Available(), "controls_wanted": s.ControlsWanted(), "session": s.Federation.Inventory.Available(), "profiles": rows, "stopped_lxc": true}, err)
+		access, _ := r.Context().Value(callerAccessKey{}).(federation.LinkAccess)
+		canOperate := local || access.Allow.Workloads
+		write(w, map[string]any{"maintenance": on, "unlocked": s.Write.Available() && canOperate, "workload_access": canOperate, "controls_wanted": s.ControlsWanted(), "session": s.Federation.Inventory.Available(), "profiles": rows, "stopped_lxc": true}, err)
 		return
 	case "cancel":
 		if !id(q.Name) {
@@ -542,7 +579,7 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 		write(w, nil, errors.New("request UUID required"))
 		return
 	}
-	payload, _ := json.Marshal(q)
+	payload, _ := json.Marshal(queuedCommand{q, accessReview})
 	t, e := s.Jobs.Enqueue(actor, q.Key, q.Operation, string(payload))
 	write(w, t, e)
 	if e == nil && !local && t.Fresh {
@@ -598,31 +635,28 @@ func (s *Service) writeAuthority(ctx context.Context, participant string) error 
 	if participant == "" && requester == "" {
 		return nil
 	}
-	peers, err := federation.Peers(s.Config.StateDir)
-	if err != nil {
-		return err
-	}
-	allowedRequester, allowedParticipant := requester == "", participant == ""
-	for _, peer := range peers {
-		allowedRequester = allowedRequester || peer.NodeID == requester
-		allowedParticipant = allowedParticipant || peer.NodeID == participant
-	}
-	if !allowedRequester || !allowedParticipant {
-		return errors.New("peer is no longer enrolled")
+	for _, node := range []string{requester, participant} {
+		if node != "" {
+			if err := s.checkAccess(ctx, node, "workload"); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
 
 func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, progress func(int, string) error) error {
-	var q Command
-	if err := decode(strings.NewReader(payload), &q); err != nil {
+	var queued queuedCommand
+	if err := decode(strings.NewReader(payload), &queued); err != nil {
 		return err
 	}
+	q := queued.Command
 	if err := s.ready(); err != nil {
 		return err
 	}
 	if id(t.Actor) {
 		ctx = context.WithValue(ctx, initiatingPeerKey{}, t.Actor)
+		ctx = context.WithValue(ctx, callerAccessKey{}, federation.LinkAccess{NodeID: t.Actor, Review: queued.AccessReview})
 	}
 	if err := s.writeAuthority(ctx, ""); err != nil {
 		return err

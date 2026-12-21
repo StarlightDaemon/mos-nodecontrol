@@ -41,7 +41,8 @@
             <small v-if="node.local">this server</small>
             <span class="nc-chip" :class="state(node)">{{ chip(node) }}</span>
           </span>
-          <template v-if="node.legacy">
+          <span v-if="node.restricted" class="nc-note">Inventory is private. Review this link on {{ name(node) }} to share details.</span>
+          <template v-else-if="node.legacy">
             <span class="nc-note">Update MOS NodeControl on this server for full metrics.</span>
           </template>
           <span class="nc-row"><span>CPU</span><span class="nc-spark"><LineChart spark :series="spark(node)" :seconds="3600" :end="end" :max="100" :height="26" /></span><b>{{ pct(f(node).cpu) }}</b></span>
@@ -53,7 +54,7 @@
             <span><small>Network in / out</small>{{ f(node).rx == null ? dash : rate(f(node).rx) + ' / ' + rate(f(node).tx) }}</span>
             <span><small>Uptime</small>{{ duration(f(node).uptime) }}</span>
             <span><small>MOS · plugin</small>{{ node.mosVersion || dash }} · {{ node.pluginVersion || dash }}</span>
-            <span><small>Workloads</small>{{ workloads[node.id] ?? dash }}</span>
+            <span><small>Workloads</small>{{ node.restricted ? dash : (workloads[node.id] ?? dash) }}</span>
           </span>
         </button>
       </v-card>
@@ -98,12 +99,12 @@ const offered = computed(() => offeredRanges(props.nodes));
 const shown = computed(() => shownRange(props.range, props.nodes));
 const sum = computed(() => summary(props.nodes));
 const f = node => facts(node);
-const chart = computed(() => props.nodes.filter(node => !node.legacy).map(node => ({
+const chart = computed(() => props.nodes.filter(node => !node.legacy && !node.restricted).map(node => ({
   name: name(node), color: node.color, dashed: node.dashed, points: column(node, RANGES[shown.value].res, METRICS[metric.value].pick),
 })));
 const spark = node => [{ name: name(node), color: node.color, points: column(node, 'fine', 'cpu') }];
 const bar = value => ({ width: Math.min(100, Math.max(0, value || 0)) + '%', background: value >= 90 ? 'rgb(var(--v-theme-error))' : value >= 75 ? 'rgb(var(--v-theme-warning))' : 'rgb(var(--v-theme-primary))' });
-const chip = node => ({ online: 'Online', update: 'Update needed', offline: 'Offline · last seen ' + ago(node.lastSeen, props.end || undefined) })[state(node)];
+const chip = node => ({ online: 'Online', restricted: 'Health only', update: 'Update needed', offline: 'Offline · last seen ' + ago(node.lastSeen, props.end || undefined) })[state(node)];
 // A server on the older version keeps its history in memory only, so it
 // starts when that server's agent starts. Newer servers keep it on the pool.
 const sinceText = computed(() => {

@@ -58,7 +58,10 @@ type Overview struct {
 	Keys     Keys
 	Registry Registry
 	// Local replaces the /v1/node answer; MetricsFrom the /v1/metrics one.
-	Local       func(context.Context) (Node, bool)
+	Local func(context.Context) (Node, bool)
+	// View checks the authenticated link against the main process's
+	// current decision, even if its network mirror is out of date.
+	View        func(context.Context, Peer) (bool, error)
 	MetricsFrom func(res string, since uint64, epoch string, static, series bool) NodeMetrics
 	// Activity returns this server's activity record after a cursor; nil
 	// means the listener has no /v1/activity route, like an older version.
@@ -115,13 +118,52 @@ func (o *Overview) local(ctx context.Context) (Node, bool) {
 
 type callerKey struct{}
 
+func (o *Overview) view(ctx context.Context, p Peer) (bool, error) {
+	if o.View != nil {
+		return o.View(ctx, p)
+	}
+	a, err := AccessFor(o.dir, p.NodeID)
+	if err != nil || a.Fingerprint != p.Fingerprint {
+		return false, ErrNotEnrolled
+	}
+	return a.Allow.Inventory, nil
+}
+
+func (o *Overview) details(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if ok, err := o.view(r.Context(), r.Context().Value(callerKey{}).(Peer)); err != nil || !ok {
+			http.Error(w, "inventory permission required on this server", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
 // PeerHandler serves the LAN listener. Only /v1/pair/ accepts a caller that
 // is not enrolled; every other path answers 403 unless the client certificate
 // belongs to an enrolled peer with the registered node ID.
 func (o *Overview) PeerHandler() http.Handler {
 	enrolled := http.NewServeMux()
 	enrolled.HandleFunc("GET /v1/node", func(w http.ResponseWriter, r *http.Request) {
-		n, ready := o.local(r.Context())
+		full, err := o.view(r.Context(), r.Context().Value(callerKey{}).(Peer))
+		if err != nil {
+			http.Error(w, "peer authorization failed", http.StatusForbidden)
+			return
+		}
+		var n Node
+		var ready bool
+		if full {
+			n, ready = o.local(r.Context())
+		} else {
+			// Construct a summary from public identity fields. Do not
+			// request workload data to produce the restricted view.
+			f := o.report()
+			if f.NodeID != nil {
+				n = Node{NodeID: *f.NodeID, Hostname: f.Hostname, Status: f.Status, PluginVersion: f.PluginVersion, MOSVersion: f.MOSVersion,
+					ObservedAt: time.Now().UTC().Format(time.RFC3339), Workloads: inventory.Snapshot{Status: "restricted", Items: []inventory.Workload{}}}
+				ready = true
+			}
+		}
 		if !ready {
 			http.Error(w, "identity unavailable", http.StatusServiceUnavailable)
 			return
@@ -130,13 +172,13 @@ func (o *Overview) PeerHandler() http.Handler {
 		_ = json.NewEncoder(w).Encode(n)
 	})
 	if o.hasMetrics() {
-		enrolled.HandleFunc("GET /v1/metrics", o.handleMetrics)
+		enrolled.HandleFunc("GET /v1/metrics", o.details(o.handleMetrics))
 	}
 	if o.Activity != nil {
-		enrolled.HandleFunc("GET /v1/activity", o.handleActivity)
+		enrolled.HandleFunc("GET /v1/activity", o.details(o.handleActivity))
 	}
 	if o.Storage != nil {
-		enrolled.HandleFunc("GET /v1/storage", o.handleStorage)
+		enrolled.HandleFunc("GET /v1/storage", o.details(o.handleStorage))
 	}
 	if o.Control != nil {
 		enrolled.HandleFunc("/v1/control/", func(w http.ResponseWriter, r *http.Request) {

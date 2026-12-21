@@ -65,6 +65,7 @@ const (
 // Requests that make this server take a placement or a workload are never
 // accepted without a signature, whoever sends them.
 var signedOnly = map[string]bool{"placement": true, "compose-placement": true, "prepare": true, "commit": true,
+	"preflight": true, "plan-placement": true, "verify-activation": true, "placement-proof": true,
 	// plan-facts decides nothing and writes no ownership record (it may
 	// create the empty ownership folder), but it is new: no server that
 	// never signs sends it.

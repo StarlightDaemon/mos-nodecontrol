@@ -133,6 +133,14 @@ func (h *Helper) Handler() http.Handler {
 	m.HandleFunc("GET /node", h.node)
 	m.HandleFunc("GET /metrics", h.metrics)
 	m.HandleFunc("POST /registry/add", h.registryAdd)
+	m.HandleFunc("GET /registry/view", func(w http.ResponseWriter, r *http.Request) {
+		a, err := federation.AccessFor(h.StateDir, r.URL.Query().Get("node"))
+		if err != nil || a.Fingerprint != r.URL.Query().Get("pin") {
+			refuse(w, http.StatusForbidden, "peer authorization failed")
+			return
+		}
+		reply(w, a.Allow.Inventory)
+	})
 	m.HandleFunc("POST /registry/finish", h.registryFinish)
 	m.HandleFunc("POST /registry/remove-introduced", h.registryRemoveIntroduced)
 	m.HandleFunc("POST /registry/endpoint", h.registryEndpoint)

@@ -931,3 +931,9 @@ The release plan keeps standalone Docker as a portability target. New adapters m
 Check MOS and native state for the automatic review. Check the native state for all LXC moves at execution and again before fencing. A stopped container requires an updated destination and must have autostart off. The optional stopped flag becomes part of the grant, staging identity, receipt and recovery path. Running moves omit it. Only send the field after the destination advertises the ability to install stopped.
 
 A stopped transfer uses a distinct helper operation and version 2 ownership record. Older helpers or agents must refuse it. The receiver installs the definition with its start check and confirms the stopped state without invoking a start. Only the new owner can accept a later explicit Start. Retained data removal still requires fresh evidence of a running workload. Existing transfers resume with their recorded intent.
+
+## D-102 Grant access separately from pairing
+
+A link grants a health summary by default. A local administrator selects inventory, workload control, host maintenance, Compose deployment and terminal permissions independently for each inbound link. Additional permissions require inventory. Existing host switches still apply. Suspension clears all control grants and keeps approved inventory sharing.
+
+Registry version 3 stores these decisions beside the pinned membership under the same lock. An invitation, introduction, address refresh or network helper cannot set them. Old registries start with summary access. Older agents refuse the new format. A fresh revision binds each review, queued command, maintenance ticket and requesting peer's move plan to the local decision. Re-pairing or granting access again cannot replay an old approval. An already dispatched MOS call may finish. Entire-state rollback remains an external isolation and recovery problem.

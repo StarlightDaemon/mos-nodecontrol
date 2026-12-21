@@ -35,7 +35,7 @@ var errPrepared = errors.New("test reached the first write")
 
 func runReviewTask(t *testing.T, a testPeer, actor string, q Command) (MovePlan, error) {
 	t.Helper()
-	raw, err := json.Marshal(q)
+	raw, err := json.Marshal(taskFor(t, a, actor, q))
 	must(t, err)
 	var plan MovePlan
 	err = a.s.Execute(context.Background(), tasks.Task{ID: uuid.NewString(), Actor: actor}, string(raw), func(_ int, line string) error {

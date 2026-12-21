@@ -49,6 +49,7 @@ func TestActivityAcrossPairedServers(t *testing.T) {
 	old.start() // has no record, like 0.9.14
 	pair(t, a, b)
 	pair(t, a, old)
+	allowInventory(t, a, b, old)
 	eventually(t, "introductions to settle", func() bool { return linked(b, old) })
 
 	all := a.view.ClusterActivity(bg, "", false)
@@ -186,6 +187,7 @@ func TestPairingOutcomesAreRecorded(t *testing.T) {
 	eventually(t, "the cancelled request to clear", func() bool { return len(b.waiting()) == 0 })
 	pair(t, a, b)
 	pair(t, a, c)
+	allowInventory(t, a, b, c)
 	eventually(t, "the refused introduction", func() bool {
 		return strings.Contains(record(logC), "introduction-refused:peer:introductions off")
 	})

@@ -170,7 +170,9 @@ A paired server whose LAN address changes does not need to be removed and paired
 
 ## Registry
 
-`peers.json` is version 2. Each peer may carry `introduced_by` (the introducer's fingerprint) and `added` (Unix time). Version 1 files are read and rewritten as version 2 on the next change. 0.9.8 and earlier cannot read a version 2 file.
+`peers.json` version 3 stores local inbound permissions separately from each wire peer. Each peer may carry `introduced_by` (the introducer's fingerprint) and `added` (Unix time). Versions 1 and 2 open with summary access only. The first review or registry change assigns fresh review IDs and saves version 3. Earlier binaries refuse that format. Finish every move before upgrading.
+
+The main process assigns a fresh review ID on direct or introduced enrollment, every grant change and suspension. A local administrator must submit the matching node ID, fingerprint and current review ID together. The registry lock serializes this with pairing and revocation. Removing the link also removes its permissions. A retried introduction, address change or another peer cannot grant access. See [access after pairing](OPERATOR.md#access-after-pairing).
 
 ## Settings
 

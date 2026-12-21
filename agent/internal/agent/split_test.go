@@ -380,6 +380,27 @@ func pairingView(t *testing.T, cfg *config.Config) (requests []federation.Reques
 
 func pairSplit(t *testing.T, a, b *splitNode) {
 	t.Helper()
+	pairSummarySplit(t, a, b)
+	allowSplitInventory(t, a, b)
+}
+
+func allowSplitInventory(t *testing.T, a, b *splitNode) {
+	t.Helper()
+	for _, p := range [][2]*splitNode{{a, b}, {b, a}} {
+		dir := p[0].cfg.StateDir
+		row, err := federation.AccessFor(dir, nodeID(t, p[1].cfg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		row.Allow.Inventory = true
+		if err = federation.SetAccess(dir, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func pairSummarySplit(t *testing.T, a, b *splitNode) {
+	t.Helper()
 	for _, n := range []*splitNode{a, b} {
 		if federation.PairingLocked(n.cfg.StateDir) {
 			if _, err := local(t, n.cfg, http.MethodPost, "/pair", map[string]string{"action": "unlock"}); err != nil {
@@ -435,7 +456,16 @@ func nodeID(t *testing.T, cfg *config.Config) string {
 func TestSplitAgentsPairAndTalk(t *testing.T) {
 	lan := newMemLAN()
 	a, b := startSplit(t, lan, 5), startSplit(t, lan, 6)
-	pairSplit(t, a, b)
+	pairSummarySplit(t, a, b)
+	waitFor(t, "summary link before granting access", func() bool {
+		raw, err := local(t, a.cfg, http.MethodGet, "/federation", nil)
+		var rows []federation.Observation
+		return err == nil && json.Unmarshal(raw, &rows) == nil && len(rows) == 1 && rows[0].Reachable && rows[0].Node != nil && rows[0].Node.Workloads.Status == "restricted"
+	})
+	if _, err := local(t, a.cfg, http.MethodPost, "/control", map[string]string{"node": nodeID(t, b.cfg), "operation": "status"}); err == nil {
+		t.Fatal("paired peer read control details before access was granted")
+	}
+	allowSplitInventory(t, a, b)
 
 	// Inventory of the other server, fetched by the network half.
 	waitFor(t, "the peer to be reachable", func() bool {

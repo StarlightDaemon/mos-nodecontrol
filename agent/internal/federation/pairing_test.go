@@ -600,7 +600,7 @@ func TestRegistryVersionOneIsReadAndUpgraded(t *testing.T) {
 	}
 	var saved registry
 	raw, _ := os.ReadFile(path)
-	if err := json.Unmarshal(raw, &saved); err != nil || saved.Version != 2 || len(saved.Peers) != 2 || saved.Peers[c.id.Fingerprint].IntroducedBy != b.id.Fingerprint {
+	if err := json.Unmarshal(raw, &saved); err != nil || saved.Version != registryVersion || len(saved.Peers) != 2 || saved.Peers[c.id.Fingerprint].IntroducedBy != b.id.Fingerprint {
 		t.Fatalf("not upgraded: %s", raw)
 	}
 	if err := os.WriteFile(path, []byte(`{"version":3,"peers":{},"consumed":{}}`), 0600); err != nil {

@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-21.** Direct pairing, private support exports, reviewed moves, managed recovery and stopped LXC intent have local coverage. Per-link permissions are in D-102. Retest pairing and upgrade behavior on MOS before release. VM migration and separate network and pool approvals remain open. See [release evidence](OPEN-LOOPS.md#release-evidence-still-required).
+
 **2026-12-20.** The released 0.9.27 passed further checks on MOS 0.6.4-stable. The remaining acceptance work is in [ROADMAP.md](ROADMAP.md). Private 0.9.28 was installed for acceptance checks. Keep 0.9.29 for the next public beta, subject to approval. Later work including Compose folder discovery still needs server checks. The installer refuses a different build with the same number. Earlier checkpoints follow.
 
 The private acceptance kit is 0.9.5. It adds local administrative peer credentials, service-owned runtime path checks and restoration of the saved cluster address when the page opens. All graphical pairing and migration evidence for these versions comes from local fixtures. Two MOS 0.0.2 guests previously demonstrated local read-only discovery.
@@ -996,3 +998,7 @@ D-100 and OL-089 through OL-093 align the product definition, compatibility matr
 ### 2026-12-21 · Move a stopped LXC without starting it
 
 D-101 supersedes the initial confirmation text in D-097. Signed transport tests exercised a stopped installation interrupted after handover, explicit Resume and a return. Runtime fixtures copied data, verified the installed hook and receipt, and rejected any start, wait or stop command. They also refused autostart and a running source. Focused race tests passed twice, along with all 19 runtime tests and 37 page scripts. The combined regression, page and race run on e68675d passed before this work. Current stopped behaviour still needs real MOS verification on updated agents.
+
+### 2026-12-21 · Inbound access by link
+
+D-102 adds summary-only pairing, local administrator review, independent grants and suspension. Local tests passed for the split agent, federation, control, privilege separation, audit and all 37 page scripts. Repeated race checks included concurrent approvals, stale dialogs, re-enrollment, forged queue metadata and withdrawal before fencing. The browser-to-CLI test verified access in only the approved direction, a single restart after a lost reply and local control after suspension. Withdrawing inventory while monitoring clears stored chart samples and shows a health-only view. A separate MOS non-administrator observation and upgrade exercise remain in OL-089.

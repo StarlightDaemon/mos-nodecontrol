@@ -233,8 +233,8 @@ func TestRuleForServersThatDoNotSign(t *testing.T) {
 		}
 	}
 	for _, path := range []string{"preflight", "plan-placement", "verify-activation", "placement-proof"} {
-		if code, body, _ := deliver(a, b.id.NodeID, path, []byte(`{}`), ""); code == http.StatusForbidden {
-			t.Fatalf("unsigned %s from a server that never signed was refused for its signature: %s", path, body)
+		if !signedOnly[path] {
+			t.Fatalf("missing signature requirement for %s", path)
 		}
 	}
 	if code, body, head := deliver(a, b.id.NodeID, "command", statusOf(a.id.NodeID), ""); code != 200 || head.Get(AnswerHeader) != "" {

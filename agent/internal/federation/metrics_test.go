@@ -104,7 +104,25 @@ func mesh(t *testing.T, l *fakeLAN, names ...string) []*lanNode {
 		}
 		nodes = append(nodes, n)
 	}
+	// Detailed metrics are an explicit inbound decision on every node.
+	allowInventory(t, nodes...)
 	return nodes
+}
+
+func allowInventory(t *testing.T, nodes ...*lanNode) {
+	t.Helper()
+	for _, n := range nodes {
+		rows, err := ReviewAccess(n.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range rows {
+			a.Allow.Inventory = true
+			if err := SetAccess(n.dir, a); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 }
 
 func all(nodes []*lanNode, ok func(*lanNode) bool) bool {
@@ -240,6 +258,40 @@ func TestClusterMetricsDeltas(t *testing.T) {
 		if row.Series != nil || row.Current == nil {
 			t.Fatalf("current only: %+v", row)
 		}
+	}
+}
+
+func TestRestrictedPeerIsHealthyAndLosesCachedDetails(t *testing.T) {
+	l := newLAN()
+	nodes := mesh(t, l, "nas-a", "nas-b")
+	a, b := nodes[0], nodes[1]
+	metered(t, a, b)
+	quick(a, b)
+	check := func(restricted bool) {
+		t.Helper()
+		row := rowFor(t, clusterOf(a, metrics.Fine, ""), b)
+		if !row.Reachable || row.Legacy || row.Restricted != restricted || row.Hostname != "nas-b" {
+			t.Fatal("wrong restricted peer state")
+		}
+		if restricted {
+			if row.Static != nil || row.Current != nil || row.Resources != nil || row.Pool != nil || row.Series != nil || row.Epoch != "" {
+				t.Fatal("stale inventory retained after explicit denial")
+			}
+		} else if row.Current == nil || row.Static == nil || row.Series == nil {
+			t.Fatal("granted metrics unavailable")
+		}
+	}
+	check(false)
+	for _, grant := range []bool{false, true} {
+		aRow, err := AccessFor(b.dir, a.id.NodeID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		aRow.Allow = Permissions{Inventory: grant}
+		if err = SetAccess(b.dir, aRow); err != nil {
+			t.Fatal(err)
+		}
+		check(!grant)
 	}
 }
 

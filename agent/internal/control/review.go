@@ -44,6 +44,7 @@ type moveReview struct {
 }
 
 type planProof struct {
+	permission                             string
 	definition, mapping                    string
 	workload, source, destination, network string
 	composeSpec                            string
@@ -62,6 +63,7 @@ func (s *Service) reviewSource(ctx context.Context, p *MovePlan) {
 	if !p.reviewable() {
 		return
 	}
+	p.proof.permission = callerReview(ctx)
 	state := "running" // the Compose planner already verifies this in MOS
 	if p.Kind == "lxc" {
 		state = ""

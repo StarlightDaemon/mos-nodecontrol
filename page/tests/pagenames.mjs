@@ -35,7 +35,10 @@ const UNKNOWN = '11111111-2222-4333-8444-555555555555';
 {
   const [incoming, controls] = serverStates({ maintenance: false, unlocked: false }, 'nas-a');
   assert.equal(incoming.title, 'Takes incoming moves on nas-a');
-  assert.match(incoming.note, /not in maintenance: linked servers can move workloads to it/);
+  assert.match(incoming.note, /Authorized linked servers/);
+  const [,observer] = serverStates({ maintenance: false, unlocked: false, workload_access: false }, 'nas-b');
+  assert.equal(observer.title, 'Read-only access to nas-b');
+  assert.match(observer.note, /Linked servers on nas-b/);
   assert.equal(controls.title, 'Workload controls locked on nas-a');
   assert.match(controls.note, /switched off/);
   const [busy, open] = serverStates({ maintenance: true, unlocked: true }, 'nas-a');

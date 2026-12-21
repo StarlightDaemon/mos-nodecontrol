@@ -119,7 +119,7 @@ func TestMoveChecksTheSourceAgainBeforeTheFence(t *testing.T) {
 		*out.(*migration.Target) = migration.Target{Architecture: "amd64", CPU: []string{}, Memory: 1000, Space: 16384, Filesystem: "ext4", Pool: "pool", Mounted: true, Names: []string{}, MACs: []string{}, Networks: []string{"guestnet"}}
 		return nil
 	}
-	cmd, err := json.Marshal(Command{Operation: "move", Workload: workload, Destination: b.id.NodeID})
+	cmd, err := json.Marshal(taskFor(t, a, b.id.NodeID, Command{Operation: "move", Workload: workload, Destination: b.id.NodeID}))
 	must(t, err)
 	var lines []string
 	err = a.s.Execute(context.Background(), tasks.Task{ID: uuid.NewString(), Actor: b.id.NodeID}, string(cmd), func(_ int, line string) error { lines = append(lines, line); return nil })

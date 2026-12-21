@@ -107,7 +107,7 @@
           <p v-if="discoveryNote">{{ discoveryNote }}</p>
           <template v-if="!httpsLink && !net.pairing_locked">
             <p v-if="unpaired.length">These names are unverified. Choose Pair beside one server or select several and check their addresses. Compare each code on both screens.</p>
-            <p>Linked servers can see cluster and workload details and can operate workloads where controls are enabled.
+            <p>New links share a health summary. After pairing, choose Manage → Linked servers on each host to allow inventory or control.
               <span v-if="net.accept_introductions">This server also accepts links introduced by a trusted server while pairing is open.</span>
               <span v-else>Only direct links are added here. Pairing closes after the last link is confirmed.</span>
             </p>
@@ -308,7 +308,7 @@
         <!-- Remote maintenance (D-069): each action off until turned on here. -->
         <div v-if="report.node_id && remoteAllow" class="mt-3 nc-remote-allow">
           <h4>Maintenance from linked servers</h4>
-          <p>{{ allowWords(remoteAllow) }} Each needs workload controls on here, and is refused while a move or a task is unfinished.</p>
+          <p>{{ allowWords(remoteAllow) }} Each needs workload controls and permission for that link under Linked servers. Unfinished moves or tasks block maintenance.</p>
           <template v-if="!httpsLink">
             <label><input type="checkbox" :checked="allowDraft.update" @change="allowDraft = { ...allowDraft, update: $event.target.checked }"> Update MOS NodeControl (MOS's own plugin update, to the exact version asked)</label>
             <label><input type="checkbox" :checked="allowDraft.restart" @change="allowDraft = { ...allowDraft, restart: $event.target.checked }"> Restart this server</label>
@@ -319,14 +319,14 @@
         <!-- Read-only commands from linked servers (D-074): off until turned on here. -->
         <div v-if="report.node_id && terminalState" class="mt-3 nc-terminal-allow">
           <h4>Read-only commands from linked servers</h4>
-          <p>{{ terminalAllowText(terminalState.allowed) }}</p>
+          <p>{{ terminalAllowText(terminalState.allowed) }} Each caller also needs terminal permission under Linked servers.</p>
           <label v-if="!httpsLink"><input type="checkbox" :checked="terminalDraft" @change="terminalDraft = $event.target.checked"> Allow linked servers to run read-only commands here</label>
           <v-btn v-if="!httpsLink" size="small" :disabled="busy" @click="saveTerminalAllow">Save</v-btn>
         </div>
         <!-- Compose deploys from linked servers (D-073): off until turned on here. -->
         <div v-if="report.node_id && deployState" class="mt-3 nc-deploy-allow">
           <h4>Compose projects from linked servers</h4>
-          <p>{{ allowText(deployState.allowed) }} It needs workload controls on here.</p>
+          <p>{{ allowText(deployState.allowed) }} Deployment needs workload controls and permission for that link under Linked servers.</p>
           <label v-if="!httpsLink"><input type="checkbox" :checked="deployDraft" @change="deployDraft = $event.target.checked"> Allow linked servers to deploy Compose projects here</label>
           <v-btn v-if="!httpsLink" size="small" :disabled="busy" @click="saveDeployAllow">Save</v-btn>
         </div>
@@ -340,6 +340,36 @@
       <v-card-text>
         <v-alert v-if="peersError" type="warning">{{ peersError }}</v-alert>
         <p v-if="setupMessage && setupWhere === 'linked'" class="nc-outcome" role="status">{{ setupMessage }}</p>
+        <section v-if="!httpsLink && linkedRows.length" class="nc-access mb-4">
+          <h4>Access to {{ serverName }}</h4>
+          <p>Each linked server starts with identity and health only. This includes existing links after the upgrade. Grant access here for requests coming into {{ serverName }}. To move workloads, allow workload control at both ends and enable workload controls on each.</p>
+          <div class="nc-actions">
+            <v-btn size="small" :disabled="busy" @click="reviewAccess">Review permissions</v-btn>
+            <v-btn size="small" variant="outlined" :disabled="busy" @click="suspendAccess">Suspend remote control</v-btn>
+          </div>
+          <template v-if="accessRows.length">
+            <p class="mt-2">Host maintenance, deployment and terminal commands also need their separate switches under This server. These choices cannot enable pairing or change host networks or pools.</p>
+            <div v-for="entry in accessRows" :key="entry.review" class="nc-pairbox">
+              <strong>{{ nodeLabel(entry.node_id) }}</strong>
+              <p>Current access · {{ accessText(entry.allow) }}</p>
+              <v-btn v-if="accessDraft?.review !== entry.review" size="small" variant="text" :disabled="busy"
+                :aria-label="'Edit access for ' + nodeLabel(entry.node_id)" @click="editAccess(entry)">Edit access</v-btn>
+              <fieldset v-else class="nc-access-options">
+                <legend>Permissions for {{ nodeLabel(entry.node_id) }}</legend>
+                <p>Key fingerprint <code>{{ entry.fingerprint }}</code></p>
+                <label v-for="choice in accessChoices" :key="choice.key">
+                  <input type="checkbox" :checked="accessDraft.allow[choice.key]"
+                    :disabled="busy || (choice.key !== 'inventory' && !accessDraft.allow.inventory)"
+                    @change="chooseAccess(choice.key, $event.target.checked)"> {{ choice.label }}
+                </label>
+                <div class="nc-actions">
+                  <v-btn size="small" class="nc-main" :disabled="busy || !accessChanged(entry)" @click="saveAccess">Save permissions</v-btn>
+                  <v-btn size="small" variant="text" :disabled="busy" @click="accessDraft = null">Cancel</v-btn>
+                </div>
+              </fieldset>
+            </div>
+          </template>
+        </section>
         <!-- Removal suggestions from other linked servers (D-066): nothing is removed until you choose Remove link. -->
         <div v-if="suggestions.length" class="nc-suggestions">
           <p v-for="item in suggestions" :key="item.id" class="nc-pairbox">{{ suggestionText(item, nodeLabel) }}
@@ -431,12 +461,13 @@
           </select></label>
           <p v-if="controlError" role="alert">Could not read workload controls on {{ nodeLabel(currentID) }}: {{ controlError }}</p>
           <p v-for="state in serverStates(controls, nodeLabel(currentID))" :key="state.key" :class="'nc-state nc-state-' + state.key"><strong>{{ state.title }}</strong> · <small>{{ state.note }}</small></p>
-          <p v-if="controls && !controls.unlocked" class="nc-hint">{{ selected === 'local' ? `To start, stop or move workloads on ${serverName}, choose Enable workload controls under This server.` : `To start, stop or move workloads on ${nodeLabel(currentID)}, enable workload controls on ${nodeLabel(currentID)} itself.` }}</p>
+          <p v-if="controls && !controls.unlocked && controls.workload_access !== false" class="nc-hint">{{ selected === 'local' ? `To start, stop or move workloads on ${serverName}, choose Enable workload controls under This server.` : `To start, stop or move workloads on ${nodeLabel(currentID)}, enable workload controls on ${nodeLabel(currentID)} itself.` }}</p>
         </template>
         <div v-for="source in inventories" :key="source.id" class="mb-3 nc-source">
           <strong>{{ nodeLabel(source.id) }}</strong><small v-if="source.id === report.node_id"> · this server</small>
           <span v-if="!source.live"> · {{ $t('plugin_nodecontrol.offline') }}</span>
-          <p v-if="source.data.status !== 'ok'">{{ $t('plugin_nodecontrol.inventory_' + source.data.status, { server: nodeLabel(source.id) }) }} {{ source.data.unavailable?.join(', ') }}</p>
+          <p v-if="source.data.status === 'restricted'">Health summary only. To share workloads, review permissions for {{ serverName }} under Manage → Linked servers on {{ nodeLabel(source.id) }}.</p>
+          <p v-else-if="source.data.status !== 'ok'">{{ $t('plugin_nodecontrol.inventory_' + source.data.status, { server: nodeLabel(source.id) }) }} {{ source.data.unavailable?.join(', ') }}</p>
           <p v-else-if="!source.data.items.length">{{ $t('plugin_nodecontrol.empty_workloads') }}</p>
           <v-table v-if="source.data.items.length" density="compact" class="nc-stack">
             <thead><tr><th>{{ $t('plugin_nodecontrol.kind') }}</th><th>{{ $t('plugin_nodecontrol.name') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>Compose</th><th>Actions</th></tr></thead>
@@ -1153,9 +1184,54 @@ const linkedRows = computed(() => {
   }
   return rows;
 });
+// A fresh local administrator review is required for each change. These
+// rows stay in memory and never enter the dashboard or support reports.
+const accessRows = ref([]);
+const accessDraft = ref(null);
+const accessChoices = [
+  { key: 'inventory', name: 'Inventory', label: 'Inventory, metrics, activity, tasks, storage and linked server details' },
+  { key: 'workloads', name: 'Workloads', label: 'Start, stop, restart, prepare and move workloads, including maintenance mode' },
+  { key: 'maintenance', name: 'Host maintenance', label: 'Request host restarts, shutdowns and plugin updates' },
+  { key: 'deploy', name: 'Compose deployment', label: 'Deploy new Compose projects' },
+  { key: 'terminal', name: 'Terminal', label: 'Run the listed read-only terminal commands' },
+];
+const accessText = allow => accessChoices.filter(c => allow[c.key]).map(c => c.name).join(', ') || 'Health summary only';
+const loadAccess = async (action, fields) => {
+  accessRows.value = [];
+  accessDraft.value = null;
+  const rows = await admin(action, fields);
+  if (!Array.isArray(rows)) throw new Error('Permissions could not be read. Review them again on this server.');
+  accessRows.value = rows;
+};
+const reviewAccess = () => setup(async () => {
+  await loadAccess('access-list');
+  setupMessage.value = 'Current inbound permissions on ' + serverName.value + '.';
+}, 'linked');
+const editAccess = entry => { accessDraft.value = { ...entry, allow: { ...entry.allow } }; };
+const chooseAccess = (key, value) => {
+  const allow = accessDraft.value.allow;
+  if (key !== 'inventory' && !allow.inventory) return;
+  allow[key] = value;
+  if (!allow.inventory) for (const c of accessChoices) allow[c.key] = false;
+};
+const accessChanged = entry => accessChoices.some(c => accessDraft.value.allow[c.key] !== entry.allow[c.key]);
+const saveAccess = () => setup(async () => {
+  const draft = accessDraft.value;
+  if (!draft) return;
+  const name = nodeLabel(draft.node_id);
+  const next = accessText(draft.allow);
+  if (!globalThis.confirm(`Change access for ${name} on ${serverName.value}?\n\nKey fingerprint ${draft.fingerprint}\nNew access · ${next}\n\nExisting tasks may pause at their next permission check.`)) return;
+  await loadAccess('access-set', { access: draft });
+  setupMessage.value = `Saved permissions for ${name} on ${serverName.value}. ${next}.`;
+}, 'linked');
+const suspendAccess = () => setup(async () => {
+  if (!globalThis.confirm(`Suspend remote control of ${serverName.value} for all linked servers?\n\nThis clears workload, host maintenance, Compose deployment and terminal permissions. Inventory access stays as it is. Actions already handed to MOS may finish. Interrupted moves may need administrator recovery.`)) return;
+  await loadAccess('access-suspend');
+  setupMessage.value = 'Remote control suspended. Review each link to grant access again.';
+}, 'linked');
 const toggleWrite = () => setup(async () => {
   const lock = controls.value.unlocked;
-  if (!lock && !globalThis.confirm(`Allow linked servers and administrators to control workloads on ${serverName.value} using your current MOS session?\n\n${serverName.value} remembers this choice until you choose Lock workload controls: when an administrator opens this page later, for example after a restart, workload controls come back on by themselves.`)) return;
+  if (!lock && !globalThis.confirm(`Allow administrators and authorized linked servers to control workloads on ${serverName.value} using your current MOS session?\n\n${serverName.value} remembers this choice until you choose Lock workload controls. Workload controls come back on when an administrator opens this page after a restart. Review permissions under Linked servers to choose which servers may act.`)) return;
   autoNote.value = '';
   await admin(lock ? 'lock' : 'enable');
   await refresh();
@@ -1917,6 +1993,10 @@ summary { cursor: pointer; padding-block: .625rem; line-height: 1.5rem; }
    large, evenly spaced digits in the groups the agent sends, never split. */
 .nc-code { display: inline-block; font-size: min(1.75rem, 7.5cqi); line-height: 1.25; font-variant-numeric: tabular-nums; letter-spacing: .06em; white-space: nowrap; vertical-align: -.15em; }
 .nc-pairbox { margin: .5rem 0; padding: .6rem .75rem; border: 1px solid rgba(var(--v-theme-on-surface), .2); border-radius: 8px; }
+.nc-access { overflow-wrap: anywhere; }
+.nc-access-options { padding: .65rem; margin-top: .5rem; min-width: 0; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; }
+.nc-access-options label { display: block; margin: .5rem 0; }
+.nc-access-options input { margin-right: .35rem; }
 .nc-pick { display: inline-flex; align-items: center; min-height: 2.75rem; gap: .5rem; cursor: pointer; }
 .nc-pick input { width: 1.15rem; height: 1.15rem; }
 /* Everything on the page can be selected and copied, button names included:
