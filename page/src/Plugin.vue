@@ -8,6 +8,7 @@
          not part of the report itself. -->
     <div class="nc-reportbar" data-nc-nocopy>
       <v-btn size="small" variant="text" @click="copyReport">Copy this view</v-btn>
+      <span class="nc-hint">Includes visible names and details. For sharing, use the support report under This server.</span>
       <span v-if="copyNote" role="status">{{ copyNote }}</span>
       <textarea v-if="reportShown" readonly rows="8" aria-label="Text of this view" :value="reportShown" @focus="$event.target.select?.()"></textarea>
     </div>
@@ -89,36 +90,54 @@
         <template v-if="net && activeAddress">
           <p class="mt-2">
             <template v-if="net.pairing_locked">Pairing is locked on {{ serverName }}: it refuses pairing requests and automatic links. Existing links keep working.</template>
+            <template v-else-if="net.pairing_until">Pairing is unlocked on {{ serverName }} until {{ clock(net.pairing_until) }} at the latest. Lock it as soon as you finish.</template>
             <template v-else>Pairing is unlocked on {{ serverName }}: other servers can ask to pair. Lock it when every server you want is linked.</template>
-            <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="setLock(!net.pairing_locked)">{{ net.pairing_locked ? 'Unlock pairing' : 'Lock pairing' }}</v-btn>
+            <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="setLock(!net.pairing_locked)">{{ net.pairing_locked ? (windowMinutes ? 'Unlock pairing (' + windowMinutes + ' min)' : 'Unlock pairing') : 'Lock pairing' }}</v-btn>
           </p>
+          <p v-if="windowMinutes && net.pairing_locked">To add a server, unlock pairing on both screens. Each server can advertise its identity on this network while unlocked. You have up to {{ windowMinutes }} minutes to compare codes.</p>
           <p v-for="line in autoLockText" :key="line.text" :class="line.warn ? 'nc-warn' : 'nc-hint'" :role="line.warn ? 'status' : null">{{ line.text }}</p>
-          <label v-if="!httpsLink" class="nc-autolock">Lock pairing by itself, counted from the last pairing, unlock or change of this setting, whichever is latest
+          <label v-if="!httpsLink" class="nc-autolock">
+            <template v-if="windowMinutes">Close pairing sooner if no server joins</template>
+            <template v-else>Lock pairing by itself, counted from the last pairing, unlock or change of this setting, whichever is latest</template>
             <select :key="autoLockDrawn" :value="autoLockMinutes" :disabled="busy" @change="setAutoLock($event.target.value)"><option v-for="c in autoLockOptions" :key="c.minutes" :value="c.minutes">{{ c.label }}</option></select>
           </label>
           <p v-if="net.long_code">This server asks for 10-digit pairing codes (the setting "longPairingCode" is on). A server on 0.9.14 or older cannot pair with it.</p>
           <p v-if="setupMessage && setupWhere === 'pairing'" class="nc-outcome" role="status">{{ setupMessage }}</p>
           <h4 class="mt-4">Servers on this network</h4>
           <p v-if="discoveryNote">{{ discoveryNote }}</p>
+          <template v-if="!httpsLink && !net.pairing_locked">
+            <p v-if="unpaired.length">These names are unverified. Choose Pair beside one server or select several and check their addresses. Compare each code on both screens.</p>
+            <p>Linked servers can see cluster and workload details and can operate workloads where controls are enabled.
+              <span v-if="net.accept_introductions">This server also accepts links introduced by a trusted server while pairing is open.</span>
+              <span v-else>Only direct links are added here. Pairing closes after the last link is confirmed.</span>
+            </p>
+          </template>
           <v-table v-if="unlinked.length" density="compact" class="nc-stack nc-servers">
             <thead><tr><th>Server</th><th>Address</th><th>Version</th><th>Key fingerprint</th><th>Last heard</th><th>State</th></tr></thead>
             <tbody><tr v-for="row in unlinked" :key="row.fingerprint">
-              <td class="nc-wide nc-lead">{{ row.hostname }}<small v-if="row.scan"> · found by scan</small></td>
+              <td class="nc-wide nc-lead">
+                <label v-if="!httpsLink && !net.pairing_locked && row.state==='not_paired'" class="nc-pick">
+                  <input type="checkbox" :aria-label="'Select ' + row.hostname + ' at ' + row.endpoint" :disabled="busy"
+                    :checked="pairChosen(row)" @change="choosePair(row,$event.target.checked)" />
+                  {{ row.hostname }}
+                </label>
+                <template v-else>{{ row.hostname }}</template><small v-if="row.scan"> · found by scan</small>
+              </td>
               <td data-label="Address">{{ row.endpoint }}</td>
               <td data-label="Version">{{ row.plugin_version }}</td>
               <td data-label="Key fingerprint">{{ shortKey(row.fingerprint) }}</td>
               <td data-label="Last heard">{{ clock(row.heard) }}</td>
               <td data-label="State" class="nc-wide">
                 <template v-if="row.state==='not_paired'">Not linked <v-btn v-if="!httpsLink && !net.pairing_locked" size="small" :disabled="busy" @click="pairWith(row)">Pair</v-btn></template>
-                <template v-else>{{ serverState(row) }}</template>
+                <span v-else :data-nc-private="row.state==='waiting'">{{ serverState(row) }}</span>
               </td>
             </tr></tbody>
           </v-table>
-          <p v-if="peers.length && unpaired.length && !net.pairing_locked">{{ unpaired.length }} new server{{ unpaired.length===1?'':'s' }} on this network. Choose Pair all to link {{ unpaired.length===1?'it':'them' }} to this server.</p>
+          <p v-if="pairTargets.length && !net.pairing_locked" aria-live="polite">Send requests to {{ pairTargets.map(row => row.hostname + ' (' + row.endpoint + ')').join(', ') }}</p>
           <div class="nc-actions">
-            <v-btn v-if="!httpsLink && unpaired.length && !net.pairing_locked" size="small" class="nc-main" :disabled="busy" @click="pairAll">Pair all ({{ unpaired.length }})</v-btn>
-            <v-btn size="small" variant="text" :disabled="busy" @click="refreshServers">Refresh servers</v-btn>
-            <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy || net.scan.running" @click="scanNetwork">Scan network</v-btn>
+            <v-btn v-if="!httpsLink && unpaired.length && !net.pairing_locked" size="small" class="nc-main" :disabled="busy || !pairTargets.length" @click="pairSelected">Pair selected ({{ pairTargets.length }})</v-btn>
+            <v-btn v-if="!net.pairing_locked" size="small" variant="text" :disabled="busy" @click="refreshServers">Refresh servers</v-btn>
+            <v-btn v-if="!httpsLink && !net.pairing_locked" size="small" variant="text" :disabled="busy || net.scan.running" @click="scanNetwork">Scan network</v-btn>
           </div>
           <!-- Servers linked to the linked servers (D-066): a hint fills in Pair, nothing more. -->
           <div v-if="!httpsLink && peers.length && !net.pairing_locked" class="mt-3 nc-hints">
@@ -141,7 +160,7 @@
             <h4>Waiting for approval</h4>
             <p>Open MOS NodeControl on each server below, check that it shows the same code as here, then choose Approve there. Each server has its own code.</p>
             <p v-for="item in net.outgoing" :key="item.id" class="nc-pairbox">
-              <strong>{{ item.hostname }}</strong> · code <strong class="nc-code">{{ item.code }}</strong> ·<template v-if="item.code_digits===10"> 10-digit code ·</template>
+              <strong>{{ item.hostname }}</strong> · code <strong class="nc-code" data-nc-private>{{ item.code }}</strong> ·<template v-if="item.code_digits===10"> 10-digit code ·</template>
               <span v-if="item.state==='unreachable'"> not answering right now, still trying · </span>
               {{ timeLeft(item.seconds_left) }}
               <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="answer('pair-cancel',item)">Cancel</v-btn>
@@ -151,10 +170,10 @@
             <h4>Pairing requests</h4>
             <div v-for="item in net.requests" :key="item.id" class="mb-2 nc-pairbox">
               <template v-if="item.state==='pending'">
-                <strong>{{ item.hostname }}</strong> ({{ item.endpoint }}) wants to pair · code <strong class="nc-code">{{ item.code }}</strong> ·<template v-if="item.code_digits===10"> 10-digit code ·</template> {{ timeLeft(item.seconds_left) }}
+                <strong>{{ item.hostname }}</strong> ({{ item.endpoint }}) wants to pair · code <strong class="nc-code" data-nc-private>{{ item.code }}</strong> ·<template v-if="item.code_digits===10"> 10-digit code ·</template> {{ timeLeft(item.seconds_left) }}
                 <p>Approve only if the page on {{ item.hostname }} shows the same code.</p>
                 <div v-if="!httpsLink" class="nc-actions">
-                  <v-btn size="small" class="nc-main" :disabled="busy" @click="answer('pair-approve',item)">Approve</v-btn>
+                  <v-btn size="small" class="nc-main" :disabled="busy || net.pairing_locked || item.seconds_left <= 0" @click="answer('pair-approve',item)">Codes match · Approve</v-btn>
                   <v-btn size="small" variant="text" :disabled="busy" @click="answer('pair-decline',item)">Decline</v-btn>
                 </div>
               </template>
@@ -270,7 +289,21 @@
         <p v-else-if="report.node_id && net && !addressOptions.length">No LAN address was found on this server. Connect it to your network; the address appears here by itself.</p>
         <p v-if="setupMessage && setupWhere === 'server'" class="nc-outcome" role="status">{{ setupMessage }}</p>
         <p v-if="keepOnText" class="nc-hint nc-keepon" role="status">{{ keepOnText }}</p>
-        <v-btn v-if="report.node_id" variant="text" :disabled="loading" @click="downloadReport">Download cluster report (JSON)</v-btn>
+        <div v-if="report.node_id" class="nc-support mt-3" data-nc-nocopy>
+          <h4>Support report</h4>
+          <p>Review versions, server health and counts before sharing. Unavailable readings appear as null.</p>
+          <v-btn :disabled="loading" @click="previewSupport">Preview redacted report</v-btn>
+          <div v-if="supportPreview">
+            <textarea readonly rows="10" aria-label="Redacted support report" :value="supportPreview"></textarea>
+            <v-btn @click="saveReport(supportPreview, 'mos-nodecontrol-support.json')">Save redacted JSON</v-btn>
+            <v-btn variant="text" @click="supportPreview=''">Close preview</v-btn>
+          </div>
+          <details>
+            <summary>Private diagnostics</summary>
+            <p>Includes names, identifiers, activity and error details. Keep this file private.</p>
+            <v-btn variant="text" :disabled="loading" @click="downloadReport">Download private report (JSON)</v-btn>
+          </details>
+        </div>
         <p v-if="syncSummary" aria-live="polite">{{ syncSummary }}</p>
         <!-- Remote maintenance (D-069): each action off until turned on here. -->
         <div v-if="report.node_id && remoteAllow" class="mt-3 nc-remote-allow">
@@ -462,7 +495,12 @@
                 <p>{{ suggested[0] }}</p>
                 <ul v-if="suggested.length > 1"><li v-for="line in suggested.slice(1)" :key="line">{{ line }}</li></ul>
               </div>
-              <v-btn :disabled="busy || moveStarted===planTask || !canPlan || !canMove(movePlan, memoryAnswer)" @click="autoMove">Move {{ movePlan.name }}</v-btn>
+              <template v-if="moveStarted!==planTask && !planView.blocked">
+                <p v-if="movePlan.review_id && Date.parse(movePlan.review_until)>reviewNow">Confirm by {{ clock(movePlan.review_until) }}. Both servers will check the plan again before preparation.</p>
+                <p v-else-if="movePlan.review_id" role="status">This review expired. Choose Plan the move again.</p>
+                <p v-else-if="movePlan.ready" role="status">This plan cannot be confirmed. Check that both servers are updated and their pools and networks are available, then choose Plan the move again.</p>
+              </template>
+              <v-btn :disabled="busy || moveStarted===planTask || !canPlan || !canMove(movePlan, memoryAnswer, reviewNow)" @click="autoMove">Move {{ movePlan.name }}</v-btn>
               <p v-if="moveStarted===planTask" role="status">The move is running as one task on {{ nodeLabel(currentID) }}; its steps are in Tasks on {{ nodeLabel(currentID) }}. Plan again to move another workload.</p>
               <v-btn variant="text" :disabled="busy" @click="useInAdvanced">Use these values in Advanced</v-btn>
             </div>
@@ -515,15 +553,16 @@
           <template v-if="movesToResume.length">
             <h4 class="mt-3">Moves to resume</h4>
             <div v-for="item in movesToResume" :key="'transfer-'+item.id" class="mt-2">
-              <strong>{{ item.name }}</strong> · {{ movePhase(item.phase) }} · to {{ nodeLabel(item.destination) }}
-              <v-btn v-if="controls.unlocked && !httpsLink" :disabled="busy || !destinations.includes(item.destination)"
-                     @click="submit({operation:'move',workload:item.id,destination:item.destination},item.name,true)">Resume interrupted move</v-btn>
+              <strong>{{ item.name }}</strong> · {{ movePhase(item.phase,item.kept_stopped) }} · to {{ nodeLabel(item.destination) }}
+              <p v-if="!item.transaction" role="alert">The original transfer ID is unavailable. Update and refresh the source before resuming.</p>
+              <v-btn v-else-if="controls.unlocked && !httpsLink" :disabled="busy || !destinations.includes(item.destination) || resuming(item)"
+                     @click="submit({operation:'resume-move',workload:item.id,destination:item.destination,transaction:item.transaction},item.name,true)">Resume interrupted move</v-btn>
             </div>
           </template>
           <template v-if="movesRetained.length">
             <h4 class="mt-3">Completed moves with retained source data</h4>
             <div v-for="item in movesRetained" :key="'transfer-'+item.id" class="mt-2">
-              <strong>{{ item.name }}</strong> · {{ movePhase(item.phase) }} · to {{ nodeLabel(item.destination) }}
+              <strong>{{ item.name }}</strong> · {{ movePhase(item.phase,item.kept_stopped) }} · to {{ nodeLabel(item.destination) }}
               <v-btn v-if="selected==='local' && controls.unlocked && !httpsLink"
                      :disabled="busy || !destinations.includes(item.destination)"
                      @click="submit({operation:'remove-retained',workload:item.id,transaction:item.transaction},item.name,false,item.destination)">Permanently delete retained source data</v-btn>
@@ -532,7 +571,7 @@
           <template v-if="movesCleaned.length">
             <h4 class="mt-3">Completed moves, source data deleted</h4>
             <div v-for="item in movesCleaned" :key="'transfer-'+item.id" class="mt-2">
-              <strong>{{ item.name }}</strong> · {{ movePhase(item.phase) }} · to {{ nodeLabel(item.destination) }}
+              <strong>{{ item.name }}</strong> · {{ movePhase(item.phase,item.kept_stopped) }} · to {{ nodeLabel(item.destination) }}
             </div>
           </template>
           <template v-if="startFailures.length">
@@ -644,6 +683,7 @@ import { createActivityStore, describe as describeActivity, notes as activityNot
 import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
 import { RANGES, createPoller, createStore, query, shownRange } from './metrics.js';
+import { supportReport } from './support.js';
 import { reportText, selectionPart, textOf } from './copytext.js';
 import { autoLockChoices, autoLockLines, period } from './autolock.js';
 
@@ -861,7 +901,7 @@ const copyReport = async () => {
   reportShown.value = '';
   try {
     await globalThis.navigator.clipboard.writeText(text);
-    copyNote.value = `View copied (${text.split('\n').length} lines). Paste it where you need it.`;
+    copyNote.value = `View copied (${text.split('\n').length} lines). Review private details before sharing.`;
   } catch {
     reportShown.value = text;
     copyNote.value = 'This browser did not allow copying here. Select the text below and copy it.';
@@ -958,7 +998,20 @@ const saveAddress = (where = 'server') => setup(async () => {
 // Discovery and pairing. The list is public LAN data read through
 // `nodecontrol-ctl discovered`; every action goes through the sealed
 // administrator channel and needs no earlier "Connect MOS session".
+const pairTargets = ref([]);
+const sameTarget = (a,b) => a.fingerprint===b.fingerprint && a.endpoint===b.endpoint && a.hostname===b.hostname;
+const pairChosen = row => pairTargets.value.some(item => sameTarget(item,row));
+const choosePair = ({fingerprint,endpoint,hostname},checked) => {
+  const remaining = pairTargets.value.filter(item => item.fingerprint!==fingerprint);
+  if (checked) remaining.push({fingerprint,endpoint,hostname});
+  pairTargets.value = remaining;
+};
 const applyNetwork = state => {
+  // Clear the whole selection if a reviewed identity changes. Never select a
+  // server just because it appeared during a refresh or reused an address.
+  if (state.pairing_locked || pairTargets.value.some(item => !state.servers.some(row => row.state==='not_paired' && sameTarget(item,row)))) {
+    pairTargets.value = [];
+  }
   net.value = state;
   addressOptions.value = state.choices || [];
   if (!addressOptions.value.includes(chosenAddress.value)) {
@@ -994,11 +1047,13 @@ const pairWith = row => setup(async () => {
 const addressNeeded = computed(() => !!report.value.node_id && !!net.value && !activeAddress.value && addressOptions.value.length > 0);
 const setupNeeded = computed(() => !!report.value.needs_pool_setup || addressNeeded.value);
 const unpaired = computed(() => (net.value?.servers || []).filter(row => row.state==='not_paired'));
-const pairAll = () => setup(async () => {
-  const result = await admin('pair-all',{});
+const pairSelected = () => setup(async () => {
+  if (!pairTargets.value.length || net.value?.pairing_locked) return;
+  const result = await admin('pair-selected',{targets:pairTargets.value});
+  pairTargets.value = [];
   const failed = result.failed || [];
   setupMessage.value = failed.length
-    ? `Asked ${result.requested.length} server${result.requested.length===1?'':'s'}. Not asked: ${failed.map(f => `${f.hostname} (${f.error})`).join('; ')}`
+    ? `Asked ${result.requested.length} server${result.requested.length===1?'':'s'}. Not asked: ${failed.map(f => `${f.hostname} at ${f.endpoint} (${f.error})`).join('; ')}`
     : '';
   await loadNetwork();
 });
@@ -1010,8 +1065,9 @@ const setLock = on => setup(async () => {
 });
 // The automatic pairing lock: the agent reports it in the status answer.
 const autoLockMinutes = computed(() => report.value.pairing_auto_lock?.minutes || 0);
-const autoLockOptions = computed(() => autoLockChoices(report.value.pairing_auto_lock));
-const autoLockText = computed(() => autoLockLines(report.value.pairing_auto_lock, !!net.value?.pairing_locked));
+const windowMinutes = computed(() => net.value?.pairing_window_minutes || 0);
+const autoLockOptions = computed(() => autoLockChoices(report.value.pairing_auto_lock, windowMinutes.value));
+const autoLockText = computed(() => autoLockLines(report.value.pairing_auto_lock, !!net.value?.pairing_locked, undefined, windowMinutes.value));
 const readAutoLock = async () => { report.value = { ...report.value, pairing_auto_lock: (await query('status')).pairing_auto_lock }; };
 // The list is drawn again after every try, so that after a refusal it shows
 // the period in force and not the one that was picked.
@@ -1019,7 +1075,9 @@ const autoLockDrawn = ref(0);
 const setAutoLock = minutes => setup(async () => {
   try {
     await admin('pair-autolock',{minutes:Number(minutes)});
-    setupMessage.value = Number(minutes) ? `Pairing will lock itself ${period(Number(minutes))} from now, or that long after a later pairing or unlock.` : 'Pairing no longer locks itself.';
+    setupMessage.value = windowMinutes.value
+      ? 'Pairing still closes after ' + period(windowMinutes.value) + ' at most.'
+      : Number(minutes) ? `Pairing will lock itself ${period(Number(minutes))} from now, or that long after a later pairing or unlock.` : 'Pairing no longer locks itself.';
     await readAutoLock();
   } finally { autoLockDrawn.value++; }
 });
@@ -1052,6 +1110,7 @@ const recentEvents = computed(() => (net.value?.events || []).slice(-4).reverse(
 const discoveryNote = computed(() => {
   const state = net.value;
   if (!state) return '';
+  if (state.pairing_locked) return 'Public announcements and scans are paused. Unlock pairing on both servers to add a link.';
   if (state.scan.running) return 'Scanning this network…';
   const fallback = ' Choose Scan network, or use Pair by address.';
   if (state.discovery.state === 'disabled') return 'Automatic discovery is turned off in this server’s settings.' + fallback;
@@ -1366,6 +1425,7 @@ const moveDestination = ref('');
 const moveBind = ref('');
 const memoryAnswer = ref(null);
 const planTask = ref('');
+const reviewNow = ref(Date.now());
 const destinationState = ref({});
 const currentID = computed(() => selected.value === 'local' ? report.value.node_id : selected.value);
 // The agent reports its start decision as profile.owner. Match the same
@@ -1419,6 +1479,7 @@ const acceptPlan = value => {
     message.value = 'The returned plan does not match the current selection. Plan the move again.';
     return;
   }
+  reviewNow.value = Date.now();
   movePlan.value = plan;
 };
 watch(detail, acceptPlan);
@@ -1461,6 +1522,8 @@ const destinations = computed(() => [report.value.node_id, ...peers.value.filter
 // resume an interrupted one; permanently delete what a finished one left behind.
 const moveRecords = computed(() => (controls.value?.profiles || []).filter(p => p.destination && !p.owner));
 const movesToResume = computed(() => toResume(controls.value?.profiles));
+const resuming = item => tasks.value.some(t => ['queued', 'running'].includes(t.state) &&
+  (t.id === item.transaction || (t.operation === 'resume-move' && t.transaction === item.transaction && t.workload_id === item.id)));
 // Failed or interrupted move tasks that wait for Resume (OL-085, D-092): read from the
 // same server's moves to resume and task list; no request of its own.
 const resumeMarked = computed(() => resumeMarks(tasks.value, controls.value?.profiles));
@@ -1470,9 +1533,12 @@ const movesCleaned = computed(() => moveRecords.value.filter(p => p.phase === 'c
 const startFailures = computed(() => (controls.value?.profiles || []).filter(p => startFailure(p)));
 // Start, stop and restart sit on the rows of the chosen server only, while it answers and allows them.
 const actsOn = source => source.live && source.id === currentID.value && !!controls.value?.unlocked && !httpsLink;
-const movePhase = phase => ({
-  fencing:'Securing the source', fenced:'Source fenced, awaiting destination preparation',
-  relinquished:'Ownership transferred, awaiting activation confirmation', transferred:'Activation confirmed', cleaned:'Retained source data removed after verification'
+const movePhase = (phase, keptStopped) => (keptStopped && ({
+  relinquished:'Source released ownership. Waiting for confirmation that the container was installed stopped',
+  transferred:'Installed without starting. Verify the container after starting it before deleting retained data'
+})[phase]) || ({
+  fencing:'Source starts blocked. Its running copy may still be active', fenced:'Source stop confirmed. Ownership still held back',
+  relinquished:'Source released ownership. The destination may already be running', transferred:'Activation confirmed', cleaned:'Retained source data removed after verification'
 })[phase] || phase;
 const limitProfile = ref('');
 const newArchive = ref(0);
@@ -1591,7 +1657,7 @@ const confirmation = (fields, label, recovery, dest) => {
   const server = nodeLabel(currentID.value);
   const to = fields.destination ? nodeLabel(fields.destination) : '';
   const ask = (first, ...more) => [first, ...more].filter(Boolean).join('\n\n');
-  if (recovery) return ask(`Resume the interrupted move of ${what} from ${server} to ${to}?`, 'Resume the recorded transfer from its last durable step.');
+  if (recovery) return ask(`Resume the interrupted move of ${what} from ${server} to ${to}?`, 'Continue only the recorded transfer after checking both servers. Do not start a copy manually.');
   switch (fields.operation) {
   case 'remove-retained': {
     const there = dest ? nodeLabel(dest) : 'the destination';
@@ -1607,7 +1673,9 @@ const confirmation = (fields, label, recovery, dest) => {
     return ask(`Prepare ${what} (Compose project) on ${server} for a move to ${to}?`,
       fields.bind_directory && `Bind data folder on ${server}: ${fields.bind_directory}`, 'MOS will redeploy the source project and stage a stopped copy on the destination.');
   case 'move':
-    return ask(`Move ${what} from ${server} to ${to}?`, 'The source will stop while its data is copied. The destination starts after ownership transfers.',
+    return ask(`Move ${what} from ${server} to ${to}?`, controls.value?.stopped_lxc
+      ? 'Running workloads stop for the copy and start after handover. A stopped LXC container stays stopped.'
+      : 'This source may start a stopped container on the destination. Update the source first if it must stay stopped.',
       controls.value?.profiles?.find(p => p.id === fields.workload)?.kind === 'lxc' && backupWarning(server));
   case 'evacuate':
     return ask(`Evacuate eligible workloads from ${server} to ${to}?`, `Any interrupted moves to ${to} resume first. The source checks available space and memory for the remaining workloads before starting new moves. Workloads move one at a time while the source is in maintenance.`, `VMs and standalone Docker containers stay on ${server}. Check MOS before taking it offline.`, backupWarning(server));
@@ -1646,10 +1714,13 @@ const retryPlan = () => {
   return planMove();
 };
 const autoMove = async () => {
+  reviewNow.value = Date.now();
   const plan = movePlan.value;
   const fields = autoFields(plan, memoryAnswer.value);
   if (!canPlan.value || !fields || !canMove(plan, memoryAnswer.value) || busy.value || moveStarted.value === planTask.value) return;
   if (!globalThis.confirm(confirmText(plan, fields, nodeLabel, nodeLabel(currentID.value)))) return;
+  reviewNow.value = Date.now();
+  if (plan !== movePlan.value || !canMove(plan, memoryAnswer.value, reviewNow.value)) return;
   const job = await submit(fields, plan.name);
   if (job?.id) moveStarted.value = planTask.value;
 };
@@ -1731,28 +1802,46 @@ const reportActivity=async()=>{
       entries:store.rows().map(e=>{const d=describeActivity(e,serverNames.value);return {time:e.time,server:e.server,server_id:e.node,kind:e.kind,actor:e.actor,subject:e.subject,detail:e.detail,text:d.title,note:d.note || undefined};})};
   } catch (e) { return {error:e.message}; }
 };
-const downloadReport=async()=>{
-  await refresh();
+const supportPreview = ref('');
+const reportSnapshot=()=>{
   const inventory=snapshot=>({inventory_status:snapshot?.status || 'unavailable',workloads:(snapshot?.items || []).map(({kind,name,state,compose})=>({kind,name,state,compose}))});
-  const data={observed_at:new Date().toISOString(),plugin_version:report.value.plugin_version,mos_version:report.value.mos_version,
+  return {observed_at:new Date().toISOString(),plugin_version:report.value.plugin_version,mos_version:report.value.mos_version,
     local:{name:report.value.hostname,id:report.value.node_id,status:report.value.status,pool:report.value.pool?.state,...inventory(localWorkloads.value)},
     peers:peers.value.map(p=>({id:p.peer.node_id,name:p.node?.hostname,status:p.node?.status,reachable:p.reachable,last_seen:p.last_seen,observed_at:p.node?.observed_at,...inventory(p.node?.workloads)})),
     peer_error:peersError.value || undefined,task_node:currentID.value,control_error:controlError.value || undefined,task_error:taskError.value || undefined,
     migrations:(controls.value?.profiles || []).map(({id,name,kind,phase,destination,transaction})=>({id,name,kind,phase,destination,transaction})),
     tasks:tasks.value.map(({id,operation,state,progress,updated_at})=>({id,operation,state,progress,updated_at,needs_resume:resumeMarked.value.has(id) || undefined})),
-    activity:await reportActivity()};
-  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
-  const a=document.createElement('a');a.href=url;const host=(report.value.hostname || report.value.node_id || 'local').replace(/[^a-zA-Z0-9_.-]/g,'_');
-  a.download=`mos-nodecontrol-${host}-${data.observed_at.replace(/:/g,'-')}.json`;a.click();
+  };
+};
+const previewSupport = async () => {
+  supportPreview.value = '';
+  await refresh();
+  supportPreview.value = JSON.stringify(supportReport(reportSnapshot()), null, 2);
+};
+const downloadReport = async () => {
+  if (!globalThis.confirm('Download private diagnostics including server and workload names, IDs, activity and errors? Keep the file private.')) return;
+  await refresh();
+  const data = reportSnapshot();
+  data.activity = await reportActivity();
+  saveReport(JSON.stringify(data, null, 2), 'mos-nodecontrol-private-' + data.observed_at.replace(/:/g, '-') + '.json');
+};
+const saveReport = (text, filename) => {
+  const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;
+  a.download=filename;a.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 onMounted(() => {
   refresh();
   // A hidden tab asks nothing; it catches up when it is shown again.
-  timer = setInterval(() => hidden() ? undefined : refresh(), POLL_INTERVAL);
+  timer = setInterval(() => {
+    if (hidden()) return;
+    if (movePlan.value) reviewNow.value = Date.now();
+    return refresh();
+  }, POLL_INTERVAL);
   globalThis.document?.addEventListener?.('visibilitychange', onShown);
 });
-const onShown = () => { if (!hidden()) refresh(); };
+const onShown = () => { if (!hidden()) { reviewNow.value = Date.now(); refresh(); } };
 onBeforeUnmount(() => {
   clearInterval(timer); clearTimeout(networkTimer); poller.stop(); activityPoller.stop();
   globalThis.document?.removeEventListener?.('visibilitychange', onShown);
@@ -1828,6 +1917,8 @@ summary { cursor: pointer; padding-block: .625rem; line-height: 1.5rem; }
    large, evenly spaced digits in the groups the agent sends, never split. */
 .nc-code { display: inline-block; font-size: min(1.75rem, 7.5cqi); line-height: 1.25; font-variant-numeric: tabular-nums; letter-spacing: .06em; white-space: nowrap; vertical-align: -.15em; }
 .nc-pairbox { margin: .5rem 0; padding: .6rem .75rem; border: 1px solid rgba(var(--v-theme-on-surface), .2); border-radius: 8px; }
+.nc-pick { display: inline-flex; align-items: center; min-height: 2.75rem; gap: .5rem; cursor: pointer; }
+.nc-pick input { width: 1.15rem; height: 1.15rem; }
 /* Everything on the page can be selected and copied, button names included:
    Vuetify's buttons and chips are not selectable by default. Only inside the plugin. */
 .nc-page :deep(.v-btn), .nc-page :deep(.v-btn__content), .nc-page :deep(.v-chip), .nc-page :deep(button), .nc-page :deep(summary) { -webkit-user-select: text; user-select: text; }
@@ -1835,7 +1926,9 @@ summary { cursor: pointer; padding-block: .625rem; line-height: 1.5rem; }
 .nc-reportbar :deep(.v-btn) { min-height: 44px; }
 .nc-outcome { font-weight: 500; }
 .nc-needs-resume { color: rgb(var(--v-theme-warning)); font-weight: 500; }
-.nc-reportbar textarea { flex: 1 0 100%; max-width: 100%; padding: .5rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; font: .8rem/1.4 monospace; background: transparent; color: inherit; }
+.nc-support textarea { display: block; width: 100%; margin: .6rem 0; }
+.nc-support summary { cursor: pointer; margin-top: .8rem; }
+.nc-support textarea, .nc-reportbar textarea { flex: 1 0 100%; max-width: 100%; padding: .5rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; font: .8rem/1.4 monospace; background: transparent; color: inherit; }
 /* The sections of Manage: the same pills the Node view uses to choose a server. */
 .nc-subtabs { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
 .nc-subtabs button { min-height: 44px; padding: .3rem .9rem; border-radius: 999px; border: 1px solid rgba(var(--v-theme-on-surface), .3); }

@@ -175,9 +175,17 @@ func TestWorkloadIDNamed(t *testing.T) {
 		{`{"operation":"move","workload":7}`, "", "", ""},
 		{``, "", "", ""},
 	} {
-		w, d, i := named(c.payload)
-		if w != c.workload || d != c.destination || i != c.workloadID {
+		w, d, i, transaction := named(c.payload)
+		if w != c.workload || d != c.destination || i != c.workloadID || transaction != "" {
 			t.Errorf("named(%s) = %q %q %q", c.payload, w, d, i)
+		}
+	}
+	for _, tc := range []struct{ op, transaction, want string }{
+		{"resume-move", id, id}, {"resume-move", "old", ""}, {"remove-retained", id, ""}, {"move", id, ""},
+	} {
+		_, _, _, got := named(`{"operation":"` + tc.op + `","transaction":"` + tc.transaction + `"}`)
+		if got != tc.want {
+			t.Errorf("%s exposed transaction %q, want %q", tc.op, got, tc.want)
 		}
 	}
 	dir := filepath.Join(testutil.TempDir(t), "private")

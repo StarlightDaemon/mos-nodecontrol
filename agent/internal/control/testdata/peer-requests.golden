@@ -11,6 +11,7 @@ command
   operation
   request_id?
   requested_by?
+  review_id?
   transaction?
   workload?
 compose-placement
@@ -20,6 +21,7 @@ compose-placement
   Memory
   Name
   Spec
+  mapping_revision?
 deploy
   name
   request_id
@@ -35,6 +37,7 @@ placement
   expanded_mib
   fields
   id
+  mapping_revision?
   memory_mib
   name
   source_name
@@ -62,6 +65,7 @@ preflight, prepare, commit, plan-placement
   grant
   grant.destination
   grant.epoch
+  grant.keep_stopped?
   grant.sha256
   grant.source
   grant.transaction
@@ -93,6 +97,7 @@ terminal
 verify-activation
   destination
   epoch
+  keep_stopped?
   sha256
   source
   transaction

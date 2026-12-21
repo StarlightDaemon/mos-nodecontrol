@@ -16,6 +16,9 @@ func TestNodeIDCannotComeBackUnderAnotherKey(t *testing.T) {
 	dir := testutil.TempDir(t)
 	node, other := "7b8a2f52-6f0c-4c58-9f0e-2b3f4e5d6c7a", "0c1d2e3f-4a5b-4c6d-8e7f-a1b2c3d4e5f6"
 	first, second := strings.Repeat("ab", 32), strings.Repeat("cd", 32)
+	if err := SetPairingLock(dir, false); err != nil {
+		t.Fatal(err)
+	}
 	reg := FileRegistry{Dir: dir}
 	if _, err := os.Stat(filepath.Join(dir, NodeKeysFile)); !os.IsNotExist(err) {
 		t.Fatal("a record before any change")
@@ -85,6 +88,9 @@ func TestNodeKeysAreTakenFromAnExistingRegistry(t *testing.T) {
 	}
 	if pin, err := NodeKey(dir, node); err != nil || pin != first {
 		t.Fatalf("the removed server was not recorded: %q %v", pin, err)
+	}
+	if err := SetPairingLock(dir, false); err != nil {
+		t.Fatal(err)
 	}
 	if err := (FileRegistry{Dir: dir}).Add(Peer{NodeID: node, Fingerprint: second, Endpoint: "10.0.0.7:9443"}); err == nil {
 		t.Fatal("the removed server's node ID was enrolled under another key")

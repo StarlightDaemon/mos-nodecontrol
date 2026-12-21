@@ -31,7 +31,7 @@ func newMove(t *testing.T) move {
 	t.Helper()
 	src, dst := newLedger(t), newLedger(t)
 	id := uuid.NewString()
-	return move{src, dst, id, Grant{uuid.NewString(), id, src.Node, dst.Node, 2, guardDigest}}
+	return move{src, dst, id, Grant{uuid.NewString(), id, src.Node, dst.Node, 2, guardDigest, false}}
 }
 
 // Steps of an honest move, each must succeed.
@@ -113,7 +113,7 @@ func TestMayStartRefusesRecords(t *testing.T) {
 	}
 	received := func(l Ledger, id string) authority {
 		return authority{Version: 1, Node: l.Node, Workload: id, Epoch: 2, Phase: "owner",
-			Transfer: Grant{uuid.NewString(), id, other, l.Node, 2, guardDigest}}
+			Transfer: Grant{uuid.NewString(), id, other, l.Node, 2, guardDigest, false}}
 	}
 	for _, base := range []func(Ledger, string) authority{adopted, received} {
 		l, id := newLedger(t), uuid.NewString()
@@ -278,9 +278,9 @@ func TestFenceRefusals(t *testing.T) {
 		// A13: only an owner can start a move; a server mid-move or moved away
 		// must not begin a second, competing one.
 		{"from prepared", func(t *testing.T, m move) move { return m.prepared(t) },
-			func(m move) Grant { return Grant{uuid.NewString(), m.id, m.dst.Node, uuid.NewString(), 3, ""} }},
+			func(m move) Grant { return Grant{uuid.NewString(), m.id, m.dst.Node, uuid.NewString(), 3, "", false} }},
 		{"from relinquished", func(t *testing.T, m move) move { return m.relinquished(t) },
-			func(m move) Grant { return Grant{uuid.NewString(), m.id, m.src.Node, uuid.NewString(), 3, ""} }},
+			func(m move) Grant { return Grant{uuid.NewString(), m.id, m.src.Node, uuid.NewString(), 3, "", false} }},
 		{"from fenced, another transaction", func(t *testing.T, m move) move { return m.fenced(t) },
 			func(m move) Grant { g := m.g; g.Transaction = uuid.NewString(); return g }},
 		{"from fenced, another destination", func(t *testing.T, m move) move { return m.fenced(t) },
@@ -335,25 +335,33 @@ func TestPrepareRefusals(t *testing.T) {
 		// overwritten by a higher grant: it would lose its own copy's authority
 		// record while that copy may still run.
 		{"over an owner", func(t *testing.T, m move) move { return m.accepted(t) },
-			func(m move) Grant { return Grant{uuid.NewString(), m.id, uuid.NewString(), m.dst.Node, 3, guardDigest} }},
+			func(m move) Grant {
+				return Grant{uuid.NewString(), m.id, uuid.NewString(), m.dst.Node, 3, guardDigest, false}
+			}},
 		{"over a fenced server", func(t *testing.T, m move) move {
 			m = m.accepted(t)
-			must(t, m.dst.Fence(Grant{uuid.NewString(), m.id, m.dst.Node, uuid.NewString(), 3, ""}, &fakeRuntime{}))
+			must(t, m.dst.Fence(Grant{uuid.NewString(), m.id, m.dst.Node, uuid.NewString(), 3, "", false}, &fakeRuntime{}))
 			return m
-		}, func(m move) Grant { return Grant{uuid.NewString(), m.id, uuid.NewString(), m.dst.Node, 4, guardDigest} }},
+		}, func(m move) Grant {
+			return Grant{uuid.NewString(), m.id, uuid.NewString(), m.dst.Node, 4, guardDigest, false}
+		}},
 		{"over a fencing server", func(t *testing.T, m move) move {
 			m = m.accepted(t)
-			if m.dst.Fence(Grant{uuid.NewString(), m.id, m.dst.Node, uuid.NewString(), 3, ""}, &fakeRuntime{fail: true}) == nil {
+			if m.dst.Fence(Grant{uuid.NewString(), m.id, m.dst.Node, uuid.NewString(), 3, "", false}, &fakeRuntime{fail: true}) == nil {
 				t.Fatal("failed quarantine reported success")
 			}
 			return m
-		}, func(m move) Grant { return Grant{uuid.NewString(), m.id, uuid.NewString(), m.dst.Node, 4, guardDigest} }},
+		}, func(m move) Grant {
+			return Grant{uuid.NewString(), m.id, uuid.NewString(), m.dst.Node, 4, guardDigest, false}
+		}},
 		{"over a prepared server, another transaction", at(move.prepared),
 			func(m move) Grant { g := m.g; g.Transaction = uuid.NewString(); g.Epoch = 3; return g }},
 		// A16: a server that moved the workload away at epoch 2 takes it back only
 		// at a later epoch, never at the epoch it gave away.
 		{"equal epoch over relinquished", func(t *testing.T, m move) move { return m.relinquished(t) },
-			func(m move) Grant { return Grant{uuid.NewString(), m.id, m.dst.Node, m.src.Node, 2, guardDigest} }},
+			func(m move) Grant {
+				return Grant{uuid.NewString(), m.id, m.dst.Node, m.src.Node, 2, guardDigest, false}
+			}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -378,7 +386,7 @@ func TestPrepareRefusals(t *testing.T) {
 	// moved the workload away takes it back at the next epoch.
 	newMove(t).prepared(t)
 	m := newMove(t).relinquished(t)
-	must(t, m.src.Prepare(Grant{uuid.NewString(), m.id, m.dst.Node, m.src.Node, 3, guardDigest}, &fakeRuntime{}))
+	must(t, m.src.Prepare(Grant{uuid.NewString(), m.id, m.dst.Node, m.src.Node, 3, guardDigest, false}, &fakeRuntime{}))
 }
 
 func TestRelinquishRefusals(t *testing.T) {

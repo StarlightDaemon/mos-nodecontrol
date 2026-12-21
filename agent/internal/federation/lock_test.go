@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func (n *lanNode) lock(on bool) {
@@ -97,5 +98,92 @@ func TestLockedServerRefusesIntroductionsAndKeepsItsLinks(t *testing.T) {
 	// The link nas-b already had still works: enrolled routes are not locked.
 	if status, _ := rawCall(t, a, b, "GET", "/v1/node", nil); status != 200 {
 		t.Fatalf("an existing peer got status %d from a locked server", status)
+	}
+}
+
+// Closing enrollment suppresses public discovery even after a restart.
+// A direct request to the remembered address gets no identifying payload.
+func TestLockMakesEnrollmentPrivate(t *testing.T) {
+	l := newLAN()
+	a := newLANNode(t, l, "nas-a", 5).start()
+	b := newLANNode(t, l, "nas-b", 6).start()
+	b.lock(true)
+	b.restart()
+	observer := l.packetConn(a.ip)
+	defer observer.Close()
+	b.announce()
+	d := b.view.Discovery
+	announcement, err := a.view.Announcement(a.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.receive(announcement, a.ip)
+	if len(d.List()) != 0 {
+		t.Fatal("closed enrollment learned a candidate")
+	}
+	if err := d.announce(); !errors.Is(err, errLocked) {
+		t.Fatalf("announcement while locked: %v", err)
+	}
+	if err := d.Query(); !errors.Is(err, errLocked) {
+		t.Fatalf("query while locked: %v", err)
+	}
+	if err := d.StartScan(); !errors.Is(err, errLocked) {
+		t.Fatalf("scan while locked: %v", err)
+	}
+	d.receive(mustJSON(t, map[string]any{"proto": discoverProtocol, "type": "query"}), a.ip)
+	if status, body := rawCall(t, a, b, "GET", "/v1/pair/hello", nil); status != 403 || strings.Contains(string(body), b.id.NodeID) || strings.Contains(string(body), b.name) {
+		t.Fatalf("locked hello: status %d, %d bytes", status, len(body))
+	}
+	if len(observer.queue) != 0 {
+		t.Fatal("locked server emitted a discovery packet")
+	}
+	b.lock(false)
+	if err := d.announce(); err != nil || len(observer.queue) == 0 {
+		t.Fatalf("unlock did not resume announcements: %v", err)
+	}
+	if _, err := a.view.hello(bg, b.endpoint, "", 0); err != nil {
+		t.Fatalf("unlocked hello: %v", err)
+	}
+}
+
+// The legacy invitation commands and the final registry write have to
+// honor the same boundary as the page, including requests begun earlier.
+func TestLockCoversInvitationsAndRegistryAdds(t *testing.T) {
+	a, b := newNode(t, 1), newNode(t, 2)
+	now := time.Now()
+	inv, err := Invite(a.dir, a.endpoint, b.id.Fingerprint, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = SetPairingLock(b.dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Invite(b.dir, b.endpoint, a.id.Fingerprint, now); !errors.Is(err, errLocked) {
+		t.Errorf("invite: %v", err)
+	}
+	for _, fn := range []func(string, string, string, time.Time) error{Accept, AcceptMatching} {
+		if err = fn(b.dir, a.id.Fingerprint, inv, now); !errors.Is(err, errLocked) {
+			t.Errorf("accept: %v", err)
+		}
+	}
+	reg := FileRegistry{Dir: b.dir}
+	p := Peer{Fingerprint: a.id.Fingerprint, NodeID: a.id.NodeID, Endpoint: a.endpoint}
+	if err = reg.Add(p); !errors.Is(err, errLocked) {
+		t.Errorf("registry add: %v", err)
+	}
+	if peers, e := Peers(b.dir); e != nil || len(peers) != 0 {
+		t.Fatal("a locked server gained a peer")
+	}
+	if err = SetPairingLock(b.dir, false); err != nil {
+		t.Fatal(err)
+	}
+	if err = Accept(b.dir, a.id.Fingerprint, inv, now); err != nil {
+		t.Fatal("lock refusal consumed an invitation:", err)
+	}
+	if err = SetPairingLock(b.dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = Revoke(b.dir, a.id.Fingerprint); err != nil {
+		t.Fatal("cannot revoke while locked:", err)
 	}
 }

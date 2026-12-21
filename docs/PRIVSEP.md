@@ -4,6 +4,8 @@ How MOS NodeControl keeps the code that talks to the network away from root. Dec
 
 **Status:** built and tested on the development machine. Not yet run on a MOS server.
 
+The main process owns the ten-minute enrollment deadline. It checks the current window when adding peers and signing enrollment or discovery messages, independently of the copy in the network process. While locked, the only pairing message it can sign is an approval for a peer already in the registry. TLS handshakes remain available. See [pairing lock](PAIRING.md#pairing-lock).
+
 ## Why
 
 Until 0.9.14 one root process did everything: it listened on TCP 9443, read multicast packets, parsed pairing messages from hosts that are not paired yet, and also started and stopped workloads and imported archives. A mistake in the code that reads the network would have been a root compromise of a NAS.
@@ -47,6 +49,7 @@ The main process treats every helper request as if an attacker had written it. U
 | `GET /node` | none | Returns the same reviewed answer `/v1/node` always gave. |
 | `GET /metrics` | resolution, cursor, run ID, two flags | Returns this server's metrics answer; arguments are bounded numbers and fixed words. |
 | `POST /registry/add` | one peer: node ID, fingerprint, endpoint, introducer, time | Validates every field as the registry reader does, applies the peer limit, and **refuses while pairing is locked**. Writes the registry itself. |
+| `POST /registry/finish` | exact window deadline and fingerprint | Closes a matching window after a direct link has been added. It cannot open enrollment or extend the deadline. Administrators who enable introductions retain the original timeout. |
 | `POST /registry/remove-introduced` | fingerprint, node ID, introducer | Removes a peer only if it was added by that introducer (taking back a refused introduction). |
 | `PUT /state/pairing` | the waiting-requests file, at most 1 MiB of JSON | Stores it, so requests survive a restart. It is data for the network process only; the main process never acts on it. |
 | `POST /registry/endpoint` | fingerprint, node ID, one private `address:port` | Records a new address for a server that is already enrolled with that key and node ID. Adds nothing and changes no key; limited in rate; writes the activity entry itself. Answers only after the network process's copy of the registry has been refreshed, also when the address was already saved by an earlier attempt whose refresh failed (since 2026-12-06). Not stopped by the pairing lock (D-028). |

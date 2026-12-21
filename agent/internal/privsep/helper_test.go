@@ -40,6 +40,9 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := federation.SetPairingLock(state, false); err != nil {
+		t.Fatal(err)
+	}
 	if err := PrepareMirror(mirror, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -415,5 +418,33 @@ func TestLaunchAttributes(t *testing.T) {
 	testutil.WriteFile(t, status, "Name:\tx\n")
 	if _, err := noNewPrivs(status); err == nil {
 		t.Fatal("a status file without the line was accepted")
+	}
+}
+
+func TestLockedHelperRefusesDiscoveryAndNewPairingMessages(t *testing.T) {
+	f := newFixture(t)
+	peer := otherPeer(t, 6)
+	if code, _ := f.do("POST", "/registry/add", add(peer)); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	if err := f.h.SetLock(true); err != nil {
+		t.Fatal(err)
+	}
+	// A different setting in the child must not change the parent's policy.
+	if err := federation.SetPairingLock(f.h.MirrorDir, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{
+		`{"proto":"mos-nodecontrol/discover/1","type":"announce"}`,
+		`{"proto":"mos-nodecontrol/pair/1","type":"request"}`,
+		`{"proto":"mos-nodecontrol/pair/1","type":"challenge"}`,
+		`{"proto":"mos-nodecontrol/pair/1","type":"approved","to":"` + otherPeer(t, 7).Fingerprint + `"}`,
+	} {
+		if code, _ := f.do("POST", "/sign/message", []byte(body)); code != http.StatusForbidden {
+			t.Fatal("expected refusal", code)
+		}
+	}
+	if code, _ := f.do("POST", "/sign/message", []byte(`{"proto":"mos-nodecontrol/pair/1","type":"approved","to":"`+peer.Fingerprint+`"}`)); code != http.StatusOK {
+		t.Fatal("cannot finish an approved link", code)
 	}
 }

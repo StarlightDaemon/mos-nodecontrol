@@ -1,8 +1,10 @@
 package control
 
 import (
+	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -10,6 +12,37 @@ import (
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 )
+
+// A plan reply advertises support for each reviewed request. During a
+// rolling upgrade the older destination can still report its checks but
+// supplies no mapping revision. A new source must issue no confirmation.
+func TestReviewFieldsOnlyOnReviewedRequests(t *testing.T) {
+	for _, request := range []any{
+		Command{Operation: "plan"}, Command{Operation: "move"}, Command{Operation: "prepare-compose"},
+		lxcPlacement{Name: "guest"}, composePlacement{Name: "app"},
+	} {
+		raw, err := json.Marshal(request)
+		must(t, err)
+		if strings.Contains(string(raw), "review_id") || strings.Contains(string(raw), "mapping_revision") {
+			t.Fatalf("unexpected field in legacy request: %s", raw)
+		}
+	}
+	a, b, q := reviewPeers(t)
+	// Keep the bridge name present and omit its identity, the same missing
+	// answer field as a pre-review destination.
+	must(t, os.Rename(filepath.Join(b.s.plan.net, "br0", "address"), filepath.Join(b.s.plan.net, "br0", "unavailable")))
+	f, err := b.s.planFacts(context.Background(), a.id.NodeID, planAsk{Kind: q.Kind, Name: q.Name,
+		Guest: migration.Guest{Kind: q.Kind, Name: q.Name, Network: "br0"}})
+	must(t, err)
+	if f.MappingRevision != "" {
+		t.Fatal("fixture still supplies a mapping revision")
+	}
+	p, err := runReviewTask(t, a, "admin", q)
+	must(t, err)
+	if !p.Ready || p.ReviewID != "" || p.ReviewUntil != "" {
+		t.Fatal("an older destination must be advisory only")
+	}
+}
 
 // A server decodes a request from another server strictly: a field it does
 // not know makes it refuse the whole request. Servers of one group are

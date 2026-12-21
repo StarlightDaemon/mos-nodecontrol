@@ -319,9 +319,45 @@ class Moves(unittest.TestCase):
         with b.file("incoming").open("rb") as verified:
             b.archive_fd = verified.fileno()
             b.prepare()
-        b.activate()
-        self.assertTrue(self.running[str(b.pool)])
+        if grant.get("keep_stopped"):
+            with self.assertRaisesRegex(rt.Refusal, "activation differs"):
+                b.activate()
+            b.install_stopped()
+            b.install_stopped()
+            self.assertFalse(self.running[str(b.pool)])
+        else:
+            b.activate()
+            self.assertTrue(self.running[str(b.pool)])
         self.assertFalse(self.running[str(a.pool)])
+
+    def test_stopped_lxc_data_moves_without_any_start_or_stop(self):
+        self.grant["keep_stopped"] = True
+        def command(args, **kwargs):
+            self.assertNotIn(args[0], ("lxc-start", "lxc-stop", "lxc-wait"))
+            return self.command(args, **kwargs)
+        with fixture_root(self.base), patch.object(rt, "run", command):
+            a = self.setup_node("source", "lxc", True)
+            b = self.setup_node("destination", "lxc", False)
+            self.running[str(a.pool)] = False
+            (a.data / "stopped-data").write_bytes(b"preserve me")
+            self.move_lxc(a, b, self.grant)
+            self.assertEqual((b.data / "stopped-data").read_bytes(), b"preserve me")
+            self.assertIn(b"lxc.hook.pre-start", b.definition.read_bytes())
+            self.assertEqual(b.file("activated").read_text(), self.grant["sha256"])
+            self.assertFalse(a.definition.exists())
+
+    def test_stopped_grant_refuses_autostart_and_unexpected_running_source(self):
+        self.grant["keep_stopped"] = True
+        with fixture_root(self.base), patch.object(rt, "run", self.command):
+            a = self.setup_node("source", "lxc", True)
+            self.current = a.pool
+            with self.assertRaisesRegex(rt.Refusal, "disable autostart"):
+                a.lxc_config(a.template_bytes + b"\nlxc.start.auto = 1\n")
+            a.adopt()
+            with self.assertRaisesRegex(rt.Refusal, "no longer has the reviewed stopped state"):
+                a.quarantine()
+            self.assertTrue(self.running[str(a.pool)])
+            self.assertTrue(a.definition.exists())
 
     def runtime_for(self, pool, grant, key):
         state = pool / ".mos-nodecontrol" / "identity"

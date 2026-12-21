@@ -47,10 +47,10 @@ curl -fsSL https://raw.githubusercontent.com/StarlightDaemon/mos-nodecontrol/mai
 
 ## Pair your servers
 
-1. Open **MOS NodeControl** on every server and choose **Connect MOS session**. Each server picks its cluster address by itself.
-2. On one server, choose **Pair all** above the list **Servers on this network** (or **Pair** next to one server). The page shows a six-digit code for each server.
-3. On each other server, within 10 minutes, check that it shows the same code and choose **Approve**.
-4. Added a server later? Choose **Pair all** again on any server in the group and approve on the new one. When the group is complete, choose **Lock pairing** on each server. To control or move workloads, choose **Enable workload controls** on each server involved.
+1. Open **MOS NodeControl** on every server and choose **Connect MOS session**. Each server picks its cluster address by itself. Under **Manage → Pairing**, choose **Unlock pairing (10 min)** on both ends.
+2. Under **Servers on this network**, choose **Pair** beside one server, or tick the servers you recognize, review their addresses and choose **Pair selected**. Each server gets its own code.
+3. Open the other server's own MOS page. Check the code against the first screen and choose **Codes match · Approve** there. Decline requests you did not initiate or whose codes differ.
+4. When the group is complete, choose **Lock pairing** on each server. To add a server later, unlock pairing on both ends first. To control or move workloads, choose **Enable workload controls** on each server involved.
 
 Full walkthrough: [operator guide](docs/OPERATOR.md).
 
@@ -63,14 +63,14 @@ Full walkthrough: [operator guide](docs/OPERATOR.md).
 |---|---|
 | Cluster dashboard | Live CPU, memory, load, network, temperature and pool space for every paired server, with 1-hour and 24-hour history; a card on MOS's Dashboard |
 | Server view | One server in detail: hardware, per-core use, history charts, disks, pools and workloads |
-| Pairing | Servers on your LAN are listed by themselves; one click to ask, one to approve, with a matching code; mutual TLS with pinned identities |
+| Pairing | Open a ten-minute window on both servers, select the intended peers and compare codes. Enrolled links use mutual TLS with pinned identities. |
 | Remote control | Start, stop and restart LXC, Docker and Compose workloads, with task history |
 | Move LXC | Offline move of a container to another server; the original stays fenced until you remove it |
 | Move Compose | Offline move of a stack with its named volumes and a bind folder |
 | Evacuation | Maintenance mode and one-by-one moves off a server, after a capacity check |
-| Recovery | Interrupted moves resume; a workload never runs on two servers at once |
+| Recovery | Resume the recorded transfer on the source and check which server can start the workload |
 
-Not planned for 1.0: live migration, automatic failover, VMs.
+The current beta moves supported LXC containers and Compose projects. The [1.0 release gates](docs/ROADMAP.md#workload-migration-priorities) also require live VM migration on compatible hosts, offline VM moves, portable standalone Docker containers and separately approved destination setup. Automatic failover remains a later project.
 
 </details>
 
@@ -104,7 +104,7 @@ Read-only, run in the MOS terminal:
 | `/usr/bin/plugins/nodecontrol-ctl metrics cluster --current` | Live numbers for every paired server |
 | `/usr/bin/plugins/nodecontrol-ctl tasks` | Recent tasks and outcomes |
 
-**Cluster report:** choose **Download cluster report (JSON)** under **Manage** on any server. It contains no secrets, so it's the best thing to attach to a bug report.
+**Support report** — choose **Manage → This server → Preview redacted report**. Review the contents before saving or sharing. Keep private diagnostics and copied page text out of public issues.
 
 **Logs:** `nodecontrold.log` in `/var/log`, or in `.mos-nodecontrol/logs` on the selected pool.
 
@@ -136,8 +136,8 @@ More: [architecture](docs/ARCHITECTURE.md) · [security overview](docs/SECURITY.
 |---|---|
 | **0.9.x beta (now)** | Test every feature on real MOS servers and fix what's found |
 | 0.99.x candidate | All features accepted; agent no longer runs fully as root; Hub install, update and removal accepted |
-| 1.0 | Stable on MOS 0.6.3-stable amd64 |
-| Later | arm64, newer MOS releases, VMs, faster moves on btrfs or ZFS |
+| 1.0 | Verified moves and managed recovery on the supported MOS configurations |
+| Later | Automatic failover evaluation, additional architectures and storage backends |
 
 Details: [roadmap](docs/ROADMAP.md) · [changelog](CHANGELOG.md)
 

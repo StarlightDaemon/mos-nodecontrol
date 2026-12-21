@@ -160,6 +160,7 @@ func TestLockedServerFollowsAnAddressChange(t *testing.T) {
 	a, b := newLANNode(t, l, "nas-a", 5).start(), newLANNode(t, l, "nas-b", 6).start()
 	pair(t, a, b)
 	a.lock(true)
+	b.lock(true)
 	b.move(77)
 	if pending := b.view.TellEndpoint(bg); pending != 0 || a.endpointOf(b) != ep4(77) {
 		t.Fatalf("pending %d, registry %s", pending, a.endpointOf(b))
@@ -308,6 +309,9 @@ func TestFollowReplacesALostAddressOfAPairedServer(t *testing.T) {
 	// Without peers this is AutoSelect's work, not Follow's.
 	if got, err := moved.Follow(dir); got != "" || err != nil {
 		t.Fatalf("followed without peers: %q %v", got, err)
+	}
+	if err := SetPairingLock(dir, false); err != nil {
+		t.Fatal(err)
 	}
 	if err := enrollPeer(dir, Peer{NodeID: "6f1c2c1e-8c0a-4f0e-9d3b-1a2b3c4d5e6f", Fingerprint: strings.Repeat("ab", 32), Endpoint: ep4(9)}); err != nil {
 		t.Fatal(err)

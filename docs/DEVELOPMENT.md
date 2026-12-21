@@ -934,3 +934,65 @@ Only a first read-only plan can propose a folder. The normalized definition must
 ### 2026-12-20 · Evacuation exclusions (OL-088)
 
 Preview and evacuation query local libvirt on demand with a five-second timeout. They report a bounded list of VM names or a warning and count standalone Docker containers and unmatched Compose members separately. No VM operations were added to the workload action API. The evacuation fixtures cover placement failure, recovery, ownership and exclusions. The mounted confirmation names what stays on the source. Real-server comparison remains open.
+
+### 2026-12-21 · Support report privacy
+
+The page now previews an allowlisted support summary and saves that exact snapshot. Unavailable data is distinct from zero. The detailed report requires confirmation and no longer names a server in its filename. Copy this view masks pairing codes. Local mounted tests passed for report, copytext, dashboard, views, pairing and longcode. Check the actual download and clipboard inside MOS before acceptance.
+
+### 2026-12-21 · Discovery while locked
+
+A local regression test reproduced a signed public announcement after locking. The lock now gates announcements, refresh queries, the public hello and scans, including a restart with the marker already present. Authenticated endpoint updates still work with both ends locked. The federation suite on the in-memory network, the pairing and automatic lock page tests and hygiene passed. Check real LAN traffic separately on acceptance systems.
+
+### 2026-12-21 · Reviewed pairing requests
+
+The page sends an explicit selection instead of asking the agent to pair every device it sees. The agent checks the whole list before sending, including across the process boundary. Each receiving administrator confirms that the codes match. In-memory tests covered duplicate names, stale identities, changed addresses, late arrivals, empty selections and split mode. Six mounted page tests passed. The console still has an explicit all-servers command. Test on clean systems before acceptance.
+
+### 2026-12-21 · One pairing lock for every enrollment path
+
+A local regression test reproduced the older invitation commands enrolling a server while locked. Invitation creation and acceptance now check the lock. Registry additions and lock changes share the same file lock, so a request that began before a lock cannot add a peer afterwards. The focused invitation, lock and address tests passed, including revocation while locked.
+
+### 2026-12-21 · Timed enrollment (D-094)
+
+Pairing starts closed. A local administrator opens at most ten minutes on each server. Missing, damaged, expired or replaced permission files close enrollment. A full plugin restart closes pairing, and restarting its network worker alone cannot extend an existing window. Requests cannot carry over into a later window. The privileged process checks the deadline on signed discovery, new pairing messages and registry additions. Existing links remain available. The page shows the actual deadline, including for upgrades with a longer inactivity setting.
+
+Local tests passed for the federation and helper, both restart paths, the console removal, the activity timeline and the page's new and legacy timeout displays. Expiry and cancellation tests passed five times. The first full run exposed an old console fixture adding a peer while locked. The corrected fixture passed separately. Repeat the full suite and check a clean install and upgrade on MOS.
+
+### 2026-12-21 · Introductions require opt-in
+
+The configuration now defaults to direct links only. The direct acknowledgement still runs. The newly paired member is shared with other peers only if automatic introductions are explicitly enabled and enrollment is open. Existing registries are unchanged. Configuration and federation tests passed for the default, explicit opt-in, refusals and the case where both other servers would have accepted an introduction. Exercise both policies on MOS.
+
+### 2026-12-21 · Closing completed enrollment
+
+A confirmed direct link closes enrollment on each end when the rest of its requests have finished. The privileged process checks the exact deadline and a direct peer added during it before closing. The worker can neither reopen a window nor close the next one with an old completion. A group that opted into introductions retains its original deadline. The page and activity record distinguish completion from timeout.
+
+Local checks passed for the three-server notification case, the split timeline, restart and timeout, a closed candidate, and five repetitions of batch completion, stale completion, direct pairing and introduction refusals. The three-server helper now verifies the identities in each registry, including when the server already has links. A refusal during an open window and refusal because the other server closed early have separate tests.
+
+### 2026-12-21 · Console revocation fixture
+
+The local suite passed, then the race run caught a startup ordering dependency in the console revocation test. The health socket can answer before enrollment closes. Seed a linked peer before launching the test daemon, as on an existing installation. Six repetitions passed under the race detector.
+
+### 2026-12-21 · Recheck automatic moves before preparation
+
+Reproduced unreviewed and stale-capacity requests reaching a simulated first write. D-097 binds one confirmation to its reviewed inputs, asks both nodes again and checks the mapping in preparation. The page explains the deadline and the destination start of a stopped LXC. A manually supplied memory amount now gets a real placement check.
+
+Local race tests passed for changed configurations, state, ports, capacity, mount, interface and maintenance, authority mismatches, concurrent reuse, expiry and restart. Three repeated signed third-node tests exercised real task storage, progress from a different node and request deduplication with simulated runtime steps. The LXC helper tests passed. Real MOS runtime, network reachability and recovery proof remain outstanding.
+
+### 2026-12-21 · Mixed-version review requests
+
+The request compatibility test flagged the three new optional keys. The source returns a review ID only when the signed destination response includes a mapping revision. The page sends the ID only to its issuing source. The source sends the revision only for that reviewed placement. Advanced moves and unreviewed commands omit both fields. The pinned request list now includes these optional keys. The request list, missing-revision case and three-server task test passed under the race detector. All 37 page scripts passed.
+
+### 2026-12-21 · Detect partial restoration of ownership state
+
+Local simulations initially allowed an old source record to authorize a start after handover and allowed adoption after loss of that record. D-098 retains the last durable epoch and phase in the existing workload lock. The migration package passed the race detector. Eight additional runs covered record loss, a restored earlier phase in the same epoch, an older epoch, legacy upgrade, interrupted update, competing moves, and a complete return. Full-machine rollback remains a separate recovery hazard. This is local evidence only.
+
+### 2026-12-21 · Transaction-specific recovery
+
+Added an explicit Resume command to the managed page and console. A stale request after a return, a different transaction, a second confirmation and unknown phases are refused. The dashboard distinguishes an incomplete stop, a confirmed stop and an unconfirmed destination start. Four repeated race runs passed for peer recovery, task linkage, stale Resume after return, evacuation recovery and step-specific refusals. All 37 page scripts and the extra dashboard checks passed. Go vet, hygiene and the task race suite passed. The previous ownership checkpoint passed the full race suite. External interruption and recovery trials are still required.
+
+### 2026-12-21 · Revised release gates
+
+D-100 and OL-089 through OL-093 align the product definition, compatibility matrix, operator and console instructions, roadmap and workload proposal. Use the expanded release gates alongside the seven existing beta checks. Live VM movement, separate destination preparation and managed recovery block 1.0. No build or MOS capability is inferred from this scope change.
+
+### 2026-12-21 · Move a stopped LXC without starting it
+
+D-101 supersedes the initial confirmation text in D-097. Signed transport tests exercised a stopped installation interrupted after handover, explicit Resume and a return. Runtime fixtures copied data, verified the installed hook and receipt, and rejected any start, wait or stop command. They also refused autostart and a running source. Focused race tests passed twice, along with all 19 runtime tests and 37 page scripts. The combined regression, page and race run on e68675d passed before this work. Current stopped behaviour still needs real MOS verification on updated agents.

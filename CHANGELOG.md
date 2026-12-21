@@ -4,6 +4,26 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Stopped LXC containers stay stopped.** New transfers preserve this choice across interruption and recovery. Both servers need support, and autostart must be disabled. Use Start separately on the destination. Existing in-progress transfers keep their original behaviour.
+
+- **Resume interrupted move** checks the original transaction again when the task runs. A stale tab cannot send a returned workload away again through Resume. Recovery text distinguishes an unconfirmed stop on the source from an unconfirmed activation on the destination.
+
+- **Ownership records now have an independent check in their lock file.** A missing, inconsistent or older record can block a start, recovery or new adoption. Keep both files intact. A whole-node restore still requires isolation and manual reconciliation.
+
+- **Automatic moves require a fresh review.** Confirm once within five minutes from the same administrator and server. The source checks the definition, state, storage and placement again with the destination before preparation. Update both servers and the page together.
+
+- **Automatic introductions now require opt-in.** Existing links stay in place. Without an explicit `acceptIntroductions` setting, each new link needs direct approval.
+
+- **Pairing starts closed, including after an upgrade.** Use **Unlock pairing (10 min)** on both ends. A full restart closes pairing. With direct pairing, confirmation of the last pending link closes it too. Existing links keep working. Older inactivity settings cannot extend this limit.
+
+- Lock pairing also blocks the older invitation commands and pending registry additions. Existing peers can still be removed.
+
+- **Pair selected** sends requests only to the servers you review. Check each code on the other server before choosing **Codes match · Approve**.
+
+- **Lock pairing** also stops public announcements, discovery replies and new scans. Unlock both servers before adding a link. Paired servers can still send each other address updates directly.
+
+- **Preview a redacted support report** before saving. The detailed JSON download now asks for confirmation. Copy this view hides pairing codes.
+
 - **Evacuation shows what stays behind.** The preview and task count local VMs, flag an unavailable VM list and explain why standalone Docker containers or containers without a matching MOS project stay on the source.
 
 - **Compose plans can find a bind folder.** Leave the field empty to check for one writable folder against the running project. Confirm the exact folder before moving. Planning and preparation check for overlapping Docker storage and nested mounts before redeploying the source.

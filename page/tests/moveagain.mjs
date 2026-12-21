@@ -9,6 +9,7 @@ import { find, findAll, text } from './host.mjs';
 import { openPage, pin } from './pagehost.mjs';
 
 const plan = (over = {}) => ({ kind: 'lxc', name: 'guest', destination: 'id-nas-b', memory_mib: 256, memory_from: 'saved', size_mib: 200, archive_mib: 1024, expanded_mib: 2048,
+  review_id: '22222222-2222-4222-8222-222222222222', review_until: '2099-01-01T00:00:00Z',
   source_pool: 'tank', destination_pool: 'tank', ties: [], checks: [{ what: 'Enough free memory on the destination', ok: true, detail: 'needs 256 MiB, 3906 MiB available' }],
   on_source: ['a start check (hook)'], on_destination: ['an empty container folder'], stop: 'The workload stops on this server while its data is copied.', ready: true,
   saved: { memory_mib: 256, archive_mib: 1024, expanded_mib: 2048, measured_memory_mib: 80, measured_memory_from: 'limit', measured_archive_mib: 264, measured_expanded_mib: 264 }, ...over });

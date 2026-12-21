@@ -642,6 +642,12 @@ func establishIdentity(ctx context.Context, cfg *config.Config, c *health.Collec
 				c.SetIdentityError(fmt.Errorf("cannot preserve node identity location: %w", err))
 				return
 			}
+			// A full agent restart ends enrollment before either process can
+			// advertise. Established links and workload permissions are separate.
+			if err := federation.ClosePairingOnStartup(cfg.StateDir); err != nil {
+				c.SetIdentityError(fmt.Errorf("cannot close pairing on startup: %w", err))
+				return
+			}
 			c.SetIdentity(id)
 			log.Info("node identity ready", "node_id", id.NodeID, "fingerprint", id.Fingerprint, "created", created)
 			keepGates(cfg.StateDir, opts.GateProgram, log)

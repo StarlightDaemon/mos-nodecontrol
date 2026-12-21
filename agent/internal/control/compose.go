@@ -21,6 +21,7 @@ import (
 )
 
 type composePlacement struct {
+	MappingRevision           string `json:"mapping_revision,omitempty"`
 	ID                        string
 	Name                      string
 	Memory, Archive, Expanded uint64
@@ -283,11 +284,20 @@ func (s *Service) prepareCompose(ctx context.Context, q Command, progress func(i
 	if !running {
 		return errors.New("the source project must be running")
 	}
+	if q.review != nil {
+		if p.ID != q.review.workload || original != q.review.definition || q.review.source != s.mappingRevision("compose", "") {
+			return errMappingChanged
+		}
+		p.MappingRevision = q.review.destination
+	}
 	f, e := s.composeFiles(ctx, p, "source", q.DataRoot, original, false)
 	if e != nil {
 		return e
 	}
 	p.Spec = f.Spec
+	if q.review != nil && q.review.composeSpec != definitionHash(p.Spec) {
+		return errMappingChanged
+	}
 	if s.ledger().MayStart(p.ID) {
 		// Extend only a locally owned profile before the destination calls back
 		// to verify its origin. The registered runtime settings stay immutable.
@@ -342,6 +352,10 @@ func (s *Service) receiveCompose(actor string, w http.ResponseWriter, r *http.Re
 	// folder saved here (formerOwner in configureStack decides).
 	f, e := s.composeFiles(r.Context(), p, "destination", s.savedComposeRoot(p.ID, p.Name), "", false)
 	if e == nil {
+		if p.MappingRevision != "" && p.MappingRevision != s.mappingRevision("compose", "") {
+			write(w, nil, errMappingChanged)
+			return
+		}
 		e = s.configureStack(r.Context(), p, actor, f, false, "")
 	}
 	write(w, e == nil, e)

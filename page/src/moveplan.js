@@ -69,6 +69,7 @@ export const summary = (plan, names = id => id, source = 'this server') => {
   return {
     title: `Move ${plan.name} (${kindWord(plan.kind)}) from ${source} to ${names(plan.destination)}`,
     facts: [
+      ...(plan.source_state ? [['Current state on the source', plan.source_state]] : []),
       ['Memory to reserve on the destination', memory],
       ['Data size now', mib(plan.size_mib)],
       ['Archive limit', mib(plan.archive_mib)],
@@ -91,22 +92,25 @@ export const summary = (plan, names = id => id, source = 'this server') => {
 };
 
 const positive = n => Number.isSafeInteger(n) && n > 0 && n <= 2 ** 30;
+const reviewed = (plan, now) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(plan?.review_id || '')
+  && Date.parse(plan.review_until) > now;
 
 // The values automatic mode sends, from the plan and the operator's answer to
 // its question. Nothing is filled in that the plan did not work out or the
 // operator did not type.
-export const autoFields = (plan, memoryAnswer) => {
-  if (!plan) return null;
+export const autoFields = (plan, memoryAnswer, now = Date.now()) => {
+  if (!reviewed(plan, now)) return null;
   const memory = plan.memory_mib ?? (positive(memoryAnswer) ? memoryAnswer : null);
   if (!positive(memory) || !positive(plan.archive_mib) || !positive(plan.expanded_mib)) return null;
-  return { operation: 'auto-move', kind: plan.kind, name: plan.name, destination: plan.destination,
+  return { operation: 'auto-move', review_id: plan.review_id, kind: plan.kind, name: plan.name, destination: plan.destination,
     memory_mib: memory, archive_mib: plan.archive_mib, expanded_mib: plan.expanded_mib,
     ...(plan.kind === 'compose' && plan.bind_directory ? { bind_directory: plan.bind_directory } : {}) };
 };
 
 // Ready to confirm: the plan found nothing that today's checks refuse.
-export const canMove = (plan, memoryAnswer) => !!plan && !plan.blocked && !(plan.ties || []).some(t => t.refused)
-  && !(plan.checks || []).some(c => !c.ok) && !!autoFields(plan, memoryAnswer);
+export const canMove = (plan, memoryAnswer, now = Date.now()) => !!plan && !plan.blocked && !(plan.ties || []).some(t => t.refused)
+  && (plan.checks || []).every(c => c.ok || (c.unknown && plan.memory_mib == null && positive(memoryAnswer) && memoryAnswer <= c.memory_available_mib))
+  && !!autoFields(plan, memoryAnswer, now);
 
 // MOS restores external backups independently of the plugin (OL-070).
 export const backupWarning = source => `After the move, do not restore an LXC backup made before preparation on ${source}. It lacks the start check and could run a second copy.`;
@@ -114,7 +118,9 @@ export const backupWarning = source => `After the move, do not restore an LXC ba
 // The one confirmation, as text.
 export const confirmText = (plan, fields, names = id => id, source = 'this server') => [
   `Move ${plan.name} (${kindWord(plan.kind)}) from ${source} to ${names(plan.destination)}?`,
-  `It stops on ${source} while its data is copied and starts on ${names(plan.destination)} after the copy is checked.`,
+  plan.source_state === 'stopped'
+    ? `It is stopped on ${source} now and will stay stopped on ${names(plan.destination)}. Choose Start there when ready.`
+    : `It stops on ${source} while its data is copied and starts on ${names(plan.destination)} after the copy is checked.`,
   ...(plan.kind === 'lxc' ? [backupWarning(source)] : []),
   ...(fields.bind_directory ? [`Bind data folder on ${source}: ${fields.bind_directory}\nConfirm only if the entire folder belongs to this project.`] : []),
   `Memory ${fields.memory_mib} MiB · archive limit ${fields.archive_mib} MiB · unpacked data limit ${fields.expanded_mib} MiB.`,
@@ -134,7 +140,7 @@ export const advancedDefaults = (plan, memoryAnswer) => plan ? {
 // Task operation and state words as the page shows them; the agent, the
 // console and the JSON report keep the raw words.
 const OPERATION_WORDS = { plan: 'Plan move', 'auto-move': 'Automatic move', 'prepare-lxc': 'Prepare LXC container', 'prepare-compose': 'Prepare Compose project',
-  preview: 'Check move', move: 'Move', 'preview-evacuation': 'Preview evacuation', evacuate: 'Evacuate', 'remove-retained': 'Permanent deletion of retained source data',
+  preview: 'Check move', move: 'Move', 'resume-move': 'Resume interrupted move', 'preview-evacuation': 'Preview evacuation', evacuate: 'Evacuate', 'remove-retained': 'Permanent deletion of retained source data',
   'increase-storage': 'Increase move limits', start: 'Start', stop: 'Stop', restart: 'Restart', 'maintenance-on': 'Enter maintenance', 'maintenance-off': 'Leave maintenance',
   cancel: 'Cancel task', 'inventory-refresh': 'Refresh inventory' };
 export const operationWord = op => (Object.prototype.hasOwnProperty.call(OPERATION_WORDS, op) ? OPERATION_WORDS[op] : op);
@@ -151,7 +157,7 @@ export const stateWord = state => STATE_WORDS[state] || state;
 
 // Moves to resume: this server's move records that are neither finished nor
 // its own any more (the Moves section lists them with Resume interrupted move).
-export const toResume = profiles => (profiles || []).filter(p => p && p.destination && !p.owner && !['transferred', 'cleaned'].includes(p.phase));
+export const toResume = profiles => (profiles || []).filter(p => p && p.destination && !p.owner && ['fencing', 'fenced', 'relinquished'].includes(p.phase));
 
 // D-092. Match each unfinished move to the newest relevant task on its
 // source. A source restart leaves an interrupted task. A destination
@@ -159,6 +165,8 @@ export const toResume = profiles => (profiles || []).filter(p => p && p.destinat
 // Show the recorded state again once the move leaves the list.
 const about = (job, p) => {
   if (job.destination && job.destination !== p.destination) return false;
+  if (job.operation === 'resume-move') return !!p.transaction && job.transaction === p.transaction && job.workload_id === p.id;
+  if (p.transaction && ['move', 'auto-move'].includes(job.operation) && job.id !== p.transaction) return false;
   if (job.operation === 'move') return !!job.workload_id && job.workload_id === p.id;
   if (job.operation === 'auto-move') return !!job.workload && job.workload === `${p.kind}/${p.name}`;
   return job.operation === 'evacuate' && job.destination === p.destination;
@@ -174,9 +182,9 @@ export const resumeMarks = (tasks, profiles) => {
   }
   return marks;
 };
-export const NEEDS_RESUME = 'Stopped – needs Resume';
+export const NEEDS_RESUME = 'Move interrupted – needs Resume';
 export const taskState = (job, marks) => (marks?.has?.(job?.id) ? NEEDS_RESUME : stateWord(job?.state));
-export const resumeNote = server => `The move stopped part-way and is not lost: it waits on ${server || 'this server'}. Open Manage → Moves on ${server || 'this server'} and choose Resume interrupted move to finish it.`;
+export const resumeNote = server => `Check the transfer step and the workload on both servers. Do not start a copy manually. Once the reported problem is fixed, open Manage → Moves on ${server || 'this server'} and choose Resume interrupted move.`;
 
 export const eventText = text => (typeof text === 'string' && text.startsWith(PLAN_PREFIX) ? 'Move plan recorded' : text);
 

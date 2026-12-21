@@ -22,7 +22,14 @@ const task = (id, over = {}) => ({ id, operation: 'move', state: 'failed', progr
   // A failed move of a record that waits for Resume: marked.
   assert.deepEqual([...resumeMarks([task('t1')], [waiting()])], ['t1']);
   // Each unfinished phase counts; a finished move or no record does not.
-  for (const phase of ['fencing', 'fenced', 'granted', 'committed', 'transferring']) assert.equal(resumeMarks([task('t1')], [waiting({ phase })]).size, 1, phase);
+  for (const phase of ['fencing', 'fenced', 'relinquished']) assert.equal(resumeMarks([task('t1')], [waiting({ phase })]).size, 1, phase);
+  for (const phase of ['owner', 'prepared', 'unknown', 'granted', 'committed', 'transferring']) assert.equal(resumeMarks([task('t1')], [waiting({ phase })]).size, 0, phase);
+  const pending = waiting({ transaction: 't1' });
+  assert.deepEqual([...resumeMarks([task('t1'), task('t2')], [pending])], ['t1'], 'ignore a different transfer of this workload');
+  const resume = task('t3', { operation: 'resume-move', transaction: 't1' });
+  assert.deepEqual([...resumeMarks([task('t1'), resume], [pending])], ['t3']);
+  assert.equal(resumeMarks([task('t1'), { ...resume, state: 'running' }], [pending]).size, 0);
+  assert.equal(resumeMarks([{...resume, transaction:'stale'}], [pending]).size, 0);
   for (const phase of ['transferred', 'cleaned']) assert.equal(resumeMarks([task('t1')], [waiting({ phase })]).size, 0, phase);
   assert.equal(resumeMarks([task('t1')], []).size, 0, 'the record is gone');
   assert.equal(resumeMarks([task('t1')], null).size, 0, 'the server\'s moves could not be read');
@@ -57,7 +64,7 @@ const task = (id, over = {}) => ({ id, operation: 'move', state: 'failed', progr
   assert.equal(resumeMarks(null, [waiting()]).size, 0);
   assert.equal(resumeMarks([null, 'x', task('t1')], [null, waiting()]).size, 1);
   // The words.
-  assert.equal(taskState(task('t1'), new Set(['t1'])), 'Stopped – needs Resume');
+  assert.equal(taskState(task('t1'), new Set(['t1'])), 'Move interrupted – needs Resume');
   assert.equal(taskState(task('t1'), new Set()), 'Failed');
   assert.equal(taskState({ state: 'running' }), 'Running');
   assert.match(resumeNote('nas-a'), /Manage → Moves on nas-a and choose Resume interrupted move/);
@@ -86,7 +93,7 @@ const row = (root, word) => findAll(root, n => n.type === 'tr').find(r => text(r
   try {
     const move = row(host.root, 'Move');
     assert.ok(move, 'the move task is listed');
-    assert.match(text(move), /Stopped – needs Resume/);
+    assert.match(text(move), /Move interrupted – needs Resume/);
     assert.ok(!/Failed/.test(text(move)));
     assert.match(text(row(host.root, 'Start')), /Failed/, 'a real failure still reads Failed');
     // The detail says where to press Resume.
@@ -103,7 +110,7 @@ const row = (root, word) => findAll(root, n => n.type === 'tr').find(r => text(r
     state.tasks[0].state = 'interrupted';
     state.profiles = [waiting()];
     await host.refresh();
-    assert.match(text(row(host.root, 'Move')), /Stopped – needs Resume/);
+    assert.match(text(row(host.root, 'Move')), /Move interrupted – needs Resume/);
     state.profiles = [];
     await host.refresh();
     assert.match(text(row(host.root, 'Move')), /Interrupted/);

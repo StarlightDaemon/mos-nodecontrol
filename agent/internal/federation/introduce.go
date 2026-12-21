@@ -170,6 +170,11 @@ func (p *Pairing) introduce(newcomer Peer) {
 				return
 			}
 		}
+		// reach above acknowledges the direct link. Sharing that server's
+		// identity with anybody else requires an explicit local opt-in.
+		if !p.AcceptIntroductions || p.Locked() {
+			return
+		}
 		peers, err := Peers(p.o.dir)
 		if err != nil {
 			return
@@ -188,6 +193,9 @@ func (p *Pairing) introduce(newcomer Peer) {
 			}
 			var again []Peer
 			for _, other := range others {
+				if p.Locked() {
+					return
+				}
 				if !p.link(ctx, other, newcomer, about) {
 					again = append(again, other)
 				}
@@ -277,20 +285,20 @@ func (p *Pairing) handleIntroduce(w http.ResponseWriter, r *http.Request) {
 		pairReply(w, map[string]string{"result": "noted"})
 		return
 	}
-	if p.Locked() {
-		p.mu.Lock()
-		p.event("introduction", "%s offered to link this server with %s. Pairing is locked here, so they are not linked. To link them, choose Unlock pairing, then Pair next to %s.", via, host, host)
-		p.mu.Unlock()
-		p.o.audit(audit.IntroductionRefused, audit.Peer, in.Peer.Fingerprint, "pairing locked")
-		pairFail(w, http.StatusConflict, "locked")
-		return
-	}
 	if !p.AcceptIntroductions {
 		p.mu.Lock()
 		p.event("introduction", "%s offered to link this server with %s. Automatic links are turned off here (acceptIntroductions), so they are not linked. To link them, choose Pair next to %s.", via, host, host)
 		p.mu.Unlock()
 		p.o.audit(audit.IntroductionRefused, audit.Peer, in.Peer.Fingerprint, "introductions off")
 		pairFail(w, http.StatusConflict, "introductions-off")
+		return
+	}
+	if p.Locked() {
+		p.mu.Lock()
+		p.event("introduction", "%s offered to link this server with %s. Pairing is locked here, so they are not linked. To link them, choose Unlock pairing, then Pair next to %s.", via, host, host)
+		p.mu.Unlock()
+		p.o.audit(audit.IntroductionRefused, audit.Peer, in.Peer.Fingerprint, "pairing locked")
+		pairFail(w, http.StatusConflict, "locked")
 		return
 	}
 	local, err := netip.ParseAddrPort(p.o.Address())
@@ -372,6 +380,8 @@ func (p *Pairing) confirmIntroduced(ctx context.Context, in Peer) string {
 	defer cancel()
 	found, name, err := p.o.helloName(one, in.Endpoint, in.Fingerprint, confirmTimeout)
 	switch {
+	case errors.Is(err, errLocked):
+		return "pairing is locked on the proposed server"
 	case err != nil:
 		return "it did not answer with the introduced key"
 	case found.Fingerprint != in.Fingerprint || found.NodeID != in.NodeID || name != in.NodeID:
@@ -404,7 +414,9 @@ type State struct {
 	Events              []Event         `json:"events"`
 	AcceptIntroductions bool            `json:"accept_introductions"`
 	// PairingLocked: this server refuses pairing requests and introductions.
-	PairingLocked bool `json:"pairing_locked"`
+	PairingLocked        bool   `json:"pairing_locked"`
+	PairingUntil         string `json:"pairing_until,omitempty"`
+	PairingWindowMinutes int    `json:"pairing_window_minutes,omitempty"`
 	// LongCode: this server asks for the 10-digit pairing code.
 	LongCode bool `json:"long_code"`
 }
@@ -426,7 +438,12 @@ func (o *Overview) State(pluginVersion string) State {
 		s.Requests, s.Outgoing, s.Events = o.Pair.View()
 		s.AcceptIntroductions = o.Pair.AcceptIntroductions
 		s.LongCode = o.Pair.LongCode
-		s.PairingLocked = o.Pair.Locked()
+		end, open := pairingWindow(o.dir, time.Now())
+		s.PairingWindowMinutes = int(enrollmentWindow / time.Minute)
+		s.PairingLocked = !open
+		if open {
+			s.PairingUntil = end.UTC().Format(time.RFC3339)
+		}
 	}
 	if o.Discovery == nil {
 		s.Discovery.State = "off"

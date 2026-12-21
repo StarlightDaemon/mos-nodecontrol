@@ -27,7 +27,7 @@ Since 0.9.9 the page pairs servers by itself (see the [operator guide](OPERATOR.
 | `nodecontrold pair list` | Servers found, requests and codes. |
 | `nodecontrold pair scan` | Tries every address of the LAN once for servers that do not announce. |
 | `nodecontrold pair all` | Asks every unpaired server found. `pair list` then shows each request and its code. |
-| `nodecontrold pair lock`, `pair unlock` | Refuses, or accepts again, pairing requests and automatic links on this server. |
+| `nodecontrold pair lock`, `pair unlock` | Close pairing immediately or open it for at most ten minutes. Automatic introductions require separate opt-in. |
 | `nodecontrold pair request ADDRESS` | Asks the server at ADDRESS to pair. `pair list` then shows the request and its code. |
 | `nodecontrold pair approve ID`, `decline ID`, `cancel ID` | Answers or withdraws a request. Compare the code first. |
 
@@ -60,6 +60,10 @@ Use `nodecontrold inventory forget` to lock future reads. The adapter accepts a 
 Set logPool to a real mounted pool to enable the task journal. To submit an asynchronous read-only inventory refresh, run `nodecontrold task refresh REQUEST_UUID` with a newly generated UUID. Save the returned task ID. Repeating the same request UUID returns the same task. Run `nodecontrold task show TASK_UUID` for progress and audit events or `nodecontrold task cancel TASK_UUID` while queued. An interrupted inventory read resumes after restart. The page lists the most recent 100 local tasks.
 
 The SQLite journal resides under .mos-nodecontrol/tasks on the selected pool. Task access becomes unavailable when that mount disappears. No MOS write token is needed for these operations.
+
+## Resume an interrupted transfer
+
+On the source, read `nodecontrold control local status` and check the workload ID, recorded destination, phase and original transaction. Verify the runtime on both servers and correct the reported problem. A local administrator can then use `nodecontrold control local resume-move WORKLOAD_ID DESTINATION_ID TRANSACTION_ID REQUEST_ID` with a fresh request UUID. A changed or completed transaction is refused. Never substitute a new move for a failed Resume.
 
 ## Offline placement checks
 

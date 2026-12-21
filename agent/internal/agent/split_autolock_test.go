@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 )
@@ -64,7 +65,9 @@ func checkAutoLocked(t *testing.T, n *splitNode, minutes int) {
 func TestSplitAutoLockLocksWhenThePeriodIsOver(t *testing.T) {
 	quickAutoLock(t)
 	lan := newMemLAN()
-	a, b := startSplit(t, lan, 5), startSplit(t, lan, 6)
+	// An explicitly enabled introduction window stays open after its first
+	// direct link, so the inactivity setting can still close it.
+	a, b := startSplit(t, lan, 5, func(cfg *config.Config) { cfg.AcceptIntroductions = true }), startSplit(t, lan, 6)
 
 	// Off by default: nothing in the status, nothing happens.
 	time.Sleep(120 * time.Millisecond)
@@ -140,6 +143,9 @@ func TestSingleProcessAutoLock(t *testing.T) {
 	cfg := testConfig(t)
 	start(t, cfg, Options{})
 	waitHealthy(t, cfg)
+	if err := federation.SetPairingLock(cfg.StateDir, false); err != nil {
+		t.Fatal(err)
+	}
 	expired(t, cfg.StateDir, 15)
 	waitFor(t, "the server to lock pairing by itself", func() bool { return federation.PairingLocked(cfg.StateDir) })
 	waitFor(t, "the activity entry", func() bool {
@@ -169,6 +175,9 @@ func TestAutoLockDamagedSettingIsReported(t *testing.T) {
 	cfg := testConfig(t)
 	start(t, cfg, Options{})
 	waitHealthy(t, cfg)
+	if err := federation.SetPairingLock(cfg.StateDir, false); err != nil {
+		t.Fatal(err)
+	}
 	testutil.WriteFile(t, filepath.Join(cfg.StateDir, federation.AutoLockFile), "{")
 	time.Sleep(150 * time.Millisecond)
 	if federation.PairingLocked(cfg.StateDir) {

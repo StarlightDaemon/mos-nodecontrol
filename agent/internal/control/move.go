@@ -181,6 +181,9 @@ func (r runtimeAdapter) invoke(op string, g migration.Grant, out any, verifiedAr
 	if r.p.Kind == "lxc" && (op == "source-check" || op == "target-check" || op == "adopt" || op == "quarantine" || op == "activate") {
 		if e := r.s.mosIdle(r.ctx, r.p.Name); e != nil {
 			if op == "activate" {
+				if g.KeepStopped {
+					return fmt.Errorf("this server owns container %s but has not confirmed installation without starting it: %w. Resolve the MOS operation and resume from the source", r.p.Name, e)
+				}
 				// Ownership has passed: the container stays stopped on both
 				// servers until the move is resumed (candidate review M-03).
 				return fmt.Errorf("this server owns container %s now but does not start it yet: %w. It stays stopped on both servers; when this is fixed, resume the move on the source server", r.p.Name, e)
@@ -207,7 +210,15 @@ func (r runtimeAdapter) invoke(op string, g migration.Grant, out any, verifiedAr
 	if e != nil {
 		return e
 	}
-	data, e := r.runHelper(op, b, files)
+	helperOp := op
+	if op == "activate" && g.KeepStopped {
+		if r.p.Kind != "lxc" {
+			return migration.ErrAuthority
+		}
+		// A pre-upgrade helper must fail without executing its start path.
+		helperOp = "install-stopped"
+	}
+	data, e := r.runHelper(helperOp, b, files)
 	if e != nil {
 		return e
 	}
@@ -312,7 +323,17 @@ func (s *Service) adopt(ctx context.Context, id string) error {
 	}
 	return e
 }
+
+var errResumeChanged = migration.Refused("this interrupted move no longer matches the source record. Refresh Moves and check both servers before acting")
+
 func (s *Service) move(ctx context.Context, workload, dest, txn string, progress func(int, string) error) error {
+	return s.moveFor(ctx, workload, dest, txn, moveExpectation{}, progress)
+}
+
+// A Resume action is pinned to the transaction the operator saw. Check it
+// at execution, before recording the new task's intent. A completed move or
+// a return to this node must never turn a stale Resume into a fresh move.
+func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expected moveExpectation, progress func(int, string) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Hour)
 	defer cancel()
 	a, e := s.adapter(ctx, workload, dest)
@@ -325,12 +346,19 @@ func (s *Service) move(ctx context.Context, workload, dest, txn string, progress
 	if e != nil {
 		return e
 	}
+	if expected.resume != "" && (prior.Transaction != expected.resume || prior.Workload != workload || prior.Source != s.NodeID() || prior.Destination != dest ||
+		(phase != "fencing" && phase != "fenced" && phase != "relinquished")) {
+		return errResumeChanged
+	}
 	g := migration.Grant{Transaction: txn, Workload: workload, Source: s.NodeID(), Destination: dest, Epoch: epoch + 1}
 	if phase == "owner" {
 		// A new move: the placement rule is checked before anything is
 		// recorded or fenced (D-067). A move already under way is finished
 		// whatever the rule says now.
 		if e := s.checkRule(ctx, a.p.Kind+"/"+a.p.Name, dest); e != nil {
+			return e
+		}
+		if e := s.chooseRunState(ctx, a.p, &g, expected.state); e != nil {
 			return e
 		}
 	}
@@ -344,6 +372,9 @@ func (s *Service) move(ctx context.Context, workload, dest, txn string, progress
 		return err
 	}
 	if migration.TransferComplete(phase) {
+		if g.KeepStopped {
+			return progress(95, "Destination previously confirmed installation without a start.")
+		}
 		return progress(95, "Destination previously confirmed activation for this move.")
 	}
 	guest := a.p.Guest
@@ -383,6 +414,13 @@ func (s *Service) move(ctx context.Context, workload, dest, txn string, progress
 		// container keeps running; refused inside quarantine, after the
 		// fence, it would run nowhere (candidate review M-02).
 		e = a.run("source-check", g, nil)
+		if e == nil && a.p.Kind == "lxc" {
+			var state string
+			state, e = s.currentLXC(ctx, a.p.Name)
+			if e == nil && (state == "stopped") != g.KeepStopped {
+				e = errRunStateChanged
+			}
+		}
 	}
 	if e == nil {
 		// Only now: a refusal above must not read as starts being denied.
@@ -492,7 +530,13 @@ func (s *Service) finishMove(ctx context.Context, o offer, progress func(int, st
 	if !ok {
 		return errors.New("destination activation unconfirmed")
 	}
-	return s.ledger().ConfirmActivation(o.Grant)
+	if err := s.ledger().ConfirmActivation(o.Grant); err != nil {
+		return err
+	}
+	if o.Grant.KeepStopped {
+		return progress(95, "Destination confirmed the installed container is stopped. Use Start there when ready.")
+	}
+	return nil
 }
 func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request) {
 	if !s.Write.Authorized(r.Context()) {
@@ -550,6 +594,10 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		return
 	}
 	defer a.dir.Close()
+	if g.KeepStopped && (a.p.Kind != "lxc" || o.Guest.Kind != "lxc") {
+		write(w, nil, migration.ErrAuthority)
+		return
+	}
 	a.offer = o
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
@@ -794,6 +842,9 @@ func (s *Service) preview(ctx context.Context, q Command, txn string, reserved *
 		return "", e
 	}
 	g := migration.Grant{Workload: q.Workload, Transaction: txn, Source: s.NodeID(), Destination: q.Destination, Epoch: epoch + 1}
+	if e := s.chooseRunState(ctx, a.p, &g, ""); e != nil {
+		return "", e
+	}
 	guest := a.p.Guest
 	guest.ID = q.Workload
 	guest.Kind = a.p.Kind
@@ -815,7 +866,11 @@ func (s *Service) preview(ctx context.Context, q Command, txn string, reserved *
 		if err := reserved.Reserve(guest, available); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("%s planned as %s on the destination", guest.Name, available.Name), nil
+		result := fmt.Sprintf("%s planned as %s on the destination", guest.Name, available.Name)
+		if g.KeepStopped {
+			result += " (stays stopped)"
+		}
+		return result, nil
 	}
 	var ok bool
 	if e := s.rpc(ctx, q.Destination, "preflight", o, &ok); e != nil {
@@ -825,6 +880,9 @@ func (s *Service) preview(ctx context.Context, q Command, txn string, reserved *
 		return "", errors.New("destination did not approve placement")
 	}
 	message := fmt.Sprintf("%s can move to %s with %d MiB memory and up to %d MiB archive plus %d MiB expanded storage", a.p.Name, q.Destination, guest.Memory>>20, guest.Archive>>20, guest.Expanded>>20)
+	if g.KeepStopped {
+		message += ". The container will stay stopped on the destination"
+	}
 	if a.p.Kind == "lxc" {
 		// MOS's snapshots stay on this server (OL-070, D-086); say so.
 		if n, err := snapshotCount(filepath.Dir(a.p.Definition)); err == nil && n > 0 {

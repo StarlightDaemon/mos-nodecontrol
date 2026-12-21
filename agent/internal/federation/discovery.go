@@ -331,6 +331,11 @@ func (d *Discovery) loop(ctx context.Context, conn PacketConn) {
 // Announcement returns this node's signed announcement. It is the multicast
 // packet and the answer to GET /v1/pair/hello.
 func (o *Overview) Announcement(now time.Time) ([]byte, error) {
+	// Cover periodic sends, refresh replies and the HTTP discovery endpoint.
+	// Direct endpoint notices between enrolled peers use a different route.
+	if PairingLocked(o.dir) {
+		return nil, errLocked
+	}
 	address := o.Address()
 	if LANEndpoint(address) != nil {
 		return nil, errors.New("no cluster address")
@@ -358,11 +363,17 @@ func (d *Discovery) announce() error {
 	if conn == nil || len(packet) > maxPacket {
 		return errors.New("discovery is not running")
 	}
+	if PairingLocked(d.o.dir) {
+		return errLocked
+	}
 	return conn.Send(packet)
 }
 
 // Query asks the other servers to announce themselves now.
 func (d *Discovery) Query() error {
+	if PairingLocked(d.o.dir) {
+		return errLocked
+	}
 	d.mu.Lock()
 	conn, now := d.conn, d.Now()
 	recent := now.Sub(d.lastQuery) < replyInterval
@@ -384,11 +395,14 @@ func (d *Discovery) Query() error {
 	if err != nil {
 		return err
 	}
+	if PairingLocked(d.o.dir) {
+		return errLocked
+	}
 	return conn.Send(packet)
 }
 
 func (d *Discovery) receive(packet []byte, src netip.Addr) {
-	if len(packet) > maxPacket {
+	if len(packet) > maxPacket || PairingLocked(d.o.dir) {
 		return
 	}
 	var kind struct {
@@ -446,7 +460,9 @@ func (d *Discovery) receive(packet []byte, src netip.Addr) {
 func (d *Discovery) store(f Found) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.prune(f.Heard)
+	if !d.prune(f.Heard) {
+		return false
+	}
 	old, known := d.found[f.Fingerprint]
 	if !known && len(d.found) >= maxFound {
 		return false
@@ -457,12 +473,17 @@ func (d *Discovery) store(f Found) bool {
 	return true
 }
 
-func (d *Discovery) prune(now time.Time) {
+func (d *Discovery) prune(now time.Time) bool {
+	if PairingLocked(d.o.dir) {
+		clear(d.found)
+		return false
+	}
 	for pin, f := range d.found {
 		if now.Sub(f.Heard) >= foundLifetime {
 			delete(d.found, pin)
 		}
 	}
+	return true
 }
 
 // List returns the servers heard recently, by host name.
@@ -486,6 +507,7 @@ func (d *Discovery) List() []Found {
 func (d *Discovery) lookup(pin string) (Found, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.prune(d.Now())
 	f, ok := d.found[pin]
 	return f, ok
 }
@@ -576,6 +598,9 @@ func (o *Overview) helloName(ctx context.Context, endpoint, pin string, connect 
 		return Found{}, "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden {
+		return Found{}, "", errLocked
+	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxPacket+1))
 	if err != nil || resp.StatusCode != http.StatusOK {
 		return Found{}, "", errors.New("no announcement")
@@ -602,6 +627,9 @@ func peerKey(cs *tls.ConnectionState) (string, ed25519.PublicKey, string, error)
 // StartScan begins one sweep of the cluster address's subnet in the
 // background. It refuses to run more than once a minute.
 func (d *Discovery) StartScan() error {
+	if PairingLocked(d.o.dir) {
+		return errLocked
+	}
 	ctx := d.Base
 	ap, err := netip.ParseAddrPort(d.o.Address())
 	if err != nil || !ap.Addr().Is4() {
@@ -644,6 +672,9 @@ func (d *Discovery) sweep(ctx context.Context, prefix netip.Prefix, self netip.A
 		go func() {
 			defer wg.Done()
 			for host := range hosts {
+				if PairingLocked(d.o.dir) {
+					continue // drain the queue without contacting another address
+				}
 				one, cancel := context.WithTimeout(ctx, 3*time.Second)
 				f, err := d.o.hello(one, netip.AddrPortFrom(host, self.Port()).String(), "", scanConnect)
 				cancel()
@@ -662,6 +693,9 @@ func (d *Discovery) sweep(ctx context.Context, prefix netip.Prefix, self netip.A
 	last := lastAddress(prefix)
 feed:
 	for host := prefix.Addr().Next(); host.IsValid() && prefix.Contains(host) && host != last; host = host.Next() {
+		if PairingLocked(d.o.dir) {
+			break
+		}
 		if host == self.Addr() {
 			continue
 		}

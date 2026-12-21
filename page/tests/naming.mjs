@@ -174,13 +174,13 @@ console.log('PASS naming: a refusal is shown beside its action, with the server,
     const moves = card(root, 'nc-controls');
     assert.ok(shown(moves));
     const page = text(moves);
-    assert.match(page, /Moves to resume web · Source fenced, awaiting destination preparation · to nas-b Resume interrupted move/);
+    assert.match(page, /Moves to resume web · Source stop confirmed. Ownership still held back · to nas-b Resume interrupted move/);
     assert.match(page, /Completed moves with retained source data site · Activation confirmed · to nas-b Permanently delete retained source data/);
     assert.ok(page.indexOf('Resume interrupted move') < page.indexOf('Completed moves with retained source data'), 'resuming is listed apart from deletion');
 
     await buttons(moves, 'Resume interrupted move')[0].onClick(); await host.settle();
-    assert.equal(host.confirms.at(-1), 'Resume the interrupted move of web from nas-a to nas-b?\n\nResume the recorded transfer from its last durable step.');
-    assert.deepEqual(commands(host).at(-1), { operation: 'move', workload: 'p1', destination: 'id-nas-b', node: 'local-node', request_id: undefined });
+    assert.equal(host.confirms.at(-1), 'Resume the interrupted move of web from nas-a to nas-b?\n\nContinue only the recorded transfer after checking both servers. Do not start a copy manually.');
+    assert.deepEqual(commands(host).at(-1), { operation: 'resume-move', workload: 'p1', destination: 'id-nas-b', transaction: 't1', node: 'local-node', request_id: undefined });
     assert.equal(text(find(moves, n => cls(n).includes('nc-outcome'))).trim(), 'Task recorded on nas-a · task-1. Its steps are in Tasks on nas-a.', 'the receipt is in Moves');
 
     await buttons(moves, 'Permanently delete retained source data')[0].onClick(); await host.settle();

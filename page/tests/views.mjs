@@ -194,7 +194,7 @@ try {
   const metricsBefore = asked.length;
   await tab(root, 'Manage').onClick(); await settle();
   assert.equal(selected(root).trim(), 'Manage');
-  for (const shown of ['Servers on this network', 'This server’s cluster address · mesh.example:9443', 'Linked servers', 'Moves on', 'Download cluster report (JSON)', 'Lock pairing']) {
+  for (const shown of ['Servers on this network', 'This server’s cluster address · mesh.example:9443', 'Linked servers', 'Moves on', 'Download private report (JSON)', 'Lock pairing']) {
     assert.ok(page().includes(shown), 'missing in Manage: ' + shown);
   }
   assert.ok(!page().includes('Servers online'));

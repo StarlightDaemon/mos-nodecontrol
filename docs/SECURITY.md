@@ -89,15 +89,15 @@ Anyone who can open the MOS WebUI page of one server sees these numbers for all 
 
 ## Lock pairing when you are done
 
-Once every server is in the cluster, choose **Lock pairing** on each one. A locked server refuses all pairing requests and all automatic links, so the two things an unpaired or compromised machine could still try (asking for your approval, or being introduced by a paired server) stop at the door. Existing links keep working. Unlock only for as long as it takes to add or replace a server.
+Pairing starts closed. Unlock only on the servers involved. Each window lasts at most ten minutes. Once every server is in the cluster, choose **Lock pairing** on each one. A locked server refuses all pairing requests and all automatic links, so the two things an unpaired or compromised machine could still try (asking for your approval, or being introduced by a paired server) stop at the door. Existing links keep working. Unlock only for as long as it takes to add or replace a server.
 
-A lock protects the server it is set on. A cluster is fully closed when every member is locked.
+A lock protects the server it is set on. Lock each member. A locked server stops broadcasting its name, address, public identity and version, and declines discovery probes. It keeps its TLS listener and authenticated links. Other machines can still detect the service, see its public certificate or remember an earlier announcement. Use a trusted network.
 
 ## Choices made on purpose
 
-- **Approval is always on the receiving server.** No setting pairs servers automatically.
-- **Introductions spread, removal does not.** A cluster member can introduce a newly paired server to the others, so one approval joins a new server to the whole cluster. Removing a link affects only the two servers involved; otherwise one compromised server could cut every other server off. Set `acceptIntroductions` to `false` on a server where every link should need its own approval.
-- **A paired server is trusted.** A paired server that is taken over can introduce another server to the members that accept introductions, and can use whatever controls you enabled for the cluster. Pair only servers you administer.
+- **Direct requests need approval on the receiving server.** An introduction from an existing peer can also create a link while pairing is unlocked, as described below.
+- **Automatic introductions are opt-in.** Without an explicit `acceptIntroductions: true` setting, a pairing creates only the requested link. Enabling this setting lets trusted peers introduce additional members during open enrollment, without a separate code. Removing a link affects the two servers involved. Review existing links after an upgrade.
+- **A paired server is trusted.** A paired server that is taken over can introduce another server to members that explicitly accept introductions and have pairing open, and can use whatever controls you enabled for the cluster. Pair only servers you administer.
 
 ## The part that talks to the network is not root
 

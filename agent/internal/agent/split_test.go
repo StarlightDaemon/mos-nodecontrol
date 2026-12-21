@@ -281,6 +281,11 @@ func (n *splitNode) endpoint() string {
 // startSplit starts an agent in two halves on lan with address 10.0.0.<last>.
 func startSplit(t *testing.T, lan *memLAN, last byte, prepare ...func(*config.Config)) *splitNode {
 	t.Helper()
+	return startSplitWithWindow(t, lan, last, true, prepare...)
+}
+
+func startSplitWithWindow(t *testing.T, lan *memLAN, last byte, open bool, prepare ...func(*config.Config)) *splitNode {
+	t.Helper()
 	cfg := testConfig(t)
 	cfg.LAN = true
 	for _, f := range prepare {
@@ -339,6 +344,11 @@ func startSplit(t *testing.T, lan *memLAN, last byte, prepare ...func(*config.Co
 		defer lan.mu.Unlock()
 		return lan.listeners[n.endpoint()] != nil
 	})
+	if open {
+		if _, err := local(t, cfg, http.MethodPost, "/pair", map[string]string{"action": "unlock"}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return n
 }
 
@@ -370,6 +380,13 @@ func pairingView(t *testing.T, cfg *config.Config) (requests []federation.Reques
 
 func pairSplit(t *testing.T, a, b *splitNode) {
 	t.Helper()
+	for _, n := range []*splitNode{a, b} {
+		if federation.PairingLocked(n.cfg.StateDir) {
+			if _, err := local(t, n.cfg, http.MethodPost, "/pair", map[string]string{"action": "unlock"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	if _, err := local(t, a.cfg, http.MethodPost, "/pair", map[string]string{"action": "request", "address": b.ip.String()}); err != nil {
 		t.Fatal("request:", err)
 	}
@@ -383,11 +400,23 @@ func pairSplit(t *testing.T, a, b *splitNode) {
 	if _, err := local(t, b.cfg, http.MethodPost, "/pair", map[string]string{"action": "approve", "id": id}); err != nil {
 		t.Fatal("approve:", err)
 	}
+	idA, errA := identity.Existing(a.cfg.StateDir)
+	idB, errB := identity.Existing(b.cfg.StateDir)
+	if errA != nil || errB != nil {
+		t.Fatal("missing identity")
+	}
 	waitFor(t, "both registries", func() bool {
 		pa, _ := federation.Peers(a.cfg.StateDir)
 		pb, _ := federation.Peers(b.cfg.StateDir)
-		return len(pa) == 1 && len(pb) == 1
+		return pa[idB.Fingerprint].NodeID == idB.NodeID && pb[idA.Fingerprint].NodeID == idA.NodeID
 	})
+	for _, n := range []*splitNode{a, b} {
+		if !n.cfg.AcceptIntroductions {
+			waitFor(t, "automatic lock after the direct link", func() bool {
+				return federation.PairingLocked(n.cfg.StateDir) && federation.PairingLocked(n.cfg.NetDir())
+			})
+		}
+	}
 }
 
 func nodeID(t *testing.T, cfg *config.Config) string {
@@ -496,9 +525,14 @@ func TestSplitPairingLockIsKeptByTheMainHalf(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{marker, copyOf} {
-		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("lock marker still at %s", path)
+		if federation.PairingLocked(filepath.Dir(path)) {
+			t.Fatalf("pairing did not open at %s", path)
 		}
+	}
+	mainPermit, err := os.ReadFile(marker)
+	mirrorPermit, mirrorErr := os.ReadFile(copyOf)
+	if err != nil || mirrorErr != nil || !bytes.Equal(mainPermit, mirrorPermit) {
+		t.Fatal("deadlines differ")
 	}
 	_, _ = local(t, b.cfg, http.MethodPost, "/pair", map[string]string{"action": "cancel", "id": ""})
 	pairSplit(t, b, a)
@@ -511,6 +545,13 @@ func TestSplitNetworkHalfIsRestarted(t *testing.T) {
 	lan := newMemLAN()
 	a, b := startSplit(t, lan, 5), startSplit(t, lan, 6)
 	pairSplit(t, a, b)
+	if _, err := local(t, a.cfg, http.MethodPost, "/pair", map[string]string{"action": "unlock"}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := discoveryState(t, a.cfg).PairingUntil
+	if deadline == "" {
+		t.Fatal("no active enrollment window")
+	}
 	a.halves.all[0].Kill()
 	waitFor(t, "the status to show the restart", func() bool {
 		r, err := query(t, a.cfg)
@@ -524,6 +565,9 @@ func TestSplitNetworkHalfIsRestarted(t *testing.T) {
 		r, err := query(t, a.cfg)
 		return err == nil && a.halves.count() == 2 && strings.HasPrefix(r.NetworkProcess, "running")
 	})
+	if state := discoveryState(t, a.cfg); state.PairingUntil != deadline || state.PairingLocked {
+		t.Fatal("child restart reset the enrollment window")
+	}
 	waitFor(t, "the peer to be reachable again", func() bool {
 		raw, err := local(t, a.cfg, http.MethodGet, "/federation", nil)
 		var rows []federation.Observation
@@ -666,4 +710,61 @@ func TestSplitServesLocalMetricsBeforeIdentity(t *testing.T) {
 	if r, _ := query(t, cfg); r.NodeID != nil {
 		t.Fatal("the fixture has an identity")
 	}
+}
+
+// The page's explicit selection must reach the network process intact. A
+// missing batch must never trigger the console's unrestricted "all".
+func TestSplitPairSelected(t *testing.T) {
+	lan := newMemLAN()
+	a := startSplit(t, lan, 5)
+	b := startSplit(t, lan, 6)
+	c := startSplit(t, lan, 7)
+	var state federation.State
+	waitFor(t, "two unpaired servers", func() bool {
+		raw, err := local(t, a.cfg, http.MethodPost, "/discovery/query", map[string]string{})
+		return err == nil && json.Unmarshal(raw, &state) == nil && len(state.Servers) == 2
+	})
+	var selected federation.PairTarget
+	for _, row := range state.Servers {
+		if strings.HasPrefix(row.Endpoint, b.ip.String()+":") {
+			selected = federation.PairTarget{Hostname: row.Hostname, Fingerprint: row.Fingerprint, Endpoint: row.Endpoint}
+		}
+	}
+	if selected.Fingerprint == "" {
+		t.Fatal("missing target")
+	}
+	if _, err := local(t, a.cfg, http.MethodPost, "/pair", federation.PairAction{Action: "selected"}); err == nil {
+		t.Fatal("empty selection accepted")
+	}
+	raw, err := local(t, a.cfg, http.MethodPost, "/pair", federation.PairAction{Action: "selected", Targets: []federation.PairTarget{selected}})
+	var result federation.AllResult
+	if err != nil || json.Unmarshal(raw, &result) != nil || len(result.Requested) != 1 || result.Requested[0].Fingerprint != selected.Fingerprint || len(result.Failed) != 0 {
+		t.Fatalf("unexpected result: requested %d, failed %d, error %v", len(result.Requested), len(result.Failed), err)
+	}
+	if len(pairingView(t, b.cfg)) != 1 || len(pairingView(t, c.cfg)) != 0 {
+		t.Fatal("request went to the wrong set")
+	}
+}
+
+func TestSplitClosedUntilAdministratorOpensPairing(t *testing.T) {
+	lan := newMemLAN()
+	a := startSplitWithWindow(t, lan, 5, false)
+	b := startSplitWithWindow(t, lan, 6, false)
+	state := discoveryState(t, a.cfg)
+	if !state.PairingLocked || state.PairingUntil != "" || state.PairingWindowMinutes != 10 || len(state.Servers) > 0 {
+		t.Fatal("default enrollment status")
+	}
+	for _, n := range []*splitNode{a, b} {
+		if _, err := local(t, n.cfg, http.MethodPost, "/pair", map[string]string{"action": "unlock"}); err != nil {
+			t.Fatal(err)
+		}
+		end, err := time.Parse(time.RFC3339, discoveryState(t, n.cfg).PairingUntil)
+		if err != nil || time.Until(end) > 10*time.Minute || time.Until(end) < 9*time.Minute {
+			t.Fatal("bad enrollment deadline", err)
+		}
+	}
+	waitFor(t, "announce after unlock", func() bool {
+		return len(discoveryState(t, a.cfg).Servers) == 1 && len(discoveryState(t, b.cfg).Servers) == 1
+	})
+	pairSplit(t, a, b)
 }

@@ -5,10 +5,10 @@ How MOS NodeControl servers find each other on a LAN and become paired, as built
 ## Summary
 
 1. Each server picks its **cluster address** by itself: the private IPv4 address of the interface that holds the default route.
-2. Each server **announces** itself on the LAN with a signed UDP multicast packet. The page lists what it hears under **Servers on this network**. **Scan network** finds servers on networks that drop multicast.
+2. Choose **Unlock pairing (10 min)** on each intended server. While open, each server **announces** itself on the LAN with a signed UDP multicast packet. The page lists what it hears under **Servers on this network**. **Scan network** finds servers on networks that drop multicast.
 3. The operator clicks **Pair** next to a server. The two agents talk directly over TLS and each shows the same six-digit **code**.
-4. On the other server, at any time within 10 minutes, the operator compares the code and clicks **Approve**.
-5. If either server already belongs to a cluster, the member that took part **introduces** the newcomer and the other members to each other, so they link without more clicks.
+4. On the other server, before either window closes, the operator compares the code and clicks **Codes match · Approve**.
+5. Both pages show the direct link. By default every other link needs its own comparison and approval. Administrators may explicitly enable automatic introductions for a trusted group.
 
 Trust is unchanged: Ed25519 node keys, pinned by fingerprint, mutual TLS 1.3 for all enrolled traffic, private-LAN literal addresses only, and an administrator's approval on the receiving server.
 
@@ -89,56 +89,58 @@ On a network you trust less (a shared LAN, many unknown devices), a server can a
 - The request carries `code_digits` (6 or 10): what the asking server wants at least. The challenge carries the length that will be used: the longer of the request and the approving server's own setting. Both fields are inside the signed messages.
 - The long code is `SHA-256("mos-nodecontrol/pair-code/2" ‖ pin_A ‖ pin_B ‖ nonce_a ‖ nonce_b)`, first 8 bytes as a number, modulo 10^10, shown as `123 456 7890`. Both pages say "10-digit code" next to it.
 - It is never shortened. If the other server is on 0.9.14 or older, pairing is refused with a message that says which server to update. Two servers with the setting off pair as before, also with 0.9.14.
-- **Pair all** uses the right length for each server. Introductions carry no code and do not change.
+- **Pair selected** uses the right length for each server. Introductions carry no code and do not change.
 - **Requests saved before the setting was turned on** (in `pairing.json`, with a 6-digit code) do not survive the restart that turns it on. On the approving server a waiting 6-digit request is closed when the agent starts and cannot be approved; the requester then hears that the request is gone. On the asking server a waiting 6-digit request is withdrawn: it tells the other server to cancel it (best effort) and the page says why. A request the other server had already approved is not completed here either; remove this server there and pair again. Requests the administrator had already approved on this server stay approved. (Since 2026-12-06.)
 
-## Pair all
+## Selecting servers
 
-**Pair all** sends the pairing request above to every discovered server whose state is "Not paired", all at once, each over its own TLS connection. Servers shown as key changed, clock differs or incompatible are skipped, and so is any server that already has a request waiting in either direction. Nothing about the exchange differs from a single **Pair**: each server gets its own random values, its own code and its own approval. At most 32 requests can wait on the requesting server.
+The page sends the reviewed list of names, addresses and full fingerprints in the sealed administrator request (`pair-selected`). It never selects late arrivals. The agent validates the entire selection against current discovery before starting. Empty, duplicate, changed or ineligible selections send nothing. Each selected server gets a separate TLS connection and a separate result. A stale page using `pair-all` must be reloaded. The console command `nodecontrold pair all` remains an explicit request for every eligible server. Servers shown as key changed, clock differs or incompatible are skipped, and so is any server that already has a request waiting in either direction. Nothing about the exchange differs from a single **Pair**: each server gets its own random values, its own code and its own approval. At most 32 requests can wait on the requesting server.
 
 It is deliberately not one multicast packet with one code. The code must contain a random value from the receiving server, fixed before that server learns the requester's value; a code that came from the requester alone could be learned by an attacker posing as one receiver and replayed to the others.
 
 On a server that is already in a cluster, the same action reaches only the servers that are not paired yet, so it serves as "add the new server".
 
-**Requests that are no longer needed close by themselves.** When two servers become linked another way while a request between them is waiting (usually by an introduction after the first approval of a Pair all), the receiving server closes the request and answers `linked` on the status route, and the requesting server stops asking. Both pages say so.
+**Requests that are no longer needed close by themselves.** When two servers become linked another way while a request between them is waiting (usually by an introduction after the first approval of a batch), the receiving server closes the request and answers `linked` on the status route, and the requesting server stops asking. Both pages say so.
 
 ## Pairing lock
 
-A server can be locked from its page (**Lock pairing**) or with `nodecontrold pair lock`. The lock is a marker file, `pairing.lock`, in the state directory; if the marker cannot be examined the server counts as locked.
+New installations and upgrades from the older, untimed setting start closed. Existing links, address updates and workload control settings are preserved. Choose **Unlock pairing (10 min)** on each intended server or run `nodecontrold pair unlock`. The deadline uses the server clock. Restarting the plugin closes enrollment. A restart of only the unprivileged network worker preserves the original deadline. Repeated unlocks, a successful pairing or a page refresh cannot extend it. Close early with **Lock pairing** or `nodecontrold pair lock`.
+
+The `pairing.lock` file in the state directory is a private, atomic permission record. A missing or empty file, an old lock, invalid data, a symlink, a time before opening or a time at or past the deadline means locked. Older builds treat the presence of a timed permission as locked. In split mode the main process owns the deadline and checks it independently of the network process. The helper can still sign an approval reply for an enrolled peer. It refuses discovery signatures and new handshakes for enrollment while closed. TLS connections remain available.
+
+Each direct request belongs to one local window. The code expires no later than its deadline. If either side expires or is locked, open a new window and send a new request. Pending requests from an older release cannot carry over. The receiving server can still finish telling an already approved peer about its decision.
 
 While locked, a server:
 
+- refuses invitation creation, invitation acceptance and every registry addition. Lock changes serialize with registry writes. Revoking an existing peer remains available.
 - answers `POST /v1/pair/request` with `403 locked`, before reading the body;
 - answers an introduction with `409 locked`, which the introducer treats like any refusal (the other side takes its half back);
-- starts no request itself (**Pair**, **Pair all** and **Pair by address** are refused) and does not complete one that was approved elsewhere;
-- still answers `GET /v1/pair/hello` and still announces, so other servers can list it and are told plainly that it is locked when they ask.
+- starts no request itself (**Pair**, **Pair selected** and **Pair by address** are refused) and does not complete one that was approved elsewhere;
+- answers `GET /v1/pair/hello` with `403 locked` and no announcement. It stops advertising, ignores incoming discovery packets and refuses new scans or refreshes. A scan in progress stops scheduling addresses. An exchange already in flight can finish. Other servers can remember this one until the previous announcement expires.
+
+Existing authenticated links still carry direct address updates. If both ends change address together and neither can reach the other, briefly unlock pairing on the same trusted network to allow discovery, check the links and lock again. A lock is local to one server. It does not close the TLS listener or hide the existence of the service.
 
 Locking closes every waiting request: requests from other servers get the status `locked`, and the server's own requests are cancelled where they wait. Requests this server had already approved are left to finish. Enrolled routes are not affected.
 
-### Automatic lock (optional)
+### Closing sooner
 
-A server can lock pairing by itself, so that a forgotten **Lock pairing** does not leave it open. It is **off until you turn it on**, per server: under the lock on the page, **Lock pairing by itself** offers Never, 15 minutes, 1 hour, 4 hours and 24 hours (D-039).
+By default the window closes after the final direct link is confirmed and no other request in that window is waiting. A partial batch keeps its remaining requests. Cancel or decline those you no longer need. A delayed completion cannot close a later window. With automatic introductions explicitly enabled, close the window by hand after checking all links or let it expire so that the additional approvals have time to finish.
 
-- **When.** The chosen time after the latest of: the last server that was added to this server's registry, the moment the period was chosen, and the moment pairing was last unlocked. So a new pairing moves the time, and unlocking to add a server gives the full period again. The agent looks every 30 seconds.
-- **What the page says.** While it counts: "Pairing will lock itself at …". After it happened: "This server locked pairing by itself at …, 1 hour after the last pairing", until pairing is unlocked.
-- **What it does** is exactly what **Lock pairing** does, including closing waiting requests. It never unlocks, and it does nothing while pairing is already locked.
-- **The record.** The Activity view shows the lock as done by the server ("Pairing locked", "by itself, after the chosen time without a new pairing") and each change of the period as done by the administrator.
-- **The setting** is `pairing-autolock.json` in the state folder: the period in minutes (5 to 10080, or 0 for off) and three times. It is changed only by the administrator action `pair-autolock`. If the file is damaged, the automatic lock is off, the page says so, and a lock that is on stays on. Without a selected pool there is no state folder and nothing to choose.
-- **Limits.** It is a convenience, not a guard: until the time comes the server is as open as before. A request that is waiting for approval when the time comes is closed. The clock is the server's own; a clock set back delays the lock by that much. An "added" time that lies in the future is not counted, so it cannot put the lock off.
+The fixed deadline is enforced on use, even with the page closed and before the next housekeeping tick. The agent ordinarily tidies expired requests and records the lock within 30 seconds. On the page you can also choose to close after five minutes without a new link. The shorter timeout counts from the latest unlock, change of that setting or new peer. It can only shorten the window. The optional inactivity period remains in `pairing-autolock.json`. A longer period saved in an earlier release cannot extend the ten-minute limit. A damaged inactivity setting can be replaced from the page. It cannot open pairing.
 
 ## Introductions
 
-After a pairing completes, each of the two servers does the following for every *other* peer X it already has, with N the server it just paired with:
+When automatic introductions are enabled, after a pairing completes each participating server does the following for every other peer X it already has, with N the server it just paired with.
 
 1. `POST /v1/peers/introduce` to X with `{peer: N, public_key: N, hostname}`.
 2. If X accepted, the same call to N with X's details.
 3. If one of them refuses, it tells the other with `{…, "declined": true}`. A server that had just accepted that peer from the same introducer removes it again, so a link is never left half-made.
 
-A server accepts an introduction only if all of these hold: its `acceptIntroductions` setting is `true` (the default); the caller is enrolled (mutual TLS); the introduced endpoint is a private literal in its own subnet; the introduced key and node ID are neither its own nor already enrolled; `sha256(public_key)` equals the fingerprint; fewer than 32 peers; and **the introduced server confirms its node ID and key itself**. For that last check the receiver connects to the introduced address, with TLS pinned to the introduced key, and reads the signed announcement on `/v1/pair/hello`: the announcement and the TLS certificate must both name the introduced node ID, and the announcement the introduced address. The introduced address must not belong to a server already linked here, and no announcement heard on the network may give that node ID with another key. A server that cannot be confirmed, for example because it is off, is not linked and nothing is recorded for its node ID; the receiver answers `409 unconfirmed`, which the introducer treats like any refusal, and the page says why. A key that is already enrolled here is not checked again. Accepted peers are stored with `introduced_by` and shown as "added via <server>".
+A server accepts an introduction only if all of these hold: its `acceptIntroductions` setting is explicitly `true`; the caller is enrolled (mutual TLS); the introduced endpoint is a private literal in its own subnet; the introduced key and node ID are neither its own nor already enrolled; `sha256(public_key)` equals the fingerprint; fewer than 32 peers; and **the introduced server confirms its node ID and key itself**. For that last check the receiver connects to the introduced address, with TLS pinned to the introduced key, and reads the signed announcement on `/v1/pair/hello`: the announcement and the TLS certificate must both name the introduced node ID, and the announcement the introduced address. The introduced address must not belong to a server already linked here, and no announcement heard on the network may give that node ID with another key. A server that cannot be confirmed, for example because it is off, is not linked and nothing is recorded for its node ID; the receiver answers `409 unconfirmed`, which the introducer treats like any refusal, and the page says why. A key that is already enrolled here is not checked again. Accepted peers are stored with `introduced_by` and shown as "added via <server>".
 
 Calls that fail because a server is unreachable are retried every 30 s for 10 minutes.
 
-**Result for three servers:** pair `nas-b` with `nas-a`, then pair `nas-c` with `nas-a`. `nas-a` introduces `nas-b` and `nas-c` to each other. With `acceptIntroductions` set to `false` on `nas-b`, `nas-b` and `nas-c` stay unlinked and both pages say so; pair them directly if wanted.
+**For three servers** the default is to pair each intended link directly. To let the third link form by introduction, enable the option on all three and open enrollment on each one. Check every link under **Linked servers**.
 
 **Limits of introductions.** They link the newcomer with the direct peers of the two servers that paired. Joining two existing clusters links each cluster with the one server from the other side, not every server with every server. **Remove** is local plus a disconnect request to that one peer; it does not spread through the cluster. Since 2026-12-08 the other linked servers can be told and offered the same removal (see [Hints and removal suggestions](#hints-and-removal-suggestions)).
 
@@ -178,9 +180,9 @@ Both keys are optional in the plugin's `settings.json` and are read when the age
 |---|---|---|
 | `discovery` | `true` | No announcements are sent or listened for. **Scan network** and **Pair by address** still work. |
 | `privsep` | `true` | `false` runs the network code in the root process again, as up to 0.9.14. For diagnosis only ([PRIVSEP.md](PRIVSEP.md)). |
-| `acceptIntroductions` | `true` | Introductions from cluster members are refused; every link needs its own pairing. |
+| `acceptIntroductions` | `false` | No introductions are offered or accepted. Pair each link directly. |
 
-One key is off by default:
+The longer code is also off by default.
 
 | Key | Default | Effect when `true` |
 |---|---|---|

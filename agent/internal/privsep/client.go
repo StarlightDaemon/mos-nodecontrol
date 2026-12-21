@@ -365,3 +365,16 @@ func (c *Client) Storage() storage.Answer {
 	}
 	return out
 }
+
+func (c *Client) FinishEnrollment(window int64, pin string) (bool, error) {
+	raw, _ := json.Marshal(finishRequest{Window: window, Pin: pin})
+	ctx, cancel := short(context.Background())
+	defer cancel()
+	out, err := c.call(ctx, http.MethodPost, "/registry/finish", raw, 128)
+	if err != nil {
+		return false, err
+	}
+	var closed bool
+	err = json.Unmarshal(out, &closed)
+	return closed, err
+}

@@ -30,6 +30,9 @@ import (
 )
 
 type Command struct {
+	ReviewID string `json:"review_id,omitempty"`
+	// Filled by the source after it checks the review. A caller cannot set it.
+	review      *planProof
 	Transaction string `json:"transaction,omitempty"`
 	RequestedBy string `json:"requested_by,omitempty"`
 	TargetName  string `json:"destination_name,omitempty"`
@@ -46,6 +49,7 @@ type Command struct {
 	Key         string `json:"request_id,omitempty"`
 }
 type Service struct {
+	reviews    moveReviews
 	Config     *config.Config
 	Federation *federation.Overview
 	Write      *inventory.Adapter
@@ -70,6 +74,7 @@ type Service struct {
 	// Serialize changes to local workload discovery, maintenance and activation.
 	clientFor func(string) (*http.Client, string, error)
 	native    func(runtimeAdapter, string, migration.Grant, any) error
+	lxcState  func(context.Context, string) (string, error)
 	// helper, in tests, replaces only the run of runtime.py: every check
 	// before it and the copy of the decision program after it still run.
 	helper func(op string, input []byte, files []*os.File) ([]byte, error)
@@ -107,8 +112,8 @@ type Remote interface {
 	// Client returns how to send control requests to an enrolled server.
 	Client(node string) (*http.Client, string, error)
 	// Pair carries out one pairing or discovery action chosen by the
-	// administrator: request, all, lock, unlock, approve, decline, cancel, scan.
-	Pair(ctx context.Context, action, id, address, pin, endpoint string) (any, error)
+	// administrator. The selected targets must survive the process boundary.
+	Pair(ctx context.Context, req federation.PairAction) (any, error)
 }
 
 func id(s string) bool { u, e := uuid.Parse(s); return e == nil && u != uuid.Nil && u.String() == s }
@@ -441,6 +446,7 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			ExpandedMiB uint64   `json:"expanded_mib"`
 			MemoryMiB   uint64   `json:"memory_mib"` // the saved memory figure (D-084)
 			Transaction string   `json:"transaction,omitempty"`
+			KeptStopped bool     `json:"kept_stopped,omitempty"`
 			// Why the last start on this server failed: a fixed word, and
 			// where LXC's own log is (OL-064). Never the log's text.
 			StartFailure string `json:"start_failure,omitempty"`
@@ -458,9 +464,9 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 				dest = grant.Destination
 			}
 			class, log := s.startFailure(p)
-			rows = append(rows, row{p.ID, p.Kind, p.Name, s.ledger().MayStart(p.ID), phase, dest, p.Peers, ceilingMiB(p.Guest.Archive), ceilingMiB(p.Guest.Expanded), ceilingMiB(p.Guest.Memory), grant.Transaction, class, log})
+			rows = append(rows, row{p.ID, p.Kind, p.Name, s.ledger().MayStart(p.ID), phase, dest, p.Peers, ceilingMiB(p.Guest.Archive), ceilingMiB(p.Guest.Expanded), ceilingMiB(p.Guest.Memory), grant.Transaction, grant.KeepStopped, class, log})
 		}
-		write(w, map[string]any{"maintenance": on, "unlocked": s.Write.Available(), "controls_wanted": s.ControlsWanted(), "session": s.Federation.Inventory.Available(), "profiles": rows}, err)
+		write(w, map[string]any{"maintenance": on, "unlocked": s.Write.Available(), "controls_wanted": s.ControlsWanted(), "session": s.Federation.Inventory.Available(), "profiles": rows, "stopped_lxc": true}, err)
 		return
 	case "cancel":
 		if !id(q.Name) {
@@ -510,8 +516,17 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 			return
 		}
 	case "plan", "auto-move":
+		if q.Operation == "auto-move" && !id(q.ReviewID) {
+			write(w, nil, errPlanRequired)
+			return
+		}
 		if !validPlan(q) {
 			write(w, nil, errors.New("select a container or Compose project and a linked destination; an automatic move also needs positive memory and storage sizes in MiB"))
+			return
+		}
+	case "resume-move":
+		if !id(q.Transaction) || !id(q.Workload) || !id(q.Destination) || q.Node == q.Destination {
+			write(w, nil, errResumeChanged)
 			return
 		}
 	case "move", "preview", "evacuate", "preview-evacuation":
@@ -640,17 +655,27 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 		return progress(90, message)
 	case "move":
 		return s.move(ctx, q.Workload, q.Destination, t.ID, progress)
+	case "resume-move":
+		if !id(q.Transaction) || q.Node != s.NodeID() || !id(q.Workload) || !id(q.Destination) || q.Node == q.Destination {
+			return errResumeChanged
+		}
+		return s.moveFor(ctx, q.Workload, q.Destination, t.ID, moveExpectation{resume: q.Transaction}, progress)
 	case "plan":
 		p, err := s.makePlan(ctx, q)
 		if err != nil {
 			return err
 		}
+		s.reviewSource(ctx, &p)
+		s.reviews.issue(t.Actor, q, &p, time.Now())
 		b, err := json.Marshal(p)
 		if err != nil {
 			return err
 		}
 		return progress(95, PlanPrefix+string(b))
 	case "auto-move":
+		if err := s.verifyReview(ctx, t.Actor, &q); err != nil {
+			return err
+		}
 		return s.autoMove(ctx, q, t.ID, progress)
 	case "evacuate", "preview-evacuation":
 		return s.evacuate(ctx, q, t.ID, progress)

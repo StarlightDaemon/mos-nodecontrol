@@ -410,11 +410,11 @@ func TestAutoMoveStopsAtFirstRefusal(t *testing.T) {
 		t.Fatalf("prepare refusal: %v %v", calls, err)
 	}
 	calls, _, err = run(nil, errors.New("placement refused: insufficient or unknown available memory"), nil)
-	if len(calls) != 2 || err == nil || !strings.Contains(err.Error(), "Nothing was stopped; the workload is prepared") {
+	if len(calls) != 2 || err == nil || !strings.Contains(err.Error(), "The transfer did not start") {
 		t.Fatalf("check refusal: %v %v", calls, err)
 	}
 	calls, _, err = run(nil, nil, errors.New("destination did not approve placement"))
-	if len(calls) != 3 || err == nil || !strings.Contains(err.Error(), "the move refused: destination did not approve placement. Nothing was stopped") {
+	if len(calls) != 3 || err == nil || !strings.Contains(err.Error(), "Ownership could not be confirmed") {
 		t.Fatalf("move refusal: %v %v", calls, err)
 	}
 	// A move that stops once the workload is fenced, or after ownership has
@@ -422,17 +422,28 @@ func TestAutoMoveStopsAtFirstRefusal(t *testing.T) {
 	workload := sourceWorkload(a.id.NodeID, "guest")
 	must(t, os.MkdirAll(a.s.ledger().Dir, 0700))
 	must(t, a.s.ledger().Adopt(workload))
+	_, _, err = run(nil, nil, errors.New("placement failed"))
+	if err == nil || !strings.Contains(err.Error(), "source still holds ownership") || strings.Contains(err.Error(), "still runs") {
+		t.Fatalf("owner without runtime evidence: %v", err)
+	}
 	g := migration.Grant{Transaction: "33333333-3333-4333-8333-333333333333", Workload: workload, Source: a.id.NodeID, Destination: dest, Epoch: 2, Digest: strings.Repeat("0", 64)}
+	if err = a.s.ledger().Fence(g, failingQuarantine{errors.New("lost connection")}); err == nil {
+		t.Fatal("fixture unexpectedly stopped")
+	}
+	_, _, err = run(nil, nil, errors.New("quarantine not confirmed"))
+	if err == nil || !strings.Contains(err.Error(), "may still be active") || strings.Contains(err.Error(), "runs nowhere") {
+		t.Fatalf("unconfirmed stop: %v", err)
+	}
 	must(t, a.s.ledger().Fence(g, noRuntime{}))
 	_, _, err = run(nil, nil, errors.New("the other server could not be reached"))
-	if err == nil || !strings.Contains(err.Error(), "the move stopped: the other server could not be reached. The workload is stopped and fenced on this server and runs nowhere; use Resume interrupted move") {
+	if err == nil || !strings.Contains(err.Error(), "source confirmed the stop") || !strings.Contains(err.Error(), "Resume interrupted move") {
 		t.Fatalf("stopped while fenced: %v", err)
 	}
 	if _, err := a.s.ledger().Relinquish(dest, g); err != nil {
 		t.Fatal(err)
 	}
 	_, _, err = run(nil, nil, errors.New("the other server could not be reached"))
-	if err == nil || !strings.Contains(err.Error(), "the move stopped after ownership passed to the destination: the other server could not be reached. The workload is stopped on this server and might not be running on the destination yet; use Resume interrupted move (Manage → Moves) on this server to finish it") {
+	if err == nil || !strings.Contains(err.Error(), "may already be running there") || !strings.Contains(err.Error(), "Resume interrupted move") {
 		t.Fatalf("stopped after the hand-over: %v", err)
 	}
 }

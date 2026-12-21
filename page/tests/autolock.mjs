@@ -42,7 +42,8 @@ assert.deepEqual(autoLockLines({ minutes: 60, locked_at: '2026-01-02T04:04:05Z',
 // --- Activity ---
 const who = e => actor(e, 'nas-a');
 let e = { kind: 'pairing-locked', actor: 'server', detail: 'automatic' };
-assert.deepEqual(describe(e), { title: 'Pairing locked', note: 'by itself, after the chosen time without a new pairing' });
+assert.deepEqual(describe(e), { title: 'Pairing locked', note: 'by itself, after the pairing timeout' });
+assert.deepEqual(describe({...e,detail:"completed"}),{title:"Pairing locked",note:"after the last direct link was confirmed"});
 assert.equal(who(e), 'nas-a', 'the automatic lock is recorded as done by the server, not by a person');
 assert.deepEqual(describe({ kind: 'pairing-locked', actor: 'administrator', detail: '' }), { title: 'Pairing locked', note: '' }, 'a lock by hand reads as before');
 assert.deepEqual(describe({ kind: 'pairing-autolock', actor: 'administrator', detail: '60 minutes' }), { title: 'Automatic pairing lock set to 60 minutes', note: 'counted from the last pairing, unlock or change of this setting, whichever is latest' });
@@ -153,4 +154,28 @@ const select = root => find(picker(root), n => n.type === 'select');
   try { assert.equal(select(old.root).value, 0); assert.ok(!seen(old.root).includes('lock itself at')); } finally { old.close(); }
 }
 
+// A current agent advertises a hard limit even if a longer inactivity
+// timeout was chosen before the upgrade. The old page remains readable.
+{
+  const w = world({minutes:60});
+  Object.assign(w.discovered,{pairing_locked:true,pairing_window_minutes:10});
+  const host = await openPage({replies:w,stored:{'nodecontrol.view':'manage'},onAdmin:req=>{
+    if (req.action==='pair-unlock') Object.assign(w.discovered,{pairing_locked:false,pairing_until:'2030-01-02T04:04:05Z'});
+    if (req.action==='pair-autolock') w.status.pairing_auto_lock={minutes:req.minutes};
+    return true;
+  }});
+  try {
+    const {root}=host;
+    assert.ok(seen(root).includes('unlock pairing on both screens'));
+    assert.ok(seen(root).includes('cannot extend pairing beyond 10 minutes'));
+    assert.deepEqual(findAll(select(root),n=>n.type==='option').map(n=>n.value),[0,5,60]);
+    assert.ok(!seen(root).includes('Never (lock it yourself)'));
+    await find(root,n=>n.type==='button' && text(n).trim()==='Unlock pairing (10 min)').onClick();
+    await host.settle();
+    assert.match(seen(root),/Pairing is unlocked on nas-a until .*2030.* at the latest/);
+    await select(root).onChange({target:{value:'0'}}); await host.settle();
+    assert.ok(seen(root).includes('Pairing still closes after 10 minutes at most.'));
+    assert.ok(!seen(root).includes('no longer locks itself'));
+  } finally {host.close();}
+}
 console.log('autolock tests passed');

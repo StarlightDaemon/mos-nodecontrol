@@ -9,9 +9,10 @@ import { find, findAll, text } from './host.mjs';
 import { openPage, pin } from './pagehost.mjs';
 
 const okChecks = [{ what: 'Enough free memory on the destination', ok: true, detail: 'needs 256 MiB, 3906 MiB available' }];
+const review_id = '22222222-2222-4222-8222-222222222222';
 const plan = (over = {}) => ({ kind: 'lxc', name: 'guest', destination: 'id-nas-b', memory_mib: 256, memory_from: 'limit', size_mib: 200, archive_mib: 264, expanded_mib: 264,
   source_pool: 'tank', destination_pool: 'tank', ties: [], checks: okChecks, on_source: ['a start check (hook)'], on_destination: ['an empty container folder'],
-  stop: 'The workload stops on this server while its data is copied.', ready: true, ...over });
+  review_id, review_until: '2099-01-01T00:00:00Z', stop: 'The workload stops on this server while its data is copied.', ready: true, ...over });
 
 // --- the words and decisions ---
 assert.equal(kindWord('lxc'), 'LXC container');
@@ -62,14 +63,21 @@ assert.equal(summary(sizeUnknown).checks[1].line, 'Not known yet: Enough pool sp
 assert.equal(canMove(sizeUnknown), false);
 
 // Automatic mode sends only what the plan worked out or the operator typed.
-assert.deepEqual(autoFields(plan()), { operation: 'auto-move', kind: 'lxc', name: 'guest', destination: 'id-nas-b', memory_mib: 256, archive_mib: 264, expanded_mib: 264 });
+assert.deepEqual(autoFields(plan()), { operation: 'auto-move', review_id, kind: 'lxc', name: 'guest', destination: 'id-nas-b', memory_mib: 256, archive_mib: 264, expanded_mib: 264 });
+assert.equal(canMove(plan({ review_id: undefined })), false, 'an old plan cannot start an automatic move');
+assert.equal(canMove(plan({ review_until: 'invalid' })), false);
+assert.equal(canMove(plan(), null, Date.parse(plan().review_until)), false, 'expired at the deadline');
 assert.ok(canMove(plan()));
+assert.match(confirmText(plan({ source_state: 'stopped' }), autoFields(plan())), /stopped on this server now.*will stay stopped/);
 const unknown = plan({ memory_mib: null, memory_from: '', memory_question: 'Enter the memory to reserve on the destination.' });
 assert.equal(autoFields(unknown), null, 'unknown memory is never guessed');
 assert.equal(canMove(unknown), false);
 assert.equal(canMove(unknown, 0), false);
 assert.equal(canMove(unknown, 512), true, 'the operator\'s answer fills the one open value');
 assert.equal(autoFields(unknown, 512).memory_mib, 512);
+const manual = { ...unknown, checks: [{ ok: false, unknown: true, memory_available_mib: 256 }] };
+assert.equal(canMove(manual, 256), true);
+assert.equal(canMove(manual, 257), false);
 assert.equal(summary(unknown).question, 'Enter the memory to reserve on the destination.');
 assert.equal(canMove(plan({ archive_mib: null, expanded_mib: null })), false, 'unknown size: no automatic move');
 assert.equal(canMove(plan({ ties: [{ class: 'networked', what: 'a NFS mount', fix: 'set up the share', refused: true }] })), false, 'a refused tie blocks the move');
@@ -260,7 +268,7 @@ await flow(plan(), async (host, root) => {
   const move = host.sent.filter(r => r.action === 'command').at(-1).command;
   assert.equal(button(root, 'Move guest').disabled, true, 'one automatic move per plan');
   assert.match(text(root), /The move is running as one task/);
-  assert.deepEqual({ ...move, request_id: undefined }, { operation: 'auto-move', kind: 'lxc', name: 'guest', destination: 'id-nas-b', memory_mib: 256, archive_mib: 264, expanded_mib: 264, node: 'local-node', request_id: undefined });
+  assert.deepEqual({ ...move, request_id: undefined }, { operation: 'auto-move', review_id, kind: 'lxc', name: 'guest', destination: 'id-nas-b', memory_mib: 256, archive_mib: 264, expanded_mib: 264, node: 'local-node', request_id: undefined });
 
   // Advanced starts from the plan's values.
   await button(root, 'Use these values in Advanced').onClick();

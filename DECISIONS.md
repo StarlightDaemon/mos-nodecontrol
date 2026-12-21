@@ -881,3 +881,53 @@ Chosen by the build agent on 2026-12-18, on the maintainer's word that such desi
 - Not tried on a MOS server.
 
 **2026-12-20 amendment.** A source restart during transfer left a task recorded as `interrupted` on 0.9.26. A destination restart after handover left a `failed` task on 0.9.27. Both needed Resume. Apply the same newest-task rule to either state while the source still lists the move to resume. A retry in progress suppresses the mark. When the mark clears, show the original state. The journal and the ownership checks stay unchanged.
+
+## D-093 Review a minimal report before sharing
+
+The default support export builds a new object solely from known states, validated versions, counts and report-local aliases. It never reads the full activity timeline. A separate private download preserves detailed local troubleshooting after explicit confirmation. The clipboard remains a copy of the view with pairing codes hidden. Visible names and addresses still make it private.
+
+## D-094 Enrollment lasts at most ten minutes
+
+Start closed even on an upgrade from an untimed setup. A direct administrator action opens a fixed window on one server. A full restart closes it. A network worker restart cannot extend it. Check the deadline on discovery, incoming and outgoing requests, privileged signatures and the final registry update. In-flight approvals belong to the original window. A closed node still completes the acknowledgement of an enrolled peer and continues to serve established links. Optional inactivity timeouts can only shorten the window. This supersedes the open-by-default behavior and longer periods in D-039.
+
+The page sends only reviewed identities and addresses. Each direct request still needs its own comparison code and approval. The local console retains its explicit batch command. A downgrade treats an existing window marker as a lock.
+
+## D-095 Link consent
+
+A missing `acceptIntroductions` means direct pairing only, even on upgrade. Pairing with one server does not by itself authorize this server to offer or accept other links. Preserve an administrator's explicit opt-in while enrollment is open. Removing a link and removing a member across a group remain separate operations.
+
+## D-096 Close finished direct enrollment
+
+The last confirmed direct pairing closes the window when no other request from that window is in progress. Track the whole selected batch while the requests are sent. A close notification carries the original window identifier and a directly enrolled fingerprint. The privileged process checks both against current state. An opted-in mesh still needs time for its members to verify introductions, so its original limit applies.
+
+## D-097 Confirm the reviewed automatic move
+
+Each source keeps up to 128 pending reviews in memory for five minutes each. The identifier in the plan task selects a record tied to its authenticated actor, requesting administrator, source, destination, workload, folder and limits. A matching confirmation consumes it before contacting the destination. A retry of the same request still returns the existing task. A new request needs its own plan. Restart, expiry and eviction require another review.
+
+The source re-reads MOS and repeats the signed placement checks using the approved limits. Free capacity may vary within those limits. A change of state, configuration, placement rule, target warning, bind mapping, selected interface identity or pool mount invalidates the review. The destination also checks its local mapping during preparation. The mount table and workload definition stay out of the review record. The local LXC helper compares the bytes it actually parses. This check supplements the existing placement, start and ownership controls. It cannot prove end-to-end network connectivity, reserve capacity between reads or authorize host configuration changes.
+
+New pages and source agents require a review for automatic moves. A destination without mapping revisions can give advice only. Advanced operations retain their own explicit confirmations and authority checks.
+
+## D-098 Detect a stale or missing ownership record
+
+Validate the phase, participants, workload, epoch, artifact state and completion flags together before display or mutation. Trust only private regular files owned by the process with one link. Under the workload lock, sync the JSON record and its directory first, then record the epoch and phase order in that same lock file before returning a grant. Never replace a lock that belongs to an existing record. The next exclusive operation can advance a lagging lock after interruption. A newer lock with an older or missing record refuses starts and cannot authorize a fresh adoption.
+
+The existing empty lock format remains readable. An exclusive ledger operation upgrades it when there is a valid record. This protects against a single stale record in the local store. An old installation cannot enforce this check. It cannot detect a whole-store rollback, the loss of both files, an external copy or a privileged administrator rewriting the files. Recovered machines require isolation and verification before use. No automatic takeover is authorized.
+
+## D-099 Resume the selected transaction only
+
+An interrupted move is a transfer that the source records as fencing, fenced or relinquished without confirmation. Only the second of these guarantees the stop has been confirmed without a grant. In the first case the workload might still run on the source. In the last case it might already run at the destination. The task and page distinguish these conditions.
+
+Resume uses a distinct command carrying the workload, destination and original transaction. The source checks all three against its own ledger at execution, before recording a new intent or fencing anything. Evacuation pins recovery to the transactions it listed. After a completed move or return, the old Resume cannot become a fresh transfer. Older agents can refuse the new command. The page never retries with a generic move.
+
+## D-100 Release scope for managed migration
+
+The 1.0 target now includes offline and compatible live VM movement. Never convert a failed live request into a shutdown. A host resource missing at the destination may be proposed and applied through a separate administrator-approved preparation task. Review the move again afterwards. Managed recovery is required. Automatic failover needs separate design and acceptance after 1.0.
+
+The release plan keeps standalone Docker as a portability target. New adapters must prove exclusive ownership and actual runtime and data outcomes. An item on the roadmap does not confer product support. Track evidence in OL-088 through OL-093 and the compatibility matrix.
+
+## D-101 Preserve stopped LXC intent
+
+Check MOS and native state for the automatic review. Check the native state for all LXC moves at execution and again before fencing. A stopped container requires an updated destination and must have autostart off. The optional stopped flag becomes part of the grant, staging identity, receipt and recovery path. Running moves omit it. Only send the field after the destination advertises the ability to install stopped.
+
+A stopped transfer uses a distinct helper operation and version 2 ownership record. Older helpers or agents must refuse it. The receiver installs the definition with its start check and confirms the stopped state without invoking a start. Only the new owner can accept a later explicit Start. Retained data removal still requires fresh evidence of a running workload. Existing transfers resume with their recorded intent.

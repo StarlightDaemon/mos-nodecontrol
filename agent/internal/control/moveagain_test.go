@@ -207,6 +207,8 @@ func TestMoveAgainWithAutomatic(t *testing.T) {
 	workload := sourceWorkload(a.id.NodeID, "guest")
 	advancedMove(t, a, b, 256, 1024, 2048)
 	onlyOwner(t, workload, b, a, b, c)
+	_, original, err := a.s.ledger().Observation(workload)
+	must(t, err)
 
 	owns(t, b, a, c)
 	p, err := automatic(t, b, a, 80, 264, 264) // what the 0.9.22 page sent: the measured figures
@@ -231,6 +233,13 @@ func TestMoveAgainWithAutomatic(t *testing.T) {
 
 	// And again from the first server, also with Automatic.
 	owns(t, a, b, c)
+	// A tab left open during the first move must not be able to move
+	// the workload back to B via a stale Resume after it returned to A.
+	_, err = runReviewTask(t, a, "admin", Command{Operation: "resume-move", Node: a.id.NodeID, Workload: workload, Destination: b.id.NodeID, Transaction: original.Transaction})
+	if !errors.Is(err, migration.ErrAuthority) {
+		t.Fatalf("stale resume: %v", err)
+	}
+	onlyOwner(t, workload, a, a, b, c)
 	if _, err := automatic(t, a, b, 80, 264, 264); err != nil {
 		t.Fatalf("third move with Automatic: %v", err)
 	}

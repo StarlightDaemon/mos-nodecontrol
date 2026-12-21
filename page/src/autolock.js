@@ -24,8 +24,13 @@ export function period(minutes) {
 }
 
 // choices: the fixed list, plus the period in force when it is not on it.
-export function autoLockChoices(status) {
+export function autoLockChoices(status, limit = 0) {
   const now = Number(status?.minutes) || 0;
+  if (limit) {
+    const choices = [{minutes: 0,label: 'Use the full ' + period(limit)}, {minutes: 5,label: 'After 5 minutes without a new link'}];
+    if (now && now !== 5) choices.push({minutes: now,label: now < limit ? 'After ' + period(now) : 'Earlier setting capped at ' + period(limit)});
+    return choices;
+  }
   if (AUTOLOCK_CHOICES.some(c => c.minutes === now)) return AUTOLOCK_CHOICES;
   return [...AUTOLOCK_CHOICES, { minutes: now, label: period(now) }].sort((a, b) => a.minutes - b.minutes);
 }
@@ -37,9 +42,16 @@ const clock = (time, show) => {
 
 // autoLockLines: the sentences under the pairing lock. `locked` is the lock
 // as the agent reports it now; `show` formats a Date.
-export function autoLockLines(status, locked, show = d => d.toLocaleString()) {
+export function autoLockLines(status, locked, show = d => d.toLocaleString(), limit = 0) {
   const s = status || {};
   const lines = [];
+  if (limit) {
+    if (s.problem) return [{warn:true,text:'The shorter timeout is unavailable. Choose a setting again. Pairing still closes after ' + period(limit) + ' at most.'}];
+    if (locked && s.locked_at) lines.push({text:'This server closed pairing at ' + clock(s.locked_at,show) + '.'});
+    if (s.minutes >= limit) lines.push({text:'The earlier setting of ' + period(s.minutes) + ' cannot extend pairing beyond ' + period(limit) + '.'});
+    if (!locked && s.minutes > 0 && s.minutes < limit) lines.push({text:'Pairing can close earlier, after ' + period(s.minutes) + ' without a new link.'});
+    return lines;
+  }
   if (s.problem) {
     lines.push({ warn: true, text: `The automatic pairing lock is off, because its setting could not be read (${s.problem}). Choose a period again to turn it on. A lock that is on stays on.` });
     return lines;

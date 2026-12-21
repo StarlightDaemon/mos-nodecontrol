@@ -89,7 +89,7 @@ const cls = node => typeof node.class === 'string' ? node.class.split(/\s+/) : [
 const squash = s => s.replace(/\s+/g, ' ').trim();
 // Every piece of text a person sees on the page (hidden sections, closed details, icons and the report bar left out).
 const visibleTexts = (node, found = []) => {
-  if (node.hidden === true || node['aria-hidden'] === 'true' || node['data-nc-nocopy'] !== undefined || cls(node).includes('v-icon') || ['svg', 'thead', 'option', 'textarea'].includes(node.type)) return found;
+  if (node['data-nc-private'] === '' || node['data-nc-private'] === true || node.hidden === true || node['aria-hidden'] === 'true' || node['data-nc-nocopy'] !== undefined || cls(node).includes('v-icon') || ['svg', 'thead', 'option', 'textarea'].includes(node.type)) return found;
   if (node.type === 'details' && node.open !== true) { node.children.filter(c => c.type === 'summary').forEach(c => visibleTexts(c, found)); return found; }
   if (typeof node.text === 'string' && squash(node.text)) found.push(squash(node.text));
   node.children.forEach(child => visibleTexts(child, found));
@@ -158,7 +158,7 @@ async function reportOf(host, clipboard) {
       assert.ok(!/[0-9a-f]{64}/.test(report), name + ': no full key');
       assert.ok(!report.includes('Copy this view') && !report.includes('View copied'), name + ': the report bar is not part of the report');
       seenPhrases[name] = report;
-      assert.match(text(find(root, n => n['data-nc-nocopy'] !== undefined)), /View copied \(\d+ lines\)\. Paste it where you need it\./);
+      assert.match(text(find(root, n => n['data-nc-nocopy'] !== undefined)), /View copied \(\d+ lines\)\. Review private details before sharing\./);
     }
     // States and action names are in the text.
     assert.match(seenPhrases.Cluster, /\[Cluster: selected\] \[Server\] \[Activity\] \[Manage\]/);
@@ -166,8 +166,9 @@ async function reportOf(host, clipboard) {
     assert.match(seenPhrases['Manage · Pairing'], /\[Pairing 1 pairing request waiting: selected\]/);
     assert.match(seenPhrases['Manage · Linked servers'], /nas-b \S+ \[Remove link\] · Status: Healthy · Address: 10\.0\.0\.6:9443 · Plugin version: 0\.9\.15 · .* · Key fingerprint: bbbbbbbb…bbbb · Linked since: .+ · Last seen: .+/);
     assert.ok(!seenPhrases['Manage · Pairing'].includes('Remove link'), 'a linked server is listed under Linked servers, not under Servers on this network');
-    assert.match(seenPhrases['Manage · Pairing'], /nas-e \(10\.0\.0\.9:9443\) wants to pair · code 654 321/);
-    assert.match(seenPhrases['Manage · Pairing'], /\[Approve\] \[Decline\]/);
+    assert.match(seenPhrases['Manage · Pairing'], /nas-e \(10\.0\.0\.9:9443\) wants to pair · code \[hidden\]/);
+    assert.ok(!seenPhrases['Manage · Pairing'].includes('654 321'));
+    assert.match(seenPhrases['Manage · Pairing'], /\[Codes match · Approve\] \[Decline\]/);
     assert.match(seenPhrases['Manage · This server'], /Key fingerprint · aaaaaaaa…aaaa/, 'this server\'s key in the short form');
     assert.match(seenPhrases['Manage · This server'], /- The private key file is readable by others\./);
     assert.match(seenPhrases['Manage · Moves'], /Workload controls locked on/);

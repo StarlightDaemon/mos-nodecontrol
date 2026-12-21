@@ -13,8 +13,6 @@ import (
 	"errors"
 	"io"
 	"math/big"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"time"
@@ -100,6 +98,8 @@ func (s HandshakeSigner) Sign(_ io.Reader, message []byte, opts crypto.SignerOpt
 // Registry changes the peer registry. The network process cannot write the
 // file; it asks the main process, which checks each change again.
 type Registry interface {
+	// FinishEnrollment can close only a completed direct enrollment window.
+	FinishEnrollment(window int64, pin string) (bool, error)
 	// Add enrolls one peer. It fails with ErrEnrolled or ErrPeerLimit as the
 	// file registry does.
 	Add(peer Peer) error
@@ -217,6 +217,19 @@ func (o *Overview) LocalMetrics(res string, since uint64, epoch string, static, 
 // Dir is the directory the registry and the public identity are read from.
 func (o *Overview) Dir() string { return o.dir }
 
+// ApprovedPeerReply is the one enrollment message still needed when a
+// receiver locks just after approving a peer. The caller must first apply
+// SignableMessage and use the authoritative registry, never the mirror.
+func ApprovedPeerReply(dir string, body []byte) bool {
+	var m pairMessage
+	if json.Unmarshal(body, &m) != nil || m.Proto != pairProtocol || m.Type != "approved" || !pinPattern.MatchString(m.To) {
+		return false
+	}
+	peers, err := Peers(dir)
+	_, paired := peers[m.To]
+	return err == nil && paired
+}
+
 // SignableMessage reports whether body is a discovery or pairing message:
 // the only things, besides TLS handshakes, that the main process signs for
 // the network process. Enrollment invitations are deliberately not included.
@@ -308,33 +321,6 @@ func objectFields(body []byte) (map[string]json.RawMessage, bool) {
 
 // MaxSignedMessage bounds a discovery or pairing message before signing.
 const MaxSignedMessage = 8 << 10
-
-// PairingLocked reports whether the pairing lock marker exists in dir. Any
-// doubt counts as locked, as in Pairing.Locked.
-func PairingLocked(dir string) bool {
-	_, err := os.Lstat(filepath.Join(dir, lockFile))
-	return err == nil || !errors.Is(err, os.ErrNotExist)
-}
-
-// SetPairingLock creates or removes the lock marker in dir.
-func SetPairingLock(dir string, locked bool) error {
-	path := filepath.Join(dir, lockFile)
-	if !locked {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o600)
-	if err != nil {
-		return err
-	}
-	err = f.Sync()
-	if e := f.Close(); err == nil {
-		err = e
-	}
-	return err
-}
 
 // SaveAddress stores the cluster address in dir.
 func SaveAddress(dir, addr string) error {
