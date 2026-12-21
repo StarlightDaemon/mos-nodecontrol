@@ -11,6 +11,7 @@ Two kinds of evidence exist here, and they are kept apart: what runs on the deve
 | Check | Where | Covers |
 |---|---|---|
 | gofmt, `go vet` | `make lint-go` | Formatting and static checks. |
+| Stopped VM disk staging (D-110) | `vmguard/export_test.go`, `vmguard/stage_test.go`, `artifact/fetch_test.go` | Exact fence, cross-host mapping, private partial files, replacement, missing capacity, changed approval, cancellation, resume, corruption, concurrent reads and transfers. The tests use temporary files and an in-memory transport. |
 | Reviewed move previews | `moveplan.mjs`, `moveagain.mjs`, `plan_test.go`, `compose_plan_test.py` | Failed and interrupted tasks, malformed records, rejected shared directories, stale approvals, bounded manual memory and local-only image inspection. |
 | VM registration (D-109) | `vmguard`, `vmcheck/probe_test.go` | Closed XML profile, disk replacement, hard links, unexpected attributes, permissions, mount identity and binding to the ledger. Requires Linux access lists for a synthetic user ID inside an owner-only test directory. No system accounts are created. |
 | VM launch reservations (D-108) | `migration/vm_test.go`, `control/identitybinding_test.go` | Start versus fence races, a stopped round trip, process restart, delayed release, altered registration, damaged records and signed VM requests on container paths. Native callbacks remain unqualified. |

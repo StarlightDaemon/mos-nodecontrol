@@ -62,11 +62,19 @@ type localSystem struct {
 	uid, gid  uint32
 }
 
-func (d Definition) Inspect(a Approval) (Registration, error) {
+func trustedSystem(a Approval) (localSystem, error) {
 	if os.Geteuid() != 0 || filepath.Dir(a.Pool) != "/mnt" || !component.MatchString(filepath.Base(a.Pool)) || !safePath(a.Pool) {
-		return Registration{}, ErrRegistration
+		return localSystem{}, ErrRegistration
 	}
-	return d.inspect(a, localSystem{mountinfo: "/proc/self/mountinfo"})
+	return localSystem{mountinfo: "/proc/self/mountinfo"}, nil
+}
+
+func (d Definition) Inspect(a Approval) (Registration, error) {
+	sys, err := trustedSystem(a)
+	if err != nil {
+		return Registration{}, err
+	}
+	return d.inspect(a, sys)
 }
 
 func (d Definition) approved(a Approval) bool {
@@ -90,14 +98,11 @@ func (d Definition) approved(a Approval) bool {
 // Read only metadata. Two independently opened paths must name the same
 // files and permissions. A writer lock is still needed for an actual copy.
 func (d Definition) inspect(a Approval, sys localSystem) (Registration, error) {
-	if !d.approved(a) || a.RuntimeUID == sys.uid {
-		return Registration{}, ErrRegistration
-	}
-	first, e := sys.observe(d, a)
+	first, e := sys.observe(d, a, false, nil)
 	if e != nil {
 		return Registration{}, e
 	}
-	next, e := sys.observe(d, a)
+	next, e := sys.observe(d, a, false, nil)
 	if e != nil {
 		return Registration{}, e
 	}
@@ -159,7 +164,13 @@ func heldChild(parent int, name string, dir bool, size uint64) (*os.File, object
 	return f, obj, nil
 }
 
-func (s localSystem) observe(d Definition, a Approval) (Registration, error) {
+// A directory-only observation binds the approved destination before a
+// disk exists. If requested, keep a duplicate of the last verified handle.
+// Never resolve an incoming file against a path that a peer supplies.
+func (s localSystem) observe(d Definition, a Approval, directoryOnly bool, keep **os.File) (Registration, error) {
+	if !d.approved(a) || a.RuntimeUID == s.uid {
+		return Registration{}, ErrRegistration
+	}
 	fd, err := unix.Openat2(unix.AT_FDCWD, a.Pool, &unix.OpenHow{
 		Flags:   unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC,
 		Resolve: unix.RESOLVE_NO_SYMLINKS,
@@ -184,6 +195,9 @@ func (s localSystem) observe(d Definition, a Approval) (Registration, error) {
 	parts := strings.Split(a.RelativeDisk, "/")
 	for i, c := range parts {
 		directory := i < len(parts)-1
+		if !directory && directoryOnly {
+			break
+		}
 		f, child, e := heldChild(fd, c, directory, a.Bytes)
 		if e != nil {
 			return Registration{}, e
@@ -212,6 +226,13 @@ func (s localSystem) observe(d Definition, a Approval) (Registration, error) {
 	}{d.digest, mount, objects, a.RuntimeUID, a.Bytes})
 	if err != nil {
 		return Registration{}, ErrRegistration
+	}
+	if keep != nil {
+		duplicate, err := unix.FcntlInt(uintptr(fd), unix.F_DUPFD_CLOEXEC, 0)
+		if err != nil {
+			return Registration{}, ErrRegistration
+		}
+		*keep = os.NewFile(uintptr(duplicate), "verified local VM resource")
 	}
 	return Registration{binding: sha256.Sum256(raw)}, nil
 }

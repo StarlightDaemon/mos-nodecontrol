@@ -157,6 +157,29 @@ func (v VMGuard) Fence(g Grant, r Runtime) error {
 	}
 	return v.writer().fence(g, r)
 }
+
+// ValidVMIntent is the digest-free intent recorded before producing a
+// stopped VM artifact. A container or a request to start is never eligible.
+func (g Grant) ValidVMIntent() bool {
+	return g.VM && g.KeepStopped && g.Digest == "" && g.validMove()
+}
+
+// WithFenced holds the source ledger for one bounded disk observation or
+// read. A caller must also hold native writer exclusion. Never call back
+// into the same ledger from fn.
+func (v VMGuard) WithFenced(g Grant, fn func() error) error {
+	if !v.accepts(g) || !g.ValidVMIntent() || g.Source != v.ledger.Node || fn == nil {
+		return ErrAuthority
+	}
+	w := v.writer()
+	w.try = true
+	return w.edit(v.id, func(a *authority) error {
+		if a.Phase != "fenced" || a.Transfer != g || a.VMRun != "" {
+			return ErrAuthority
+		}
+		return fn()
+	})
+}
 func (v VMGuard) Prepare(g Grant, r Runtime) error {
 	if !v.accepts(g) || r == nil {
 		return ErrAuthority
