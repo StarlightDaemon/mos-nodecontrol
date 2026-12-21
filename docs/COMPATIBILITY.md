@@ -25,6 +25,8 @@ The 0.0.2 rough-test package contains both native adapters. Runtime prerequisite
 
 **Compose stack names** must be lower case (`a` to `z`, digits, `-`, `_`) to be moved. MOS runs Compose in `compose_<stack>` without naming the project, so Compose names it after the folder in lower case; MOS accepts capitals in stack names. A stack named `MyApp` would be one project to MOS and another to the plugin, so it is refused, and so is a top-level `name:` in its `compose.yaml`. The top level of `compose.yaml` must also be plain keys at the start of a line, with LF or CRLF line ends: a `{…}` or JSON top level, an indented top level, or `?` keys, tags, anchors, merge keys or quoted keys at the top level are refused.
 
+**Compose image pulls.** An automatic move accepts an omitted pull policy or `pull_policy: never`. An explicit `never` stays in that service's definition on the destination and on return. Other explicit policies block the move. Both servers must already have the image identified by its digest. MOS project creation and image updates are independent operations. Check their network requirements separately.
+
 ## Adding a MOS version
 
 The plugin starts only on the MOS versions it names (D-003). When MOS publishes a new version, a plugin release has to add it. The list is one line, in the file `SUPPORTED_MOS` at the repository root, for example `0.6.3-stable 0.6.4-stable`.

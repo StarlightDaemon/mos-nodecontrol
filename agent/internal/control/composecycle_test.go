@@ -401,6 +401,11 @@ func composeRuntime(n composeNode) func(runtimeAdapter, string, migration.Grant,
 // its data. bind is the bind data folder relative to the pool, or "".
 func operatorProject(t *testing.T, n composeNode, bind string) {
 	t.Helper()
+	operatorProjectWithPolicy(t, n, bind, false)
+}
+
+func operatorProjectWithPolicy(t *testing.T, n composeNode, bind string, neverPull bool) {
+	t.Helper()
 	dir := filepath.Dir(n.mos.stackFile("app"))
 	must(t, os.Mkdir(dir, 0o700))
 	yaml := "services:\n  web:\n    image: " + composeImage + "\n    restart: unless-stopped\n    volumes:\n      - db:/db\n"
@@ -412,9 +417,14 @@ func operatorProject(t *testing.T, n composeNode, bind string) {
 		mounts = append(mounts, map[string]any{"type": "bind", "source": folder, "target": "/www", "bind": map[string]any{"create_host_path": false}})
 	}
 	yaml += "volumes:\n  db:\n"
+	web := map[string]any{"image": composeImage, "restart": "unless-stopped", "networks": map[string]any{"default": nil}, "volumes": mounts}
+	if neverPull {
+		yaml = strings.Replace(yaml, "    restart:", "    pull_policy: never\n    restart:", 1)
+		web["pull_policy"] = "never"
+	}
 	model := map[string]any{"name": "compose_app", "networks": map[string]any{"default": map[string]any{"name": "compose_app_default"}},
 		"volumes":  map[string]any{"db": map[string]any{"name": "compose_app_db"}},
-		"services": map[string]any{"web": map[string]any{"image": composeImage, "restart": "unless-stopped", "networks": map[string]any{"default": nil}, "volumes": mounts}}}
+		"services": map[string]any{"web": web}}
 	raw, _ := json.Marshal(model)
 	must(t, os.WriteFile(filepath.Join(dir, "model.json"), raw, 0o600))
 	must(t, os.WriteFile(n.mos.stackFile("app"), []byte(yaml), 0o600))
@@ -532,8 +542,14 @@ func TestComposeProjectWithABindFolderMovesAgain(t *testing.T) {
 }
 
 func TestComposeDiscoveredFolderRoundTrip(t *testing.T) {
+	t.Run("default", func(t *testing.T) { discoveredFolderRoundTrip(t, "") })
+	t.Run("never", func(t *testing.T) { discoveredFolderRoundTrip(t, "never") })
+}
+
+func discoveredFolderRoundTrip(t *testing.T, policy string) {
+	t.Helper()
 	a, b, c := composeHosts(t)
-	operatorProject(t, a, "apps/app")
+	operatorProjectWithPolicy(t, a, "apps/app", policy == "never")
 	workload := composeID(a.id.NodeID, "app")
 	sibling := filepath.Join(a.pool, "apps/app/other")
 	must(t, writeTree(sibling, map[string]string{"untouched": "local"}))
@@ -547,6 +563,17 @@ func TestComposeDiscoveredFolderRoundTrip(t *testing.T) {
 		p, err := automaticCompose(t, hop.from, hop.to, "")
 		must(t, err)
 		composeOwner(t, workload, hop.to, a, b, c)
+		raw, err := os.ReadFile(hop.to.mos.stackFile("app"))
+		must(t, err)
+		var doc struct {
+			Services map[string]struct {
+				PullPolicy string `json:"pull_policy"`
+			} `json:"services"`
+		}
+		must(t, json.Unmarshal(raw, &doc))
+		if doc.Services["web"].PullPolicy != policy {
+			t.Fatal("image pull policy changed on transfer")
+		}
 		if p.BindDirectory != hop.shown || readTree(hop.arrives)["index.html"] != "bind v1" ||
 			readTree(hop.to.volume("db"))["data.txt"] != "volume v1" || readTree(sibling)["untouched"] != "local" {
 			t.Fatalf("unexpected mapping or data after moving with %q", p.BindDirectory)
