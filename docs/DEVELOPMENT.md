@@ -1036,3 +1036,7 @@ Added D-107. Local tests used signed messages between three simulated servers. T
 ### 2026-12-21 · Stable VM disk descriptions
 
 The guest comparison accepts a completely empty backing-store terminator on a running disk. Attributes or contents still require review. A saved definition with no network adapters requires isolation to be preserved. A hotplugged adapter still flags a change. The read-only VM checks passed five local runs with the race detector. No migration permission follows from the comparison.
+
+### 2026-12-21 · Compose services that prohibit image pulls
+
+The source projection, destination specification and strict reader for previously written projects now accept an explicit `pull_policy: never`. The destination preserves it only on the services that requested it. Image inspection and the registry digest remain mandatory. Python tests cover the two directions, omitted and invalid values, and missing images. The signed mixed-storage round trip checks the saved policy at each destination. Real MOS verification remains in OL-087.

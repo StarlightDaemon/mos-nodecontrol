@@ -12,6 +12,36 @@ import tempfile
 
 
 class ComposePlan(unittest.TestCase):
+    def test_local_image_policy_is_preserved_on_return(self):
+        digest = "example/app@sha256:" + "a"*64
+        model = {"services": {"web": {"image": digest, "pull_policy": "never",
+                 "volumes": [{"type": "volume", "source": "db", "target": "/db"}]},
+                 "api": {"image": digest}}, "volumes": {"db": {}}}
+        data, permit = Path("/data"), Path("/permit")
+        spec = project_spec(model, data, permit, "app")
+        images = []
+        written = deployment(spec, data, permit, images.append)
+        self.assertTrue(plugin_written(written.encode()))
+        doc = json.loads(written)
+        self.assertEqual(doc["services"]["web"]["pull_policy"], "never")
+        self.assertNotIn("pull_policy", doc["services"]["api"])
+        self.assertEqual(images, [digest, digest])
+        self.assertEqual(project_spec(doc, data, permit, "app"), spec)
+        # A never-pull request cannot bypass local image inspection.
+        def absent(_):
+            raise Refusal("absent image")
+        with self.assertRaisesRegex(Refusal, "absent image"):
+            deployment(spec, data, permit, absent)
+        for invalid in ("always", "build", "missing", "latest", "Never", "", None, True, [], {}):
+            with self.subTest(policy=invalid):
+                for source in (model, spec, doc):
+                    source["services"]["web"]["pull_policy"] = invalid
+                with self.assertRaisesRegex(Refusal, "pull_policy"):
+                    project_spec(model, data, permit, "app")
+                with self.assertRaisesRegex(Refusal, "pull_policy"):
+                    deployment(spec, data, permit, self.fail)
+                self.assertFalse(plugin_written((json.dumps(doc, sort_keys=True, indent=2)+"\n").encode()))
+
     def test_projection(self):
         with tempfile.TemporaryDirectory(dir=os.environ["NC_TEST_TMP"]) as tmp:
             data = Path(tmp)/"data"

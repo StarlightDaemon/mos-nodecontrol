@@ -1,7 +1,8 @@
 """Build a restricted Compose deployment description for both MOS installations.
 
-Only named images, published ports, restart policies, default networking and
-declared persistent mounts cross the peer boundary. MOS paths remain local.
+Only named images, a no-pull policy, published ports, restart policies, default
+networking and declared persistent mounts cross the peer boundary. MOS paths
+remain local.
 """
 import copy
 import json
@@ -83,9 +84,15 @@ def no_project_name(original):
 
 # The keys deployment() writes, at each level of its JSON (OL-080, D-088).
 WRITTEN_TOP = {"services", "volumes"}
-WRITTEN_SERVICE = {"image", "restart", "ports", "volumes"}
+WRITTEN_SERVICE = {"image", "restart", "ports", "volumes", "pull_policy"}
 WRITTEN_PORT = {"mode", "target", "published", "protocol", "host_ip"}
 WRITTEN_MOUNT = {"type", "source", "target", "read_only", "bind"}
+
+
+def supported_pull_policy(service):
+    # Keep the implicit policy of existing projects. Never accept an
+    # explicit instruction to download or rebuild an image during a move.
+    return "pull_policy" not in service or service["pull_policy"] == "never"
 
 
 def plugin_written(original):
@@ -117,6 +124,8 @@ def plugin_written(original):
         return False
     for service in services.values():
         if not isinstance(service, dict) or not set(service) <= WRITTEN_SERVICE or "image" not in service:
+            return False
+        if not supported_pull_policy(service):
             return False
         for port in service.get("ports", []):
             if not isinstance(port, dict) or not set(port) <= WRITTEN_PORT:
@@ -166,7 +175,8 @@ def project_spec(model, data, permit, name):
         target = shared_network_target(svc.get("network_mode"))
         require(target is None, f"container {k} in this project uses the network of {shown_name(target or '')}; "
                 "a container that shares another container's network cannot be moved without it")
-        check_keys(svc, {"image", "networks", "restart", "ports", "volumes"})
+        check_keys(svc, WRITTEN_SERVICE | {"networks"})
+        require(supported_pull_policy(svc), "only pull_policy: never is supported for a move")
         require(svc.pop("networks", {"default": None}) in ({"default": None}, {"default": {}}, ["default"]),
                 "service requires a custom network")
         mounts = []
@@ -203,12 +213,15 @@ def deployment(spec, data, permit, inspect_image):
     persistent=False
     for name, row in services.items():
         identifier(name)
-        check_keys(row, {"image","restart","ports","volumes"})
+        check_keys(row, WRITTEN_SERVICE)
+        require(supported_pull_policy(row), "only pull_policy: never is supported for a move")
         image=row["image"]
         require(isinstance(image,str) and len(image)<=255 and re.fullmatch(r"[a-z0-9][a-z0-9._/:-]*@sha256:[a-f0-9]{64}",image),
                 "graphical preparation requires available images pinned by registry digest")
         inspect_image(image)
         service={"image":image}
+        if "pull_policy" in row:
+            service["pull_policy"] = "never"
         if "restart" in row:
             require(row["restart"] in ("always","unless-stopped","no","on-failure"),"unsupported restart policy")
             service["restart"]=row["restart"]

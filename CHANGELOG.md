@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Keep local-only Compose images.** Automatic moves preserve an explicit `pull_policy: never` on each service. Both servers still need the pinned images. Update both ends before using this option.
+
 - **Check disconnected VMs.** The read-only comparison reports guests with no adapters as isolated. An empty disk backing-chain marker alone no longer triggers a warning about a changed running definition.
 
 - **Return an LXC container or Compose project directly from a third server.** After A → B → C, open Manage → Moves on A to check the completed handoff and approve one preparation from C. Plan the move from C again. Unused approvals expire after five minutes or an agent restart.
