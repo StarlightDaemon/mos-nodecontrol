@@ -59,7 +59,12 @@ func (s *Service) localPlacement(ctx context.Context, side, peer string, p lxcPl
 			return p, fmt.Errorf("the %s server already has a move profile for another LXC container named %s (workload ID %s), so it does not take this one, and nothing was prepared for this move there", side, p.Name, existing.ID)
 		}
 	}
+	var route string
 	if side == "destination" {
+		route, err = s.incomingRoute(ctx, p.ID, p.Name, "lxc", peer)
+		if err != nil {
+			return p, err
+		}
 		if err := s.resolvePlacement(&p, ps); err != nil {
 			return p, err
 		}
@@ -131,7 +136,10 @@ func (s *Service) localPlacement(ctx context.Context, side, peer string, p lxcPl
 	if err = s.checkStorage(ctx, profile); err != nil {
 		return p, err
 	}
-	return p, s.addPlacement(profile, side == "source")
+	if err := s.writeAuthority(ctx, peer); err != nil {
+		return p, err
+	}
+	return p, s.addPlacement(profile, side == "source", route)
 }
 func (s *Service) prepareLXC(ctx context.Context, q Command, progress func(int, string) error) error {
 	if _, _, err := s.client(q.Destination); err != nil {

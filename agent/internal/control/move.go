@@ -636,6 +636,10 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		s.placementProof(w, r, actor)
 		return
 	}
+	if r.Method == "POST" && path == "return-proof" {
+		s.returnProof(actor, w, r)
+		return
+	}
 	if r.Method == "POST" && path == "compose-placement" {
 		s.receiveCompose(actor, w, r)
 		return

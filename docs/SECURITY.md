@@ -11,6 +11,12 @@ MOS NodeControl is built for a private home or lab LAN. It is a test build: noth
 - After pairing, the two servers recognise each other by key, not by name or address, and everything between them is encrypted (mutual TLS 1.3).
 - The plugin sends nothing outside your LAN and accepts nothing from outside it.
 
+## Approving a direct return
+
+Moving a workload through a third server does not automatically authorize that server to send it back. The former owner can compare signed handoff records from the previous destination and the current owner. A local administrator must verify the current owner's fingerprint and confirm the workload. The unused permission can be cancelled and expires within five minutes. It also disappears on agent restart.
+
+Successful preparation adds the current owner as a saved move peer for this workload, including future moves and recovery. Use the link permissions to suspend further remote control. Local storage, networking and ownership checks still apply. If the servers disagree, resolve the records before continuing. Never start a retained copy to recover a missing owner.
+
 ## What the six-digit code is
 
 When you choose **Pair** or **Pair all**, each pair of servers shows a six-digit code on both pages.

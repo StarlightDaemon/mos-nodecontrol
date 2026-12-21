@@ -161,6 +161,7 @@ type planAsk struct {
 // PlacementCapacity, it keeps its native details (interfaces, addresses,
 // other workloads, listening ports) to itself.
 type planFacts struct {
+	ReturnRevision  string        `json:"return_revision,omitempty"`
 	StorageIssue    bool          `json:"storage_issue,omitempty"`
 	NetworkConflict bool          `json:"network_conflict,omitempty"`
 	Network         *networkRoute `json:"network_mapping,omitempty"`
@@ -178,9 +179,8 @@ type planFacts struct {
 	// Tags are the destination's placement tags (D-067); missing from an
 	// older destination, which a rule then counts as not met.
 	Tags []string `json:"tags"`
-	// OtherSource: the destination keeps an earlier preparation of this
-	// workload that does not list the asking server, so it would refuse the
-	// placement ("the local owner must approve this additional destination").
+	// OtherSource means the destination has no permission from the
+	// saved profile or an unused direct return for this source.
 	// Missing from 0.9.22 and older destinations: not known, the plan stays
 	// as it was (OL-079).
 	OtherSource bool `json:"other_source,omitempty"`
@@ -802,8 +802,14 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 		if p.Kind != q.Kind || p.Name != q.Name || s.ledger().MayStart(p.ID) {
 			continue
 		}
+		allowed := slices.Contains(p.Peers, actor)
+		if !allowed && p.ID == q.Guest.ID {
+			if permit, ok := s.pendingReturn(p, actor); ok {
+				allowed, f.ReturnRevision = true, approvalProof(permit.revision)
+			}
+		}
 		switch {
-		case slices.Contains(p.Peers, actor):
+		case allowed:
 			if p.ID == q.Guest.ID && !sameStorage(p.Storage, pin) {
 				f.StorageIssue = true
 			}
@@ -1294,8 +1300,7 @@ func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 	}
 	if f.OtherSource {
 		checks = append(checks, Check{What: "The destination accepts this workload from this server",
-			Detail: "it keeps an earlier preparation of this workload, made with other servers, and takes it only from those; " +
-				"move it back the way it came, one server at a time, starting with the server it came from"})
+			Detail: "the destination has a saved profile with other servers. Review a direct return on the destination under Manage → Moves, or move it back the way it came, one server at a time"})
 	}
 	if l := f.SavedLower; l != nil {
 		checks = append(checks, Check{What: "The destination's saved limits for this workload cover this move",

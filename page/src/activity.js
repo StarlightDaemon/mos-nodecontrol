@@ -12,6 +12,7 @@ const TITLES = {
   'peer-access': 'Linked server permissions changed',
   'network-mapping': 'Local network label changed',
   'storage-mapping': 'Local LXC storage approved',
+  'return-route': 'Direct return permission changed',
   'peer-removed': 'Link removed:',
   'pairing-locked': 'Pairing locked',
   'pairing-unlocked': 'Pairing unlocked',

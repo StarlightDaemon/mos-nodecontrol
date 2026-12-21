@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Return an LXC container or Compose project directly from a third server.** After A → B → C, open Manage → Moves on A to check the completed handoff and approve one preparation from C. Plan the move from C again. Unused approvals expire after five minutes or an agent restart.
+
 - **Review LXC storage on each server.** Under Manage → This server, an administrator can approve the existing ext4 pool that holds LXC. Transfer files and retained source data use that pool. The plugin keeps its state and task history where they are. Replacing the approved filesystem or folder blocks the move.
 
 - **Preview without preparing a workload.** Planning, advanced placement and evacuation previews can check a first-use destination without creating ownership or transfer folders. When a writer has a move record open, the check asks you to try again.

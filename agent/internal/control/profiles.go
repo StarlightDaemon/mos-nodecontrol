@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 )
@@ -213,7 +214,7 @@ func (s *Service) placementID(kind, name, initial string) (string, error) {
 	}
 	return initial, nil
 }
-func (s *Service) addPlacement(p Profile, source bool) error {
+func (s *Service) addPlacement(p Profile, source bool, route string) error {
 	ps, e := s.profiles()
 	if e != nil {
 		return e
@@ -223,6 +224,7 @@ func (s *Service) addPlacement(p Profile, source bool) error {
 			continue
 		}
 		wanted := p.Peers[0]
+		original := old
 		p.Peers = old.Peers
 		// The local administrator has labelled a bridge that was already
 		// prepared by name. Pin it on the next otherwise identical
@@ -244,15 +246,25 @@ func (s *Service) addPlacement(p Profile, source bool) error {
 			}
 			return nil
 		}
-		if !source || !s.ledger().MayStart(p.ID) {
-			return errors.New("the local owner must approve this additional destination")
+		detail := "destination added"
+		if !source {
+			pending, ok := s.pendingReturn(original, wanted)
+			if !ok || pending.revision != route || !s.returns.take(p.ID, wanted, route, time.Now()) {
+				return errReturnPeer
+			}
+			detail = "direct return prepared"
+		} else if !s.ledger().MayStart(p.ID) {
+			return errReturnPeer
 		}
 		ps[i].Peers = append(old.Peers, wanted)
 		err := s.saveProfiles(ps)
 		if err == nil {
-			s.audit(audit.ProfileApproved, audit.Administrator, p.ID, "destination added")
+			s.audit(audit.ProfileApproved, audit.Administrator, p.ID, detail)
 		}
 		return err
+	}
+	if route != "" {
+		return errReturnState
 	}
 	err := s.addProfile(p)
 	if err == nil {

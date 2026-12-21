@@ -11,6 +11,7 @@ Two kinds of evidence exist here, and they are kept apart: what runs on the deve
 | Check | Where | Covers |
 |---|---|---|
 | gofmt, `go vet` | `make lint-go` | Formatting and static checks. |
+| Reviewed direct return (D-107, OL-079) | `returnroute_test.go`, `return-route.mjs` | Local administrator review, signed matching receipts, expiry, cancellation, changed trust and ownership, one eligible owner and updates to a Compose volume on the third server. |
 | Separate LXC storage (D-106) | `placement_test.go`, `storagepool_test.go`, `make test-runtime`, `make test-page` | Directory and filesystem identity, private local approval, changed and missing storage, signed round trip, separate templates and start checks, interrupted activation, privacy and HTTPS. |
 | shellcheck | `make lint-shell` | `functions`, packaging scripts and the shell tests. |
 | Metadata | `tests/pluginconfig_test.sh` | `VERSION` is plain `X.Y.Z`; `plugin.config.js` parsed with MOS's own regular expressions gives the right name, version and display name and the same version as `VERSION`; Hub JSON is valid and consistent with the plugin. |
