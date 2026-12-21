@@ -96,6 +96,31 @@ func TestSignedMoveCannotNameAnotherSource(t *testing.T) {
 	}
 }
 
+func TestSignedVMGrantRefusedByContainerProtocol(t *testing.T) {
+	a, b, _ := threePaired(t)
+	workload := uuid.NewString()
+	fixture(t, a, b, workload)
+	g := migration.Grant{Transaction: uuid.NewString(), Workload: workload, Source: b.id.NodeID, Destination: a.id.NodeID, Epoch: 2, Digest: strings.Repeat("1", 64), VM: true, KeepStopped: true}
+	o := offer{Grant: g}
+	o.Guest.ID = workload
+	o.Guest.Kind = "lxc"
+	for _, path := range []string{"preflight", "plan-placement", "prepare", "commit", "verify-activation"} {
+		var data any = o
+		if path == "verify-activation" {
+			data = g
+		}
+		body, err := json.Marshal(data)
+		must(t, err)
+		code, answer := deliverMethod(a, "POST", b.id.NodeID, path, body, signAs(t, b, a, "POST", path, body))
+		if code == http.StatusOK || !strings.Contains(answer, migration.ErrAuthority.Error()) {
+			t.Fatalf("%s accepted a VM grant or consulted container state: %d %s", path, code, answer)
+		}
+	}
+	if phase, _, _, err := a.s.ledger().Inspect(workload); err != nil || phase != "" {
+		t.Fatal("unexpected authority created")
+	}
+}
+
 // A fenced workload's archive goes only to the destination of its grant.
 func TestArchiveGoesOnlyToTheGrantsDestination(t *testing.T) {
 	a, b, c := threePaired(t)

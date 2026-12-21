@@ -628,6 +628,10 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 			write(w, nil, err)
 			return
 		}
+		if grant.VM {
+			write(w, nil, migration.ErrAuthority)
+			return
+		}
 		err := s.verifyActivation(r.Context(), actor, grant)
 		write(w, err == nil, err)
 		return
@@ -670,7 +674,7 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		return
 	}
 	g := o.Grant
-	if g.Source != actor || g.Destination != s.NodeID() || !id(g.Transaction) || g.Epoch < 2 || o.Guest.ID != g.Workload {
+	if g.VM || g.Source != actor || g.Destination != s.NodeID() || !id(g.Transaction) || g.Epoch < 2 || o.Guest.ID != g.Workload {
 		write(w, nil, migration.ErrAuthority)
 		return
 	}

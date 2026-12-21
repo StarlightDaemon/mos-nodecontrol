@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-21 · VM launch protection.** D-108 adds the local reservation and stopped ownership protocol. Continue OL-092 with a verified registration, native pre-execution enforcement, durable recovery and isolated guest proof. Keep live execution separate under OL-093.
+
 **2026-12-21 · Direct returns.** D-107 covers one intervening handoff for LXC and Compose. Check signed evidence, cancellation and a direct return with all three participants on MOS before closing OL-079.
 
 **2026-12-21 · LXC storage mapping.** D-106 separates native storage from plugin state. Verify differing real pool names, bind mounts, identity checks, retained data, interruption and return on MOS under OL-091. Continue the direct return route in OL-079.
@@ -1044,3 +1046,7 @@ The source projection, destination specification and strict reader for previousl
 ### 2026-12-21 · Host CPU model check
 
 The sealed comparison can include one named model in the signed host request. Read-only host comparisons distinguish a match, superset, incompatibility and missing evidence. The administrator sees a warning when the same model name has different feature counts. Local tests cover bounded inputs, blocked links, error filtering, changed selections, privacy and compatibility with empty model requests. OL-092 and OL-093 still require hypervisor and actual guest validation.
+
+### 2026-12-21 · VM start reservation
+
+The internal VM ownership API binds each registration to a local digest. A pending launch and an offline handover are mutually exclusive. Tests race three starts against fencing, repeat transfers in both directions, reload reservations and exercise missing, altered and inconsistent records. Signed container requests cannot deliver VM grants. The tests use a simulated runtime. They provide no evidence of native interception.
