@@ -21,6 +21,24 @@ Install the plugin on each server from the MOS Hub or with the one-command insta
 
 To turn announcements off on a server, set `discovery` to `false` in its plugin settings and restart the plugin. **Scan network** and **Pair by address** still work. What the code protects is explained in the [security overview](SECURITY.md); the protocol is described in [PAIRING.md](PAIRING.md).
 
+## Access after pairing
+
+Open **Manage → Linked servers → Review permissions** on the host that receives requests. Each row describes what the named server may do here. Compare its full key fingerprint with the other host before saving a change. Use **Edit access** to select only what it needs. Every link starts with identity and health, including links from an earlier release. Re-pairing never restores old permissions.
+
+| What the other host needs | Permission on this host |
+|---|---|
+| See workloads, metrics, storage, activity, links and tasks | Inventory |
+| Start, stop, restart, prepare or move a workload, or set workload maintenance mode | Inventory and Workloads |
+| Ask for a plugin update, host restart or shutdown | Inventory and Host maintenance |
+| Create a Compose project | Inventory and Compose deployment |
+| Run the listed read-only commands | Inventory and Terminal |
+
+The independent switches under **This server** still apply. On both ends of a move, grant the other host workload control and enable local workload controls. To request the move from a third server, give that server workload control on the source and inventory access wherever it needs to follow progress. An example is a move from A to B requested on C. A allows B and C to operate workloads, B allows A to operate workloads, and B allows C to see inventory. Open a new move plan if a permission changes.
+
+**Suspend remote control** clears every link's control permissions on this host while keeping existing inventory access. To stop sharing details as well, clear Inventory for the link or remove the link. Activity records permission changes. Operations already handed to MOS can finish. If a move pauses, verify ownership on both hosts and use Resume on the original transaction after restoring the required permissions. Never start a retained copy by hand.
+
+Finish outstanding moves before upgrading. Review permissions on each server after the upgrade. The first review or registry change writes a format older versions refuse. Do not restore an old peer registry or ownership folder to work around that refusal.
+
 ## Watch the cluster
 
 The page has four views, chosen at the top: **Cluster**, **Server**, **Activity** and **Manage**. **Activity** lists what happened on every linked server (pairing, lock and control changes, tasks), newest first, each line marked with the server that reported it; it names a server that isn't answering instead of leaving its lines out silently. Link changes made at the console (`nodecontrold peers accept` or `revoke`) appear as done at the console, also when the agent was stopped at the time; they are written in when it starts. **Download private report (JSON)** under **This server → Private diagnostics** includes the whole timeline. It opens on **Cluster** once setup is done, and remembers the view you used last. Everything described in the other sections of this guide is under **Manage**.

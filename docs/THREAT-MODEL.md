@@ -4,6 +4,7 @@ Protected assets include node identity, local MOS credentials, workload data, au
 
 | Failure or attacker | Required control | Acceptance test |
 |---|---|---|
+| A new or re-paired node receives another link's privileges | The default exposes identity and health only. Store grants by node and pin with a fresh review ID, exclude grants from pairing messages and rotate reviews on every change. Require signed operations at the receiving main process. | Try signed requests as a summary link, an observer and a workload operator. Revoke, re-pair and repeat an old approval or queued command. Test suspension before fencing. |
 | Unauthorized MOS user or local process invokes an action | Verify administrator rights server-side, restrict socket and helper caller identity, allow typed operations only | Run queries as each MOS role. A hidden page alone cannot satisfy this check. |
 | LAN impersonation or reused invitation | Pin identity after bilateral confirmation, expire and consume invitations, require mutual TLS and check revocation | Try incorrect fingerprints, repeated invitations, expired certificates and revocation during an active session. |
 | Forged or replayed discovery announcement | Announcements are signed and only suggest where to connect; the source address must equal the announced endpoint and lie in the local subnet; nothing is enrolled from an announcement. A node ID seen with two keys blocks pairing with both | Send unsigned, wrongly signed, off-subnet, oversized and conflicting announcements; none can be paired by mistake. |

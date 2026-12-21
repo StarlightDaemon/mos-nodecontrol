@@ -39,6 +39,17 @@ const quiet = createStore();
 quiet.apply(answer([local(), node('n2', 'nas-b', { series: series('fine', 1, 3) })]));
 quiet.apply(answer([local(), node('n2', 'nas-b', { series: { res: 'fine', step: 10, first_seq: 4, full: false, t: null, cols: {} } })]));
 assert.equal(quiet.nodes.get('n2').fine.t.length, 3);
+quiet.apply(answer([local(), node('n2', 'nas-b', { restricted: true, series: series('fine', 1, 3) })]));
+const privatePeer = quiet.nodes.get('n2');
+assert.equal(state(privatePeer), 'restricted');
+assert.equal(privatePeer.fine.t.length, 0);
+assert.equal(privatePeer.current, null);
+assert.equal(privatePeer.static, null);
+assert.equal(privatePeer.resources, null);
+assert.equal(privatePeer.pool, null);
+quiet.apply(answer([local(), node('n2', 'nas-b', { series: series('fine', 1, 3) })]));
+assert.equal(state(quiet.nodes.get('n2')), 'online');
+assert.equal(quiet.nodes.get('n2').fine.t.length, 3);
 
 // The store keeps cursors per ring, and drops one when a delta does not fit.
 const store = createStore();

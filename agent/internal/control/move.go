@@ -436,6 +436,9 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 	if e != nil {
 		return e
 	}
+	if e := s.writeAuthority(ctx, dest); e != nil {
+		return e
+	}
 	if e := a.run("export", g, nil); e != nil {
 		return e
 	}
@@ -456,6 +459,9 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 	g.Digest = o.Manifest.SHA256
 	o.Grant = g
 	if e := progress(50, "transferring and verifying offline data"); e != nil {
+		return e
+	}
+	if e := s.writeAuthority(ctx, dest); e != nil {
 		return e
 	}
 	if e := s.rpc(ctx, dest, "prepare", o, &ok); e != nil {
@@ -667,6 +673,9 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
+	if e == nil && (path == "prepare" || path == "commit") {
+		e = s.writeAuthority(r.Context(), actor)
+	}
 	if e == nil {
 		switch path {
 		case "prepare":
@@ -677,6 +686,9 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 			}
 		case "commit":
 			if e = s.ledger().Accept(actor, g); e == nil {
+				e = s.writeAuthority(r.Context(), actor)
+			}
+			if e == nil {
 				e = a.run("activate", g, nil)
 			}
 		}
@@ -778,6 +790,10 @@ func (s *Service) serveArchive(actor string, w http.ResponseWriter, r *http.Requ
 	h := sha256.New()
 	if _, e := io.Copy(h, f); e != nil {
 		http.Error(w, "archive unavailable", 503)
+		return
+	}
+	if e := s.writeAuthority(r.Context(), actor); e != nil {
+		write(w, nil, e)
 		return
 	}
 	w.Header().Set("ETag", strconv.Quote(hex.EncodeToString(h.Sum(nil))))

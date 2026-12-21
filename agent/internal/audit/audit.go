@@ -33,6 +33,7 @@ const (
 	PairingCancelled    = "pairing-cancelled"
 	PeerAdded           = "peer-added"
 	PeerRemoved         = "peer-removed"
+	PeerAccess          = "peer-access"
 	PairingLocked       = "pairing-locked"
 	PairingUnlocked     = "pairing-unlocked"
 	IntroductionRefused = "introduction-refused"
@@ -101,7 +102,7 @@ const (
 )
 
 var kinds = map[string]bool{PairingRequested: true, PairingApproved: true, PairingDeclined: true, PairingCancelled: true,
-	PeerAdded: true, PeerRemoved: true, PairingLocked: true, PairingUnlocked: true, IntroductionRefused: true,
+	PeerAdded: true, PeerRemoved: true, PeerAccess: true, PairingLocked: true, PairingUnlocked: true, IntroductionRefused: true,
 	ControlsEnabled: true, ControlsDisabled: true, ProfileApproved: true, AddressChanged: true,
 	AlertRaised: true, AlertCleared: true, AlertSettings: true, PairingAutoLock: true, ControlRefused: true, ControlUnsigned: true, Task: true,
 	RemovalSuggested: true, RemovalDismissed: true, TagsChanged: true, RuleChanged: true,

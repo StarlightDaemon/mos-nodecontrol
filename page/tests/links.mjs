@@ -33,7 +33,15 @@ const replies = {
   suggestions: () => ({ suggestions: waiting }),
 };
 const hint = { node_id: 'id-nas-d', hostname: 'nas-d', fingerprint: pin('d'), endpoint: '10.0.0.8:9443', via: ['id-nas-b'] };
+const emptyAccess = { inventory: false, workloads: false, maintenance: false, deploy: false, terminal: false };
+let inbound = { node_id: 'id-nas-b', fingerprint: pin('b'), review: pin('e'), allow: emptyAccess };
 const host = await openPage({ replies, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'pairing' }, onAdmin: request => {
+  if (request.action === 'access-list') return [inbound];
+  if (request.action === 'access-set') {
+    inbound = { ...request.access, review: pin('f') };
+    return [inbound];
+  }
+  if (request.action === 'access-suspend') return [{ ...inbound, review: pin('d'), allow: { ...emptyAccess, inventory: true } }];
   if (request.action === 'link-hints') return { hints: [hint], unanswered: [] };
   if (request.action === 'remove') return { local: true, remote: true, ...(request.tell ? { told: 1 } : {}) };
   if (request.action === 'suggestion-dismiss') { waiting = []; return true; }
@@ -53,6 +61,31 @@ try {
 
   // Suggestions under Linked servers.
   await clicks(root, 'Linked servers')[0](); await host.settle();
+  assert.equal(host.sent.filter(r => r.action.startsWith('access-')).length, 0);
+  await clicks(root, 'Review permissions')[0](); await host.settle();
+  assert.ok(text(root).includes('Health summary only'));
+  await clicks(root, 'Edit access')[0](); await host.settle();
+  const fields = () => findAll(find(root, n => n.class === 'nc-access-options'), n => n.type === 'checkbox');
+  const check = async (index, checked) => { fields()[index].onChange({ target: { checked } }); await host.settle(); };
+  assert.equal(fields().length, 5);
+  assert.ok(fields().slice(1).every(n => n.disabled));
+  await check(0, true);
+  await check(1, true);
+  assert.ok(fields().every(n => !n.disabled));
+  await check(0, false);
+  assert.ok(fields().every(n => !n.checked), 'removing inventory also clears remote controls');
+  await check(0, true);
+  await check(1, true);
+  const saved = { ...inbound, allow: { ...emptyAccess, inventory: true, workloads: true } };
+  await clicks(root, 'Save permissions')[0](); await host.settle();
+  assert.deepEqual(host.sent.at(-1), { action: 'access-set', access: saved });
+  assert.ok(host.confirms.at(-1).includes(pin('b')));
+  assert.ok(text(root).includes('Inventory, Workloads'));
+  await clicks(root, 'Suspend remote control')[0](); await host.settle();
+  assert.deepEqual(host.sent.at(-1), { action: 'access-suspend' });
+  assert.ok(text(root).includes('Remote control suspended.'));
+  assert.ok(!text(root).includes('Inventory, Workloads'));
+  console.log('PASS explicit inbound access by link, independent controls, confirmation and suspension');
   assert.ok(text(root).includes('nas-b removed its link to nas-c. Remove it here too?'));
   await clicks(root, 'Dismiss')[0](); await host.settle();
   assert.deepEqual(host.sent.at(-1), { action: 'suggestion-dismiss', id: '0123456789abcdef' });

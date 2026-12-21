@@ -163,7 +163,7 @@ export function createStore() {
         if (!node && row.local && store.nodes.has('local')) { node = store.nodes.get('local'); store.nodes.delete('local'); }
         if (!node) node = emptyRings();
         Object.assign(node, {
-          id, local: !!row.local, reachable: !!row.reachable, lastSeen: row.last_seen || 0, legacy: !!row.legacy,
+          id, local: !!row.local, reachable: !!row.reachable, lastSeen: row.last_seen || 0, legacy: !!row.legacy, restricted: !!row.restricted,
           hostname: row.hostname || node.hostname || '', status: row.status || '', pluginVersion: row.plugin_version || '',
           mosVersion: row.mos_version || '', supportedMos: supportedList(row.supported_mos), historySince: row.history_since || 0,
           history: Array.isArray(row.history) ? row.history.filter(r => typeof r === 'string') : [], epoch: row.epoch || '',
@@ -176,8 +176,11 @@ export function createStore() {
         // Cleared when a server that answers sends none; for a server that is
         // off, the agent keeps sending what it last reported.
         node.workloadUsage = Array.isArray(row.workload_usage) ? row.workload_usage : null;
-        if (row.legacy) { node.static = null; node.current = null; Object.assign(node, emptyRings()); }
-        if (row.series && !merge(node[res], row.series, LIMITS[res])) continuous = false;
+        if (row.legacy || row.restricted) { node.static = null; node.current = null; Object.assign(node, emptyRings()); }
+        if (row.restricted) {
+          node.resources = node.pool = node.workloadUsage = null;
+          node.history = []; node.historySince = 0; node.supportedMos = []; node.epoch = '';
+        } else if (row.series && !merge(node[res], row.series, LIMITS[res])) continuous = false;
         store.nodes.set(id, node);
       }
       for (const id of [...store.nodes.keys()]) if (!present.has(id)) store.nodes.delete(id);
@@ -199,7 +202,7 @@ export const name = node => node.hostname || (node.id === 'local' ? 'This server
 
 // state: online, offline (shown with its last data) or update (an older
 // MOS NodeControl that cannot send full metrics).
-export const state = node => !node.reachable ? 'offline' : node.legacy ? 'update' : 'online';
+export const state = node => !node.reachable ? 'offline' : node.restricted ? 'restricted' : node.legacy ? 'update' : 'online';
 
 // Said where a pool percentage is shown.
 export const POOL_HINT = 'Pool percent: space in use out of the space that can be used, as the df command shows it. Space a filesystem keeps back for the system is not counted.';

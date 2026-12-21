@@ -54,9 +54,10 @@ type ClusterNode struct {
 	LastSeen  int64 `json:"last_seen,omitempty"`
 	// Legacy marks a peer too old to answer /v1/metrics; Resources and Pool
 	// then hold what its /v1/node answer offers.
-	Legacy    bool           `json:"legacy,omitempty"`
-	Resources *mos.Resources `json:"resources,omitempty"`
-	Pool      *metrics.Pool  `json:"pool,omitempty"`
+	Legacy     bool           `json:"legacy,omitempty"`
+	Restricted bool           `json:"restricted,omitempty"`
+	Resources  *mos.Resources `json:"resources,omitempty"`
+	Pool       *metrics.Pool  `json:"pool,omitempty"`
 }
 
 // ClusterMetrics is this server plus every paired server. Cursor goes back
@@ -81,18 +82,19 @@ const (
 )
 
 type peerMetrics struct {
-	busy      bool
-	node      NodeMetrics // without Series
-	series    map[string]*metrics.Series
-	fetched   map[string]time.Time
-	staticAt  time.Time
-	lastSeen  time.Time
-	reachable bool
-	retryAt   time.Time
-	legacy    bool
-	legacyAt  time.Time
-	resources *mos.Resources
-	pool      *metrics.Pool
+	busy       bool
+	node       NodeMetrics // without Series
+	series     map[string]*metrics.Series
+	fetched    map[string]time.Time
+	staticAt   time.Time
+	lastSeen   time.Time
+	reachable  bool
+	retryAt    time.Time
+	legacy     bool
+	restricted bool
+	legacyAt   time.Time
+	resources  *mos.Resources
+	pool       *metrics.Pool
 }
 
 type metricsCache struct {
@@ -186,6 +188,7 @@ func (o *Overview) handleMetrics(w http.ResponseWriter, r *http.Request) {
 }
 
 var errNoMetrics = errors.New("peer has no metrics route")
+var errLimitedMetrics = errors.New("peer restricted inventory")
 
 func (o *Overview) fetchMetrics(ctx context.Context, p Peer, res string, since uint64, epoch string, static bool) (*NodeMetrics, error) {
 	c, err := o.tls(p.Fingerprint)
@@ -208,6 +211,9 @@ func (o *Overview) fetchMetrics(ctx context.Context, p Peer, res string, since u
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, errNoMetrics
+	}
+	if resp.StatusCode == http.StatusForbidden {
+		return nil, errLimitedMetrics
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, errors.New("peer metrics unavailable")
@@ -337,7 +343,8 @@ func (o *Overview) refreshPeer(ctx context.Context, p Peer, res string) {
 	if !legacy {
 		n, err = o.fetchMetrics(ctx, p, res, since, epoch, static)
 	}
-	if legacy || errors.Is(err, errNoMetrics) {
+	limited := errors.Is(err, errLimitedMetrics)
+	if legacy || errors.Is(err, errNoMetrics) || limited {
 		// An older MOS NodeControl: fall back to what /v1/node offers.
 		old, err = o.fetch(ctx, p)
 	}
@@ -346,10 +353,29 @@ func (o *Overview) refreshPeer(ctx context.Context, p Peer, res string) {
 	o.mc.mu.Lock()
 	defer o.mc.mu.Unlock()
 	st.busy = false
+	if limited || (old != nil && old.Workloads.Status == "restricted") {
+		// A deliberate denial is neither a stale metrics poll nor an
+		// obsolete agent. Drop every cached sample, even if the health
+		// request also failed. Retry /metrics after the normal freshness
+		// interval so a grant can take effect without a restart.
+		*st = peerMetrics{restricted: true, lastSeen: st.lastSeen,
+			series: map[string]*metrics.Series{}, fetched: map[string]time.Time{res: now, want: now}}
+		if err != nil || old == nil {
+			st.retryAt = now.Add(retry)
+			return
+		}
+		st.reachable, st.lastSeen = true, now
+		st.node = NodeMetrics{NodeID: p.NodeID, Status: short(old.Status, 16), PluginVersion: short(old.PluginVersion, 32), MOSVersion: old.MOSVersion}
+		if cleanHostname(old.Hostname) {
+			st.node.Hostname = old.Hostname
+		}
+		return
+	}
 	if err != nil {
 		st.reachable, st.retryAt = false, now.Add(retry)
 		return
 	}
+	st.restricted = false
 	st.reachable, st.lastSeen, st.retryAt = true, now, time.Time{}
 	st.fetched[res] = now
 	if want != res && (old != nil || !offers(n.History, want)) {
@@ -488,7 +514,7 @@ func (o *Overview) Cluster(parent context.Context, res, cursor, only string, cur
 	defer o.mc.mu.Unlock()
 	for _, p := range peers {
 		st := o.peerState(p.Fingerprint)
-		row := ClusterNode{NodeMetrics: st.node, Reachable: st.reachable, Legacy: st.legacy, Resources: st.resources, Pool: st.pool}
+		row := ClusterNode{NodeMetrics: st.node, Reachable: st.reachable, Legacy: st.legacy, Restricted: st.restricted, Resources: st.resources, Pool: st.pool}
 		row.NodeID = p.NodeID
 		if !st.lastSeen.IsZero() {
 			row.LastSeen = st.lastSeen.Unix()

@@ -106,6 +106,32 @@ func newPeer(t *testing.T, index byte) testPeer {
 	return testPeer{s, ident, sock, netip.AddrPortFrom(netip.AddrFrom16([16]byte{0: 0xfd, 15: index}), 8044).String()}
 }
 func pair(t *testing.T, local, remote testPeer) {
+	t.Helper()
+	linkSummary(t, local, remote)
+	allowLink(t, local, remote, federation.Permissions{Inventory: true, Workloads: true, Maintenance: true, Deploy: true, Terminal: true})
+}
+
+func allowLink(t *testing.T, local, remote testPeer, p federation.Permissions) {
+	t.Helper()
+	a, err := federation.AccessFor(local.s.Config.StateDir, remote.id.NodeID)
+	must(t, err)
+	a.Allow = p
+	must(t, federation.SetAccess(local.s.Config.StateDir, a))
+}
+
+func taskFor(t *testing.T, local testPeer, actor string, command Command) queuedCommand {
+	t.Helper()
+	q := queuedCommand{Command: command}
+	if id(actor) {
+		a, err := federation.AccessFor(local.s.Config.StateDir, actor)
+		must(t, err)
+		q.AccessReview = a.Review
+	}
+	return q
+}
+
+func linkSummary(t *testing.T, local, remote testPeer) {
+	t.Helper()
 	invite, e := federation.Invite(remote.s.Config.StateDir, remote.address, local.id.Fingerprint, time.Now())
 	must(t, e)
 	must(t, federation.Accept(local.s.Config.StateDir, remote.id.Fingerprint, invite, time.Now()))
@@ -583,7 +609,7 @@ func TestStorageLimitsAndPeerAuthorization(t *testing.T) {
 // The requester can be a third enrolled node. Recheck its identity and the
 // source delegation after placement succeeds and before denying source starts.
 func TestMoveAuthorizationAtFence(t *testing.T) {
-	for _, reason := range []string{"lock source", "remove requesting peer"} {
+	for _, reason := range []string{"lock source", "remove requesting peer", "suspend remote", "revoke workload permission", "change permission twice"} {
 		t.Run(reason, func(t *testing.T) {
 			a, b, caller := newPeer(t, 1), newPeer(t, 2), newPeer(t, 3)
 			pair(t, a, caller)
@@ -609,15 +635,23 @@ func TestMoveAuthorizationAtFence(t *testing.T) {
 				*out.(*migration.Target) = migration.Target{Architecture: "amd64", CPU: []string{}, Memory: 1000, Space: 16384, Filesystem: "ext4", Pool: "pool", Mounted: true, Names: []string{}, MACs: []string{}, Networks: []string{"guestnet"}}
 				return nil
 			}
-			cmd, err := json.Marshal(Command{Operation: "move", Workload: workload, Destination: b.id.NodeID})
+			cmd, err := json.Marshal(taskFor(t, a, caller.id.NodeID, Command{Operation: "move", Workload: workload, Destination: b.id.NodeID}))
 			must(t, err)
 			changed := false
 			err = a.s.Execute(context.Background(), tasks.Task{ID: uuid.NewString(), Actor: caller.id.NodeID}, string(cmd), func(percent int, _ string) error {
 				if percent == 25 {
 					changed = true
-					if reason == "lock source" {
+					switch reason {
+					case "lock source":
 						a.s.Write.Forget()
-					} else {
+					case "suspend remote":
+						return federation.SuspendRemote(a.s.Config.StateDir)
+					case "revoke workload permission", "change permission twice":
+						allowLink(t, a, caller, federation.Permissions{Inventory: true})
+						if reason == "change permission twice" {
+							allowLink(t, a, caller, federation.Permissions{Inventory: true, Workloads: true})
+						}
+					default:
 						return federation.Revoke(a.s.Config.StateDir, caller.id.Fingerprint)
 					}
 				}

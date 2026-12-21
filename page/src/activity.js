@@ -9,6 +9,7 @@ const TITLES = {
   'pairing-declined': 'Declined pairing with',
   'pairing-cancelled': 'Cancelled the pairing request to',
   'peer-added': 'Server added:',
+  'peer-access': 'Linked server permissions changed',
   'peer-removed': 'Link removed:',
   'pairing-locked': 'Pairing locked',
   'pairing-unlocked': 'Pairing unlocked',

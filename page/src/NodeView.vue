@@ -12,7 +12,8 @@
     <p v-if="!node" class="nc-hint">No server selected.</p>
     <template v-else>
       <p v-if="!node.reachable" class="nc-note" role="status">{{ name(node) }} is not answering. Showing what it last reported · last seen {{ dateTime(node.lastSeen) }}.</p>
-      <p v-if="node.legacy" class="nc-note" role="status">Update MOS NodeControl on this server for full metrics. It runs {{ node.pluginVersion || 'an older version' }}, which reports only the figures below.</p>
+      <p v-if="node.restricted" class="nc-note" role="status">Health summary only. To share details, review inventory access under Manage → Linked servers on {{ name(node) }}.</p>
+      <p v-else-if="node.legacy" class="nc-note" role="status">Update MOS NodeControl on this server for full metrics. It runs {{ node.pluginVersion || 'an older version' }}, which reports only the figures below.</p>
 
       <div class="nc-cards" :class="{ stale: !node.reachable }">
         <v-card>

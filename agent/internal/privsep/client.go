@@ -366,6 +366,19 @@ func (c *Client) Storage() storage.Answer {
 	return out
 }
 
+// View checks the current link before serving detailed inventory.
+func (c *Client) View(ctx context.Context, p federation.Peer) (bool, error) {
+	ctx, cancel := short(ctx)
+	defer cancel()
+	out, err := c.call(ctx, http.MethodGet, "/registry/view?node="+url.QueryEscape(p.NodeID)+"&pin="+url.QueryEscape(p.Fingerprint), nil, 32)
+	if err != nil {
+		return false, err
+	}
+	var full bool
+	err = json.Unmarshal(out, &full)
+	return full, err
+}
+
 func (c *Client) FinishEnrollment(window int64, pin string) (bool, error) {
 	raw, _ := json.Marshal(finishRequest{Window: window, Pin: pin})
 	ctx, cancel := short(context.Background())

@@ -65,6 +65,7 @@ func RunNetwork(ctx context.Context, spec networkSpec, helper, serve *privsep.Li
 	overview := federation.NewOverview(spec.Dir, client.Report)
 	overview.Keys, overview.Registry = client, client
 	overview.Local, overview.MetricsFrom = client.Node, client.Metrics
+	overview.View = client.View
 	overview.Saved, overview.Control = client.Saved, client.Control
 	overview.Activity, overview.Audit = client.Activity, client.Audit
 	overview.Storage = client.Storage

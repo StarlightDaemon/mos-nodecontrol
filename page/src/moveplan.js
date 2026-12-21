@@ -26,6 +26,7 @@ export const destinationChoices = (ids, reachable = () => true, state = {}, name
   let reason = '';
   if (!reachable(id)) reason = 'not answering';
   else if (known.old) reason = 'runs an older MOS NodeControl that cannot plan moves; use advanced mode';
+  else if (known.workload_access === false) reason = 'this link needs workload permission on that server';
   else if (known.unlocked === false) reason = 'workload controls are off on that server; turn them on there first';
   return { id, label: reason ? `${name(id)} (${reason})` : name(id), reason, disabled: !!reason };
 });
@@ -250,8 +251,10 @@ export const serverStates = (controls, server) => {
   return [
     controls.maintenance
       ? { key: 'incoming', title: `Maintenance mode on ${server}`, note: `${server} takes no incoming moves, and MOS NodeControl starts nothing new on it.` }
-      : { key: 'incoming', title: `Takes incoming moves on ${server}`, note: `${server} is not in maintenance: linked servers can move workloads to it.` },
-    controls.unlocked
+      : { key: 'incoming', title: `Takes incoming moves on ${server}`, note: `${server} is not in maintenance. Authorized linked servers can move workloads here when controls are enabled.` },
+    controls.workload_access === false
+      ? { key: 'controls', title: `Read-only access to ${server}`, note: `To operate workloads, grant this link workload control under Manage → Linked servers on ${server}.` }
+      : controls.unlocked
       ? { key: 'controls', title: `Workload controls enabled on ${server}`, note: `Starting, stopping and moving workloads on ${server} from this page is switched on.` }
       : { key: 'controls', title: `Workload controls locked on ${server}`, note: `Starting, stopping and moving workloads on ${server} from this page is switched off.` },
   ];

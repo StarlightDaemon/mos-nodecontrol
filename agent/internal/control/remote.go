@@ -119,6 +119,7 @@ type remoteState struct {
 
 type ticket struct {
 	node    string
+	review  string
 	expires time.Time
 }
 
@@ -158,18 +159,18 @@ func (s *Service) answerTicket(actor string, w http.ResponseWriter, r *http.Requ
 		write(w, nil, errors.New("too many open maintenance requests; try again in a minute"))
 		return
 	}
-	st.tickets[id] = ticket{actor, now.Add(ticketLife)}
+	st.tickets[id] = ticket{actor, callerReview(r.Context()), now.Add(ticketLife)}
 	st.mu.Unlock()
 	write(w, ticketAnswer{id}, nil)
 }
 
-func (s *Service) useTicket(actor, id string) bool {
+func (s *Service) useTicket(actor, id, review string) bool {
 	st := &s.remote
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	t, ok := st.tickets[id]
 	delete(st.tickets, id)
-	return ok && t.node == actor && time.Now().Before(t.expires)
+	return ok && t.node == actor && review != "" && t.review == review && time.Now().Before(t.expires)
 }
 
 // RemoteRequest is what a linked server sends: one named action.
@@ -234,7 +235,7 @@ func (s *Service) receiveRemote(actor string, w http.ResponseWriter, r *http.Req
 		s.audit(audit.RemoteReceived, audit.Peer, actor, auditSafe(q.Action+" refused: "+why))
 		write(w, RemoteAnswer{Accepted: false, Message: why}, nil)
 	}
-	if !s.useTicket(actor, q.Ticket) {
+	if !s.useTicket(actor, q.Ticket, callerReview(r.Context())) {
 		refuse("the request number is unknown, used or older than 60 seconds")
 		return
 	}
@@ -272,7 +273,7 @@ func (s *Service) receiveRemote(actor string, w http.ResponseWriter, r *http.Req
 		msg = "accepted; MOS's update check is slow here, so it is made again before the update, which starts in 10 seconds at the earliest if the check offers " + q.Version + "; this server's activity record says what happened"
 	}
 	write(w, RemoteAnswer{Accepted: true, Message: msg}, nil)
-	go s.remoteAct(actor, q)
+	go s.remoteAct(context.WithoutCancel(r.Context()), actor, q)
 }
 
 // remotePending is the action accepted here and not yet handed to MOS.
@@ -455,7 +456,7 @@ func (s *Service) remoteRecords(ctx context.Context) string {
 // remoteAct waits 10 seconds, so the answer and the records get out, makes
 // every check again (a move, a task or a MOS backup may have started, or the
 // action been turned off), then calls MOS's own route.
-func (s *Service) remoteAct(actor string, q RemoteRequest) {
+func (s *Service) remoteAct(parent context.Context, actor string, q RemoteRequest) {
 	action := q.Action
 	defer func() {
 		s.remote.mu.Lock()
@@ -479,7 +480,7 @@ func (s *Service) remoteAct(actor string, q RemoteRequest) {
 		}
 	}
 	time.Sleep(wait)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
 	defer cancel()
 	why, _ := s.remoteCheck(ctx, q, false)
 	if why == "" {
@@ -489,6 +490,9 @@ func (s *Service) remoteAct(actor string, q RemoteRequest) {
 	}
 	if why == "" {
 		why = s.remoteBusy(ctx)
+	}
+	if err := s.checkAccess(ctx, actor, "maintenance"); err != nil {
+		why = err.Error()
 	}
 	if why != "" {
 		s.audit(audit.RemoteReceived, audit.Server, actor, auditSafe(action+" not carried out: "+why))

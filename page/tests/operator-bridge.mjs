@@ -37,9 +37,22 @@ try {
   const fromA = await a.admin('invite',{pin:b.pin}), fromB = await b.admin('invite',{pin:a.pin});
   await a.admin('accept',{pin:b.pin,invite:fromB});
   await b.admin('accept',{pin:a.pin,invite:fromA});
+  await assert.rejects(a.query('control',b.id,'status'), /inventory permission required/);
+  const [entry] = await b.admin('access-list');
+  assert.equal(entry.node_id, a.id);
+  assert.equal(entry.fingerprint, a.pin);
+  assert.ok(Object.values(entry.allow).every(value => !value));
+  const [observer] = await b.admin('access-set', { access: { ...entry, allow: { ...entry.allow, inventory: true } } });
+  assert.notEqual(observer.review, entry.review);
   assert.equal((await a.query('control',b.id,'status')).unlocked,false);
 
   for (const node of [a,b]) await node.admin('enable');
+  const readOnly = await a.query('control',b.id,'status');
+  assert.equal(readOnly.workload_access,false);
+  assert.equal(readOnly.unlocked,false);
+  await b.admin('access-set', { access: { ...observer, allow: { ...observer.allow, workloads: true } } });
+  assert.equal((await a.query('control',b.id,'status')).unlocked,true);
+  await assert.rejects(b.query('control',a.id,'status'), /inventory permission required/);
   let drop = true;
   const bridge = async (...args) => {
     if (drop && args[0]==='control' && args[2]==='history') throw new Error('history temporarily unavailable');
@@ -67,5 +80,8 @@ try {
   const history=await a.query('control',b.id,'history');
   assert.equal(history.length,1);
   assert.equal(history[0].request_id,job.request_id);
+  await b.admin('access-suspend');
+  assert.equal((await a.query('control',b.id,'status')).unlocked,false);
+  assert.equal((await b.query('control','local','status')).unlocked,true);
   console.log('PASS sealed enrollment, real CLI, two pinned peers and one audited restart after a lost reply');
 } finally { /* The Go fixture stops both nodes. */ }

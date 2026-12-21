@@ -73,6 +73,7 @@ type desktopRequest struct {
 	ID       string
 	Endpoint string
 	Targets  []federation.PairTarget
+	Access   *federation.LinkAccess
 	Invite   string
 	Command  Command
 	Alerts   *alerts.Settings
@@ -192,6 +193,9 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Action {
+	case "access-list", "access-set", "access-suspend":
+		s.desktopAccess(w, req)
+		return
 	case "pools":
 		pools, err := s.setupPools()
 		write(w, pools, err)

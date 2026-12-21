@@ -222,7 +222,7 @@ func (s *Service) receiveDeploy(actor string, w http.ResponseWriter, r *http.Req
 		write(w, prior, nil)
 		return
 	}
-	a := s.deployHere(r.Context(), q)
+	a := s.deployHere(r.Context(), actor, q)
 	done.Done[q.RequestID] = a
 	done.Order = append(done.Order, q.RequestID)
 	for len(done.Order) > keptRequests {
@@ -267,7 +267,7 @@ func (s *Service) deployRefused(node, name, why string) {
 	s.audit(audit.DeployReceived, audit.Peer, node, auditSafe(name+" refused: "+why))
 }
 
-func (s *Service) deployHere(ctx context.Context, q DeployRequest) DeployAnswer {
+func (s *Service) deployHere(ctx context.Context, actor string, q DeployRequest) DeployAnswer {
 	refuse := func(why string) DeployAnswer { return DeployAnswer{Message: why} }
 	if why := s.deployFirstCheck(ctx, q); why != "" {
 		return refuse(why)
@@ -307,6 +307,12 @@ func (s *Service) deployHere(ctx context.Context, q DeployRequest) DeployAnswer 
 	defer cancel()
 	// MOS's create pulls the images and starts the project
 	// (mos-api src/services/dockercompose.service.js L833, L942-L949).
+	if err := s.checkAccess(ctx, actor, "deploy"); err != nil {
+		return refuse(err.Error())
+	}
+	if why := s.deployFirstCheck(ctx, q); why != "" {
+		return refuse(why)
+	}
 	if err := s.Write.SetStack(ctx, q.Name, q.YAML, true); err != nil {
 		return refuse("MOS did not confirm the project (it may still be pulling images; look in MOS on this server before sending again): " + err.Error())
 	}

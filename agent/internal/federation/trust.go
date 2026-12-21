@@ -54,7 +54,10 @@ func (p Peer) same(q Peer) bool {
 }
 
 const maxPeers = 32
-const registryVersion = 2
+
+// Versions 1 and 2 are read as summary-only. Once an access decision is
+// saved, older binaries must refuse the registry instead of ignoring it.
+const registryVersion = 3
 
 var errEnrolled = errors.New("peer already enrolled; revoke before replacing")
 var errPeerLimit = errors.New("peer limit reached")
@@ -122,11 +125,12 @@ type registry struct {
 	Version int             `json:"version"`
 	Peers   map[string]Peer `json:"peers"`
 	// Remember consumed invites until expiration, including after revocation.
-	Consumed map[string]int64 `json:"consumed"`
+	Consumed map[string]int64      `json:"consumed"`
+	Access   map[string]LinkAccess `json:"access"`
 }
 
 func read(dir string) (registry, error) {
-	r := registry{registryVersion, map[string]Peer{}, map[string]int64{}}
+	r := registry{registryVersion, map[string]Peer{}, map[string]int64{}, map[string]LinkAccess{}}
 	b, err := os.ReadFile(filepath.Join(dir, "peers.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return r, nil
@@ -138,8 +142,13 @@ func read(dir string) (registry, error) {
 	if err := json.Unmarshal(b, &saved); err != nil {
 		return registry{}, err
 	}
-	if (saved.Version != 1 && saved.Version != registryVersion) || saved.Peers == nil || saved.Consumed == nil {
+	if saved.Version < 1 || saved.Version > registryVersion || saved.Peers == nil || saved.Consumed == nil || len(saved.Peers) > maxPeers {
 		return registry{}, errors.New("invalid peer registry")
+	}
+	if saved.Version < registryVersion {
+		saved.Access = map[string]LinkAccess{}
+	} else if saved.Access == nil || len(saved.Access) != len(saved.Peers) {
+		return registry{}, errors.New("invalid peer access list")
 	}
 	ids := map[string]bool{}
 	for pin, peer := range saved.Peers {
@@ -147,6 +156,9 @@ func read(dir string) (registry, error) {
 			return registry{}, errors.New("invalid pinned peer")
 		}
 		ids[peer.NodeID] = true
+		if saved.Version == registryVersion && !saved.Access[pin].valid(peer) {
+			return registry{}, errors.New("invalid peer access decision")
+		}
 	}
 	return saved, nil
 }
@@ -190,13 +202,23 @@ func editLocked(dir string, fn func(registry) error) error {
 		if old, exists := before[pin]; (!exists || old.NodeID != p.NodeID) && PairingLocked(dir) {
 			return errLocked
 		}
+		if before[pin].NodeID != p.NodeID || r.Access[pin].Review == "" {
+			// Permissions are never supplied by a peer, including an
+			// introducer, or inherited on reenrollment of the same key.
+			r.Access[pin] = newAccess(p, Permissions{})
+		}
+	}
+	for pin := range r.Access {
+		if _, exists := r.Peers[pin]; !exists {
+			delete(r.Access, pin)
+		}
 	}
 	// A node ID stays tied to the key it was first enrolled with (D-041).
 	if err := bindNodeKeys(dir, before, r.Peers); err != nil {
 		return err
 	}
 	saved := r
-	saved.Version = registryVersion // a version 1 file is upgraded on its first change
+	saved.Version = registryVersion
 	tmp, err := os.CreateTemp(dir, ".peers-*")
 	if err != nil {
 		return err
