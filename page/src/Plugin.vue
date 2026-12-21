@@ -8,6 +8,7 @@
          not part of the report itself. -->
     <div class="nc-reportbar" data-nc-nocopy>
       <v-btn size="small" variant="text" @click="copyReport">Copy this view</v-btn>
+      <span class="nc-hint">Includes visible names and details. For sharing, use the support report under This server.</span>
       <span v-if="copyNote" role="status">{{ copyNote }}</span>
       <textarea v-if="reportShown" readonly rows="8" aria-label="Text of this view" :value="reportShown" @focus="$event.target.select?.()"></textarea>
     </div>
@@ -110,7 +111,7 @@
               <td data-label="Last heard">{{ clock(row.heard) }}</td>
               <td data-label="State" class="nc-wide">
                 <template v-if="row.state==='not_paired'">Not linked <v-btn v-if="!httpsLink && !net.pairing_locked" size="small" :disabled="busy" @click="pairWith(row)">Pair</v-btn></template>
-                <template v-else>{{ serverState(row) }}</template>
+                <span v-else :data-nc-private="row.state==='waiting'">{{ serverState(row) }}</span>
               </td>
             </tr></tbody>
           </v-table>
@@ -141,7 +142,7 @@
             <h4>Waiting for approval</h4>
             <p>Open MOS NodeControl on each server below, check that it shows the same code as here, then choose Approve there. Each server has its own code.</p>
             <p v-for="item in net.outgoing" :key="item.id" class="nc-pairbox">
-              <strong>{{ item.hostname }}</strong> · code <strong class="nc-code">{{ item.code }}</strong> ·<template v-if="item.code_digits===10"> 10-digit code ·</template>
+              <strong>{{ item.hostname }}</strong> · code <strong class="nc-code" data-nc-private>{{ item.code }}</strong> ·<template v-if="item.code_digits===10"> 10-digit code ·</template>
               <span v-if="item.state==='unreachable'"> not answering right now, still trying · </span>
               {{ timeLeft(item.seconds_left) }}
               <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="answer('pair-cancel',item)">Cancel</v-btn>
@@ -151,7 +152,7 @@
             <h4>Pairing requests</h4>
             <div v-for="item in net.requests" :key="item.id" class="mb-2 nc-pairbox">
               <template v-if="item.state==='pending'">
-                <strong>{{ item.hostname }}</strong> ({{ item.endpoint }}) wants to pair · code <strong class="nc-code">{{ item.code }}</strong> ·<template v-if="item.code_digits===10"> 10-digit code ·</template> {{ timeLeft(item.seconds_left) }}
+                <strong>{{ item.hostname }}</strong> ({{ item.endpoint }}) wants to pair · code <strong class="nc-code" data-nc-private>{{ item.code }}</strong> ·<template v-if="item.code_digits===10"> 10-digit code ·</template> {{ timeLeft(item.seconds_left) }}
                 <p>Approve only if the page on {{ item.hostname }} shows the same code.</p>
                 <div v-if="!httpsLink" class="nc-actions">
                   <v-btn size="small" class="nc-main" :disabled="busy" @click="answer('pair-approve',item)">Approve</v-btn>
@@ -270,7 +271,21 @@
         <p v-else-if="report.node_id && net && !addressOptions.length">No LAN address was found on this server. Connect it to your network; the address appears here by itself.</p>
         <p v-if="setupMessage && setupWhere === 'server'" class="nc-outcome" role="status">{{ setupMessage }}</p>
         <p v-if="keepOnText" class="nc-hint nc-keepon" role="status">{{ keepOnText }}</p>
-        <v-btn v-if="report.node_id" variant="text" :disabled="loading" @click="downloadReport">Download cluster report (JSON)</v-btn>
+        <div v-if="report.node_id" class="nc-support mt-3" data-nc-nocopy>
+          <h4>Support report</h4>
+          <p>Review versions, server health and counts before sharing. Unavailable readings appear as null.</p>
+          <v-btn :disabled="loading" @click="previewSupport">Preview redacted report</v-btn>
+          <div v-if="supportPreview">
+            <textarea readonly rows="10" aria-label="Redacted support report" :value="supportPreview"></textarea>
+            <v-btn @click="saveReport(supportPreview, 'mos-nodecontrol-support.json')">Save redacted JSON</v-btn>
+            <v-btn variant="text" @click="supportPreview=''">Close preview</v-btn>
+          </div>
+          <details>
+            <summary>Private diagnostics</summary>
+            <p>Includes names, identifiers, activity and error details. Keep this file private.</p>
+            <v-btn variant="text" :disabled="loading" @click="downloadReport">Download private report (JSON)</v-btn>
+          </details>
+        </div>
         <p v-if="syncSummary" aria-live="polite">{{ syncSummary }}</p>
         <!-- Remote maintenance (D-069): each action off until turned on here. -->
         <div v-if="report.node_id && remoteAllow" class="mt-3 nc-remote-allow">
@@ -644,6 +659,7 @@ import { createActivityStore, describe as describeActivity, notes as activityNot
 import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
 import { RANGES, createPoller, createStore, query, shownRange } from './metrics.js';
+import { supportReport } from './support.js';
 import { reportText, selectionPart, textOf } from './copytext.js';
 import { autoLockChoices, autoLockLines, period } from './autolock.js';
 
@@ -861,7 +877,7 @@ const copyReport = async () => {
   reportShown.value = '';
   try {
     await globalThis.navigator.clipboard.writeText(text);
-    copyNote.value = `View copied (${text.split('\n').length} lines). Paste it where you need it.`;
+    copyNote.value = `View copied (${text.split('\n').length} lines). Review private details before sharing.`;
   } catch {
     reportShown.value = text;
     copyNote.value = 'This browser did not allow copying here. Select the text below and copy it.';
@@ -1731,19 +1747,33 @@ const reportActivity=async()=>{
       entries:store.rows().map(e=>{const d=describeActivity(e,serverNames.value);return {time:e.time,server:e.server,server_id:e.node,kind:e.kind,actor:e.actor,subject:e.subject,detail:e.detail,text:d.title,note:d.note || undefined};})};
   } catch (e) { return {error:e.message}; }
 };
-const downloadReport=async()=>{
-  await refresh();
+const supportPreview = ref('');
+const reportSnapshot=()=>{
   const inventory=snapshot=>({inventory_status:snapshot?.status || 'unavailable',workloads:(snapshot?.items || []).map(({kind,name,state,compose})=>({kind,name,state,compose}))});
-  const data={observed_at:new Date().toISOString(),plugin_version:report.value.plugin_version,mos_version:report.value.mos_version,
+  return {observed_at:new Date().toISOString(),plugin_version:report.value.plugin_version,mos_version:report.value.mos_version,
     local:{name:report.value.hostname,id:report.value.node_id,status:report.value.status,pool:report.value.pool?.state,...inventory(localWorkloads.value)},
     peers:peers.value.map(p=>({id:p.peer.node_id,name:p.node?.hostname,status:p.node?.status,reachable:p.reachable,last_seen:p.last_seen,observed_at:p.node?.observed_at,...inventory(p.node?.workloads)})),
     peer_error:peersError.value || undefined,task_node:currentID.value,control_error:controlError.value || undefined,task_error:taskError.value || undefined,
     migrations:(controls.value?.profiles || []).map(({id,name,kind,phase,destination,transaction})=>({id,name,kind,phase,destination,transaction})),
     tasks:tasks.value.map(({id,operation,state,progress,updated_at})=>({id,operation,state,progress,updated_at,needs_resume:resumeMarked.value.has(id) || undefined})),
-    activity:await reportActivity()};
-  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
-  const a=document.createElement('a');a.href=url;const host=(report.value.hostname || report.value.node_id || 'local').replace(/[^a-zA-Z0-9_.-]/g,'_');
-  a.download=`mos-nodecontrol-${host}-${data.observed_at.replace(/:/g,'-')}.json`;a.click();
+  };
+};
+const previewSupport = async () => {
+  supportPreview.value = '';
+  await refresh();
+  supportPreview.value = JSON.stringify(supportReport(reportSnapshot()), null, 2);
+};
+const downloadReport = async () => {
+  if (!globalThis.confirm('Download private diagnostics including server and workload names, IDs, activity and errors? Keep the file private.')) return;
+  await refresh();
+  const data = reportSnapshot();
+  data.activity = await reportActivity();
+  saveReport(JSON.stringify(data, null, 2), 'mos-nodecontrol-private-' + data.observed_at.replace(/:/g, '-') + '.json');
+};
+const saveReport = (text, filename) => {
+  const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;
+  a.download=filename;a.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 onMounted(() => {
@@ -1835,7 +1865,9 @@ summary { cursor: pointer; padding-block: .625rem; line-height: 1.5rem; }
 .nc-reportbar :deep(.v-btn) { min-height: 44px; }
 .nc-outcome { font-weight: 500; }
 .nc-needs-resume { color: rgb(var(--v-theme-warning)); font-weight: 500; }
-.nc-reportbar textarea { flex: 1 0 100%; max-width: 100%; padding: .5rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; font: .8rem/1.4 monospace; background: transparent; color: inherit; }
+.nc-support textarea { display: block; width: 100%; margin: .6rem 0; }
+.nc-support summary { cursor: pointer; margin-top: .8rem; }
+.nc-support textarea, .nc-reportbar textarea { flex: 1 0 100%; max-width: 100%; padding: .5rem; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; font: .8rem/1.4 monospace; background: transparent; color: inherit; }
 /* The sections of Manage: the same pills the Node view uses to choose a server. */
 .nc-subtabs { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
 .nc-subtabs button { min-height: 44px; padding: .3rem .9rem; border-radius: 999px; border: 1px solid rgba(var(--v-theme-on-surface), .3); }

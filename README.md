@@ -104,7 +104,7 @@ Read-only, run in the MOS terminal:
 | `/usr/bin/plugins/nodecontrol-ctl metrics cluster --current` | Live numbers for every paired server |
 | `/usr/bin/plugins/nodecontrol-ctl tasks` | Recent tasks and outcomes |
 
-**Cluster report:** choose **Download cluster report (JSON)** under **Manage** on any server. It contains no secrets, so it's the best thing to attach to a bug report.
+**Support report** — choose **Manage → This server → Preview redacted report**. Review the contents before saving or sharing. Keep private diagnostics and copied page text out of public issues.
 
 **Logs:** `nodecontrold.log` in `/var/log`, or in `.mos-nodecontrol/logs` on the selected pool.
 

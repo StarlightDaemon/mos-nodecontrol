@@ -217,12 +217,12 @@ try {
   let filename;
   globalThis.URL.createObjectURL = blob => { saved=blob; return 'blob:fixture'; };
   globalThis.document = {createElement:() => ({click(){filename=this.download;}})};
-  await findClick(root,'Download cluster report (JSON)')();
+  await findClick(root,'Download private report (JSON)')();
   const report=JSON.parse(await saved.text());
   assert.equal(report.migrations[0].phase,'cleaned');
   assert.equal(report.local.status,'ok');
   assert.equal(report.local.inventory_status,'ok');
-  assert.match(filename,/^mos-nodecontrol-local-node-.*\.json$/);
+  assert.match(filename,/^mos-nodecontrol-private-.*\.json$/);
   replies.status = { status: 'stopped' };
   await refresh();
   await nextTick();

@@ -48,6 +48,7 @@ export function textOf(root, part = null) {
     if (!isElement(node)) return;
     const tag = tagOf(node);
     if (SKIP.has(tag) || classes(node).includes('v-icon') || flag(node, 'hidden') || attr(node, 'aria-hidden') === 'true' || attr(node, 'aria-hidden') === '' || flag(node, 'data-nc-nocopy')) return;
+    if (flag(node, 'data-nc-private')) { push('[hidden]'); return; }
     // A card's small line drawing says nothing in words; its value is next to it.
     if (context.card && (attr(node, 'role') === 'img' || classes(node).some(name => name === 'nc-spark' || name === 'nc-bar'))) return;
     if (context.fact && tag === 'small') { kids(node).forEach(child => walk(child, context)); push(': '); return; }

@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Preview a redacted support report** before saving. The detailed JSON download now asks for confirmation. Copy this view hides pairing codes.
+
 - **Evacuation shows what stays behind.** The preview and task count local VMs, flag an unavailable VM list and explain why standalone Docker containers or containers without a matching MOS project stay on the source.
 
 - **Compose plans can find a bind folder.** Leave the field empty to check for one writable folder against the running project. Confirm the exact folder before moving. Planning and preparation check for overlapping Docker storage and nested mounts before redeploying the source.

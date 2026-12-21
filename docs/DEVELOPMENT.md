@@ -934,3 +934,7 @@ Only a first read-only plan can propose a folder. The normalized definition must
 ### 2026-12-20 · Evacuation exclusions (OL-088)
 
 Preview and evacuation query local libvirt on demand with a five-second timeout. They report a bounded list of VM names or a warning and count standalone Docker containers and unmatched Compose members separately. No VM operations were added to the workload action API. The evacuation fixtures cover placement failure, recovery, ownership and exclusions. The mounted confirmation names what stays on the source. Real-server comparison remains open.
+
+### 2026-12-21 · Support report privacy
+
+The page now previews an allowlisted support summary and saves that exact snapshot. Unavailable data is distinct from zero. The detailed report requires confirmation and no longer names a server in its filename. Copy this view masks pairing codes. Local mounted tests passed for report, copytext, dashboard, views, pairing and longcode. Check the actual download and clipboard inside MOS before acceptance.

@@ -881,3 +881,7 @@ Chosen by the build agent on 2026-12-18, on the maintainer's word that such desi
 - Not tried on a MOS server.
 
 **2026-12-20 amendment.** A source restart during transfer left a task recorded as `interrupted` on 0.9.26. A destination restart after handover left a `failed` task on 0.9.27. Both needed Resume. Apply the same newest-task rule to either state while the source still lists the move to resume. A retry in progress suppresses the mark. When the mark clears, show the original state. The journal and the ownership checks stay unchanged.
+
+## D-093 Review a minimal report before sharing
+
+The default support export builds a new object solely from known states, validated versions, counts and report-local aliases. It never reads the full activity timeline. A separate private download preserves detailed local troubleshooting after explicit confirmation. The clipboard remains a copy of the view with pairing codes hidden. Visible names and addresses still make it private.
