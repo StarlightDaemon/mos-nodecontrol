@@ -25,6 +25,30 @@ func linkReview(t *testing.T, dst, src *testNode) LinkAccess {
 	return a
 }
 
+// Hold a review while the second member declines the introduction. The
+// original approval must fail both before and after a new direct pairing.
+func TestAccessCannotCommitAfterIntroductionWithdrawal(t *testing.T) {
+	a, b, c := newNode(t, 1), newNode(t, 2), newNode(t, 3)
+	enroll(t, a, b, time.Now())
+	reg := FileRegistry{Dir: b.dir}
+	peer := Peer{NodeID: c.id.NodeID, Fingerprint: c.id.Fingerprint, Endpoint: c.endpoint, IntroducedBy: a.id.Fingerprint}
+	if already, err := reg.AddIntroduced(peer); err != nil || already {
+		t.Fatal("could not record the provisional introduction")
+	}
+	open := linkReview(t, b, c)
+	open.Allow.Inventory = true
+	if removed, err := reg.RemoveIntroduced(peer.Fingerprint, peer.NodeID, peer.IntroducedBy); err != nil || !removed {
+		t.Fatal("could not withdraw introduction")
+	}
+	if SetAccess(b.dir, open) == nil {
+		t.Fatal("a withdrawn link accepted a grant")
+	}
+	enroll(t, c, b, time.Now())
+	if SetAccess(b.dir, open) == nil || linkReview(t, b, c).Allow != (Permissions{}) {
+		t.Fatal("a new direct link inherited the old grant")
+	}
+}
+
 func TestAccessNeverFollowsReenrollmentOrStaleDialog(t *testing.T) {
 	a, b := newNode(t, 1), newNode(t, 2)
 	now := time.Now()
