@@ -33,11 +33,21 @@ export const destinationChoices = (ids, reachable = () => true, state = {}, name
 
 // The plan travels in the task record as one event: "plan {json}".
 export const planFrom = detail => {
-  const events = detail?.events || [];
+  if (detail?.state !== 'succeeded' || detail.operation !== 'plan' || !Array.isArray(detail.events)) return null;
+  const events = detail.events;
   for (let i = events.length - 1; i >= 0; i--) {
-    const text = events[i]?.detail || '';
-    if (text.startsWith(PLAN_PREFIX)) {
-      try { return JSON.parse(text.slice(PLAN_PREFIX.length)); } catch { return null; }
+    const text = events[i]?.detail;
+    if (typeof text === 'string' && text.startsWith(PLAN_PREFIX)) {
+      try {
+        const p = JSON.parse(text.slice(PLAN_PREFIX.length));
+        const list = (values, ok) => values == null || (Array.isArray(values) && values.every(ok));
+        const word = value => typeof value === 'string';
+        if (!word(p?.kind) || !word(p.name) || !word(p.destination) ||
+            !list(p.ties, t => word(t?.what) && word(t.fix) && typeof t.refused === 'boolean') ||
+            !list(p.checks, c => word(c?.what) && typeof c.ok === 'boolean') ||
+            !list(p.on_source, word) || !list(p.on_destination, word)) return null;
+        return p;
+      } catch { return null; }
     }
   }
   return null;
@@ -53,6 +63,27 @@ const CLASS_WORDS = { networked: 'Networked connection', local: 'Tied to the sou
 // source: the name of the source server.
 const MEMORY_FROM = { limit: "the workload's own limit, unchanged", saved: 'saved when it was first prepared' };
 
+const positive = n => Number.isSafeInteger(n) && n > 0 && n <= 2 ** 30;
+const memoryPending = (plan, c) => plan.memory_mib == null && !!plan.memory_question &&
+  c.ok === false && c.unknown === true && positive(c.memory_available_mib);
+
+// A manual memory question with an explicit destination limit is the only
+// outstanding check the operator can answer here. Never project a handover
+// from an incomplete report, even if it contains an old review identifier.
+const viable = plan => {
+  if (!plan || plan.blocked || plan.old_destination || !['lxc', 'compose'].includes(plan.kind) ||
+      !(plan.source_state === 'running' || (plan.kind === 'lxc' && plan.source_state === 'stopped')) ||
+      !positive(plan.archive_mib) || !positive(plan.expanded_mib) ||
+      !Array.isArray(plan.checks) || !plan.checks.length || (plan.ties || []).some(t => t.refused)) return false;
+  const pending = plan.checks.filter(c => c.ok !== true || c.unknown);
+  if (plan.memory_mib == null) return pending.length === 1 && memoryPending(plan, pending[0]);
+  return plan.ready === true && positive(plan.memory_mib) && pending.length === 0;
+};
+
+const impact = (plan, source, destination) => plan.source_state === 'stopped'
+  ? `It is stopped on ${source} now and will stay stopped on ${destination}. Choose Start there when ready.`
+  : `It stops on ${source} while its data is copied and starts on ${destination} after the copy is checked.`;
+
 // The note on saved figures (D-083): which figures the move uses, and what
 // the plan measured now.
 const savedNote = (plan, source) => {
@@ -66,6 +97,7 @@ const savedNote = (plan, source) => {
 
 export const summary = (plan, names = id => id, source = 'this server') => {
   if (!plan) return null;
+  const preview = viable(plan);
   const memory = plan.memory_mib == null ? '–' : `${plan.memory_mib} MiB (${MEMORY_FROM[plan.memory_from] || 'measured use plus a margin'})`;
   return {
     title: `Move ${plan.name} (${kindWord(plan.kind)}) from ${source} to ${names(plan.destination)}`,
@@ -80,9 +112,10 @@ export const summary = (plan, names = id => id, source = 'this server') => {
     ],
     question: plan.memory_question || '',
     saved: savedNote(plan, source),
-    onSource: plan.on_source || [],
-    onDestination: plan.on_destination || [],
-    stop: plan.stop || '',
+    preview,
+    onSource: preview ? plan.on_source || [] : [],
+    onDestination: preview ? plan.on_destination || [] : [],
+    stop: preview ? impact(plan, source, names(plan.destination)) : '',
     ties: (plan.ties || []).map(t => ({ ...t, heading: CLASS_WORDS[t.class] || t.class, line: `${t.what}. ${capital(t.fix)}${t.refused ? ' (refused today: the move cannot start until this is fixed)' : ''}` })),
     // A check that could not be made yet reads as such, not as a failure
     // (LR-015 W-5); it still keeps Move from being offered.
@@ -92,7 +125,6 @@ export const summary = (plan, names = id => id, source = 'this server') => {
   };
 };
 
-const positive = n => Number.isSafeInteger(n) && n > 0 && n <= 2 ** 30;
 const reviewed = (plan, now) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(plan?.review_id || '')
   && Date.parse(plan.review_until) > now;
 
@@ -100,18 +132,16 @@ const reviewed = (plan, now) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.
 // its question. Nothing is filled in that the plan did not work out or the
 // operator did not type.
 export const autoFields = (plan, memoryAnswer, now = Date.now()) => {
-  if (!reviewed(plan, now)) return null;
+  if (!reviewed(plan, now) || !viable(plan)) return null;
   const memory = plan.memory_mib ?? (positive(memoryAnswer) ? memoryAnswer : null);
-  if (!positive(memory) || !positive(plan.archive_mib) || !positive(plan.expanded_mib)) return null;
+  if (!positive(memory) || plan.checks.some(c => memoryPending(plan, c) && memory > c.memory_available_mib)) return null;
   return { operation: 'auto-move', review_id: plan.review_id, kind: plan.kind, name: plan.name, destination: plan.destination,
     memory_mib: memory, archive_mib: plan.archive_mib, expanded_mib: plan.expanded_mib,
     ...(plan.kind === 'compose' && plan.bind_directory ? { bind_directory: plan.bind_directory } : {}) };
 };
 
 // Ready to confirm: the plan found nothing that today's checks refuse.
-export const canMove = (plan, memoryAnswer, now = Date.now()) => !!plan && !plan.blocked && !(plan.ties || []).some(t => t.refused)
-  && (plan.checks || []).every(c => c.ok || (c.unknown && plan.memory_mib == null && positive(memoryAnswer) && memoryAnswer <= c.memory_available_mib))
-  && !!autoFields(plan, memoryAnswer, now);
+export const canMove = (plan, memoryAnswer, now = Date.now()) => !!autoFields(plan, memoryAnswer, now);
 
 // MOS restores external backups independently of the plugin (OL-070).
 export const backupWarning = source => `After the move, do not restore an LXC backup made before preparation on ${source}. It lacks the start check and could run a second copy.`;
@@ -119,9 +149,7 @@ export const backupWarning = source => `After the move, do not restore an LXC ba
 // The one confirmation, as text.
 export const confirmText = (plan, fields, names = id => id, source = 'this server') => [
   `Move ${plan.name} (${kindWord(plan.kind)}) from ${source} to ${names(plan.destination)}?`,
-  plan.source_state === 'stopped'
-    ? `It is stopped on ${source} now and will stay stopped on ${names(plan.destination)}. Choose Start there when ready.`
-    : `It stops on ${source} while its data is copied and starts on ${names(plan.destination)} after the copy is checked.`,
+  impact(plan, source, names(plan.destination)),
   ...(plan.kind === 'lxc' ? [backupWarning(source)] : []),
   ...(fields.bind_directory ? [`Bind data folder on ${source}: ${fields.bind_directory}\nConfirm only if the entire folder belongs to this project.`] : []),
   `Memory ${fields.memory_mib} MiB · archive limit ${fields.archive_mib} MiB · unpacked data limit ${fields.expanded_mib} MiB.`,

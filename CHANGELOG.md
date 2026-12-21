@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Separate a move preview from completed work.** The plan and confirmation name the source and destination and agree on whether the guest stays stopped. Blocked plans show the reason without listing changes as completed. The page rejects incomplete and interrupted planning tasks. Compose refusals explain how to check stopped containers, independent mounts and pinned images.
+
 - **Check a stopped VM's saved layout.** The comparison flags unsupported devices and host-dependent CPU settings. Recognizing a single raw disk does not enable a move.
 
 - **Reserve VM starts in the ownership ledger.** Local tests cover concurrent starts, stopped handovers and interrupted writes. The existing transfer API refuses VM grants. Native VM moves remain disabled.

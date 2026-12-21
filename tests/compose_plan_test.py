@@ -4,14 +4,25 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
+import subprocess
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime"))
-from compose_plan import deployment, no_project_name, plugin_written, project_name, project_spec, Refusal
+from compose_plan import deployment, no_project_name, plugin_written, project_name, project_spec, Refusal, verify_local_image
 import os
 import tempfile
 
 
 class ComposePlan(unittest.TestCase):
+    def test_missing_local_image_gives_safe_guidance_without_pull(self):
+        image = "example/hidden@sha256:" + "a"*64
+        for failure in (Refusal("hidden"), OSError(image), subprocess.TimeoutExpired(image, 2)):
+            with patch("compose_plan.run", side_effect=failure) as command:
+                with self.assertRaisesRegex(Refusal, "exact image digest available on both servers") as refused:
+                    verify_local_image(image)
+                self.assertNotIn("hidden", str(refused.exception))
+                command.assert_called_once_with(["docker", "image", "inspect", image])
+
     def test_local_image_policy_is_preserved_on_return(self):
         digest = "example/app@sha256:" + "a"*64
         model = {"services": {"web": {"image": digest, "pull_policy": "never",

@@ -629,6 +629,15 @@ func lxcTies(config []byte) lxcFacts {
 func composeTie(reason string) Tie {
 	r := strings.TrimSpace(strings.TrimPrefix(reason, "Compose mapping: "))
 	switch {
+	case strings.Contains(r, "another container shares workload data"):
+		return Tie{"setting", "another container uses this data folder",
+			"check mounts on running and stopped containers. Use a folder that belongs only to this project and plan again", true}
+	case strings.Contains(r, "nested or independently mounted data refused"):
+		return Tie{"setting", "the data folder crosses a separate mount",
+			"check the mount points above and inside the folder. Select a dedicated folder on the same pool and plan again", true}
+	case strings.Contains(r, "a pinned image could not be verified locally"):
+		return Tie{"setting", "a pinned image could not be verified on the source",
+			"check Docker and make the exact image digest available on both servers before planning again", true}
 	case strings.Contains(r, "unmanaged or anonymous volume"), strings.Contains(r, "external"), strings.Contains(r, "driver"):
 		return Tie{"networked", "a volume that is external, anonymous or uses a volume driver (for example NFS or SMB)",
 			"use a project-owned local volume, or set up the same share on the destination; carrying networked volumes over is planned", true}

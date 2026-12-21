@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-21 · Move preview and refusals.** OL-087 and OL-090 now cover the scope of the confirmation on a third dashboard. Recheck both a running and a stopped workload, a blocked project, and changes to the selection before confirmation on the next approved build.
+
 **2026-12-21 · Stopped VM registration.** D-109 checks one saved KVM definition and verifies local disk identity and access. Continue OL-092 with a protected mount, native execution controls and an interruption-safe copy. Reserve 0.9.29 for private acceptance. The next public beta target is 0.9.30, subject to approval.
 
 **2026-12-21 · Pairing regression.** The local audit test now waits for withdrawal of a refused introduction and checks that the two direct links keep their default permissions. A second test holds a review open across withdrawal and direct pairing to exercise stale approval deterministically.
@@ -1058,3 +1060,7 @@ The internal VM ownership API binds each registration to a local digest. A pendi
 ### 2026-12-21 · Saved layout and disk identity
 
 Stopped VM comparisons now classify the full saved definition. The separate local registration verifier checks the selected mount and the access list of each object and binds the result to D-108. Local tests cover malformed or extended definitions, identical-size replacements, mount changes, access drift, hard links, special files and a substituted registration. The plugin still has no VM start hook, disk transport or migration command.
+
+### 2026-12-21 · Move preview and refusal guidance
+
+The move page uses a completed planning task, explicit source state and the same description for the preview and confirmation. An operator can supply a missing memory figure only with a verified destination limit. Failed checks and data sharing leave the reasons visible. Tests cover the page, source guidance and refusal of unavailable local images without a registry request.

@@ -511,13 +511,15 @@
               <p v-if="planView.blocked" role="alert"><span v-for="(part,j) in namedParts(planView.blocked, idName)" :key="j" :title="part.title">{{ part.text }}</span></p>
               <ul><li v-for="[label,value] in planView.facts" :key="label">{{ label }}: {{ value }}</li></ul>
               <p v-if="planView.saved" class="nc-saved">{{ planView.saved }}</p>
-              <label v-if="planView.question">{{ planView.question }} (MiB) <input v-model.number="memoryAnswer" type="number" min="1"/></label>
-              <p v-if="movePlan.kind === 'lxc' && !planView.blocked">{{ backupWarning(nodeLabel(currentID)) }}</p>
-              <p v-if="planView.stop">{{ planView.stop }}</p>
-              <!-- A blocked plan creates nothing, so it lists nothing to create. -->
-              <template v-if="!planView.blocked">
-                <p>Created on {{ nodeLabel(currentID) }}:</p><ul><li v-for="line in planView.onSource" :key="line">{{ line }}</li></ul>
-                <p>Created on {{ nodeLabel(movePlan.destination) }}:</p><ul><li v-for="line in planView.onDestination" :key="line">{{ line }}</li></ul>
+              <p v-if="!planView.preview && !planView.blocked" role="status">This move is blocked. Planning left the workload unchanged. Review the checks and plan again.</p>
+              <template v-if="planView.preview">
+                <label v-if="planView.question">{{ planView.question }} (MiB) <input v-model.number="memoryAnswer" type="number" min="1"/></label>
+                <p v-if="movePlan.kind === 'lxc'">{{ backupWarning(nodeLabel(currentID)) }}</p>
+                <p>{{ planView.stop }}</p>
+                <p v-if="planView.onSource.length">Planned changes on {{ nodeLabel(currentID) }}</p>
+                <ul v-if="planView.onSource.length"><li v-for="line in planView.onSource" :key="line">{{ line }}</li></ul>
+                <p v-if="planView.onDestination.length">Planned changes on {{ nodeLabel(movePlan.destination) }}</p>
+                <ul v-if="planView.onDestination.length"><li v-for="line in planView.onDestination" :key="line">{{ line }}</li></ul>
               </template>
               <template v-if="planView.ties.length">
                 <p>What ties it to {{ nodeLabel(currentID) }}:</p>
@@ -532,7 +534,7 @@
                 <p>{{ suggested[0] }}</p>
                 <ul v-if="suggested.length > 1"><li v-for="line in suggested.slice(1)" :key="line">{{ line }}</li></ul>
               </div>
-              <template v-if="moveStarted!==planTask && !planView.blocked">
+              <template v-if="moveStarted!==planTask && planView.preview">
                 <p v-if="movePlan.review_id && Date.parse(movePlan.review_until)>reviewNow">Confirm by {{ clock(movePlan.review_until) }}. Both servers will check the plan again before preparation.</p>
                 <p v-else-if="movePlan.review_id" role="status">This review expired. Choose Plan the move again.</p>
                 <p v-else-if="movePlan.ready" role="status">This plan cannot be confirmed. Check that both servers are updated and their pools and networks are available, then choose Plan the move again.</p>
@@ -1558,7 +1560,10 @@ const moveStarted = ref('');
 const acceptPlan = value => {
   if (!planTask.value || value?.id !== planTask.value) return;
   const plan = planFrom(value);
-  if (!plan) return;
+  if (!plan) {
+    movePlan.value = null;
+    return;
+  }
   // A blank folder lets the server supply the saved mapping for a return move.
   if (plan.kind + '/' + plan.name !== moveKey.value || plan.destination !== moveDestination.value ||
       (moveBind.value && plan.bind_directory !== moveBind.value)) {
@@ -1577,7 +1582,11 @@ const suggested = computed(() => suggestionLines(movePlan.value, nodeLabel));
 const planWaiting = computed(() => {
   if (!planTask.value || movePlan.value) return '';
   if (detail.value?.id !== planTask.value) return 'Planning the move…';
-  if (['failed','interrupted','cancelled'].includes(detail.value.state)) return 'The plan could not be made: ' + namedText(detail.value.events?.at(-1)?.detail || detail.value.state, idName);
+  if (detail.value.state === 'succeeded') return 'The completed task has no usable plan. Check the server versions and plan again.';
+  if (['failed','interrupted','cancelled'].includes(detail.value.state)) {
+    const reason = detail.value.events?.at(-1)?.detail;
+    return 'Planning failed. ' + namedText(typeof reason === 'string' && !reason.startsWith('plan ') ? reason : detail.value.state, idName);
+  }
   return 'Planning the move…';
 });
 let planRevision = 0;

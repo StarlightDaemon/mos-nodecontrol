@@ -61,6 +61,16 @@ func TestLXCTies(t *testing.T) {
 }
 
 func TestComposeTie(t *testing.T) {
+	for reason, action := range map[string]string{
+		"another container shares workload data":       "running and stopped containers",
+		"nested or independently mounted data refused": "above and inside",
+		"a pinned image could not be verified locally": "exact image digest",
+	} {
+		tie := composeTie("Compose mapping: " + reason + " private-marker")
+		if !tie.Refused || !strings.Contains(tie.Fix, action) || strings.Contains(tie.What+tie.Fix, "private-marker") {
+			t.Fatalf("unsafe or incomplete guidance for %q", reason)
+		}
+	}
 	for reason, class := range map[string]string{
 		"Compose mapping: unmanaged or anonymous volume":                                       "networked",
 		"Compose mapping: select a dedicated data root containing only the mapped directories": "setting",
