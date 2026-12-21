@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -53,6 +54,62 @@ type authority struct {
 	RetainedRemoved     bool   `json:"retained_removed,omitempty"`
 }
 
+// Apply the same invariants before displaying, resuming or starting. The
+// source persists its next epoch in the intent first. It advances its own
+// epoch only when it hands off a verified artifact.
+func (a authority) validFor(node, id string) bool {
+	if a.Version != 1 || a.Node != node || a.Workload != id || a.Epoch == 0 ||
+		(a.ActivationConfirmed && a.Phase != "relinquished") || (a.RetainedRemoved && !a.ActivationConfirmed) {
+		return false
+	}
+	g := a.Transfer
+	if a.Phase == "owner" && a.Epoch == 1 {
+		return g == (Grant{})
+	}
+	if g.Workload != id {
+		return false
+	}
+	switch a.Phase {
+	case "owner", "prepared":
+		return g.valid() && g.Destination == node && g.Epoch == a.Epoch
+	case "fencing", "fenced":
+		return g.validMove() && g.Digest == "" && g.Source == node && g.Epoch-1 == a.Epoch
+	case "relinquished":
+		return g.valid() && g.Source == node && g.Epoch == a.Epoch
+	default:
+		return false
+	}
+}
+
+func privateFile(f *os.File) bool {
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
+		return false
+	}
+	stat := st.Sys().(*syscall.Stat_t)
+	return stat.Uid == uint32(os.Geteuid()) && stat.Nlink == 1
+}
+
+// The ledger creates private files via atomic replacement. Do not follow
+// a redirected record or wait on a special file during a start check.
+func (l Ledger) readRecord(id string) (authority, error) {
+	f, err := os.OpenFile(filepath.Join(l.Dir, id+".json"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return authority{}, err
+	}
+	defer f.Close()
+	if !privateFile(f) {
+		return authority{}, ErrAuthority
+	}
+	const limit = 16 << 10
+	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
+	var a authority
+	if err != nil || len(raw) > limit || json.Unmarshal(raw, &a) != nil || !a.validFor(l.Node, id) {
+		return authority{}, ErrAuthority
+	}
+	return a, nil
+}
+
 // Keep the durable relinquished phase readable by older installations.
 func (a authority) observedPhase() string {
 	if a.Phase == "relinquished" && a.ActivationConfirmed {
@@ -89,31 +146,38 @@ func (l Ledger) edit(id string, fn func(*authority) error) error {
 		return ErrAuthority
 	}
 	base := filepath.Join(l.Dir, id)
-	lock, err := os.OpenFile(base+".lock", os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	lock, err := openLedgerLock(base)
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
+	if !privateFile(lock) {
+		return ErrAuthority
+	}
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		return err
 	}
-	var a authority
-	b, err := os.ReadFile(base + ".json")
-	switch {
-	case err == nil:
-		if json.Unmarshal(b, &a) != nil || a.Version != 1 || a.Node != l.Node || a.Workload != id || a.Epoch == 0 {
-			return ErrAuthority
-		}
-	case errors.Is(err, os.ErrNotExist):
-		a = authority{Version: 1, Node: l.Node, Workload: id}
-	default:
+	floor, err := readPosition(lock)
+	if err != nil {
 		return err
+	}
+	a, err := l.readRecord(id)
+	if errors.Is(err, os.ErrNotExist) {
+		a = authority{Version: 1, Node: l.Node, Workload: id}
+	} else if err != nil {
+		return err
+	}
+	if a.position().precedes(floor) {
+		return ErrAuthority
 	}
 	before := a
 	if err := fn(&a); err != nil {
 		return err
 	}
 	if before != a {
+		if !a.validFor(l.Node, id) || !before.position().precedes(a.position()) {
+			return ErrAuthority
+		}
 		tmp, err := os.CreateTemp(l.Dir, ".authority-")
 		if err != nil {
 			return err
@@ -141,7 +205,10 @@ func (l Ledger) edit(id string, fn func(*authority) error) error {
 		return err
 	}
 	defer dir.Close()
-	return dir.Sync()
+	if err := dir.Sync(); err != nil {
+		return err
+	}
+	return floor.advance(lock, a.position())
 }
 
 // Adopt creates the first epoch only for a newly identified workload. The
@@ -304,15 +371,15 @@ func (l Ledger) MayStart(id string) bool {
 		return false
 	}
 	// Serialize the check with a writer's rename *and* directory fsync.
-	lock, err := os.OpenFile(filepath.Join(l.Dir, id+".lock"), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	lock, err := os.OpenFile(filepath.Join(l.Dir, id+".lock"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return false
 	}
 	defer lock.Close()
-	if syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) != nil {
+	if !privateFile(lock) || syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) != nil {
 		return false
 	}
-	d, err := os.Open(l.Dir)
+	d, err := os.OpenFile(l.Dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return false
 	}
@@ -321,15 +388,12 @@ func (l Ledger) MayStart(id string) bool {
 	if err != nil || !st.IsDir() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) || d.Sync() != nil {
 		return false
 	}
-	b, err := os.ReadFile(filepath.Join(l.Dir, id+".json"))
+	floor, err := readPosition(lock)
 	if err != nil {
 		return false
 	}
-	var a authority
-	if json.Unmarshal(b, &a) != nil || a.Version != 1 || a.Workload != id || a.Node != l.Node || a.Phase != "owner" {
-		return false
-	}
-	return (a.Epoch == 1 && a.Transfer == (Grant{})) || (a.Transfer.valid() && a.Transfer.Destination == l.Node && a.Transfer.Workload == id && a.Epoch == a.Transfer.Epoch)
+	a, err := l.readRecord(id)
+	return err == nil && a.Phase == "owner" && !a.position().precedes(floor)
 }
 
 // Status returns the durable phase and the last transaction for reconciliation.
@@ -347,15 +411,37 @@ func (l Ledger) Observation(id string) (string, Grant, error) {
 	if !validID(id) || !validID(l.Node) {
 		return "", Grant{}, ErrAuthority
 	}
-	raw, e := os.ReadFile(filepath.Join(l.Dir, id+".json"))
+	st, e := os.Lstat(l.Dir)
 	if errors.Is(e, os.ErrNotExist) {
+		return "registered", Grant{}, nil
+	}
+	if e != nil || !st.IsDir() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return "", Grant{}, ErrAuthority
+	}
+	// Read the position first. An active writer can advance the record
+	// between these reads without making a valid observation look stale.
+	lock, e := os.OpenFile(filepath.Join(l.Dir, id+".lock"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	var floor position
+	if e == nil {
+		defer lock.Close()
+		floor, e = readPosition(lock)
+		if e != nil {
+			return "", Grant{}, e
+		}
+	} else if !errors.Is(e, os.ErrNotExist) {
+		return "", Grant{}, e
+	}
+	a, e := l.readRecord(id)
+	if errors.Is(e, os.ErrNotExist) {
+		if floor.epoch != 0 {
+			return "", Grant{}, ErrAuthority
+		}
 		return "registered", Grant{}, nil
 	}
 	if e != nil {
 		return "", Grant{}, e
 	}
-	var a authority
-	if json.Unmarshal(raw, &a) != nil || a.Version != 1 || a.Node != l.Node || a.Workload != id || a.Epoch == 0 {
+	if lock == nil || a.position().precedes(floor) {
 		return "", Grant{}, ErrAuthority
 	}
 	return a.observedPhase(), a.Transfer, nil

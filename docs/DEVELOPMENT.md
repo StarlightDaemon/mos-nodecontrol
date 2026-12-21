@@ -980,3 +980,7 @@ Local race tests passed for changed configurations, state, ports, capacity, moun
 ### 2026-12-21 · Mixed-version review requests
 
 The request compatibility test flagged the three new optional keys. The source returns a review ID only when the signed destination response includes a mapping revision. The page sends the ID only to its issuing source. The source sends the revision only for that reviewed placement. Advanced moves and unreviewed commands omit both fields. The pinned request list now includes these optional keys. The request list, missing-revision case and three-server task test passed under the race detector. All 37 page scripts passed.
+
+### 2026-12-21 · Detect partial restoration of ownership state
+
+Local simulations initially allowed an old source record to authorize a start after handover and allowed adoption after loss of that record. D-098 retains the last durable epoch and phase in the existing workload lock. The migration package passed the race detector. Eight additional runs covered record loss, a restored earlier phase in the same epoch, an older epoch, legacy upgrade, interrupted update, competing moves, and a complete return. Full-machine rollback remains a separate recovery hazard. This is local evidence only.
