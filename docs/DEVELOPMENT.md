@@ -938,3 +938,7 @@ Preview and evacuation query local libvirt on demand with a five-second timeout.
 ### 2026-12-21 · Support report privacy
 
 The page now previews an allowlisted support summary and saves that exact snapshot. Unavailable data is distinct from zero. The detailed report requires confirmation and no longer names a server in its filename. Copy this view masks pairing codes. Local mounted tests passed for report, copytext, dashboard, views, pairing and longcode. Check the actual download and clipboard inside MOS before acceptance.
+
+### 2026-12-21 · Discovery while locked
+
+A local regression test reproduced a signed public announcement after locking. The lock now gates announcements, refresh queries, the public hello and scans, including a restart with the marker already present. Authenticated endpoint updates still work with both ends locked. The federation suite on the in-memory network, the pairing and automatic lock page tests and hygiene passed. Check real LAN traffic separately on acceptance systems.

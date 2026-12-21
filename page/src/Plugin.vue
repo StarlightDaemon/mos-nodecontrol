@@ -118,8 +118,8 @@
           <p v-if="peers.length && unpaired.length && !net.pairing_locked">{{ unpaired.length }} new server{{ unpaired.length===1?'':'s' }} on this network. Choose Pair all to link {{ unpaired.length===1?'it':'them' }} to this server.</p>
           <div class="nc-actions">
             <v-btn v-if="!httpsLink && unpaired.length && !net.pairing_locked" size="small" class="nc-main" :disabled="busy" @click="pairAll">Pair all ({{ unpaired.length }})</v-btn>
-            <v-btn size="small" variant="text" :disabled="busy" @click="refreshServers">Refresh servers</v-btn>
-            <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy || net.scan.running" @click="scanNetwork">Scan network</v-btn>
+            <v-btn v-if="!net.pairing_locked" size="small" variant="text" :disabled="busy" @click="refreshServers">Refresh servers</v-btn>
+            <v-btn v-if="!httpsLink && !net.pairing_locked" size="small" variant="text" :disabled="busy || net.scan.running" @click="scanNetwork">Scan network</v-btn>
           </div>
           <!-- Servers linked to the linked servers (D-066): a hint fills in Pair, nothing more. -->
           <div v-if="!httpsLink && peers.length && !net.pairing_locked" class="mt-3 nc-hints">
@@ -1068,6 +1068,7 @@ const recentEvents = computed(() => (net.value?.events || []).slice(-4).reverse(
 const discoveryNote = computed(() => {
   const state = net.value;
   if (!state) return '';
+  if (state.pairing_locked) return 'Public announcements and scans are paused. Unlock pairing on both servers to add a link.';
   if (state.scan.running) return 'Scanning this network…';
   const fallback = ' Choose Scan network, or use Pair by address.';
   if (state.discovery.state === 'disabled') return 'Automatic discovery is turned off in this server’s settings.' + fallback;

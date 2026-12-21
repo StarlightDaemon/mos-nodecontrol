@@ -404,6 +404,10 @@ func pairReply(w http.ResponseWriter, v any) {
 func (p *Pairing) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/pair/hello", func(w http.ResponseWriter, r *http.Request) {
 		packet, err := p.o.Announcement(p.Now())
+		if errors.Is(err, errLocked) || p.Locked() {
+			pairFail(w, http.StatusForbidden, "locked")
+			return
+		}
 		if _, _, _, e := peerKey(r.TLS); e != nil || err != nil {
 			pairFail(w, http.StatusServiceUnavailable, "not-ready")
 			return
@@ -821,6 +825,9 @@ func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (O
 			return none, errors.New("Enter a private LAN address, for example 10.0.0.6, then choose Pair.")
 		}
 		found, err := p.o.hello(ctx, endpoint, "", 3*time.Second)
+		if errors.Is(err, errLocked) {
+			return none, errors.New("Pairing is locked on the other server. Choose Unlock pairing there first.")
+		}
 		if err != nil {
 			return none, unreachable(ap.Addr().String())
 		}

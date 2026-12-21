@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Lock pairing** also stops public announcements, discovery replies and new scans. Unlock both servers before adding a link. Paired servers can still send each other address updates directly.
+
 - **Preview a redacted support report** before saving. The detailed JSON download now asks for confirmation. Copy this view hides pairing codes.
 
 - **Evacuation shows what stays behind.** The preview and task count local VMs, flag an unavailable VM list and explain why standalone Docker containers or containers without a matching MOS project stay on the source.

@@ -143,6 +143,8 @@ try {
   assert.ok(page().includes('Pairing is locked on nas-a: it refuses pairing requests'));
   assert.equal(clicks(root, 'Pair').length + clicks(root, 'Pair all (2)').length, 0, 'nothing can be paired while locked');
   assert.ok(!page().includes('Pair by address'));
+  assert.ok(page().includes('Public announcements and scans are paused'));
+  assert.equal(clicks(root,'Scan network').length + clicks(root,'Refresh servers').length,0);
   await click(root, 'Unlock pairing'); await settle();
   assert.equal(sent[1].action, 'pair-unlock');
   assert.equal(clicks(root, 'Pair').length, 3);

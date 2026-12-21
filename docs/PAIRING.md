@@ -111,7 +111,9 @@ While locked, a server:
 - answers `POST /v1/pair/request` with `403 locked`, before reading the body;
 - answers an introduction with `409 locked`, which the introducer treats like any refusal (the other side takes its half back);
 - starts no request itself (**Pair**, **Pair all** and **Pair by address** are refused) and does not complete one that was approved elsewhere;
-- still answers `GET /v1/pair/hello` and still announces, so other servers can list it and are told plainly that it is locked when they ask.
+- answers `GET /v1/pair/hello` with `403 locked` and no announcement. It stops advertising, answering discovery queries and starting scans or refreshes. A scan in progress stops scheduling addresses. An exchange already in flight can finish. The listener can still hear announcements from other servers and recent entries can stay on their lists until expiry.
+
+Existing authenticated links still carry direct address updates. If both ends change address together and neither can reach the other, briefly unlock pairing on the same trusted network to allow discovery, check the links and lock again. A lock is local to one server. It does not close the TLS listener or hide the existence of the service.
 
 Locking closes every waiting request: requests from other servers get the status `locked`, and the server's own requests are cancelled where they wait. Requests this server had already approved are left to finish. Enrolled routes are not affected.
 

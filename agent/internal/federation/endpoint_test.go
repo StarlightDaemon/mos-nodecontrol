@@ -160,6 +160,7 @@ func TestLockedServerFollowsAnAddressChange(t *testing.T) {
 	a, b := newLANNode(t, l, "nas-a", 5).start(), newLANNode(t, l, "nas-b", 6).start()
 	pair(t, a, b)
 	a.lock(true)
+	b.lock(true)
 	b.move(77)
 	if pending := b.view.TellEndpoint(bg); pending != 0 || a.endpointOf(b) != ep4(77) {
 		t.Fatalf("pending %d, registry %s", pending, a.endpointOf(b))
