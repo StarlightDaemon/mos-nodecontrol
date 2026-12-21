@@ -1,6 +1,6 @@
 # Release plan
 
-MOS NodeControl is in **early beta** (0.9.x). The planned 1.0 features are built. Acceptance on MOS and verification of unreleased changes are still in progress. This plan says how the project gets from here to 1.0 and what each step must show.
+MOS NodeControl is in **early beta** (0.9.x). The beta moves selected LXC containers and Compose projects. The expanded 1.0 target requires additional engineering and MOS acceptance. The seven existing beta checks below remain necessary.
 
 ## Principles
 
@@ -44,6 +44,7 @@ Goal: install from GitHub and test every feature on real MOS 0.6.3-stable server
 ### Release candidate: 0.99.x
 
 - All seven beta steps accepted on real servers.
+- Every [migration milestone](#workload-migration-priorities) accepted for the advertised configurations, including live moves on compatible hosts.
 - **Privilege separation:** the network-facing part of the agent no longer runs as root; only a narrow local helper does. **Built, released in 0.9.15** ([PRIVSEP.md](PRIVSEP.md)); seen on test servers: the change of user and MOS's boot with two processes (0.9.23), and the update from 0.9.14. Released since (0.9.21): the network process confines itself to its own folder with Landlock where the kernel has it (OL-063; the kernel of MOS 0.6.4 has none, so it does nothing there), and every identity field in a request is tied to the key that sent it (THREAT-MODEL; local tests only).
 - Install, update and uninstall through the MOS Hub accepted, including updating while a move is unresolved.
 - Survives a MOS OS update with its identity and fences intact.
@@ -51,11 +52,22 @@ Goal: install from GitHub and test every feature on real MOS 0.6.3-stable server
 
 ### 1.0.0
 
-Stable for everyday use on MOS 0.6.3-stable, amd64: all of the above, two identical builds from the same commit, and final release notes.
+Verify the exact candidate on every advertised MOS configuration. Require two identical builds from the same commit, an independent installation check and final release notes.
 
 ## Workload migration priorities
 
-The [workload move plan](proposals/OL-088-workload-moves.md) tracks automatic storage mapping, standalone Docker and offline VM moves. Evacuations identify exclusions. Support for a new runtime depends on preserving its data and proving the former owner cannot start after a handover. The current beta moves supported LXC containers and Compose projects only.
+These milestones extend the earlier beta scope. See the [workload move plan](proposals/OL-088-workload-moves.md) and [open evidence](OPEN-LOOPS.md#engineering-follow-ups).
+
+| Milestone | Evidence required for acceptance |
+|---|---|
+| 1. Enrollment and permissions | Verify administrators and non-administrators. Pair only selected servers, close enrollment, limit each link, revoke it and verify the result. Review stored data, transport, updates, backups, logs and diagnostic exports. |
+| 2. One move from any dashboard | From a third node, choose source and destination. Review every network and storage mapping, capacity, return route and exclusion. Reject changed plans and overlapping moves. Close the page, reopen the same task elsewhere and verify progress, owner, data, network and application. |
+| 3. Destination preparation | Propose missing networks or pools. Require separate local administrator approval for each host change. Verify connectivity, recovery, rollback and data isolation before a new move review. |
+| 4. Offline transfers and recovery | Move and return supported LXC, Compose, standalone Docker and stopped VMs. Keep stopped workloads stopped by default. Cover interrupted copies, interrupted activation, a returning old owner, backup restoration and an onward move to a third server. |
+| 5. Live virtual machines | Verify compatibility and preserve a running guest, a client session and disk writes across a live move. Prove local disk transfer and shared storage ownership separately. Test loss of connectivity before and after handover. Never shut down as a fallback. |
+| 6. Release qualification | Repeat mixed evacuation, install, upgrade, removal and recovery on the candidate. Record supported configurations, refusals, security results and build reproducibility. |
+
+No transfer counts as verified until the old owner is prevented from starting, the expected guest state and data are checked independently, and cleanup eligibility is clear. A lost connection never authorizes another owner.
 
 ## After 1.0 (plans and ideas, not commitments)
 
@@ -83,7 +95,7 @@ The [workload move plan](proposals/OL-088-workload-moves.md) tracks automatic st
 
 **On hold** (not now): a witness device ([design note](proposals/F-11-witness-design-note.md), D-075). See [FUTURE-FEATURES.md](FUTURE-FEATURES.md#ideas-on-hold).
 
-**Out of scope for the 1.x series:** automatic failover, consensus clustering, live migration and hardware passthrough.
+**Separate work after 1.0.** Automatic failover requires its own design for membership, arbitration and reliable fencing. Managed recovery remains mandatory for 1.0. Unsupported hardware passthrough blocks migration.
 
 ## Where the details are
 

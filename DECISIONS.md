@@ -919,3 +919,9 @@ The existing empty lock format remains readable. An exclusive ledger operation u
 An interrupted move is a transfer that the source records as fencing, fenced or relinquished without confirmation. Only the second of these guarantees the stop has been confirmed without a grant. In the first case the workload might still run on the source. In the last case it might already run at the destination. The task and page distinguish these conditions.
 
 Resume uses a distinct command carrying the workload, destination and original transaction. The source checks all three against its own ledger at execution, before recording a new intent or fencing anything. Evacuation pins recovery to the transactions it listed. After a completed move or return, the old Resume cannot become a fresh transfer. Older agents can refuse the new command. The page never retries with a generic move.
+
+## D-100 Release scope for managed migration
+
+The 1.0 target now includes offline and compatible live VM movement. Never convert a failed live request into a shutdown. A host resource missing at the destination may be proposed and applied through a separate administrator-approved preparation task. Review the move again afterwards. Managed recovery is required. Automatic failover needs separate design and acceptance after 1.0.
+
+The release plan keeps standalone Docker as a portability target. New adapters must prove exclusive ownership and actual runtime and data outcomes. An item on the roadmap does not confer product support. Track evidence in OL-088 through OL-093 and the compatibility matrix.

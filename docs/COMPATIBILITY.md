@@ -8,6 +8,9 @@
 | Other or unreadable MOS release | Foundation hooks check version before startup | New migrations must remain disabled until separately validated |
 | Privileged directory-backed LXC on ext4, single LAN | Target for offline migration | Moves, data checks and refusal on the former owner observed. Independent network identity and MOS backup restoration still need verification. |
 | Docker Compose, named volumes, explicitly mapped binds | Target for offline project migration | Both data types survived round trips and recovery after a port conflict. Native and MOS starts on the former owner failed as expected. Application consistency still needs independent checks. |
+| Standalone Docker | Inventory and exclusion from evacuation | No standalone migration acceptance. |
+| Virtual machines | Evacuation reports exclusions when libvirt is available | Both offline and live transfer remain unqualified. |
+| Destination host changes | Normal transfers cannot create pools or change host network settings | Separate administrator-approved preparation remains unqualified. |
 
 **LXC containers a move refuses.** Many containers made in MOS are not supported, and the move check refuses them before anything changes: unprivileged containers (MOS writes `lxc.idmap` for them), containers with bind mounts (`lxc.mount.entry` or `lxc.mount.fstab`), device rules, a second network interface, an include other than `common.conf`, and containers whose backing storage is not a plain folder (`dir`; btrfs-backed containers are not converted). The custom icon and the place in MOS's container order do not move; the destination shows the default icon and lists the container last.
 

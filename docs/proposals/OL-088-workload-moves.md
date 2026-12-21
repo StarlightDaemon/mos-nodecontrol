@@ -1,6 +1,6 @@
 # Moving more workloads between MOS servers
 
-The goal is one choice of workload and destination, one review of the proposed changes and one resumable task. Ordinary moves include downtime. No loss of contact gives another server permission to start a copy.
+The goal is one choice of workload and destination, one review of a move and one resumable task. An eligible running VM requires live migration. Offline moves disclose downtime and preserve stopped state unless the operator requests a start. No loss of contact gives another server permission to start a copy.
 
 ## What the operator can use
 
@@ -26,5 +26,9 @@ The new folder suggestion and evacuation reporting have local test coverage. Nei
 **Standalone Docker.** Start with one container using a locally available image pinned by digest and dedicated persistent storage. Compare the MOS template, Docker inspection and writable layer. Refuse an unaccounted writable layer, anonymous volumes, external volume drivers, shared namespaces, host devices or dependencies the destination cannot reproduce. Avoid including environment contents in plans or logs. Test MOS recreation, direct Docker start, daemon restart policies and the watchdog after reboot. A retained source must remain unable to start by any of those routes. See [the standby design](F-02-standby-design-note.md) for the separate problem of recovering an unreachable owner.
 
 **Virtual machines.** Begin with a stopped guest, a single local disk and a mapped network. Verify inactive and active definitions, UUID, CPU and machine type, firmware, MAC, disk format, virtual size, backing chain, snapshots, saved state, NVRAM and TPM state. Reject any resource the adapter cannot preserve. A missing detail stays unknown. Prove that MOS, libvirt, autostart and restore cannot start an old copy after handover. Verify guest data and identity from inside the new owner. VM import, start and migration stay disabled until those checks hold.
+
+**Live VM acceptance.** Verify compatible CPU, machine, devices, storage and network on both ends. Keep guest memory, a client session and disk writes continuous. An uncertain handoff must block an independent start. Exercise cancellation before cutover and lost acknowledgements afterwards. A running VM must never silently become a cold move.
+
+**Destination setup.** A move may suggest separate host preparation tasks. Each missing bridge, VLAN or pool needs its own resource checks, impact review and approval by an administrator of the destination. Preserve the management path, validate rollback and verify the result. The existing move cannot authorize any host change. Plan the transfer again after preparation.
 
 **Evacuation.** An exclusion is a reason to inspect the source before maintenance. A completed evacuation covers only eligible transfers. The VM list is a point-in-time observation and cannot establish that a host is safe to power down.

@@ -68,9 +68,9 @@ Full walkthrough: [operator guide](docs/OPERATOR.md).
 | Move LXC | Offline move of a container to another server; the original stays fenced until you remove it |
 | Move Compose | Offline move of a stack with its named volumes and a bind folder |
 | Evacuation | Maintenance mode and one-by-one moves off a server, after a capacity check |
-| Recovery | Interrupted moves resume; a workload never runs on two servers at once |
+| Recovery | Resume the recorded transfer on the source and check which server can start the workload |
 
-Not planned for 1.0: live migration, automatic failover, VMs.
+The current beta moves supported LXC containers and Compose projects. The [1.0 release gates](docs/ROADMAP.md#workload-migration-priorities) also require live VM migration on compatible hosts, offline VM moves, portable standalone Docker containers and separately approved destination setup. Automatic failover remains a later project.
 
 </details>
 
@@ -136,8 +136,8 @@ More: [architecture](docs/ARCHITECTURE.md) · [security overview](docs/SECURITY.
 |---|---|
 | **0.9.x beta (now)** | Test every feature on real MOS servers and fix what's found |
 | 0.99.x candidate | All features accepted; agent no longer runs fully as root; Hub install, update and removal accepted |
-| 1.0 | Stable on MOS 0.6.3-stable amd64 |
-| Later | arm64, newer MOS releases, VMs, faster moves on btrfs or ZFS |
+| 1.0 | Verified moves and managed recovery on the supported MOS configurations |
+| Later | Automatic failover evaluation, additional architectures and storage backends |
 
 Details: [roadmap](docs/ROADMAP.md) · [changelog](CHANGELOG.md)
 

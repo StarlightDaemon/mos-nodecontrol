@@ -988,3 +988,7 @@ Local simulations initially allowed an old source record to authorize a start af
 ### 2026-12-21 · Transaction-specific recovery
 
 Added an explicit Resume command to the managed page and console. A stale request after a return, a different transaction, a second confirmation and unknown phases are refused. The dashboard distinguishes an incomplete stop, a confirmed stop and an unconfirmed destination start. Four repeated race runs passed for peer recovery, task linkage, stale Resume after return, evacuation recovery and step-specific refusals. All 37 page scripts and the extra dashboard checks passed. Go vet, hygiene and the task race suite passed. The previous ownership checkpoint passed the full race suite. External interruption and recovery trials are still required.
+
+### 2026-12-21 · Revised release gates
+
+D-100 and OL-089 through OL-093 align the product definition, compatibility matrix, operator and console instructions, roadmap and workload proposal. Use the expanded release gates alongside the seven existing beta checks. Live VM movement, separate destination preparation and managed recovery block 1.0. No build or MOS capability is inferred from this scope change.
