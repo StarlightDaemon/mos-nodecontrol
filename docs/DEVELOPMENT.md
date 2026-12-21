@@ -10,6 +10,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 **2026-12-21 · Stopped VM registration.** D-109 checks one saved KVM definition and verifies local disk identity and access. Continue OL-092 with a protected mount, native execution controls and an interruption-safe copy. Reserve 0.9.29 for private acceptance. The next public beta target is 0.9.30, subject to approval.
 
+**2026-12-21 · Pairing regression.** The local audit test now waits for withdrawal of a refused introduction and checks that the two direct links keep their default permissions. A second test holds a review open across withdrawal and direct pairing to exercise stale approval deterministically.
+
 **2026-12-21 · VM launch protection.** D-108 adds the local reservation and stopped ownership protocol. Continue OL-092 with a verified registration, native pre-execution enforcement, durable recovery and isolated guest proof. Keep live execution separate under OL-093.
 
 **2026-12-21 · Direct returns.** D-107 covers one intervening handoff for LXC and Compose. Check signed evidence, cancellation and a direct return with all three participants on MOS before closing OL-079.

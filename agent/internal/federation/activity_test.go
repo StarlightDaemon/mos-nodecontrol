@@ -187,10 +187,27 @@ func TestPairingOutcomesAreRecorded(t *testing.T) {
 	eventually(t, "the cancelled request to clear", func() bool { return len(b.waiting()) == 0 })
 	pair(t, a, b)
 	pair(t, a, c)
-	allowInventory(t, a, b, c)
-	eventually(t, "the refused introduction", func() bool {
-		return strings.Contains(record(logC), "introduction-refused:peer:introductions off")
+	// This test reads the local audit log. Granting inventory to all visible
+	// links here can race the removal of B's provisional introduction to C.
+	eventually(t, "the refusal and its delivery to the other member", func() bool {
+		return strings.Contains(record(logC), "introduction-refused:peer:introductions off") &&
+			a.said(c.name+" did not accept an automatic link") &&
+			b.said(c.name+" is in this cluster but did not accept an automatic link")
 	})
+	if !linked(a, b) || !linked(a, c) {
+		t.Fatal("a direct link was lost with the introduction")
+	}
+	for node, count := range map[*lanNode]int{a: 2, b: 1, c: 1} {
+		links, err := ReviewAccess(node.dir)
+		if err != nil || len(links) != count {
+			t.Fatalf("unexpected links after refusal on %s", node.name)
+		}
+		for _, link := range links {
+			if link.Allow != (Permissions{}) {
+				t.Fatal("an introduction changed default permissions")
+			}
+		}
+	}
 	for _, e := range logC.Since("", 0, 0).Entries {
 		if e.Kind == audit.IntroductionRefused && e.Subject != b.id.Fingerprint {
 			t.Fatalf("refused introduction names %q", e.Subject)
