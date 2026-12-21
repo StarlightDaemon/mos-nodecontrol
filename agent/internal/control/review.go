@@ -98,9 +98,14 @@ func (s *Service) reviewSource(ctx context.Context, p *MovePlan) {
 		}
 	}
 	p.SourceState, p.proof.state, p.proof.memoryFrom = state, state, p.MemoryFrom
-	space, err := mos.Space(s.Config.PoolMountPath())
+	pin, err := s.localPin(p.Kind)
+	if err != nil {
+		p.Blocked, p.Ready = err.Error(), false
+		return
+	}
+	space, err := mos.Space(s.storagePath(pin))
 	if n := s.hooks().space; n > 0 {
-		space.Available = n
+		space = &mos.PoolSpace{Available: n}
 		err = nil
 	}
 	if err != nil || *p.ArchiveMiB > space.Available>>20 {
@@ -111,12 +116,23 @@ func (s *Service) reviewSource(ctx context.Context, p *MovePlan) {
 // Keep the mount record and network identifiers on the node that owns
 // them. Compare only the network named by the guest, never a caller path.
 func (s *Service) mappingRevision(kind, network string) string {
-	pool := s.Config.PoolMountPath()
+	choice, err := s.localStorage(kind)
+	if err != nil {
+		return ""
+	}
+	var pin *storagePin
+	if choice != nil {
+		pin = &choice.Pin
+	}
+	pool := s.storagePath(pin)
 	mount := mos.Ext4MountIdentity(s.Config.MountInfoPath, pool)
 	if mount == "" {
 		return ""
 	}
 	parts := []string{pool, mount}
+	if pin != nil {
+		parts = append(parts, pin.Identity, choice.Revision)
+	}
 	if kind == "lxc" {
 		if network == "" || network == "." || network == ".." || strings.ContainsAny(network, "/\x00") || len(network) > 15 {
 			return ""

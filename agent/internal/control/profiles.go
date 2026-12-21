@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 )
@@ -19,9 +20,16 @@ func inside(path, dir string) bool {
 	return filepath.IsAbs(dir) && strings.HasPrefix(path, filepath.Clean(dir)+string(os.PathSeparator))
 }
 func (s *Service) checkPaths(ps []Profile) error {
-	pool, state := s.Config.PoolMountPath(), s.Config.StateDir
+	state := s.Config.StateDir
 	var roots []string
 	for _, p := range ps {
+		if p.Storage != nil && (p.Kind != "lxc" || !p.Storage.valid()) {
+			return errStorageApproval
+		}
+		pool := s.storagePath(p.Storage)
+		if pool == "" {
+			return errStorageNeeded
+		}
 		if p.Segment != nil && (p.Kind != "lxc" || !p.Segment.valid() || !bridgeName.MatchString(p.Guest.Network)) {
 			return errProfileNetwork
 		}
@@ -68,6 +76,10 @@ func (s *Service) RegisterProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
+	if err := s.checkStorage(r.Context(), p); err != nil {
+		write(w, nil, err)
+		return
+	}
 	if p.Segment != nil {
 		if err := s.checkSourceNetwork(p); err != nil {
 			write(w, nil, err)
@@ -202,7 +214,7 @@ func (s *Service) placementID(kind, name, initial string) (string, error) {
 	}
 	return initial, nil
 }
-func (s *Service) addPlacement(p Profile, source bool) error {
+func (s *Service) addPlacement(p Profile, source bool, route string) error {
 	ps, e := s.profiles()
 	if e != nil {
 		return e
@@ -212,6 +224,7 @@ func (s *Service) addPlacement(p Profile, source bool) error {
 			continue
 		}
 		wanted := p.Peers[0]
+		original := old
 		p.Peers = old.Peers
 		// The local administrator has labelled a bridge that was already
 		// prepared by name. Pin it on the next otherwise identical
@@ -233,15 +246,25 @@ func (s *Service) addPlacement(p Profile, source bool) error {
 			}
 			return nil
 		}
-		if !source || !s.ledger().MayStart(p.ID) {
-			return errors.New("the local owner must approve this additional destination")
+		detail := "destination added"
+		if !source {
+			pending, ok := s.pendingReturn(original, wanted)
+			if !ok || pending.revision != route || !s.returns.take(p.ID, wanted, route, time.Now()) {
+				return errReturnPeer
+			}
+			detail = "direct return prepared"
+		} else if !s.ledger().MayStart(p.ID) {
+			return errReturnPeer
 		}
 		ps[i].Peers = append(old.Peers, wanted)
 		err := s.saveProfiles(ps)
 		if err == nil {
-			s.audit(audit.ProfileApproved, audit.Administrator, p.ID, "destination added")
+			s.audit(audit.ProfileApproved, audit.Administrator, p.ID, detail)
 		}
 		return err
+	}
+	if route != "" {
+		return errReturnState
 	}
 	err := s.addProfile(p)
 	if err == nil {

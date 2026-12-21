@@ -273,6 +273,8 @@
           <v-btn :disabled="busy" @click="discover">Connect MOS session</v-btn>
           <NetworkLabels v-if="report.node_id && sub === 'node'" :key="report.node_id"
             :server="serverName" :admin="admin" :run="setup" :busy="busy" />
+          <LXCStorage v-if="report.node_id && sub === 'node'" :key="'lxc-storage-' + report.node_id"
+            :server="serverName" :admin="admin" :run="setup" :busy="busy" />
           <v-btn v-if="selected==='local' && controls && (controls.unlocked || localWorkloads?.status==='ok')" :disabled="busy" @click="toggleWrite">{{ controls.unlocked ? 'Lock workload controls' : 'Enable workload controls' }}</v-btn>
           <p v-if="poolOptions.length && !report.pool?.name">
             <label>Plugin storage <select v-model="chosenPool"><option disabled value="">Select mounted pool</option><option v-for="pool in poolOptions" :key="pool">{{ pool }}</option></select></label>
@@ -617,6 +619,9 @@
               <div v-if="startFailure(item).where" class="text-caption"><code>{{ startFailure(item).where }}</code></div>
             </div>
           </template>
+          <ReturnRoute v-if="sub === 'controls' && selected === 'local' && controls.unlocked && !httpsLink && controls.profiles.length"
+            :key="'return-' + report.node_id" :local="report.node_id" :profiles="controls.profiles" :peers="peers"
+            :label="nodeLabel" :admin="admin" :run="setup" :busy="busy" />
           <details v-if="selected==='local' && controls.unlocked && !httpsLink && controls.profiles.length" class="mt-2">
             <summary>Move memory and storage limits</summary>
             <p>Increase the figures saved on {{ nodeLabel(currentID) }} for a prepared workload. A move uses the figures approved on both servers. The memory figure sets no limit on the workload: it is what the destination's free-memory check asks for.</p>
@@ -719,6 +724,8 @@ import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
 import VMCheck from './VMCheck.vue';
 import NetworkLabels from './NetworkLabels.vue';
+import LXCStorage from './LXCStorage.vue';
+import ReturnRoute from './ReturnRoute.vue';
 import { RANGES, createPoller, createStore, query, shownRange } from './metrics.js';
 import { supportReport } from './support.js';
 import { reportText, selectionPart, textOf } from './copytext.js';

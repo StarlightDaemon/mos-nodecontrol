@@ -101,10 +101,11 @@ class Moves(unittest.TestCase):
         self.volume_names[str(pool)][name] = path
         return path
 
-    def setup_node(self, label, kind, source, request_only=False):
+    def setup_node(self, label, kind, source, request_only=False, separate=False):
         pool = self.base / label
         self.current = pool
-        state = pool / ".mos-nodecontrol" / "identity"
+        state_pool = self.base / (label + "-plugin") if separate else pool
+        state = state_pool / ".mos-nodecontrol" / "identity"
         stage = pool / ".mos-nodecontrol" / "transfers"
         (state / "authority").mkdir(parents=True)
         stage.mkdir(parents=True)
@@ -143,7 +144,27 @@ class Moves(unittest.TestCase):
                    profile=dict(id=self.workload,name="guest",kind=kind,definition=str(definition),data=str(data),
                                 template=str(state / "template"),guest=dict(memory_bytes=100,archive_bytes=32<<20,expanded_bytes=32<<20,
                                 network="guestnet",mac="02:00:00:00:00:01")))
+        if separate:
+            req["state_pool"] = str(state_pool)
         return req if request_only else rt.Runtime(req)
+
+    def test_separate_lxc_pool_move_with_interruption(self):
+        self.drive("lxc", interrupt=True, separate=True)
+
+    def test_state_pool_cannot_be_substituted(self):
+        with fixture_root(self.base), patch.object(rt, "run", self.command):
+            req = self.setup_node("native", "lxc", True, request_only=True, separate=True)
+            plugin = Path(req["state_pool"])
+            for invalid in (self.base, self.current / "nested", self.base / "other"):
+                with self.assertRaises(rt.Refusal):
+                    rt.Runtime(dict(req, state_pool=str(invalid)))
+            moved = self.base / "replacement"
+            plugin.rename(moved)
+            plugin.symlink_to(moved)
+            with self.assertRaises(rt.Refusal):
+                rt.Runtime(req)
+            self.assertTrue(self.running[str(self.current)])
+            self.assertNotIn("lxc.hook", Path(req["profile"]["definition"]).read_text())
 
     def test_readonly_placement_without_runtime_lock(self):
         with fixture_root(self.base), patch.object(rt, "run", self.command):
@@ -186,14 +207,14 @@ class Moves(unittest.TestCase):
                 with self.assertRaises(rt.Refusal):
                     rt.Runtime(dict(req, poolfd=other))
 
-    def drive(self, kind, interrupt=False):
+    def drive(self, kind, interrupt=False, separate=False):
         # Project worktrees on the test host have shared writable ancestors, and the
         # fixture pools are folders, not mounts. The folder walk starts at our private
         # temp directory and accepts the two fixture pools as mounted; every folder on
         # them is opened and checked by the production rules (tests/folders_test.py).
         with fixture_root(self.base), patch.object(rt,"run",self.command):
-            a = self.setup_node("source",kind,True)
-            b = self.setup_node("destination",kind,False)
+            a = self.setup_node("source",kind,True,separate=separate)
+            b = self.setup_node("destination",kind,False,separate=separate)
             self.current = a.pool
             with self.subTest("preflight rejects unportable data while the workload is running"):
                 pipe = a.data / "nonportable"
@@ -210,6 +231,11 @@ class Moves(unittest.TestCase):
             a.guest["expanded_bytes"] = 32 << 20
             a.adopt()
             a.source_check()
+            if separate:
+                self.assertTrue(a.gate_name.is_file())
+                self.assertIn(str(a.gate_name), a.definition.read_text())
+                self.assertFalse((a.pool / ".mos-nodecontrol" / "identity").exists())
+                self.assertFalse((a.state.parent / "transfers").exists())
             self.current = b.pool
             self.assertEqual(b.target_check()["filesystem"],"ext4")
             self.current = a.pool

@@ -59,12 +59,38 @@ func (s *Service) localPlacement(ctx context.Context, side, peer string, p lxcPl
 			return p, fmt.Errorf("the %s server already has a move profile for another LXC container named %s (workload ID %s), so it does not take this one, and nothing was prepared for this move there", side, p.Name, existing.ID)
 		}
 	}
+	var route string
 	if side == "destination" {
+		route, err = s.incomingRoute(ctx, p.ID, p.Name, "lxc", peer)
+		if err != nil {
+			return p, err
+		}
 		if err := s.resolvePlacement(&p, ps); err != nil {
 			return p, err
 		}
 	}
-	input := map[string]any{"side": side, "name": p.Name, "id": p.ID, "pool": s.Config.PoolMountPath(), "state": s.Config.StateDir, "fields": p.Fields}
+	pin, err := s.localPin("lxc")
+	if err != nil {
+		return p, err
+	}
+	for _, saved := range ps {
+		if saved.ID == p.ID && !sameStorage(saved.Storage, pin) {
+			return p, errStorageChanged
+		}
+	}
+	if pin != nil {
+		base, err := s.nativeLXCBase(ctx)
+		if err != nil {
+			return p, err
+		}
+		if err = s.checkDirectory(base, pin, nil); err != nil {
+			return p, err
+		}
+	}
+	input := map[string]any{"side": side, "name": p.Name, "id": p.ID, "pool": s.storagePath(pin), "state": s.Config.StateDir, "fields": p.Fields}
+	if pin != nil {
+		input["state_pool"] = s.Config.StatePoolRoot()
+	}
 	if side == "source" && p.review != nil {
 		if p.ID != p.review.workload || p.review.source != s.mappingRevision("lxc", p.review.network) {
 			return p, errMappingChanged
@@ -106,7 +132,14 @@ func (s *Service) localPlacement(ctx context.Context, side, peer string, p lxcPl
 	g := migration.Guest{ID: p.ID, Kind: "lxc", Name: p.Name, Architecture: runtime.GOARCH, Backing: "directory", Privileged: true, Memory: p.Memory << 20, Archive: p.Archive << 20, Expanded: p.Expanded << 20, RequiredCPU: []string{}, Features: []string{}, Network: p.Fields["lxc.net.0.link"], MAC: p.Fields["lxc.net.0.hwaddr"]}
 	profile := Profile{ID: p.ID, Kind: "lxc", Name: p.Name, Peers: []string{peer}, Definition: spec.Definition, Data: spec.Data, Template: spec.Template, Guest: g}
 	profile.Segment = p.Segment
-	return p, s.addPlacement(profile, side == "source")
+	profile.Storage = pin
+	if err = s.checkStorage(ctx, profile); err != nil {
+		return p, err
+	}
+	if err := s.writeAuthority(ctx, peer); err != nil {
+		return p, err
+	}
+	return p, s.addPlacement(profile, side == "source", route)
 }
 func (s *Service) prepareLXC(ctx context.Context, q Command, progress func(int, string) error) error {
 	if _, _, err := s.client(q.Destination); err != nil {

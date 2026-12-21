@@ -146,7 +146,10 @@ class Provision(unittest.TestCase):
         self.assertTrue(all(not k.startswith("lxc.net.") or k.startswith("lxc.net.0.") for k in p.FIELDS))
         self.assertEqual(p.FIELDS["lxc.include"], r"/usr/share/lxc/config/common\.conf", "one include only")
 
-    def prepare_pair(self, kind, parent, head=""):
+    def test_lxc_templates_on_separate_state_pools(self):
+        self.prepare_pair("veth", "br0", separate=True)
+
+    def prepare_pair(self, kind, parent, head="", separate=False):
         original_umask = os.umask(0o077)
         self.addCleanup(os.umask, original_umask)
         with tempfile.TemporaryDirectory(dir=os.environ["NC_TEST_TMP"]) as temp:
@@ -164,9 +167,10 @@ class Provision(unittest.TestCase):
             fields = None
             for side in ("source", "destination"):
                 pool = root / side
-                state, base = pool / ".mos-nodecontrol" / "identity", pool / "lxc"
+                state_pool = root / (side + "-plugin") if separate else pool
+                state, base = state_pool / ".mos-nodecontrol" / "identity", pool / "lxc"
                 state.mkdir(parents=True)
-                base.mkdir()
+                base.mkdir(parents=True)
                 directory = base / name
                 if side == "source":
                     (directory / "rootfs").mkdir(parents=True)
@@ -179,6 +183,8 @@ class Provision(unittest.TestCase):
                     (directory / "config").write_text(text)
                     (directory / "config").chmod(0o600)
                 q = dict(pool=str(pool), state=str(state), side=side, name=name, id=uid, fields=fields)
+                if separate:
+                    q["state_pool"] = str(state_pool)
                 # The folder walk starts at the private temp directory and accepts the
                 # fixture pools as mounted (tests/folders_test.py covers the rules).
                 native = lambda args, **kw: str(base) if args[0] == "lxc-config" else "ext4"
@@ -188,6 +194,9 @@ class Provision(unittest.TestCase):
                     result = p.provision(q)
                     self.assertEqual(result, p.provision(q))
                     self.assertTrue(Path(result["template"]).is_file())
+                    self.assertTrue(Path(result["template"]).is_relative_to(state))
+                    if separate:
+                        self.assertFalse((pool / ".mos-nodecontrol").exists())
                     if side == "source":
                         self.assertEqual((directory / "config").read_text(), text)
                     else:

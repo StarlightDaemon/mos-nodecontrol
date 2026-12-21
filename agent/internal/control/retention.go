@@ -92,8 +92,12 @@ func (s *Service) removeRetained(ctx context.Context, q Command) error {
 		if err := s.writeAuthority(ctx, g.Destination); err != nil {
 			return err
 		}
-		if !a.dir.Mounted() || !mos.MatchesMount(s.Config.MountInfoPath, s.Config.PoolMountPath(), stage) {
-			return fmt.Errorf("the pool that holds MOS NodeControl's transfer folder (%s) is not mounted, or is not the one this step opened, so no retained data was deleted. When it is mounted again, choose Permanently delete retained source data again", s.Config.PoolMountPath())
+		if err := s.checkStorage(ctx, a.p); err != nil {
+			return err
+		}
+		pool := s.storagePath(a.p.Storage)
+		if !a.dir.Mounted() || !mos.MatchesMount(s.Config.MountInfoPath, pool, stage) {
+			return fmt.Errorf("the pool that holds MOS NodeControl's transfer folder (%s) is not mounted, or is not the one this step opened, so no retained data was deleted. When it is mounted again, choose Permanently delete retained source data again", pool)
 		}
 		// MOS's snapshots of an LXC container were kept with the retained
 		// data at the fence (OL-070, D-086); they go with it.

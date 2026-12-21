@@ -115,6 +115,13 @@ func (s *Service) configureStack(ctx context.Context, p composePlacement, peer s
 	if phase != "" && !(source && phase == "owner") && !former {
 		return migration.ErrAuthority
 	}
+	var route string
+	if !source {
+		route, e = s.incomingRoute(ctx, p.ID, p.Name, "compose", peer)
+		if e != nil {
+			return e
+		}
+	}
 	anchor, e := mos.OpenPoolDir(s.Config.MountInfoPath, s.Config.PoolMountPath(), "transfers")
 	if e != nil {
 		return e
@@ -158,7 +165,10 @@ func (s *Service) configureStack(ctx context.Context, p composePlacement, peer s
 	}
 	g := migration.Guest{ID: p.ID, Name: p.Name, Kind: "compose", Architecture: runtime.GOARCH, Network: "lo", VolumeMappingsVerified: true, Memory: p.Memory << 20, Archive: p.Archive << 20, Expanded: p.Expanded << 20, RequiredCPU: []string{}, Features: []string{}}
 	profile := Profile{ID: p.ID, Name: p.Name, Kind: "compose", Peers: []string{peer}, Definition: f.Definition, Data: f.Data, Template: f.Template, Guest: g}
-	if e = s.addPlacement(profile, source); e != nil {
+	if e = s.writeAuthority(ctx, peer); e != nil {
+		return e
+	}
+	if e = s.addPlacement(profile, source, route); e != nil {
 		return e
 	}
 	if e = retain(f.Template, []byte(f.YAML)); e != nil {
@@ -308,7 +318,7 @@ func (s *Service) prepareCompose(ctx context.Context, q Command, progress func(i
 		existing.Peers = []string{q.Destination}
 		s.runtimeMu.Lock()
 		if e = s.writeAuthority(ctx, q.Destination); e == nil {
-			e = s.addPlacement(existing, true)
+			e = s.addPlacement(existing, true, "")
 		}
 		s.runtimeMu.Unlock()
 		if e != nil {

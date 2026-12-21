@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sync"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // A pool that holds this server's state keeps its plugin folder: once the
@@ -113,7 +115,12 @@ func privateChild(parent *os.File, name string) (*os.File, error) {
 // existingChild opens and checks name below parent without creating it.
 func existingChild(parent *os.File, name string) (*os.File, error) {
 	fd := int(parent.Fd())
-	child, err := syscall.Openat(fd, name, syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	// A bind mount inside the private directory must not redirect a
+	// transfer or a state write, even when it uses the same filesystem.
+	child, err := unix.Openat2(fd, name, &unix.OpenHow{
+		Flags:   unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC,
+		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV,
+	})
 	if err == syscall.ENOENT && name == ".mos-nodecontrol" {
 		return nil, ErrPrivateFolderMissing
 	}

@@ -47,21 +47,11 @@ type segmentBook struct {
 // permission to connect by interface name alone.
 func (s *Service) segments() (segmentBook, error) {
 	var b segmentBook
-	f, err := os.OpenFile(filepath.Join(s.Config.StateDir, segmentsFile), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	err := s.readApproval(segmentsFile, &b)
 	if errors.Is(err, os.ErrNotExist) {
 		return segmentBook{Version: 1, Bindings: []segmentBinding{}}, nil
 	}
-	if err != nil {
-		return b, errSegmentBook
-	}
-	defer f.Close()
-	const limit = 64 << 10
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() || st.Size() > limit || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return b, errSegmentBook
-	}
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil || len(data) > limit || decode(bytes.NewReader(data), &b) != nil || b.Version != 1 || !id(b.Revision) || b.Bindings == nil || len(b.Bindings) > maxSegments {
+	if err != nil || b.Version != 1 || !id(b.Revision) || b.Bindings == nil || len(b.Bindings) > maxSegments {
 		return b, errSegmentBook
 	}
 	names, labels := map[string]bool{}, map[string]bool{}
@@ -72,6 +62,26 @@ func (s *Service) segments() (segmentBook, error) {
 		names[entry.Name], labels[entry.Segment.Label] = true, true
 	}
 	return b, nil
+}
+
+// Only a genuine missing file means that no local choice was saved.
+func (s *Service) readApproval(name string, v any) error {
+	f, err := os.OpenFile(filepath.Join(s.Config.StateDir, name), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	const limit = 64 << 10
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Size() > limit || st.Mode().Perm()&0077 != 0 ||
+		st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) || st.Sys().(*syscall.Stat_t).Nlink != 1 {
+		return errors.New("invalid local approval file")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || len(data) > limit {
+		return errors.New("cannot read local approval file")
+	}
+	return decode(bytes.NewReader(data), v)
 }
 
 func (b segmentBook) find(name string) (segmentBinding, bool) {
@@ -208,8 +218,8 @@ func (s *Service) changeBridge(c *bridgeChange) error {
 			return errors.New("a saved LXC profile requires the existing label, MTU and VLAN on this bridge")
 		}
 		if p.Segment == nil {
-			phase, _, err := s.ledger().Observation(p.ID)
-			if err != nil || (phase != "registered" && phase != "" && phase != "owner" && !migration.TransferComplete(phase)) {
+			phase, _, _, err := s.ledger().Inspect(p.ID)
+			if err != nil || (phase != "" && phase != "owner" && !migration.TransferComplete(phase)) {
 				return errors.New("finish the existing move on this network before assigning labels")
 			}
 		}
