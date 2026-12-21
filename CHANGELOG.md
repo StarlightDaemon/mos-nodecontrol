@@ -4,6 +4,10 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Check the disk again at VM handover.** Local tests now cover interruption during installation, rejection of changed disks and a stopped return that preserves the original file. The VM controls remain disabled.
+
+- **Harden interrupted transfers.** Reject conflicting response metadata and preserve a partial copy if verification is cancelled. Internal stopped-VM tests now bind a disk copy to the approved guest and transaction. VM migration remains disabled.
+
 - **Separate a move preview from completed work.** The plan and confirmation name the source and destination and agree on whether the guest stays stopped. Blocked plans show the reason without listing changes as completed. The page rejects incomplete and interrupted planning tasks. Compose refusals explain how to check stopped containers, independent mounts and pinned images.
 
 - **Check a stopped VM's saved layout.** The comparison flags unsupported devices and host-dependent CPU settings. Recognizing a single raw disk does not enable a move.

@@ -4,6 +4,10 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-21 · Stopped VM disk handover.** D-111 covers no-replacement installation, recovery, verification and a direct return under simulated native exclusion. Continue OL-092 with local approval and native enforcement before exposing any VM mutation. Keep the independent live gate OL-093 open.
+
+**2026-12-21 · Private disk staging.** D-110 binds stopped VM bytes to the approved guest and transfer. Verify installation without replacement, native writer exclusion, transport authorization and interrupted ownership changes before enabling any VM command. OL-092 and OL-093 remain open.
+
 **2026-12-21 · Move preview and refusals.** OL-087 and OL-090 now cover the scope of the confirmation on a third dashboard. Recheck both a running and a stopped workload, a blocked project, and changes to the selection before confirmation on the next approved build.
 
 **2026-12-21 · Stopped VM registration.** D-109 checks one saved KVM definition and verifies local disk identity and access. Continue OL-092 with a protected mount, native execution controls and an interruption-safe copy. Reserve 0.9.29 for private acceptance. The next public beta target is 0.9.30, subject to approval.
@@ -1064,3 +1068,11 @@ Stopped VM comparisons now classify the full saved definition. The separate loca
 ### 2026-12-21 · Move preview and refusal guidance
 
 The move page uses a completed planning task, explicit source state and the same description for the preview and confirmation. An operator can supply a missing memory figure only with a verified destination limit. Failed checks and data sharing leave the reasons visible. Tests cover the page, source guidance and refusal of unavailable local images without a registry request.
+
+### 2026-12-21 · Verified stopped VM disk staging
+
+The source exports a bounded reader only under the exact ownership fence. Tests change a file during a read and attempt transfer under the wrong transaction and while a start is outstanding. Destination tests exercise interrupted transfers across a fresh inspection, copied metadata, retained files, changed parents, corrupt content, cancellation and conflicts. A verified temporary copy creates no destination authority. Full native admission and transport checks are outstanding.
+
+### 2026-12-21 · Stopped VM installation and return
+
+Local tests use real private files and simulated native exclusion. The receiving side installs without overwriting anything and recognizes interruptions at four distinct boundaries. Before committing a change of ownership, each side checks the corresponding disk under the ledger lock. A concurrent query for a launch reservation now fails promptly when that lock is held. The return test writes on the second owner, selects a fresh destination and compares both files. Native exclusion, the admin workflow and a transport remain to be implemented.

@@ -1,6 +1,7 @@
 // Package vmguard checks a deliberately limited, inactive KVM definition and
-// the local resources that an administrator approved for it. It has no client,
-// host mutation or guest execution path.
+// the local resources that an administrator approved for it. Disk staging
+// and installation are separate operations. It has no peer client, native
+// hook or guest execution path.
 package vmguard
 
 import (
@@ -25,7 +26,7 @@ var ErrDefinition = errors.New("unsupported or ambiguous VM definition")
 // messages. A recognized layout alone cannot authorize a move.
 type Definition struct {
 	name, id, disk, bridge, cpu string
-	digest                      [32]byte
+	digest, portable            [32]byte
 }
 
 func (d Definition) HostCPU() bool    { return d.cpu == "host-passthrough" }
@@ -238,6 +239,18 @@ func Parse(raw string) (Definition, error) {
 		return Definition{}, ErrDefinition
 	}
 	d.digest = sha256.Sum256(canonical)
+	// Only these two local placements can differ across servers. Keep the
+	// guest identity, hardware, MAC and every other setting in the digest.
+	dev := root.one("devices")
+	dev.one("disk").one("source").Attr["file"] = "$disk"
+	if nic := dev.one("interface"); nic != nil {
+		nic.one("source").Attr["bridge"] = "$bridge"
+	}
+	portable, err := json.Marshal(root)
+	if err != nil {
+		return Definition{}, ErrDefinition
+	}
+	d.portable = sha256.Sum256(portable)
 	return d, nil
 }
 

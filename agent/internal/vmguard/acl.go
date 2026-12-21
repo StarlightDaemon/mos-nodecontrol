@@ -9,7 +9,7 @@ import (
 // Linux system.posix_acl_access, little endian version 2. Only the owner,
 // one local runtime UID, an empty owning group, the exact mask and empty
 // other permissions are accepted. No named group or inherited default ACL.
-func runtimeACL(data []byte, uid uint32, directory bool) bool {
+func accessList(uid uint32, directory bool) [44]byte {
 	const (
 		aclUserObject  = 1
 		aclUser        = 2
@@ -18,9 +18,6 @@ func runtimeACL(data []byte, uid uint32, directory bool) bool {
 		aclOther       = 32
 		undefined      = ^uint32(0)
 	)
-	if uid == 0 || uid == undefined || len(data) != 4+5*8 || binary.LittleEndian.Uint32(data) != 2 {
-		return false
-	}
 	user, owner := uint16(6), uint16(6)
 	if directory {
 		user, owner = 1, 7
@@ -31,15 +28,20 @@ func runtimeACL(data []byte, uid uint32, directory bool) bool {
 	}{
 		{aclUserObject, owner, undefined}, {aclUser, user, uid}, {aclGroupObject, 0, undefined}, {aclMask, user, undefined}, {aclOther, 0, undefined},
 	}
-	data = data[4:]
+	var encoded [44]byte
+	binary.LittleEndian.PutUint32(encoded[:], 2)
+	data := encoded[4:]
 	for _, v := range want {
-		if binary.LittleEndian.Uint16(data) != v.tag || binary.LittleEndian.Uint16(data[2:]) != v.access ||
-			binary.LittleEndian.Uint32(data[4:]) != v.id {
-			return false
-		}
+		binary.LittleEndian.PutUint16(data, v.tag)
+		binary.LittleEndian.PutUint16(data[2:], v.access)
+		binary.LittleEndian.PutUint32(data[4:], v.id)
 		data = data[8:]
 	}
-	return true
+	return encoded
+}
+
+func runtimeACL(data []byte, uid uint32, directory bool) bool {
+	return uid > 0 && uid < 65534 && len(data) == 44 && [44]byte(data) == accessList(uid, directory)
 }
 
 func accessOK(fd int, mode uint16, uid uint32, directory, dedicated bool) bool {
