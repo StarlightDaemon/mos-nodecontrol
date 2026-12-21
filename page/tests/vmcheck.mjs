@@ -14,10 +14,11 @@ const replies = {
   alerts: { settings: {}, active: [] },
 };
 let list = { host: { kvm: true, socket: false }, known: false, names: null };
-let mismatched = false;
+let mismatched = false, wrongModel = false;
 const host = await openPage({ replies, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'workloads' }, onAdmin: req => {
   if (req.action === 'vm-list') return list;
   if (req.action === 'vm-compare') return {
+    cpu_model: wrongModel ? 'OldCPU' : req.vm.cpu_model,
     source: facts, destination: facts, node: mismatched ? 'another' : req.vm.destination,
     guest: { name: req.vm.name, state: 'running', mode: 'live', architecture: facts.architecture, machine: 'pc-test', firmware: 'BIOS', vcpus: 2, cpu: facts.cpu, memory_mib: 2048,
       disks: [{ target: 'vda', bus: 'virtio', format: 'qcow2', capacity_bytes: 1073741824 }], nics: [{ model: 'virtio', bridge: 'br-private' }] },
@@ -51,10 +52,28 @@ try {
   const copied = textOf(panel);
   assert.ok(copied.includes('[hidden]'));
   assert.doesNotMatch(copied, /private-guest|br-private|SampleCPU/);
+  const enterModel = async value => { find(panel, n => n.tagName === 'INPUT').onInput({ target: { value } }); await host.settle(); };
+  const before = host.sent.length;
+  await enterModel('host-passthrough');
+  assert.doesNotMatch(text(panel), /Live migration required/);
+  assert.match(text(panel), /specific model name/);
+  assert.equal(host.sent.length, before);
+  await enterModel('Private-test-model');
+  await click('Compare VM requirements');
+  assert.deepEqual(host.sent.at(-1).vm, { name: 'private-guest', destination: 'other', cpu_model: 'Private-test-model' });
+  assert.match(text(panel), /Tested CPU model.*Private-test-model/);
+  assert.doesNotMatch(textOf(panel), /Private-test-model|private-guest/);
+  wrongModel = true;
+  await enterModel('Another-model');
+  await click('Compare VM requirements');
+  assert.match(text(panel), /Comparison unavailable/);
+  assert.doesNotMatch(text(panel), /Tested CPU model|Live migration required/);
+  wrongModel = false;
   await choose(0, 'another-guest');
   assert.doesNotMatch(text(panel), /Live migration required/);
   mismatched = true;
   await click('Compare VM requirements');
+  assert.equal(host.sent.at(-1).vm.cpu_model, undefined);
   assert.match(text(panel), /Comparison unavailable/);
   assert.doesNotMatch(text(panel), /bridge br-private/);
   await click('Clear results');

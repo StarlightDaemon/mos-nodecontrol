@@ -93,6 +93,12 @@ If you turn on the offline notice (Manage → Notifications, off by default), th
 
 Anyone who can open the MOS WebUI page of one server sees these numbers for all paired servers. A MOS user who is not an administrator cannot: MOS refuses every request under `/api/v1/mos/`, the plugin query interface included, to anyone but an administrator, before the plugin runs (read from MOS's source, D-064; still to be seen once on a real server).
 
+### VM comparisons
+
+An administrator can compare a local guest with a linked destination that permits inventory. The destination receives a signed request for host capabilities. If the administrator enters a CPU model, that name also goes to the destination. The request excludes the guest name, guest ID, disks, IP addresses, device configuration and XML. The destination can report a count of explicitly listed CPU features. The list itself stays local.
+
+Both servers restrict the model to a short identifier, construct a fixed XML document in memory and supply it to the local read-only libvirt command on standard input. The result describes the host CPU. Missing or unrecognized output is inconclusive. The administrator's results are omitted from copied views and cleared when the selection changes.
+
 ## Lock pairing when you are done
 
 Pairing starts closed. Unlock only on the servers involved. Each window lasts at most ten minutes. Once every server is in the cluster, choose **Lock pairing** on each one. A locked server refuses all pairing requests and all automatic links, so the two things an unpaired or compromised machine could still try (asking for your approval, or being introduced by a paired server) stop at the door. Existing links keep working. Unlock only for as long as it takes to add or replace a server.

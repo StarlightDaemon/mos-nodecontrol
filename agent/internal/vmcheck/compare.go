@@ -53,6 +53,8 @@ func Compare(g Guest, source, other Host) []Observation {
 	}
 	if source.CPU != "" && other.CPU != "" && source.CPU != other.CPU {
 		check("CPU", "unverified", "Host CPU models differ. A common guest CPU baseline and feature check are required.")
+	} else if source.FeatureCount > 0 && other.FeatureCount > 0 && source.FeatureCount != other.FeatureCount {
+		check("CPU", "unverified", "The host model names match, but the hosts list different numbers of CPU features. Check a common guest CPU model.")
 	} else {
 		check("CPU", "unverified", "Host model names cannot prove that the destination supports every guest CPU feature.")
 	}

@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Check a CPU model on both hosts.** Under Manage → Workloads → Virtual machine checks, enter an optional CPU model name. Each host reports whether its CPU supports that model. The results also flag matching model names with different feature counts. KVM and guest compatibility still require separate verification.
+
 - **Keep local-only Compose images.** Automatic moves preserve an explicit `pull_policy: never` on each service. Both servers still need the pinned images. Update both ends before using this option.
 
 - **Check disconnected VMs.** The read-only comparison reports guests with no adapters as isolated. An empty disk backing-chain marker alone no longer triggers a warning about a changed running definition.
