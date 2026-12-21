@@ -156,7 +156,7 @@ func TestValidPlan(t *testing.T) {
 // planHost gives one test server a fake LXC folder, /proc and network list.
 func planHost(t *testing.T, n testPeer, mem string, ifaces map[string]string, configs map[string]string, names []string) {
 	dir := testutil.TempDir(t)
-	lxc, proc, netdir := filepath.Join(dir, "lxc"), filepath.Join(dir, "proc"), filepath.Join(dir, "net")
+	lxc, proc, netdir := filepath.Join(n.s.Config.PoolMountPath(), "plan-"+filepath.Base(dir), "lxc"), filepath.Join(dir, "proc"), filepath.Join(dir, "net")
 	for _, d := range []string{lxc, filepath.Join(proc, "net"), netdir} {
 		must(t, os.MkdirAll(d, 0700))
 	}

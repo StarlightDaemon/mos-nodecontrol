@@ -31,6 +31,7 @@ import (
 // Profiles are installed on each participating node by its local administrator.
 // All execution paths and import specifications come from that node's profile.
 type Profile struct {
+	Storage    *storagePin     `json:"storage_pin,omitempty"`
 	Segment    *networkSegment `json:"network_segment,omitempty"`
 	ID         string          `json:"id"`
 	Kind       string          `json:"kind"`
@@ -163,14 +164,19 @@ func (r runtimeAdapter) run(op string, g migration.Grant, out any) error {
 }
 
 func (r runtimeAdapter) invoke(op string, g migration.Grant, out any, verifiedArchive *os.File) error {
+	if r.s.native == nil {
+		if e := HelperPython(); e != nil {
+			return e
+		}
+	}
+	if err := r.s.checkStorage(r.ctx, r.p); err != nil {
+		return err
+	}
 	if r.inspection != nil && (verifiedArchive != nil || (op != "layout" && op != "source-check" && op != "target-check")) {
 		return errors.New("a placement preview cannot change a workload")
 	}
 	if r.s.native != nil {
 		return r.s.native(r, op, g, out)
-	}
-	if e := HelperPython(); e != nil {
-		return e
 	}
 	if r.p.Kind == "compose" && (op == "source-check" || op == "target-check" || op == "adopt" || op == "quarantine" || op == "activate") {
 		real, e := filepath.EvalSymlinks(r.p.Template)
@@ -198,8 +204,11 @@ func (r runtimeAdapter) invoke(op string, g migration.Grant, out any, verifiedAr
 			return e
 		}
 	}
-	pool := r.s.Config.PoolMountPath()
+	pool := r.s.storagePath(r.p.Storage)
 	input := map[string]any{"profile": r.p, "pool": pool, "state": r.s.Config.StateDir, "grant": g, "stagekey": stageKey(g)}
+	if r.p.Storage != nil {
+		input["state_pool"] = r.s.Config.StatePoolRoot()
+	}
 	dir := r.inspection
 	if dir != nil {
 		if !mos.MatchesMount(r.s.Config.MountInfoPath, pool, dir) {
@@ -316,11 +325,14 @@ func (s *Service) openAdapter(ctx context.Context, workload, peer string, inspec
 	if e != nil {
 		return runtimeAdapter{}, e
 	}
+	if e := s.checkStorage(ctx, p); e != nil {
+		return runtimeAdapter{}, e
+	}
+	pool := s.storagePath(p.Storage)
 	if inspect {
 		if e := mos.CheckPrivateFolder(s.Config.StatePoolRoot()); e != nil {
 			return runtimeAdapter{}, e
 		}
-		pool := s.Config.PoolMountPath()
 		anchor, err := os.OpenFile(pool, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
 		if err != nil {
 			return runtimeAdapter{}, errors.New("the migration pool could not be opened for inspection")
@@ -334,7 +346,7 @@ func (s *Service) openAdapter(ctx context.Context, workload, peer string, inspec
 	if e := s.ensureLedgerDir(); e != nil {
 		return runtimeAdapter{}, e
 	}
-	dir, e := mos.OpenPoolDir(s.Config.MountInfoPath, s.Config.PoolMountPath(), "transfers")
+	dir, e := mos.OpenPoolDir(s.Config.MountInfoPath, pool, "transfers")
 	return runtimeAdapter{s: s, ctx: ctx, p: p, dir: dir}, e
 }
 
@@ -791,7 +803,7 @@ func (s *Service) dropReceived(a runtimeAdapter) {
 			s.Log.Warn(msg, args...)
 		}
 	}
-	if !a.dir.Mounted() {
+	if !a.dir.Mounted() || s.checkStorage(a.ctx, a.p) != nil {
 		return
 	}
 	stage, err := os.Open(a.dir.Path())
@@ -800,7 +812,7 @@ func (s *Service) dropReceived(a runtimeAdapter) {
 		return
 	}
 	defer stage.Close()
-	if !mos.MatchesMount(s.Config.MountInfoPath, s.Config.PoolMountPath(), stage) {
+	if !mos.MatchesMount(s.Config.MountInfoPath, s.storagePath(a.p.Storage), stage) {
 		return
 	}
 	names, err := stage.Readdirnames(-1)

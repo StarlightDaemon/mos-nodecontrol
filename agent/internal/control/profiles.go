@@ -19,9 +19,16 @@ func inside(path, dir string) bool {
 	return filepath.IsAbs(dir) && strings.HasPrefix(path, filepath.Clean(dir)+string(os.PathSeparator))
 }
 func (s *Service) checkPaths(ps []Profile) error {
-	pool, state := s.Config.PoolMountPath(), s.Config.StateDir
+	state := s.Config.StateDir
 	var roots []string
 	for _, p := range ps {
+		if p.Storage != nil && (p.Kind != "lxc" || !p.Storage.valid()) {
+			return errStorageApproval
+		}
+		pool := s.storagePath(p.Storage)
+		if pool == "" {
+			return errStorageNeeded
+		}
 		if p.Segment != nil && (p.Kind != "lxc" || !p.Segment.valid() || !bridgeName.MatchString(p.Guest.Network)) {
 			return errProfileNetwork
 		}
@@ -68,6 +75,10 @@ func (s *Service) RegisterProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
+	if err := s.checkStorage(r.Context(), p); err != nil {
+		write(w, nil, err)
+		return
+	}
 	if p.Segment != nil {
 		if err := s.checkSourceNetwork(p); err != nil {
 			write(w, nil, err)

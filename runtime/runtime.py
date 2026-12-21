@@ -233,6 +233,18 @@ class Tree:
         # A folder held before it is declared already passed the stricter workload rule.
         self.bases.add(path)
 
+    def state_tree(self, state, other):
+        """Pin plugin state separately if the native LXC pool differs."""
+        if not other or canonical(other) == self.pool:
+            return self
+        root = canonical(other)
+        require(state.is_relative_to(root / PRIVATE) and not root.is_relative_to(self.pool)
+                and not self.pool.is_relative_to(root), "invalid separate state pool")
+        tree = Tree(root, readonly=self.readonly)
+        tree.open(root)
+        tree.open(state)
+        return tree
+
     def place(self, path):
         if path == self.pool:
             return "mount"
@@ -731,6 +743,7 @@ class Runtime:
         # The LXC folder, or the Compose AppData folder, is the base the workload folder sits in.
         self.preview = "poolfd" in request
         self.tree = Tree(self.pool, [self.definition.parent.parent], readonly=self.preview)
+        self.state_tree = self.tree.state_tree(self.state, request.get("state_pool"))
         mount = self.tree.open(self.pool)
         transfers = self.pool / PRIVATE / "transfers"
         if self.preview:
@@ -758,10 +771,10 @@ class Runtime:
                 require(canonical(request["stage"]) == transfers, "the transfer folder must be the plugin's folder on the pool")
                 self.stage = held.io
         self.stage_folder = held
-        state = self.state_folder = self.tree.open(self.state)
+        state = self.state_folder = self.state_tree.open(self.state)
         self.workdir = self.tree.open(self.definition.parent)
         self.data_parent = self.tree.open(self.data.parent)
-        self.template_io = self.tree.entry(self.template)
+        self.template_io = self.state_tree.entry(self.template)
         self.definition_io = self.workdir.io / self.definition.name
         self.data_io = self.data_parent.io / self.data.name
         try:
@@ -776,9 +789,9 @@ class Runtime:
         if self.preview:
             # An LXC target may have no start check until its first move.
             if os.path.lexists(state.io / "authority"):
-                self.tree.open(self.gate_name.parent)
+                self.state_tree.open(self.gate_name.parent)
         else:
-            self.gate = self.tree.open(self.gate_name.parent, create=self.state.is_relative_to(self.pool)).io / self.gate_name.name
+            self.gate = self.state_tree.open(self.gate_name.parent, create=self.state.is_relative_to(self.state_tree.pool)).io / self.gate_name.name
         self.template_bytes = private_file(self.template_io)
         if self.lxc:
             # MOS takes the execute permission off everything under /boot at every boot
@@ -1315,7 +1328,7 @@ class Runtime:
             os.mkdir(START_LOG_FOLDER, 0o700, dir_fd=state.fd)
         except FileExistsError:
             pass
-        return self.tree.open(self.state / START_LOG_FOLDER)
+        return self.state_tree.open(self.state / START_LOG_FOLDER)
 
     def record_start(self, key):
         """Keep the class of the last failed start (a fixed word) for the agent's

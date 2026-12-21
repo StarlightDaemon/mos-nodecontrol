@@ -161,6 +161,7 @@ type planAsk struct {
 // PlacementCapacity, it keeps its native details (interfaces, addresses,
 // other workloads, listening ports) to itself.
 type planFacts struct {
+	StorageIssue    bool          `json:"storage_issue,omitempty"`
 	NetworkConflict bool          `json:"network_conflict,omitempty"`
 	Network         *networkRoute `json:"network_mapping,omitempty"`
 	StoppedLXC      bool          `json:"stopped_lxc,omitempty"`
@@ -220,6 +221,7 @@ type moveSteps struct {
 
 // planHooks lets tests replace what the plan reads from the system.
 type planHooks struct {
+	volumeID          func(string) string
 	cgroup, proc, net string
 	space             uint64
 	native            func(context.Context, ...string) (string, error)
@@ -744,7 +746,14 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 	t.MOS, _ = mos.ReadRelease(s.Config.MOSReleasePath)
 	t.Architecture = runtime.GOARCH
 	t.Pool = s.Config.LogPool
-	if pool := s.Config.PoolMountPath(); pool != "" {
+	pin, err := s.localPin(q.Kind)
+	if err != nil {
+		return f, err
+	}
+	if pin != nil {
+		t.Pool = pin.Name
+	}
+	if pool := s.storagePath(pin); pool != "" {
 		if ok, _ := mos.IsExt4Mount(s.Config.MountInfoPath, pool); ok {
 			t.Mounted, t.Filesystem = true, "ext4"
 			if space, err := mos.Space(pool); err == nil {
@@ -795,6 +804,9 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 		}
 		switch {
 		case slices.Contains(p.Peers, actor):
+			if p.ID == q.Guest.ID && !sameStorage(p.Storage, pin) {
+				f.StorageIssue = true
+			}
 			if q.Kind == "lxc" && p.ID == q.Guest.ID && !canPrepareNetwork(p, q.Guest.Network, q.Segment) {
 				f.NetworkConflict = true
 			}
@@ -833,8 +845,9 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 		t.Names = removeAll(t.Names, q.Name)
 	}
 	if q.Kind == "lxc" {
-		base, err := s.nativeRead(ctx, "lxc-config", "lxc.lxcpath")
-		if err != nil || !filepath.IsAbs(base) {
+		base, err := s.nativeLXCBase(ctx)
+		if err != nil || s.checkDirectory(base, pin, nil) != nil {
+			f.StorageIssue = true
 			t.MACs = nil // unknown: the placement check then refuses
 		} else {
 			entries, _ := os.ReadDir(base)
@@ -883,7 +896,9 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 	}
 	f.Tags = ReadTags(s.Config.StateDir)
 	f.StoppedLXC = true
-	f.MappingRevision = s.mappingRevision(q.Kind, q.Guest.Network)
+	if !f.StorageIssue {
+		f.MappingRevision = s.mappingRevision(q.Kind, q.Guest.Network)
+	}
 	return f, nil
 }
 
@@ -940,9 +955,24 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 	}
 	if q.Kind == "lxc" {
 		guest.Backing, guest.Privileged = "directory", true
-		base, err := s.nativeRead(ctx, "lxc-config", "lxc.lxcpath")
-		if err != nil || !filepath.IsAbs(base) {
-			return p, errors.New("the LXC folder could not be read")
+		base, err := s.nativeLXCBase(ctx)
+		if err != nil {
+			return p, err
+		}
+		pin, err := s.localPin("lxc")
+		if err != nil {
+			return p, err
+		}
+		if pin != nil {
+			p.SourcePool = pin.Name
+		}
+		if err = s.checkDirectory(base, pin, saved); err != nil {
+			p.Blocked = err.Error()
+			return p, nil
+		}
+		if saved != nil && !sameStorage(saved.Storage, pin) {
+			p.Blocked = errStorageChanged.Error()
+			return p, nil
 		}
 		config, err := readSmall(filepath.Join(base, q.Name, "config"), 1<<20)
 		if err != nil {
@@ -1230,6 +1260,9 @@ func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 		{What: "The name is free on the destination", OK: !has("unknown or conflicting workload name"), Detail: p.Name},
 	}
 	if p.Kind == "lxc" {
+		if f.StorageIssue {
+			checks = append(checks, Check{What: "The native LXC folder is on the approved destination pool", Detail: errStorageNeeded.Error()})
+		}
 		networkCheck := Check{What: "The network bridge or parent interface exists on the destination", OK: !has("network mapping unavailable")}
 		if route := f.Network; route != nil {
 			networkCheck.What = "Both approved bridges match the network label, MTU and VLAN"

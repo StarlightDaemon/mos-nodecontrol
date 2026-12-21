@@ -66,6 +66,7 @@ func (s *Service) Challenge(w http.ResponseWriter, _ *http.Request) {
 
 type sealed struct{ Server, Client, IV, Data string }
 type desktopRequest struct {
+	Storage  *poolApproval
 	Bridge   *bridgeChange
 	VM       *vmRequest
 	Address  string
@@ -195,6 +196,9 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Action {
+	case "lxc-pool-check", "lxc-pool-approve":
+		s.poolDesktop(w, r, actor, req)
+		return
 	case "bridge-list", "bridge-set":
 		s.bridgeDesktop(w, req)
 		return

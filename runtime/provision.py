@@ -169,6 +169,7 @@ def provision(q):
             "the state folder on a pool must be inside the plugin's folder")
     # Every folder is opened by descriptor and checked by what was opened (D-044).
     tree = Tree(pool, [base])
+    state_tree = tree.state_tree(state, q.get("state_pool"))
     held_base = tree.open(base)
     require(held_base.resolves(native), "LXC storage is outside the selected pool")
     directory = base / name
@@ -191,7 +192,7 @@ def provision(q):
         require(not os.path.lexists(container.io / "rootfs") and not os.path.lexists(container.io / "config"),
                 "destination name is occupied")
         require(not os.listdir(container.fd), "destination container directory has existing content")
-    held_templates = tree.open(template.parent, create=state.is_relative_to(pool))
+    held_templates = state_tree.open(template.parent, create=state.is_relative_to(state_tree.pool))
     # MOS matches its comment lines as `#key=value`, with no space before "=".
     text = "".join(f"{key}={value}\n" if key in NOTES else f"{key} = {value}\n"
                    for key, value in sorted(fields.items(), key=lambda item: lxc_order(item[0])))

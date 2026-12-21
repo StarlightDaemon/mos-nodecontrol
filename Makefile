@@ -124,6 +124,7 @@ test-page:
 	cd page && node tests/needsresume.mjs
 	cd page && node tests/vmcheck.mjs
 	cd page && node tests/network-labels.mjs
+	cd page && node tests/lxc-storage.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp
