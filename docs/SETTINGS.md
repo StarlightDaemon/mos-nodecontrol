@@ -24,7 +24,7 @@ Most servers never need to edit it. Everything an administrator normally changes
 | `mosAPIBase` | text | `http://127.0.0.1/api/v1` | Where the agent reaches the local MOS API. An empty text counts as absent. |
 | `notifyTasks` | true/false | `false` | `true`: a MOS notification when a task (a move, a restart) finishes or fails. The same can be turned on in **Manage → Notifications**; either is enough. See [ALERTS.md](ALERTS.md). |
 | `discovery` | true/false | `true` | `false`: no announcements are sent or listened for on the local network; **Scan network** and **Pair by address** still work. See [PAIRING.md](PAIRING.md#settings). |
-| `acceptIntroductions` | true/false | `true` | `false`: paired servers cannot introduce other members of their cluster to this server. See [PAIRING.md](PAIRING.md#settings). |
+| `acceptIntroductions` | true/false | `false` | If explicitly enabled, a server can introduce its trusted peers to each other and accept new links from trusted peers while pairing is open. Existing links stay in place. See [pairing](PAIRING.md#introductions). |
 | `longPairingCode` | true/false | `false` | `true`: every pairing with this server uses a 10-digit code instead of 6 digits. See [PAIRING.md](PAIRING.md). |
 | `privsep` | true/false | `true` | `false`: everything runs in one root process, as in 0.9.14. For diagnosis only. See [PRIVSEP.md](PRIVSEP.md). |
 | `privsepUser` | number | `60931` | Numeric user and group of the network process, 1 to 4294967294. See [PRIVSEP.md](PRIVSEP.md). |

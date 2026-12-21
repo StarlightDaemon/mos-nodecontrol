@@ -210,3 +210,31 @@ func TestPairSelectedSnapshot(t *testing.T) {
 		t.Fatal("already pending selection sent another request")
 	}
 }
+
+func TestDirectPairingDoesNotIntroduceOtherMembersByDefault(t *testing.T) {
+	lan := newLAN()
+	a := newLANNode(t, lan, "a", 5)
+	b := newLANNode(t, lan, "b", 6)
+	c := newLANNode(t, lan, "c", 7)
+	// B and C would accept an introduction from A. A must never send it
+	// unless its own administrator has opted in.
+	a.view.Pair.AcceptIntroductions = NewPairing(a.view).AcceptIntroductions
+	if a.view.Pair.AcceptIntroductions {
+		t.Fatal("implicit introduction policy")
+	}
+	a.start()
+	b.start()
+	c.start()
+	pair(t, a, b)
+	if a.view.Pair.Locked() {
+		a.lock(false)
+	}
+	pair(t, a, c)
+	a.stop()
+	if _, ok := b.peers()[c.id.Fingerprint]; ok {
+		t.Fatal("B learned C without opt-in")
+	}
+	if _, ok := c.peers()[b.id.Fingerprint]; ok {
+		t.Fatal("C learned B without opt-in")
+	}
+}

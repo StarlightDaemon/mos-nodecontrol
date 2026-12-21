@@ -193,6 +193,8 @@ func (n *lanNode) build() {
 	n.view.Address = func() string { return n.endpoint }
 	n.view.dial = n.lan.dial(n.ip)
 	p := NewPairing(n.view)
+	// These protocol fixtures exercise the explicitly enabled mesh.
+	p.AcceptIntroductions = true
 	p.Now, p.PollInterval, p.RetryInterval, p.Retries = n.now, 10*time.Millisecond, 20*time.Millisecond, 4
 	p.Notify = func(_, message string) {
 		select {

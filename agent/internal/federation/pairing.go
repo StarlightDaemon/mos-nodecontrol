@@ -224,7 +224,7 @@ type Pairing struct {
 }
 
 func NewPairing(o *Overview) *Pairing {
-	return &Pairing{AcceptIntroductions: true, Log: func(string, ...any) {}, Now: time.Now, PollInterval: 2 * time.Second,
+	return &Pairing{Log: func(string, ...any) {}, Now: time.Now, PollInterval: 2 * time.Second,
 		RetryInterval: 30 * time.Second, Retries: 20, o: o, closed: map[string]string{}, rate: map[netip.Addr][]time.Time{},
 		used: map[string]int64{}, ctx: context.Background()}
 }

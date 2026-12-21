@@ -8,7 +8,7 @@ How MOS NodeControl servers find each other on a LAN and become paired, as built
 2. Choose **Unlock pairing (10 min)** on each intended server. While open, each server **announces** itself on the LAN with a signed UDP multicast packet. The page lists what it hears under **Servers on this network**. **Scan network** finds servers on networks that drop multicast.
 3. The operator clicks **Pair** next to a server. The two agents talk directly over TLS and each shows the same six-digit **code**.
 4. On the other server, before either window closes, the operator compares the code and clicks **Codes match · Approve**.
-5. If either server already belongs to a cluster, the member that took part **introduces** the newcomer and the other members to each other, so they link without more clicks.
+5. Both pages show the direct link. By default every other link needs its own comparison and approval. Administrators may explicitly enable automatic introductions for a trusted group.
 
 Trust is unchanged: Ed25519 node keys, pinned by fingerprint, mutual TLS 1.3 for all enrolled traffic, private-LAN literal addresses only, and an administrator's approval on the receiving server.
 
@@ -128,17 +128,17 @@ The fixed deadline is enforced on use, even with the page closed and before the 
 
 ## Introductions
 
-After a pairing completes, each of the two servers does the following for every *other* peer X it already has, with N the server it just paired with:
+When automatic introductions are enabled, after a pairing completes each participating server does the following for every other peer X it already has, with N the server it just paired with.
 
 1. `POST /v1/peers/introduce` to X with `{peer: N, public_key: N, hostname}`.
 2. If X accepted, the same call to N with X's details.
 3. If one of them refuses, it tells the other with `{…, "declined": true}`. A server that had just accepted that peer from the same introducer removes it again, so a link is never left half-made.
 
-A server accepts an introduction only if all of these hold: its `acceptIntroductions` setting is `true` (the default); the caller is enrolled (mutual TLS); the introduced endpoint is a private literal in its own subnet; the introduced key and node ID are neither its own nor already enrolled; `sha256(public_key)` equals the fingerprint; fewer than 32 peers; and **the introduced server confirms its node ID and key itself**. For that last check the receiver connects to the introduced address, with TLS pinned to the introduced key, and reads the signed announcement on `/v1/pair/hello`: the announcement and the TLS certificate must both name the introduced node ID, and the announcement the introduced address. The introduced address must not belong to a server already linked here, and no announcement heard on the network may give that node ID with another key. A server that cannot be confirmed, for example because it is off, is not linked and nothing is recorded for its node ID; the receiver answers `409 unconfirmed`, which the introducer treats like any refusal, and the page says why. A key that is already enrolled here is not checked again. Accepted peers are stored with `introduced_by` and shown as "added via <server>".
+A server accepts an introduction only if all of these hold: its `acceptIntroductions` setting is explicitly `true`; the caller is enrolled (mutual TLS); the introduced endpoint is a private literal in its own subnet; the introduced key and node ID are neither its own nor already enrolled; `sha256(public_key)` equals the fingerprint; fewer than 32 peers; and **the introduced server confirms its node ID and key itself**. For that last check the receiver connects to the introduced address, with TLS pinned to the introduced key, and reads the signed announcement on `/v1/pair/hello`: the announcement and the TLS certificate must both name the introduced node ID, and the announcement the introduced address. The introduced address must not belong to a server already linked here, and no announcement heard on the network may give that node ID with another key. A server that cannot be confirmed, for example because it is off, is not linked and nothing is recorded for its node ID; the receiver answers `409 unconfirmed`, which the introducer treats like any refusal, and the page says why. A key that is already enrolled here is not checked again. Accepted peers are stored with `introduced_by` and shown as "added via <server>".
 
 Calls that fail because a server is unreachable are retried every 30 s for 10 minutes.
 
-**Result for three servers:** pair `nas-b` with `nas-a`, then pair `nas-c` with `nas-a`. `nas-a` introduces `nas-b` and `nas-c` to each other. With `acceptIntroductions` set to `false` on `nas-b`, `nas-b` and `nas-c` stay unlinked and both pages say so; pair them directly if wanted.
+**For three servers** the default is to pair each intended link directly. To let the third link form by introduction, enable the option on all three and open enrollment on each one. Check every link under **Linked servers**.
 
 **Limits of introductions.** They link the newcomer with the direct peers of the two servers that paired. Joining two existing clusters links each cluster with the one server from the other side, not every server with every server. **Remove** is local plus a disconnect request to that one peer; it does not spread through the cluster. Since 2026-12-08 the other linked servers can be told and offered the same removal (see [Hints and removal suggestions](#hints-and-removal-suggestions)).
 
@@ -178,9 +178,9 @@ Both keys are optional in the plugin's `settings.json` and are read when the age
 |---|---|---|
 | `discovery` | `true` | No announcements are sent or listened for. **Scan network** and **Pair by address** still work. |
 | `privsep` | `true` | `false` runs the network code in the root process again, as up to 0.9.14. For diagnosis only ([PRIVSEP.md](PRIVSEP.md)). |
-| `acceptIntroductions` | `true` | Introductions from cluster members are refused; every link needs its own pairing. |
+| `acceptIntroductions` | `false` | No introductions are offered or accepted. Pair each link directly. |
 
-One key is off by default:
+The longer code is also off by default.
 
 | Key | Default | Effect when `true` |
 |---|---|---|

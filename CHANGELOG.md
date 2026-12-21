@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Automatic introductions now require opt-in.** Existing links stay in place. Without an explicit `acceptIntroductions` setting, each new link needs direct approval.
+
 - **Pairing starts closed, including after an upgrade.** Use **Unlock pairing (10 min)** on both ends. A full restart closes pairing. Existing links keep working. Older inactivity settings cannot extend this limit.
 
 - Lock pairing also blocks the older invitation commands and pending registry additions. Existing peers can still be removed.

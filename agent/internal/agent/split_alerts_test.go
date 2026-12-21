@@ -11,6 +11,7 @@ import (
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/alerts"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
 )
 
@@ -140,6 +141,11 @@ func TestSplitOnlyOneServerSendsTheNotice(t *testing.T) {
 	sender, quiet, gone := nodes[0], nodes[1], nodes[2]
 	pairSplit(t, sender, quiet)
 	pairSplit(t, sender, gone)
+	// With introductions off, two direct links authorize no third link.
+	if peers, err := federation.Peers(quiet.cfg.StateDir); err != nil || len(peers) != 1 {
+		t.Fatal("an unapproved link was created", err)
+	}
+	pairSplit(t, quiet, gone)
 	// Every server has both others in its registry and checks them, so from
 	// here on every check between any two is answered.
 	waitFor(t, "all three to be linked and watched", func() bool {

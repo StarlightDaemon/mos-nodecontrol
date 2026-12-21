@@ -170,6 +170,11 @@ func (p *Pairing) introduce(newcomer Peer) {
 				return
 			}
 		}
+		// reach above acknowledges the direct link. Sharing that server's
+		// identity with anybody else requires an explicit local opt-in.
+		if !p.AcceptIntroductions || p.Locked() {
+			return
+		}
 		peers, err := Peers(p.o.dir)
 		if err != nil {
 			return
@@ -188,6 +193,9 @@ func (p *Pairing) introduce(newcomer Peer) {
 			}
 			var again []Peer
 			for _, other := range others {
+				if p.Locked() {
+					return
+				}
 				if !p.link(ctx, other, newcomer, about) {
 					again = append(again, other)
 				}

@@ -51,7 +51,7 @@ func TestEveryKeyAbsentGivesTheDefaults(t *testing.T) {
 	// The defaults themselves, by value: a change here is a change for every
 	// server that was installed before the key existed.
 	d := Defaults()
-	if !d.Discovery || !d.AcceptIntroductions || !d.Privsep || !d.SaveHistory || d.LongPairingCode || d.NotifyTasks {
+	if !d.Discovery || d.AcceptIntroductions || !d.Privsep || !d.SaveHistory || d.LongPairingCode || d.NotifyTasks {
 		t.Fatalf("switch defaults changed: %+v", *d)
 	}
 	if d.HistorySaveEvery.Minutes() != 10 || d.PrivsepUser != 60931 || d.MetricsExportFile != "" || d.LogPool != "" || d.PeerListen != "" ||
@@ -94,7 +94,7 @@ func TestEachKeyAloneLeavesTheOthersAtTheirDefaults(t *testing.T) {
 		"mosAPIBase":           {`"http://127.0.0.1:8080/api/v1"`, func(c *Config) { c.MOSAPIBase = "http://127.0.0.1:8080/api/v1" }},
 		"notifyTasks":          {`true`, func(c *Config) { c.NotifyTasks = true }},
 		"discovery":            {`false`, func(c *Config) { c.Discovery = false }},
-		"acceptIntroductions":  {`false`, func(c *Config) { c.AcceptIntroductions = false }},
+		"acceptIntroductions":  {`true`, func(c *Config) { c.AcceptIntroductions = true }},
 		"longPairingCode":      {`true`, func(c *Config) { c.LongPairingCode = true }},
 		"privsep":              {`false`, func(c *Config) { c.Privsep = false }},
 		"privsepUser":          {`61000`, func(c *Config) { c.PrivsepUser = 61000 }},

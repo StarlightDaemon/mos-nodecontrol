@@ -891,3 +891,7 @@ The default support export builds a new object solely from known states, validat
 Start closed even on an upgrade from an untimed setup. A direct administrator action opens a fixed window on one server. A full restart closes it. A network worker restart cannot extend it. Check the deadline on discovery, incoming and outgoing requests, privileged signatures and the final registry update. In-flight approvals belong to the original window. A closed node still completes the acknowledgement of an enrolled peer and continues to serve established links. Optional inactivity timeouts can only shorten the window. This supersedes the open-by-default behavior and longer periods in D-039.
 
 The page sends only reviewed identities and addresses. Each direct request still needs its own comparison code and approval. The local console retains its explicit batch command. A downgrade treats an existing window marker as a lock.
+
+## D-095 Link consent
+
+A missing `acceptIntroductions` means direct pairing only, even on upgrade. Pairing with one server does not by itself authorize this server to offer or accept other links. Preserve an administrator's explicit opt-in while enrollment is open. Removing a link and removing a member across a group remain separate operations.

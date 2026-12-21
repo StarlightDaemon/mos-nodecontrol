@@ -956,3 +956,7 @@ A local regression test reproduced the older invitation commands enrolling a ser
 Pairing starts closed. A local administrator opens at most ten minutes on each server. Missing, damaged, expired or replaced permission files close enrollment. A full plugin restart closes pairing, and restarting its network worker alone cannot extend an existing window. Requests cannot carry over into a later window. The privileged process checks the deadline on signed discovery, new pairing messages and registry additions. Existing links remain available. The page shows the actual deadline, including for upgrades with a longer inactivity setting.
 
 Local tests passed for the federation and helper, both restart paths, the console removal, the activity timeline and the page's new and legacy timeout displays. Expiry and cancellation tests passed five times. The first full run exposed an old console fixture adding a peer while locked. The corrected fixture passed separately. Repeat the full suite and check a clean install and upgrade on MOS.
+
+### 2026-12-21 · Introductions require opt-in
+
+The configuration now defaults to direct links only. The direct acknowledgement still runs. The newly paired member is shared with other peers only if automatic introductions are explicitly enabled and enrollment is open. Existing registries are unchanged. Configuration and federation tests passed for the default, explicit opt-in, refusals and the case where both other servers would have accepted an introduction. Exercise both policies on MOS.

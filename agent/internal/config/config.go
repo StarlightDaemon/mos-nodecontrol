@@ -74,8 +74,8 @@ type Settings struct {
 	MOSAPIBase  string `json:"mosAPIBase,omitempty"`
 	PeerListen  string `json:"peerListen,omitempty"`
 	// Discovery turns LAN announcements on or off; AcceptIntroductions lets
-	// paired servers add other members of their cluster. Both default to
-	// true, and both are optional: MOS does not copy new keys on update.
+	// paired servers introduce other members of their cluster. Discovery
+	// is enabled only while unlocked. Introductions require explicit opt-in.
 	Discovery           *bool `json:"discovery,omitempty"`
 	AcceptIntroductions *bool `json:"acceptIntroductions,omitempty"`
 	// LongPairingCode asks for a 10-digit pairing code instead of 6 digits
@@ -114,7 +114,7 @@ type Config struct {
 	PeerListen     string
 	// LAN is false only when NODECONTROL_LAN=off (tests, local development).
 	LAN bool
-	// Discovery and AcceptIntroductions default to true.
+	// Discovery defaults to true. Automatic introductions default to false.
 	Discovery           bool
 	AcceptIntroductions bool
 	// LongPairingCode asks for the 10-digit pairing code (default off).
@@ -151,7 +151,7 @@ func Defaults() *Config {
 		MOSAPIBase:          "http://127.0.0.1/api/v1",
 		LAN:                 true,
 		Discovery:           true,
-		AcceptIntroductions: true,
+		AcceptIntroductions: false,
 		Privsep:             true,
 		SaveHistory:         true,
 		HistorySaveEvery:    10 * time.Minute,
