@@ -96,6 +96,7 @@ type processProof struct {
 	guest      LaunchGuest
 	guard      migration.VMGuard
 	peer       nativePeer
+	started    uint64
 	definition Definition
 	binding    [32]byte
 	recheck    func(context.Context) error
@@ -171,7 +172,7 @@ func (h recoveryHost) withProcess(ctx context.Context, name string, incoming boo
 		return ErrObservation
 	}
 	return use(processProof{scope: scope, guest: g, guard: guard, peer: nativePeer{pid, a.RuntimeUID, gid, handle},
-		definition: d, binding: daemon.binding(id, gid), recheck: func(ctx context.Context) error {
+		started: since, definition: d, binding: daemon.binding(id, gid), recheck: func(ctx context.Context) error {
 			if again, fresh, e := check(ctx); e != nil || again != id || fresh != d {
 				return ErrObservation
 			}

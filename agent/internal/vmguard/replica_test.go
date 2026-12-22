@@ -165,6 +165,22 @@ func checkLiveReturn(t *testing.T, encrypted bool) {
 	if reserve(replica, nil) == nil {
 		t.Fatal("missing retained disk")
 	}
+	writer, err := os.OpenFile(x.src.d.disk, os.O_WRONLY, 0)
+	must(t, err)
+	if reserve(replica, &old) == nil {
+		t.Fatal("retained disk has an independent writer")
+	}
+	must(t, writer.Close())
+	checked := false
+	err = replica.withReplica(ctx, fresh.s, x.owner, back, exclusive{a: replica.Approval}, &old, active,
+		func(_, _ migration.VMGuard, check func() error) error {
+			checked = true
+			requestConflictingWriter(t, x.src.d.disk)
+			return check()
+		})
+	if !checked || err == nil {
+		t.Fatal("missed a writer arriving at the retained disk")
+	}
 	must(t, os.Rename(x.src.d.disk, x.src.d.disk+".original"))
 	must(t, os.Link(fresh.d.disk, x.src.d.disk))
 	if reserve(replica, &old) == nil {
@@ -229,4 +245,26 @@ func TestProtectedLiveStorage(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Exercise the lower-level ledger with prearranged test plans. Production
+// reservations go through LiveReceiver and the exact reviewed order.
+func (d LiveDisk) reserveReplica(ctx context.Context, sys localSystem, l migration.Ledger, source string, offer migration.LiveOffer, plan migration.LivePlan, native NativeExclusion, old *LiveDisk, previous migration.LiveRunning) (migration.LiveSlot, error) {
+	if source != plan.Source {
+		return migration.LiveSlot{}, ErrRegistration
+	}
+	var slot migration.LiveSlot
+	err := d.withReplica(ctx, sys, l, plan, native, old, previous, func(target, prior migration.VMGuard, check func() error) error {
+		var err error
+		if old == nil {
+			slot, err = target.ReserveLive(source, offer, plan, check)
+		} else {
+			slot, err = target.ReserveLiveReturn(prior, previous, source, offer, plan, check)
+		}
+		return err
+	})
+	if err != nil || slot == (migration.LiveSlot{}) {
+		return migration.LiveSlot{}, ErrRegistration
+	}
+	return slot, nil
 }
