@@ -36,15 +36,30 @@ func localRecovery(reader DomainReader) (recoveryHost, error) {
 // Cancellation or missing evidence preserves the reservation. This call
 // never starts, stops, hands over or grants execution of a VM.
 func WatchExit(ctx context.Context, reader DomainReader, name string) error {
+	return WatchExitReady(ctx, reader, name, nil)
+}
+
+// WatchExitReady reports attachment only after checking the catalog, the
+// admitted attempt and the running process twice. The notification cannot
+// release a hold. Keep observing even if its recipient disconnects.
+func WatchExitReady(ctx context.Context, reader DomainReader, name string, ready func()) error {
 	h, err := localRecovery(reader)
 	if err != nil {
 		return err
 	}
-	return h.watch(ctx, name)
+	return h.watchReady(ctx, name, ready)
 }
 
-func (h recoveryHost) watch(ctx context.Context, name string) error {
-	return h.watchWith(ctx, name, lifetime.wait)
+func (h recoveryHost) watchReady(ctx context.Context, name string, ready func()) error {
+	return h.watchWith(ctx, name, func(handle lifetime, ctx context.Context) error {
+		if ctx.Err() != nil || !handle.alive() {
+			return ErrObservation
+		}
+		if ready != nil {
+			ready()
+		}
+		return handle.wait(ctx)
+	})
 }
 
 func (h recoveryHost) watchWith(ctx context.Context, name string, wait func(lifetime, context.Context) error) error {
@@ -56,7 +71,7 @@ func (h recoveryHost) watchWith(ctx context.Context, name string, wait func(life
 		if err := wait(p.peer.handle, ctx); err != nil {
 			return err
 		}
-		if err := watch.RecordExit(func() error {
+		if err := watch.RecordObservedExit(ctx, func() error {
 			if ctx.Err() != nil || p.scope.recheck() != nil {
 				return ErrObservation
 			}

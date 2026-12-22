@@ -13,6 +13,7 @@ import (
 type launchScope struct {
 	host    launchHost
 	dir     *os.File
+	file    *os.File
 	vault   vault
 	catalog catalog
 	set     LaunchSet
@@ -23,41 +24,50 @@ func (h launchHost) scope() (launchScope, error) {
 	if err != nil {
 		return launchScope{}, ErrLaunch
 	}
-	c, err := h.load(dir)
+	c, file, err := h.load(dir)
 	if err != nil {
 		dir.Close()
 		return launchScope{}, ErrLaunch
 	}
 	v, err := h.system.openVault(c, h.pools)
 	if err != nil {
+		file.Close()
 		dir.Close()
 		return launchScope{}, ErrLaunch
 	}
 	s, err := c.set(v.protection)
 	if err != nil {
+		file.Close()
 		dir.Close()
 		v.dir.Close()
 		return launchScope{}, ErrLaunch
 	}
 	s.ledger.Dir = v.path()
 	s.inspect = h.inspect
-	return launchScope{h, dir, v, c, s}, nil
+	return launchScope{h, dir, file, v, c, s}, nil
 }
 func (scope launchScope) close() {
 	scope.vault.dir.Close()
+	scope.file.Close()
 	scope.dir.Close()
 }
+
+func sameOpenFile(a, b *os.File) bool {
+	before, e1 := a.Stat()
+	after, e2 := b.Stat()
+	return e1 == nil && e2 == nil && os.SameFile(before, after)
+}
+
 func (scope launchScope) recheck() error {
 	fresh, err := scope.host.scope()
 	if err != nil {
 		return ErrLaunch
 	}
 	defer fresh.close()
-	before, e1 := scope.dir.Stat()
-	after, e2 := fresh.dir.Stat()
-	a, e3 := scope.catalog.encode()
-	b, e4 := fresh.catalog.encode()
-	if e1 != nil || e2 != nil || e3 != nil || e4 != nil || !os.SameFile(before, after) || !bytes.Equal(a, b) {
+	a, e1 := scope.catalog.encode()
+	b, e2 := fresh.catalog.encode()
+	if e1 != nil || e2 != nil || !sameOpenFile(scope.dir, fresh.dir) ||
+		!sameOpenFile(scope.file, fresh.file) || !bytes.Equal(a, b) {
 		return ErrLaunch
 	}
 	return nil

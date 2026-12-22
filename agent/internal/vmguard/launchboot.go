@@ -55,26 +55,34 @@ func (h launchHost) directory(exclusive bool) (*os.File, error) {
 	return dir, nil
 }
 
-func (h launchHost) load(dir *os.File) (catalog, error) {
+// Keep the file open through the operation. Comparing decoded bytes alone
+// cannot tell whether another file replaced the original catalog.
+func (h launchHost) load(dir *os.File) (catalog, *os.File, error) {
 	fd := int(dir.Fd())
 	var st unix.Statx_t
 	if unix.Statx(fd, catalogName, unix.AT_SYMLINK_NOFOLLOW|unix.AT_NO_AUTOMOUNT, unix.STATX_SIZE, &st) != nil ||
 		st.Mask&unix.STATX_SIZE == 0 || st.Size == 0 || st.Size > catalogLimit {
-		return catalog{}, ErrLaunch
+		return catalog{}, nil, ErrLaunch
 	}
 	f, obj, err := heldChild(fd, catalogName, false, st.Size)
 	if err != nil {
-		return catalog{}, ErrLaunch
+		return catalog{}, nil, ErrLaunch
 	}
-	defer f.Close()
 	if !privateObject(f, obj, h.system, 0600) {
-		return catalog{}, ErrLaunch
+		f.Close()
+		return catalog{}, nil, ErrLaunch
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, catalogLimit+1))
 	if err != nil || uint64(len(raw)) != st.Size {
-		return catalog{}, ErrLaunch
+		f.Close()
+		return catalog{}, nil, ErrLaunch
 	}
-	return decodeCatalog(raw, h.boot)
+	c, err := decodeCatalog(raw, h.boot)
+	if err != nil {
+		f.Close()
+		return catalog{}, nil, ErrLaunch
+	}
+	return c, f, nil
 }
 
 // PublishForBoot is reserved for trusted enrollment under native exclusion.
@@ -135,10 +143,11 @@ func (h launchHost) publish(s LaunchSet) error {
 	} else if err != unix.EEXIST {
 		return ErrLaunch
 	}
-	observed, err := h.load(dir)
+	observed, file, err := h.load(dir)
 	if err != nil {
 		return ErrLaunch
 	}
+	defer file.Close()
 	again, err := observed.encode()
 	if err != nil || !bytes.Equal(payload, again) {
 		return ErrLaunch

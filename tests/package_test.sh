@@ -113,7 +113,7 @@ tar -xzf "$TARBALL" -C "$T/plugins"
 P=$T/plugins/nodecontrol
 without_vm_hooks() {
   local found
-  found=$(find "$1" \( -name 'nodecontrol-vmhook*' -o -path '*/libvirt/hooks*' -o -name 'mos-nodecontrol-vm' \) -print -quit) || return 1
+  found=$(find "$1" \( -name 'nodecontrol-vmhook*' -o -name 'nodecontrol-vmwatch*' -o -path '*/libvirt/hooks*' -o -name 'mos-nodecontrol-vm' \) -print -quit) || return 1
   test -z "$found"
 }
 check "the Debian package excludes the experimental VM helper and hooks" without_vm_hooks "$T/root"
