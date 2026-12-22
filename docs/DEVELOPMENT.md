@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Live VM review.** D-168 binds local measurements to the admitted attempt and selected replica. Connect both measurements to independent host checks and an authenticated exchange. Verify protection and recovery on native systems before enabling OL-093.
+
 **2026-12-22 · Standalone Docker storage.** D-165 checks the bind folders and flags differences from image startup defaults. Verify the installed checks and changes during inspection. Continue OL-088 with matching private configuration, destination checks and control over every independent way of starting the old copy.
 
 **2026-12-22 · Compose storage protection.** D-161 verifies the selected pool and state before moving a protected project. Test native encrypted pools, Docker aliases, locked storage, recovery, retained data and return under OL-089. A missing loopback interface and unrecognized refusals block a recommendation.
@@ -1404,3 +1406,7 @@ On the earlier installed build, one placement tag and one requirement on a stopp
 ### 2026-12-22 · Keep placement requirements on damaged storage
 
 D-167. Local fixtures reproduced a truncated rule book being treated as empty, damaged tags satisfying an avoidance rule and a later save overwriting a damaged record. Twenty tests passed three times under the race detector after the change. Coverage includes missing and malformed fields, a locked or replaced file, a moved directory, permissions, a FIFO, links, a signed peer read, recommendations, refusal before fencing and the evacuation batch. Check installed recovery and missing records under OL-048.
+
+### 2026-12-22 · Live VM proposal measurements
+
+D-168. Three race-detector passes covered the live and protected live cases. Simulations used separate authority directories, the three initiating positions, a confirmed return with a fresh registration, an interrupted reply and a cancelled reservation. Changed identities, disk bindings, scopes, native attempts and stale revisions prevented reuse. Disks, process isolation and host compatibility still need independent native checks. No live action is installed.
