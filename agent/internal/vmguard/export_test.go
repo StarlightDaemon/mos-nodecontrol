@@ -55,7 +55,12 @@ func newPair(t *testing.T) pair {
 
 func pairOn(t *testing.T, src, dst fixture) pair {
 	t.Helper()
-	p := pair{src: src, dst: dst, owner: ledger(t), receiver: ledger(t)}
+	return pairWithLedgers(t, src, dst, ledger(t), ledger(t))
+}
+
+func pairWithLedgers(t *testing.T, src, dst fixture, owner, receiver migration.Ledger) pair {
+	t.Helper()
+	p := pair{src: src, dst: dst, owner: owner, receiver: receiver}
 	p.intent = migration.Grant{Workload: uuid.NewString(), Transaction: uuid.NewString(), Source: p.owner.Node, Destination: p.receiver.Node, Epoch: 2, KeepStopped: true, VM: true}
 	update(t, p.src.d.disk, 0, "private-disk-marker")
 	update(t, p.src.d.disk, int64(p.src.a.Bytes)-16, "end of disk")

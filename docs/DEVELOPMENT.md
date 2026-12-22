@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Stopped VM transport.** D-124 joins the existing disk and ownership checks over one mutually authenticated TLS stream. The tests supply independent approvals, an in-memory connection and simulated native control. The next steps are durable local approval on both nodes, a bounded relay, protected enrollment and native exclusion. Keep the feature unavailable in the shipping plugin.
+
 **2026-12-22 · Pairing storage.** D-123 confirms writes through the main process, keeps permission records out of the network worker's copy and sends fixed pairing notices. On MOS, verify notifications, failure recovery, storage permissions and an upgrade with an existing link. Keep the installation locked outside the test.
 
 **2026-12-22 · Link removal.** D-122 adds the local impact review and signed reciprocal check. Older pages must reload, and older peers may need their administrator to remove the link locally. Continue OL-027 and OL-089 on MOS with a stopped workload and an offline peer.
@@ -1140,3 +1142,7 @@ The dashboard shows the current permissions, local ownership, unfinished transfe
 During repeated three-member tests a valid atomic registry replacement could be mistaken for a damaged record. Discard an unlinked descriptor and retry the current name up to three times. Reject a missing replacement, hard links, public files and continuing churn. A deterministic test replaces the file between open and inspection.
 
 The worker receives a filtered registry, validates the pending file and waits for confirmation before claiming a decision was saved. Fixed MOS reminders omit partner details. Local tests restored an earlier file after a failed decline, restarted the network worker and checked the request again under a new window. Other tests covered missing acknowledgments, failed sender and receiver writes, expired comparisons, removal, one-sided approval and invalid storage. Ambiguous or unknown registry fields block grants and worker updates. MOS notification delivery and upgrade behavior still need a field check.
+
+### 2026-12-22 · Transfer the reviewed disk over a private session
+
+The stopped VM path connects TLS, verified resumable storage and two persistent ownership ledgers. A local round trip preserved writes made on the second owner and left the first disk intact. Lost responses after preparation, release, acceptance and confirmation recovered without another disk copy. Permission withdrawal at native lock acquisition, stale approvals, changed contents, incomplete storage and cancellation have regression tests. The archive and dedicated stream paths now share content verification. The tests caught an error in cancellation reporting and cover the correction.
