@@ -194,3 +194,45 @@ func TestLiveReplyRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestLiveReplyReferenceMatchesOnlyOneMessage(t *testing.T) {
+	x := runningPair(t)
+	p := proposalFor(x.plan)
+	refs := map[string]bool{}
+	check := func(ref string, from bool, err error, want bool) {
+		t.Helper()
+		if err != nil || len(ref) != 64 || from != want || refs[ref] {
+			t.Fatal("shared or misdirected reference")
+		}
+		refs[ref] = true
+	}
+	s, d, e := LiveReplyReference[LiveOffer](p, x.plan)
+	check(s, d, e, true)
+	s, d, e = LiveReplyReference[LiveSlot](p, x.plan)
+	check(s, d, e, false)
+	s, d, e = LiveReplyReference[LivePause](p, x.plan)
+	check(s, d, e, false)
+	s, d, e = LiveReplyReference[LiveGrant](p, x.plan)
+	check(s, d, e, true)
+	s, d, e = LiveReplyReference[LiveRunning](p, x.plan)
+	check(s, d, e, false)
+	s, d, e = LiveReplyReference[LiveCancellation](p, x.plan)
+	check(s, d, e, false)
+	p.Request = uuid.NewString()
+	s, d, e = LiveReplyReference[LiveOffer](p, x.plan)
+	check(s, d, e, true)
+	p.Initiator = uuid.NewString()
+	s, d, e = LiveReplyReference[LiveOffer](p, x.plan)
+	check(s, d, e, true)
+	x.plan.Review[0]++
+	s, d, e = LiveReplyReference[LiveOffer](p, x.plan)
+	check(s, d, e, true)
+	bad := x.plan
+	bad.Bytes *= 2
+	if s, _, err := LiveReplyReference[LiveOffer](p, bad); err == nil || s != "" {
+		t.Fatal("changed intent")
+	}
+	if s, _, err := LiveReplyReference[LiveOffer](p, p.Intent); err == nil || s != "" {
+		t.Fatal("unreviewed intent")
+	}
+}

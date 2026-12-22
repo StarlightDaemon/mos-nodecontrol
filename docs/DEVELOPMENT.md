@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Separate VM relay modes.** D-178 sends live offers and reservations between two simulated peers using the signed relay. Connect the initial agreement to the same authority checks, then exercise the combined workers under OL-093. Keep native moves disabled.
+
 **2026-12-22 · Live VM reply exchange.** D-177 joins the authenticated reply stream to the exact guest selected on each host. Check passage through signed inter-server downloads, interrupted replies and authorization loss under OL-093. Keep native moves disabled.
 
 **2026-12-22 · Verified live VM task outcomes.** D-176 ties local success or cancellation to one worker and one protected decision. Verify the combined host exchange and lost replies under OL-093. Native moves remain disabled.
@@ -1470,3 +1472,7 @@ D-176. Exercised the local task pool with simulated worker results and the prote
 D-177. The worker now looks up the selected guest and its authorization in the same open directory for local inspection and typed replies. The simulated handover sent all five normal replies through separate authenticated streams. Another path reopened a destination decision after losing its cancellation reply. Ten negative cases covered grant and worker loss, withdrawal, replacement of the directory and other mismatches. A withdrawal on stream close discarded a message even after the sender received an acknowledgement.
 
 The live VM and protected storage suite passed 254 tests and subtests three times under the race detector. A deliberately silent peer left the ownership ledger available for an independent exit observation. Cancelling the connection did not release a start. These tests used in-memory connections, temporary files and local processes. Signed inter-server downloads and actual guest movement require separate verification.
+
+### 2026-12-22 · Separate signed VM connections
+
+D-178. Two simulated peers exchanged an offer and a reservation over signed downloads and authenticated inner streams on private Unix sockets. An incompatible lookup could arrive just after the other peer closed and wait until timeout in five of five attempts. After recording the last closed mode, all 27 relay cases passed twelve times with the race detector. The checks included stopped transfers, simultaneous support for both modes, changed permission, cancellation, disabled peers, malformed answers and a fresh worker after refusal. These tests did not move a guest or enable a native provider.

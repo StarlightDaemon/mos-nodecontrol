@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"os"
+	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 )
@@ -104,4 +105,39 @@ func ReceiveLiveReply[T migration.LiveReply](ctx context.Context, wire net.Conn,
 		return zero, ErrTransfer
 	}
 	return received, nil
+}
+
+// LiveConnector is local to an active worker. A relay receives one
+// opaque reference and a bounded lifetime. It has no guest or disk access.
+type LiveConnector func(context.Context, string) (net.Conn, error)
+
+// ExchangeLiveReply computes the role on this host from the authenticated
+// agreement and expected reply type. A sender returns a zero message.
+// Only a receiver can obtain a message to apply to a local transition.
+func ExchangeLiveReply[T migration.LiveReply](ctx context.Context, o LiveOperation, connect LiveConnector) (T, error) {
+	var zero T
+	if _, ok := ctx.Deadline(); !ok || o.ledger == nil || connect == nil || ctx.Err() != nil {
+		return zero, ErrTransfer
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	a, err := o.checkedChannel(ctx)
+	if err != nil {
+		return zero, ErrTransfer
+	}
+	ref, sourceSends, err := migration.LiveReplyReference[T](o.order.Proposal, a.Plan)
+	if err != nil {
+		return zero, ErrTransfer
+	}
+	wire, err := connect(ctx, ref)
+	if err != nil || wire == nil || ctx.Err() != nil {
+		if wire != nil {
+			_ = wire.Close()
+		}
+		return zero, ErrTransfer
+	}
+	if sourceSends == (o.sender != nil) {
+		return zero, SendLiveReply[T](ctx, wire, o)
+	}
+	return ReceiveLiveReply[T](ctx, wire, o)
 }

@@ -286,8 +286,12 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return answerError(node, resp.StatusCode, string(msg))
 	}
-	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
-	if err != nil || len(answer) > maxAnswer {
+	limit := maxAnswer
+	if path == "vm-ready" {
+		limit = vmHelloLimit
+	}
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
+	if err != nil || len(answer) > limit {
 		return errors.New("peer connection interrupted; check task history")
 	}
 	if err := s.checkAnswer(node, "POST", path, nonce, b, resp.StatusCode, resp.Header.Get(AnswerHeader), answer); err != nil {
@@ -295,6 +299,9 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 	}
 	if path == "vm-host" {
 		return decodeVMHost(answer, out)
+	}
+	if path == "vm-ready" {
+		return decodeVMReady(answer, in, out)
 	}
 	if placement, ok := out.(*evacuationCapacity); ok {
 		return decodeEvacuationCapacity(answer, placement)

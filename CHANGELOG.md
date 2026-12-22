@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Live VM connections in development.** Signed connection requests now distinguish live handover messages from stopped disk transfers. Workers check permission before and after connecting. Native moves remain disabled.
+
 - **Live VM reply handling in development.** Each reply uses the guest and private storage directory selected on that server. The worker checks approval again after the exchange and discards replies after withdrawal. Native moves remain disabled.
 
 - **Verified live VM task outcomes in development.** Each server needs a matching receipt and an independent check of the guest before it can report a completed move or a verified cancellation. An unresolved result keeps the task open for inspection. Native moves remain disabled.
