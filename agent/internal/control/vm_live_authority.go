@@ -12,13 +12,14 @@ import (
 // can provide the approved intent, protected registration and independent
 // observations. Neither a generic command nor a peer supplies these.
 type livePlatform struct {
+	relay bool
 	// approved and eligible run during locked ledger transitions. Require
 	// the previously approved local intent, placement and host qualification.
 	// Never enter a ledger or wait on a peer from either callback.
 	approved func(context.Context, string, string, string) (migration.LiveProposal, error)
 	eligible func(context.Context, migration.LiveProposal, bool) error
 	open     func(context.Context, string, migration.LiveProposal, bool) (vmguard.LiveAgreement, error)
-	transfer func(context.Context, vmguard.LiveOperation) error
+	transfer func(context.Context, vmguard.LiveOperation, vmguard.LiveConnector) error
 	observe  func(context.Context, migration.LivePlan, bool, migration.LiveRecovery) error
 }
 

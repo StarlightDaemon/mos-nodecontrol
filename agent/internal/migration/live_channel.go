@@ -2,7 +2,9 @@ package migration
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net"
@@ -28,6 +30,26 @@ type LiveApproval struct {
 
 func (LiveApproval) String() string     { return "[local live VM approval]" }
 func (a LiveApproval) GoString() string { return a.String() }
+
+// LiveReplyReference lets two trusted workers meet on the signed relay
+// without sending the request, workload or approval to it. The reference
+// can select a waiting stream. It never supplies local permission.
+func LiveReplyReference[T LiveReply](p LiveProposal, plan LivePlan) (string, bool, error) {
+	digest, err := p.Digest()
+	intent := plan
+	intent.Review = [32]byte{}
+	if err != nil || !plan.valid() || intent != p.Intent {
+		return "", false, ErrAuthority
+	}
+	kind := kindOf[T]()
+	raw, _ := json.Marshal(struct {
+		Protocol         string
+		Kind             replyKind
+		Proposal, Review [32]byte
+	}{"nodecontrol/live-reply-reference/1", kind, digest, plan.Review})
+	id := sha256.Sum256(raw)
+	return hex.EncodeToString(id[:]), kind.sourceSends(), nil
+}
 
 func (a LiveApproval) current(ctx context.Context) error {
 	if a.Current == nil || ctx.Err() != nil || a.Current(ctx, a.Request, a.Initiator, a.Plan) != nil {

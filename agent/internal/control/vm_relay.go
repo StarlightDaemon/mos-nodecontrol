@@ -15,6 +15,8 @@ import (
 // the two ordinary signed downloads form a full duplex connection. The
 // inner VM protocol authenticates both ends before sending any disk data.
 const (
+	vmStoppedRelay       = 1
+	vmLiveRelay          = 2
 	vmJoinTime           = 30 * time.Second
 	vmReverseLimit int64 = 1 << 20
 	vmWireType           = "application/vnd.mos-nodecontrol.vm-stream"
@@ -26,9 +28,21 @@ type vmRelay struct {
 	active  *vmPort
 	changed chan struct{}
 	waiting map[string]bool
+	last    vmClosedRelay
+}
+
+// A mismatched signed lookup can reach us just after our own lookup
+// failed and removed the port. Remember one closed reference through
+// its join deadline. Never retain a ticket, connection or worker.
+type vmClosedRelay struct {
+	peer, reference string
+	version         int
+	until           time.Time
 }
 
 type vmPort struct {
+	version                         int
+	enabled                         func() bool
 	ctx                             context.Context
 	peer, review, reference, ticket string
 	until                           time.Time
@@ -55,7 +69,7 @@ func vmBudgets(length int64, source bool) (send, receive int64) {
 func (b *vmRelay) open(p *vmPort) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.active != nil || p.ctx.Err() != nil || !time.Now().Before(p.until) {
+	if b.active != nil || p == nil || (p.version != vmStoppedRelay && p.version != vmLiveRelay) || p.enabled == nil || !p.enabled() || p.ctx.Err() != nil || !time.Now().Before(p.until) {
 		return false
 	}
 	p.ticket = uuid.NewString()
@@ -74,6 +88,7 @@ func (b *vmRelay) forget(p *vmPort) {
 	defer b.mu.Unlock()
 	if b.active == p {
 		b.active = nil
+		b.last = vmClosedRelay{p.peer, p.reference, p.version, p.until}
 	}
 	// A handler which has taken the reader drains the last TLS record.
 	select {
@@ -84,7 +99,7 @@ func (b *vmRelay) forget(p *vmPort) {
 }
 
 func (p *vmPort) available(actor, review string) bool {
-	if p == nil || p.peer != actor || review == "" || p.review != review || p.ctx.Err() != nil || !time.Now().Before(p.until) {
+	if p == nil || p.peer != actor || review == "" || p.review != review || p.ctx.Err() != nil || !time.Now().Before(p.until) || p.enabled == nil || !p.enabled() {
 		return false
 	}
 	select {
@@ -97,10 +112,13 @@ func (p *vmPort) available(actor, review string) bool {
 
 // Either worker can arrive first. A signed lookup can wait briefly for
 // the matching worker, but cannot create one or consume a connection.
-func (b *vmRelay) ready(ctx context.Context, actor, review, ref string) (string, error) {
+func (b *vmRelay) ready(ctx context.Context, actor, review, ref string, version int) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.active == nil {
+		if last := b.last; last.peer == actor && last.reference == ref && last.version != version && time.Now().Before(last.until) {
+			return "", tasks.ErrVMTask
+		}
 		if b.waiting[actor] || len(b.waiting) >= 4 {
 			return "", tasks.ErrVMTask
 		}
@@ -121,7 +139,7 @@ func (b *vmRelay) ready(ctx context.Context, actor, review, ref string) (string,
 		delete(b.waiting, actor)
 	}
 	p := b.active
-	if ctx.Err() != nil || !p.available(actor, review) || p.reference != ref {
+	if ctx.Err() != nil || !p.available(actor, review) || p.reference != ref || p.version != version {
 		return "", tasks.ErrVMTask
 	}
 	select {

@@ -62,7 +62,10 @@ func liveHosts(t *testing.T, source bool, who string) *liveControls {
 			x.opened.Add(1)
 			return vmguard.LiveAgreement{}, errors.New("private native failure marker")
 		},
-		transfer: func(context.Context, vmguard.LiveOperation) error { x.ran.Add(1); return tasks.ErrLiveVMNotStarted },
+		transfer: func(context.Context, vmguard.LiveOperation, vmguard.LiveConnector) error {
+			x.ran.Add(1)
+			return tasks.ErrLiveVMNotStarted
+		},
 		observe: func(context.Context, migration.LivePlan, bool, migration.LiveRecovery) error {
 			x.ran.Add(1)
 			return tasks.ErrLiveVM

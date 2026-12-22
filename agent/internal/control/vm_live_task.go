@@ -165,7 +165,11 @@ func (s *Service) executeLiveVM(ctx context.Context, t tasks.Task, raw string, p
 		if err != nil || auth.current(ctx) != nil {
 			return tasks.ErrLiveVMNotStarted
 		}
-		if host.transfer(ctx, op) != nil {
+		connect := s.liveConnector(ctx, job.Proposal(), auth.current)
+		if connect == nil {
+			return tasks.ErrLiveVMNotStarted
+		}
+		if host.transfer(ctx, op, connect) != nil {
 			return tasks.ErrLiveVM
 		}
 	case tasks.ReconcileLiveVM:

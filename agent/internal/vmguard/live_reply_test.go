@@ -15,13 +15,30 @@ func deliverLiveReply[T migration.LiveReply](t *testing.T, ctx context.Context, 
 	left, right := net.Pipe()
 	out, in := &captureConn{Conn: left}, &captureConn{Conn: right}
 	result := make(chan error, 1)
-	go func() { result <- SendLiveReply[T](ctx, out, sender) }()
-	got, err := ReceiveLiveReply[T](ctx, in, receiver)
+	var leftRef, rightRef string
+	go func() {
+		sent, err := ExchangeLiveReply[T](ctx, sender, func(_ context.Context, ref string) (net.Conn, error) {
+			leftRef = ref
+			return out, nil
+		})
+		var empty T
+		if sent != empty {
+			err = ErrTransfer
+		}
+		result <- err
+	}()
+	got, err := ExchangeLiveReply[T](ctx, receiver, func(_ context.Context, ref string) (net.Conn, error) {
+		rightRef = ref
+		return in, nil
+	})
 	sent := <-result
 	must(t, err)
 	must(t, sent)
 	if got != want {
 		t.Fatal("wrong durable reply")
+	}
+	if leftRef != rightRef || len(leftRef) != 64 {
+		t.Fatal("different relay references")
 	}
 	plan := sender.channel.Plan
 	for _, c := range []*captureConn{out, in} {

@@ -18,7 +18,7 @@ func testVMPort(t *testing.T) *vmPort {
 	t.Helper()
 	out, w := net.Pipe()
 	t.Cleanup(func() { out.Close(); w.Close() })
-	return &vmPort{ctx: t.Context(), peer: "other", review: "current", reference: "order", until: time.Now().Add(time.Minute), out: out}
+	return &vmPort{version: vmStoppedRelay, enabled: func() bool { return true }, ctx: t.Context(), peer: "other", review: "current", reference: "order", until: time.Now().Add(time.Minute), out: out}
 }
 
 func TestVMRelaySingleUseAndFreshTicket(t *testing.T) {
@@ -30,7 +30,7 @@ func TestVMRelaySingleUseAndFreshTicket(t *testing.T) {
 	if b.take(p.peer, p.review, p.ticket) != nil {
 		t.Fatal("download before the peer found the worker")
 	}
-	if _, err := b.ready(t.Context(), p.peer, p.review, "different"); err == nil {
+	if _, err := b.ready(t.Context(), p.peer, p.review, "different", vmStoppedRelay); err == nil {
 		t.Fatal("another order matched the worker")
 	}
 	select {
@@ -38,11 +38,11 @@ func TestVMRelaySingleUseAndFreshTicket(t *testing.T) {
 		t.Fatal("unrelated lookup released the download")
 	default:
 	}
-	ticket, err := b.ready(t.Context(), p.peer, p.review, p.reference)
+	ticket, err := b.ready(t.Context(), p.peer, p.review, p.reference, vmStoppedRelay)
 	if err != nil || !id(ticket) {
 		t.Fatal("no ticket")
 	}
-	if _, err := b.ready(t.Context(), p.peer, p.review, "other"); err == nil ||
+	if _, err := b.ready(t.Context(), p.peer, p.review, "other", vmStoppedRelay); err == nil ||
 		b.take("other actor", p.review, ticket) != nil || b.take(p.peer, "other review", ticket) != nil ||
 		b.take(p.peer, p.review, "stale") != nil {
 		t.Fatal("did not bind actor, order, grant and ticket")
@@ -62,7 +62,7 @@ func TestVMRelaySingleUseAndFreshTicket(t *testing.T) {
 	if winners.Load() != 1 {
 		t.Fatal("ticket reused", winners.Load())
 	}
-	if _, err := b.ready(t.Context(), p.peer, p.review, p.reference); err == nil {
+	if _, err := b.ready(t.Context(), p.peer, p.review, p.reference, vmStoppedRelay); err == nil {
 		t.Fatal("issued a consumed ticket")
 	}
 	b.forget(p)
@@ -71,7 +71,7 @@ func TestVMRelaySingleUseAndFreshTicket(t *testing.T) {
 		t.Fatal("old GET consumed a later attempt")
 	}
 	b.forget(p)
-	if _, err := b.ready(t.Context(), replacement.peer, replacement.review, replacement.reference); err != nil {
+	if _, err := b.ready(t.Context(), replacement.peer, replacement.review, replacement.reference, vmStoppedRelay); err != nil {
 		t.Fatal("new stream unavailable")
 	}
 	if b.take(p.peer, p.review, replacement.ticket) != replacement {
@@ -85,7 +85,7 @@ func TestVMRelaySingleUseAndFreshTicket(t *testing.T) {
 		if !b.open(next) {
 			t.Fatal("no slot")
 		}
-		if _, err := b.ready(t.Context(), next.peer, next.review, next.reference); err != nil {
+		if _, err := b.ready(t.Context(), next.peer, next.review, next.reference, vmStoppedRelay); err != nil {
 			t.Fatal(err)
 		}
 		switch why {
@@ -110,7 +110,7 @@ func TestVMRelayWaitBoundAndCancellation(t *testing.T) {
 	defer cancel()
 	woke := make(chan bool, 4)
 	for _, actor := range []string{"other", "b", "c", "d"} {
-		go func() { _, err := b.ready(ctx, actor, "current", "order"); woke <- err == nil }()
+		go func() { _, err := b.ready(ctx, actor, "current", "order", vmStoppedRelay); woke <- err == nil }()
 	}
 	for {
 		b.mu.Lock()
@@ -125,7 +125,7 @@ func TestVMRelayWaitBoundAndCancellation(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	for _, actor := range []string{"other", "e"} {
-		if _, err := b.ready(ctx, actor, "current", "order"); err == nil || ctx.Err() != nil {
+		if _, err := b.ready(ctx, actor, "current", "order", vmStoppedRelay); err == nil || ctx.Err() != nil {
 			t.Fatal("waiter limit", actor)
 		}
 	}
@@ -144,7 +144,7 @@ func TestVMRelayWaitBoundAndCancellation(t *testing.T) {
 	}
 	b.forget(p)
 	cancel()
-	if _, err := b.ready(ctx, p.peer, p.review, p.reference); err == nil || len(b.waiting) != 0 {
+	if _, err := b.ready(ctx, p.peer, p.review, p.reference, vmStoppedRelay); err == nil || len(b.waiting) != 0 {
 		t.Fatal("held cancelled waiter")
 	}
 }
@@ -210,5 +210,57 @@ func TestVMRelayCloseInterruptsBothDirections(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatal("duplicate cleanup")
+	}
+}
+
+func TestVMRelaySeparatesLiveAndStoppedWorkers(t *testing.T) {
+	for _, version := range []int{vmLiveRelay, vmStoppedRelay} {
+		other := vmLiveRelay
+		if version == vmLiveRelay {
+			other = vmStoppedRelay
+		}
+		var b vmRelay
+		p := testVMPort(t)
+		enabled := false
+		p.version = version
+		p.enabled = func() bool { return enabled }
+		if b.open(p) {
+			t.Fatal("opened a disabled port")
+		}
+		enabled = true
+		if !b.open(p) {
+			t.Fatal("missing relay")
+		}
+		for _, v := range []int{0, other, 3} {
+			if _, err := b.ready(t.Context(), p.peer, p.review, p.reference, v); err == nil {
+				t.Fatal("matched wrong mode")
+			}
+			if b.take(p.peer, p.review, p.ticket) != nil {
+				t.Fatal("mismatched lookup released ticket")
+			}
+		}
+		ticket, err := b.ready(t.Context(), p.peer, p.review, p.reference, version)
+		must(t, err)
+		enabled = false
+		if b.take(p.peer, p.review, ticket) != nil {
+			t.Fatal("consumed ticket after provider disabled")
+		}
+		b.forget(p)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		if _, err := b.ready(ctx, p.peer, p.review, p.reference, other); err == nil || ctx.Err() != nil {
+			t.Fatal("late incompatible lookup waited for another worker")
+		}
+		cancel()
+		// The previous refusal must never suppress a new local worker.
+		next := testVMPort(t)
+		next.version = other
+		if !b.open(next) {
+			t.Fatal("new local worker blocked")
+		}
+		fresh, err := b.ready(t.Context(), next.peer, next.review, next.reference, other)
+		if err != nil || fresh == ticket || b.take(next.peer, next.review, fresh) != next {
+			t.Fatal("failed to join the replacement worker")
+		}
+		b.forget(next)
 	}
 }

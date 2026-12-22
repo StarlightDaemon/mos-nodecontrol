@@ -14,10 +14,34 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/vmguard"
 )
 
+const vmHelloLimit = 160
+
 type vmHello struct {
 	Version   int    `json:"version"`
 	Reference string `json:"reference"`
 	Ticket    string `json:"ticket,omitempty"`
+}
+
+// The signed answer has one canonical message and the same version
+// and reference as the request. Never release a ticket from a second
+// object, a duplicate field or an unrequested protocol revision.
+func decodeVMReady(body []byte, in, out any) error {
+	want, ok := in.(vmHello)
+	dst, valid := out.(*vmHello)
+	if !ok || !valid || dst == nil || len(body) > vmHelloLimit ||
+		(want.Version != vmStoppedRelay && want.Version != vmLiveRelay) || !hexID.MatchString(want.Reference) || want.Ticket != "" {
+		return tasks.ErrVMTask
+	}
+	var got vmHello
+	if json.Unmarshal(body, &got) != nil || got.Version != want.Version || got.Reference != want.Reference || !id(got.Ticket) {
+		return tasks.ErrVMTask
+	}
+	canonical, _ := json.Marshal(got)
+	if !bytes.Equal(body, canonical) && !bytes.Equal(body, append(canonical, '\n')) {
+		return tasks.ErrVMTask
+	}
+	*dst = got
+	return nil
 }
 
 func (s *Service) vmConnector() func(context.Context, vmguard.StoppedOrder) (net.Conn, error) {
@@ -34,8 +58,19 @@ func (s *Service) vmConnector() func(context.Context, vmguard.StoppedOrder) (net
 	return s.joinVM
 }
 
+func (s *Service) relayEnabled(version int) bool {
+	switch version {
+	case vmStoppedRelay:
+		return s.StoppedVM != nil && s.StoppedVM.Relay && s.vmConnector() != nil
+	case vmLiveRelay:
+		return s.liveVM != nil && s.liveVM.relay && (s.Network != nil || s.Federation != nil)
+	default:
+		return false
+	}
+}
+
 func (s *Service) vmRelayPeer(actor, path string, body []byte, w http.ResponseWriter, r *http.Request) {
-	if s.vmConnector() == nil || !s.StoppedVM.Relay || actor == s.NodeID() || r.Header.Get(SignatureHeader) == "" ||
+	if (!s.relayEnabled(vmStoppedRelay) && !s.relayEnabled(vmLiveRelay)) || actor == s.NodeID() || r.Header.Get(SignatureHeader) == "" ||
 		r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.RawPath != "" || r.Context().Err() != nil {
 		http.NotFound(w, r)
 		return
@@ -43,8 +78,8 @@ func (s *Service) vmRelayPeer(actor, path string, body []byte, w http.ResponseWr
 	review := callerReview(r.Context())
 	if path == "vm-ready" {
 		var m vmHello
-		if r.Method != http.MethodPost || len(body) > 160 || json.Unmarshal(body, &m) != nil ||
-			m.Version != 1 || !hexID.MatchString(m.Reference) || m.Ticket != "" {
+		if r.Method != http.MethodPost || len(body) > vmHelloLimit || json.Unmarshal(body, &m) != nil ||
+			!s.relayEnabled(m.Version) || !hexID.MatchString(m.Reference) || m.Ticket != "" {
 			write(w, nil, tasks.ErrVMTask)
 			return
 		}
@@ -55,8 +90,8 @@ func (s *Service) vmRelayPeer(actor, path string, body []byte, w http.ResponseWr
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), vmJoinTime)
 		defer cancel()
-		ticket, err := s.vmWire.ready(ctx, actor, review, m.Reference)
-		if err != nil || s.checkAccess(ctx, actor, path) != nil || ctx.Err() != nil {
+		ticket, err := s.vmWire.ready(ctx, actor, review, m.Reference, m.Version)
+		if err != nil || !s.relayEnabled(m.Version) || s.checkAccess(ctx, actor, path) != nil || ctx.Err() != nil {
 			write(w, nil, tasks.ErrVMTask)
 			return
 		}
@@ -162,6 +197,30 @@ func (s *Service) joinVM(parent context.Context, o vmguard.StoppedOrder) (net.Co
 }
 
 func (s *Service) openVMStream(parent context.Context, source, destination, reference string, send, receive int64) (net.Conn, error) {
+	return s.openRelay(parent, source, destination, reference, send, receive, vmStoppedRelay)
+}
+
+// A live review or reply carries only control records. Never use this
+// small symmetric allowance to transport memory, devices or disks.
+func (s *Service) openLiveVMStream(parent context.Context, source, destination, reference string) (net.Conn, error) {
+	if !localLive(parent) {
+		return nil, tasks.ErrLiveVM
+	}
+	conn, err := s.openRelay(parent, source, destination, reference, vmProposalLimit, vmProposalLimit, vmLiveRelay)
+	if err != nil {
+		return nil, tasks.ErrLiveVM
+	}
+	return conn, nil
+}
+
+func (s *Service) openRelay(parent context.Context, source, destination, reference string, send, receive int64, version int) (net.Conn, error) {
+	if !s.relayEnabled(version) || s.NodeID == nil {
+		return nil, tasks.ErrVMTask
+	}
+	live, stopped := s.liveVM, s.StoppedVM
+	enabled := func() bool {
+		return s.relayEnabled(version) && (version == vmLiveRelay && s.liveVM == live || version == vmStoppedRelay && s.StoppedVM == stopped)
+	}
 	self, peer := s.NodeID(), destination
 	if self == destination {
 		peer = source
@@ -177,7 +236,7 @@ func (s *Service) openVMStream(parent context.Context, source, destination, refe
 	}
 	ctx, cancel := context.WithCancel(parent)
 	out, writer := net.Pipe()
-	p := &vmPort{ctx: ctx, peer: peer, review: a.Review, reference: reference,
+	p := &vmPort{ctx: ctx, peer: peer, review: a.Review, reference: reference, version: version, enabled: enabled,
 		until: time.Now().Add(vmJoinTime), out: out, limit: send}
 	if deadline.Before(p.until) {
 		p.until = deadline
@@ -205,8 +264,8 @@ func (s *Service) openVMStream(parent context.Context, source, destination, refe
 		}
 	}()
 	var answer vmHello
-	if s.rpc(ctx, peer, "vm-ready", vmHello{Version: 1, Reference: p.reference}, &answer) != nil ||
-		answer.Version != 1 || answer.Reference != p.reference || !id(answer.Ticket) {
+	if s.rpc(ctx, peer, "vm-ready", vmHello{Version: version, Reference: p.reference}, &answer) != nil ||
+		answer.Version != version || answer.Reference != p.reference || !id(answer.Ticket) || !enabled() {
 		return nil, tasks.ErrVMTask
 	}
 	// Do not begin the download until the other worker has also found
@@ -236,7 +295,7 @@ func (s *Service) openVMStream(parent context.Context, source, destination, refe
 	case <-p.claimed:
 	}
 	current, err := s.requireAccess(peer, "workload")
-	if !timer.Stop() || err != nil || current != a || ctx.Err() != nil || !time.Now().Before(p.until) {
+	if !timer.Stop() || err != nil || current != a || ctx.Err() != nil || !time.Now().Before(p.until) || !enabled() {
 		return nil, tasks.ErrVMTask
 	}
 	joined = true
