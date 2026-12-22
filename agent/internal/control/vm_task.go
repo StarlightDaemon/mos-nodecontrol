@@ -21,12 +21,15 @@ type StoppedPlatform struct {
 	Current func(context.Context, vmguard.StoppedOrder) error
 	Source  func(context.Context, vmguard.StoppedOrder) (vmguard.StoppedSource, error)
 	Target  func(context.Context, vmguard.StoppedOrder) (vmguard.StoppedTarget, error)
+	// Relay selects the signed, bounded worker connection. Connect is
+	// an isolated test transport. Never fall back from one to the other.
+	Relay   bool
 	Connect func(context.Context, vmguard.StoppedOrder) (net.Conn, error)
 }
 
 func (s *Service) vmAuthority(ctx context.Context, j tasks.StoppedVM) error {
 	p := s.StoppedVM
-	if ctx.Err() != nil || p == nil || p.Native == nil || p.Current == nil || p.Connect == nil ||
+	if ctx.Err() != nil || p == nil || p.Native == nil || p.Current == nil || s.vmConnector() == nil ||
 		s.Write == nil || s.Jobs == nil || s.NodeID == nil || s.Config == nil || s.ready() != nil || j.Node != s.NodeID() {
 		return tasks.ErrVMTask
 	}
@@ -187,7 +190,11 @@ func (s *Service) executeStoppedVM(ctx context.Context, t tasks.Task, raw string
 		}
 		run = dst.ReceiveStopped
 	}
-	wire, err := p.Connect(ctx, q.Order)
+	connect := s.vmConnector()
+	if connect == nil {
+		return tasks.ErrVMTask
+	}
+	wire, err := connect(ctx, q.Order)
 	if err != nil || wire == nil {
 		if wire != nil {
 			wire.Close()

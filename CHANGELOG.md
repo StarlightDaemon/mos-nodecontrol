@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Stopped VM transfer in development.** Two approved workers can exchange an encrypted test disk through the existing network processes. The transfer can resume on fresh connections after a worker restart. The installed plugin still has no VM move command.
+
 - **Stopped VM coordination in development.** An initiating server can check a prearranged move with both participants. If a reply goes missing, it can look up the accepted tasks without submitting them again. The plugin still has no VM move command.
 
 - **Stopped VM tasks in development.** The internal worker can reopen an interrupted task after the same administrator signs in again. It checks the stored decision on each server before connecting. This work adds no user-facing VM move command.

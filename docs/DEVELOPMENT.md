@@ -4,15 +4,17 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
-**2026-12-22 · Signed VM review.** D-128 exercises review, confirmation and receipt lookup from an initiating server under the existing signed control protocol. The local tests supply matching orders at each endpoint. Complete the transfer path across the network workers and prove safe recovery on MOS before enabling moves.
+**2026-12-22 · Stopped VM relay.** D-129 tested the disk path and restart through the real network proxy handlers and helper channels in one process. All three initiating positions passed. Resolve protected orders, enforce native exclusion, then prove these steps with separate processes and actual MOS controls. The installed agent still has no VM mover.
 
-**2026-12-22 · Stopped VM workers.** D-127 connects the task store and control checks to the private transfer. Two restarted workers completed the same task IDs from a verified prefix in local tests. D-128 adds signed coordination. Actual placement resolution, relay and native exclusion remain open. The installed agent has no stopped VM runtime.
+**2026-12-22 · Signed VM review.** D-128 exercises review, confirmation and receipt lookup from an initiating server under the existing signed control protocol. The local tests supply matching orders at each endpoint. D-129 adds the local relay test. Prove safe recovery on MOS before enabling moves.
+
+**2026-12-22 · Stopped VM workers.** D-127 connects the task store and control checks to the private transfer. Two restarted workers completed the same task IDs from a verified prefix in local tests. D-128 adds signed coordination. Actual placement resolution and native exclusion remain open. The installed agent has no stopped VM runtime.
 
 **2026-12-22 · Saved VM decisions.** D-126 binds a single order to both local file identities, including a retained disk on return. The endpoints recheck a third initiating link as well as the disk transfer link. The tests simulate administrator and native authorization. D-127 adds task and session checks. Prove them on MOS alongside the relay before enabling this path.
 
 **2026-12-22 · Database and log files.** D-125 checks individual files in addition to their directories. Earlier installations can have owner-only folders containing more readable task files or logs. A local recovery test preserved queued work after a process exit with a committed write-ahead log. Check modes, existing task history, rotation and restart on MOS before qualification.
 
-**2026-12-22 · Stopped VM transport.** D-124 joins the existing disk and ownership checks over one mutually authenticated TLS stream. The tests supply independent approvals, an in-memory connection and simulated native control. D-126 adds durable decisions on both nodes. A bounded relay, protected enrollment and native exclusion remain open. Keep the feature unavailable in the shipping plugin.
+**2026-12-22 · Stopped VM transport.** D-124 joins the existing disk and ownership checks over one mutually authenticated TLS stream. The tests supply independent approvals, an in-memory connection and simulated native control. D-126 adds durable decisions on both nodes. D-129 adds the bounded relay. Protected enrollment and native exclusion remain open. Keep the feature unavailable in the shipping plugin.
 
 **2026-12-22 · Pairing storage.** D-123 confirms writes through the main process, keeps permission records out of the network worker's copy and sends fixed pairing notices. On MOS, verify notifications, failure recovery, storage permissions and an upgrade with an existing link. Keep the installation locked outside the test.
 
@@ -1170,3 +1172,9 @@ Two fresh workers reopened the original SQLite task inputs after an interrupted 
 ### 2026-12-22 · Check both VM endpoints before dispatch
 
 Three local race runs covered signed review and task recovery using test identities, TLS over Unix sockets and temporary task stores. Lost confirmation replies after a durable submission yielded exactly the receipts available on disk. A replay could not create a second task. Tests also blocked changed grants, a different placement, invalid signatures, an unavailable runtime and expired or already used tickets. The disk stream used an in-memory connection. No guest was started.
+
+### 2026-12-22 · Carry a stopped VM transfer through the network proxies
+
+A later full-suite run exposed a redirect arriving before the second readiness request. One worker left and its partner waited for a registration that had already ended. Each worker now waits for both readiness lookups before downloading. A deliberately delayed reverse lookup and redirected response failed promptly on both tasks in 15 consecutive race runs. No transfer deadline was extended.
+
+The outbound handler now lives beside the inbound proxy in privsep. The integration test uses both handlers, descriptor passing, separate temporary mirrors, TLS over Unix sockets and two real task workers. The network filters observed encrypted records in both directions. The receiver, sender and a third server each initiated a successful test. Restarted workers reclaimed a verified prefix with fresh streams. Altered data, permission revocation during transfer, a missing signature, a query, a range request, a redirect, unexpected encoding and a changed ticket all left the source fenced with no destination owner. These scenarios passed three runs under the race detector. The tests simulate MOS accounts, placement lookup and native control. They do not run a guest or exercise a network interface.

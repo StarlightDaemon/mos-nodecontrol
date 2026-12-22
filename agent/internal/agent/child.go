@@ -8,12 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"os"
-	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
@@ -43,8 +39,6 @@ func NetworkMain(ctx context.Context) error {
 	}
 	return RunNetwork(ctx, spec, helper, serve, Options{}, os.Stderr)
 }
-
-var nodeIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // RunNetwork is the network process: the listener, discovery and pairing,
 // with every privileged need sent to the main process over helper. It
@@ -161,38 +155,7 @@ func RunNetwork(ctx context.Context, spec networkSpec, helper, serve *privsep.Li
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(observations)
 	})
-	// A control request from the main process to one enrolled server. This
-	// process adds the mutual TLS; the answer goes back as it came.
-	m.HandleFunc("/peer/{id}/{rest...}", func(w http.ResponseWriter, r *http.Request) {
-		id, rest := r.PathValue("id"), r.PathValue("rest")
-		if !nodeIDPattern.MatchString(id) || rest == "" || strings.Contains(rest, "..") {
-			http.NotFound(w, r)
-			return
-		}
-		peer, base, err := overview.Client(id)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusConflict)
-			return
-		}
-		target, err := url.Parse(base + rest)
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		target.RawQuery = r.URL.RawQuery
-		proxy := httputil.ReverseProxy{
-			Transport:     peer.Transport,
-			FlushInterval: -1,
-			Rewrite: func(p *httputil.ProxyRequest) {
-				p.Out.URL, p.Out.Host = target, target.Host
-				p.Out.Header.Del("Forwarded")
-			},
-			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-				http.Error(w, "the other server could not be reached: "+err.Error(), http.StatusBadGateway)
-			},
-		}
-		proxy.ServeHTTP(w, r)
-	})
+	privsep.RegisterOutbound(m, overview)
 
 	srv := &http.Server{Handler: m, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 16 << 10}
 	served := make(chan error, 1)

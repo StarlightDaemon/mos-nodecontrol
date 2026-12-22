@@ -19,12 +19,25 @@ type QueueFixture struct {
 	Left, Right, Controller *config.Config
 	Send, Receive           NativeExclusion
 	Verify                  func(*testing.T, bool)
+	Fenced                  func(*testing.T)
+	Partial                 func() int64
 }
 
 func NewQueueFixture(t *testing.T, third bool) QueueFixture {
+	return newQueueFixture(t, third, false)
+}
+
+func NewReceivingFixture(t *testing.T) QueueFixture {
+	return newQueueFixture(t, false, true)
+}
+
+func newQueueFixture(t *testing.T, third, receiving bool) QueueFixture {
 	t.Helper()
 	x := newRoute(t)
 	origin := x.owner.Node
+	if receiving {
+		origin = x.receiver.Node
+	}
 	var controller *config.Config
 	if third {
 		_, dir, c := testMember(t)
@@ -51,7 +64,7 @@ func NewQueueFixture(t *testing.T, third bool) QueueFixture {
 		testutil.WriteFile(t, c.MOSReleasePath, `{"version":"0.6.3","channel":"stable"}`)
 		return c
 	}
-	return QueueFixture{p.stopped(), p.target, p.source.Order, cfg(p.src, p.source.StateDir), cfg(p.dst, p.targetRequest.StateDir), controller, p.sending, p.receiving, func(t *testing.T, complete bool) {
+	verify := func(t *testing.T, complete bool) {
 		if !complete {
 			p.positions(t, "fenced", "")
 			st, err := os.Stat(p.path())
@@ -65,5 +78,17 @@ func NewQueueFixture(t *testing.T, third bool) QueueFixture {
 		if err != nil || string(got) != string(p.data) {
 			t.Fatal("destination disk mismatch", err)
 		}
-	}}
+	}
+	return QueueFixture{
+		Source: p.stopped(), Target: p.target, Order: p.source.Order,
+		Left: cfg(p.src, p.source.StateDir), Right: cfg(p.dst, p.targetRequest.StateDir),
+		Controller: controller, Send: p.sending, Receive: p.receiving, Verify: verify,
+		Fenced: func(t *testing.T) { p.positions(t, "fenced", "") },
+		Partial: func() int64 {
+			if st, err := os.Stat(p.path()); err == nil {
+				return st.Size()
+			}
+			return 0
+		},
+	}
 }

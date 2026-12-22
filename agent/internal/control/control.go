@@ -66,6 +66,7 @@ type Service struct {
 	vmGate      sync.Mutex
 	StoppedVM   *StoppedPlatform
 	vmOrders    vmOrderBook
+	vmWire      vmRelay
 	dockerCheck dockercheck.Probe
 	dockerGate  sync.Mutex
 	reviews     moveReviews
@@ -394,6 +395,10 @@ func (s *Service) Peer(actor string, w http.ResponseWriter, r *http.Request) {
 	case "/v1/control/removal-notice":
 		s.receiveRemoval(actor, w, r)
 	default:
+		if path == "vm-ready" || strings.HasPrefix(path, vmWirePrefix) {
+			s.vmRelayPeer(actor, path, body, w, r)
+			return
+		}
 		s.transfer(actor, w, r)
 	}
 }
