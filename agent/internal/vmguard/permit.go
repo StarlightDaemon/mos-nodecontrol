@@ -185,6 +185,18 @@ func (e stoppedEndpoint) connect(ctx context.Context, wire net.Conn, q StoppedRe
 	return run(ctx, wire, r, native)
 }
 
+// CheckStopped verifies a saved decision before opening a relay. The
+// stream methods repeat the check after waiting for the connection.
+func (s StoppedSource) CheckStopped(ctx context.Context, q StoppedRequest, revision [32]byte) error {
+	_, err := s.endpoint().resume(ctx, q, revision)
+	return err
+}
+
+func (t StoppedTarget) CheckStopped(ctx context.Context, q StoppedRequest, revision [32]byte) error {
+	_, err := t.endpoint().resume(ctx, q, revision)
+	return err
+}
+
 // SendStopped consumes a bounded connection for this approved order. A
 // refusal closes the connection and never clears the source fence.
 func (s StoppedSource) SendStopped(ctx context.Context, wire net.Conn, q StoppedRequest, revision [32]byte, native NativeExclusion) error {

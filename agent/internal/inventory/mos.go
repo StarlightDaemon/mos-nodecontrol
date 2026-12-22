@@ -110,6 +110,45 @@ func (a *Adapter) Authorized(ctx context.Context) bool {
 	defer a.mu.RUnlock()
 	return a.session && a.token == token && time.Now().Before(a.expires)
 }
+
+// AdministratorProof validates the current interactive MOS administrator
+// and returns an opaque account binding for a single request. It survives
+// a new session by the same administrator. A static credential, a changed
+// account or a locked session cannot authorize a saved VM move.
+func (a *Adapter) AdministratorProof(ctx context.Context, request string) (string, error) {
+	denied := errors.New("a current MOS administrator session is required for this request")
+	a.mu.RLock()
+	token, interactive := a.token, a.session
+	a.mu.RUnlock()
+	if !interactive || request == "" || ctx.Err() != nil {
+		return "", denied
+	}
+	name, err := a.VerifyAdministrator(ctx, token)
+	if err != nil {
+		return "", denied
+	}
+	// VerifyAdministrator validated this exact session. Include the
+	// account ID as well as the name in case a username is reused.
+	body, err := base64.RawURLEncoding.DecodeString(strings.Split(token, ".")[1])
+	var claims struct{ ID json.RawMessage }
+	if err != nil || json.Unmarshal(body, &claims) != nil || len(claims.ID) == 0 {
+		return "", denied
+	}
+	raw, err := json.Marshal(struct {
+		Protocol, Request, Actor string
+		ID                       json.RawMessage
+	}{"nodecontrol/vm-account/1", request, name, claims.ID})
+	if err != nil {
+		return "", denied
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if !a.session || token != a.token || !time.Now().Before(a.expires) || ctx.Err() != nil {
+		return "", denied
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(raw)), nil
+}
+
 func (a *Adapter) Forget() { a.mu.Lock(); defer a.mu.Unlock(); a.token = "" }
 func (a *Adapter) Read(ctx context.Context) Snapshot {
 	a.mu.RLock()

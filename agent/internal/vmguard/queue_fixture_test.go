@@ -1,0 +1,55 @@
+package vmguard
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
+)
+
+// Export synthetic inputs to the external integration test only. No
+// alternate constructor for native sources or slots in the built agent.
+type QueueFixture struct {
+	Source        StoppedSource
+	Target        StoppedTarget
+	Order         StoppedOrder
+	Left, Right   *config.Config
+	Send, Receive NativeExclusion
+	Verify        func(*testing.T, bool)
+}
+
+func NewQueueFixture(t *testing.T, third bool) QueueFixture {
+	t.Helper()
+	origin := "source"
+	if third {
+		origin = "dashboard"
+	}
+	p := permissionCase(t, origin)
+	cfg := func(f fixture, dir string) *config.Config {
+		c := config.Defaults()
+		c.StateDir = dir
+		c.PoolsRoot = filepath.Dir(f.a.Pool)
+		c.LogPool = filepath.Base(f.a.Pool)
+		c.MountInfoPath = f.s.mountinfo
+		c.MOSReleasePath = filepath.Join(c.PoolsRoot, "release")
+		testutil.WriteFile(t, c.MOSReleasePath, `{"version":"0.6.3","channel":"stable"}`)
+		return c
+	}
+	return QueueFixture{p.stopped(), p.target, p.source.Order, cfg(p.src, p.source.StateDir), cfg(p.dst, p.targetRequest.StateDir), p.sending, p.receiving, func(t *testing.T, complete bool) {
+		if !complete {
+			p.positions(t, "fenced", "")
+			st, err := os.Stat(p.path())
+			if err != nil || st.Size() < 200000 || st.Size() > 400000 {
+				t.Fatal("no usable partial copy", err)
+			}
+			return
+		}
+		p.positions(t, "transferred", "owner")
+		got, err := os.ReadFile(p.dst.d.disk)
+		if err != nil || string(got) != string(p.data) {
+			t.Fatal("destination disk mismatch", err)
+		}
+	}}
+}

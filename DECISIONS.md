@@ -1115,3 +1115,11 @@ Pin the directory and check file metadata without opening an extra data descript
 A local review expires after five minutes and has one confirmation attempt. Confirm only against the previous decision seen at review time. Persist two hashes in the existing private VM authority directory. Bind the decision to its specific file, directory, boot, local identity, authenticated principal, order and link revisions. Store the revision with the trusted task when integrating the task runner. A revision alone grants nothing. A cancellation creates a new generation even when the next request is identical. Never infer permission to start from an approval or from its withdrawal.
 
 An in-progress check must be able to run while the owning operation holds the native, directory and ledger locks. Reobserve the directory identity without reacquiring the same lock. Keep the exclusive checks for every mutation. Verify the actual session, task, placement and native control integrations before enabling this route.
+
+## D-127 Recover stopped VM transfers through the existing task workers
+
+**2026-12-22.** Give each endpoint a local task and preserve the initiating request ID on both. Store the decision revision and the exact order in the private task input. Require the local MOS administrator to authenticate again after a service restart. Bind the account ID and name to the individual request. Never save a session credential in the task. The administrator enabling controls on each endpoint can be different.
+
+An uncertain submission first checks for an existing matching request. A duplicate returns the original task. Reject changed input and bypasses through the ordinary command queue. A running worker needs the original store, active worker lifetime, matching database row and input, active controls, current host checks, original approved account and current grants. Verify before connecting and again under the transfer locks. Withdrawal, a mismatch or a failed connection can leave the workload stopped. There is no automatic promotion or fallback.
+
+Local tests use two real task stores and workers. MOS replies, native control and network connections are supplied by fixtures. Keep the runtime absent in the installed agent until the order, relay, native exclusion and start controls are proven together.

@@ -63,6 +63,13 @@ func named(payload string) (workload, destination, workloadID, transaction strin
 		Operation   string `json:"operation"`
 	}
 	_ = json.Unmarshal([]byte(payload), &input)
+	if input.Operation == MoveStoppedVM {
+		if job, err := stoppedInput(payload); err == nil {
+			g := job.Order.Offer.Grant
+			return "", g.Destination, g.Workload, g.Transaction
+		}
+		return "", "", "", ""
+	}
 	if (input.Kind == "lxc" || input.Kind == "compose" || input.Kind == "docker") && inputName.MatchString(input.Name) {
 		workload = input.Kind + "/" + input.Name
 	}
@@ -367,10 +374,10 @@ func (s *Store) recover() error {
 	if _, err := tx.Exec("UPDATE tasks SET state='queued',progress=0,updated=? WHERE state='running' AND operation='inventory-refresh'", now); err != nil {
 		return err
 	}
-	if _, err := tx.Exec("INSERT INTO events(task,at,state,detail) SELECT id,?,'queued','resuming durable migration after local unlock' FROM tasks WHERE state='running' AND operation IN ('move','evacuate')", now); err != nil {
+	if _, err := tx.Exec("INSERT INTO events(task,at,state,detail) SELECT id,?,'queued','resuming durable migration after local unlock' FROM tasks WHERE state='running' AND operation IN ('move','evacuate','move-stopped-vm')", now); err != nil {
 		return err
 	}
-	if _, err := tx.Exec("UPDATE tasks SET state='queued',updated=? WHERE state='running' AND operation IN ('move','evacuate')", now); err != nil {
+	if _, err := tx.Exec("UPDATE tasks SET state='queued',updated=? WHERE state='running' AND operation IN ('move','evacuate','move-stopped-vm')", now); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("INSERT INTO events(task,at,state,detail) SELECT id,?,'interrupted','inspect actual workload and transaction state before retry' FROM tasks WHERE state='running'", now); err != nil {
