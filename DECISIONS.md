@@ -1239,3 +1239,9 @@ Only a source that already owns the stopped VM may deny new starts. Serialize th
 **2026-12-22.** Show a comparison while the local request is waiting inside its original enrollment window. Keep incomplete-link warnings after approval without the old code. The agent reports a relative deadline to avoid relying on matching browser and server clocks. The page accounts for query time, clears failed or hidden readings and rejects superseded answers. Recheck the exact request before approval. The agent still independently enforces the request and original window.
 
 Use a dedicated server list for the read-only HTTP page. It assembles discovery rows without consulting the pairing request store. Never fall back to full pairing data when the list is unavailable. This does not secure an HTTP session. Use HTTPS for MOS.
+
+## D-146 Guide pairing through separate comparisons and local link checks
+
+**2026-12-22.** Put pending comparisons above discovery and keep each code beside its own server. Show what new links share before asking for approval. Leaving the comparison invalidates an approval waiting for a fresh reading, even if the user returns immediately.
+
+Track at most the current visit's 32 outgoing and eight incoming identities. Keep names, addresses, full fingerprints and the registry reading number in memory. Exclude comparison codes from this history. When a request disappears, require a later successful local registry reading and compare the full peer fingerprint. Distinguish a missing local link, an unavailable registry and a local link with unconfirmed reachability. Rechecking the results sends no pairing action. One-sided decisions retain their specific recovery instructions.

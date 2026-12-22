@@ -108,29 +108,72 @@
         </div>
         <p v-if="!activeAddress && net">Choose this server’s cluster address first, under Set up this server above.</p>
         <template v-if="net && activeAddress">
+          <ol v-if="!httpsLink" class="nc-pair-steps" aria-label="Pairing progress">
+            <li v-for="(label,index) in pairingSteps" :key="label" :aria-current="progress.step === index+1 ? 'step' : null">
+              <span aria-hidden="true">{{ index+1 }}</span>{{ label }}
+            </li>
+          </ol>
           <p v-if="!httpsLink" class="mt-2">
             <template v-if="net.pairing_locked">Pairing is locked on {{ serverName }}: it refuses pairing requests and automatic links. Existing links keep working.</template>
             <template v-else-if="net.pairing_until">Pairing is unlocked on {{ serverName }} until {{ clock(net.pairing_until) }} at the latest. Lock it as soon as you finish.</template>
             <template v-else>Pairing is unlocked on {{ serverName }}: other servers can ask to pair. Lock it when every server you want is linked.</template>
-            <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="setLock(!net.pairing_locked)">{{ net.pairing_locked ? (windowMinutes ? 'Unlock pairing (' + windowMinutes + ' min)' : 'Unlock pairing') : 'Lock pairing' }}</v-btn>
+            <v-btn size="small" :variant="net.pairing_locked ? 'tonal' : 'text'" :color="net.pairing_locked ? 'primary' : undefined"
+              :disabled="busy" @click="setLock(!net.pairing_locked)">{{ net.pairing_locked ? (windowMinutes ? 'Unlock pairing (' + windowMinutes + ' min)' : 'Unlock pairing') : 'Lock pairing' }}</v-btn>
           </p>
           <p v-if="windowMinutes && net.pairing_locked">To add a server, unlock pairing on both screens. Each server can advertise its identity on this network while unlocked. You have up to {{ windowMinutes }} minutes to compare codes.</p>
-          <p v-for="line in httpsLink ? [] : autoLockText" :key="line.text" :class="line.warn ? 'nc-warn' : 'nc-hint'" :role="line.warn ? 'status' : null">{{ line.text }}</p>
-          <label v-if="!httpsLink" class="nc-autolock">
-            <template v-if="windowMinutes">Close pairing sooner if no server joins</template>
-            <template v-else>Lock pairing by itself, counted from the last pairing, unlock or change of this setting, whichever is latest</template>
-            <select :key="autoLockDrawn" :value="autoLockMinutes" :disabled="busy" @change="setAutoLock($event.target.value)"><option v-for="c in autoLockOptions" :key="c.minutes" :value="c.minutes">{{ c.label }}</option></select>
-          </label>
+          <p v-if="!httpsLink && !net.pairing_locked" class="nc-pair-access">
+            <strong>New links share a health summary.</strong> Grant inventory or control separately in Linked servers.
+            <span v-if="net.accept_introductions">This server also accepts links introduced by a trusted server while pairing is open.</span>
+            <span v-else>Pairing closes after the last direct link is confirmed.</span>
+          </p>
           <p v-if="net.long_code">This server asks for 10-digit pairing codes (the setting "longPairingCode" is on). A server on 0.9.14 or older cannot pair with it.</p>
           <p v-if="setupMessage && setupWhere === 'pairing'" class="nc-outcome" role="status">{{ setupMessage }}</p>
+          <div v-if="net.requests.length" class="mt-3">
+            <h4>Pairing requests</h4>
+            <div v-for="item in net.requests" :key="item.id" class="mb-2 nc-pairbox">
+              <template v-if="item.state==='pending'">
+                <strong>{{ item.hostname }}</strong> ({{ item.endpoint }}) wants to pair · code
+                <strong class="nc-code" data-nc-private>{{ item.code }}</strong> · <span v-if="item.code_digits===10" class="nc-digits">10-digit code · </span>{{ timeLeft(item.seconds_left) }}
+                <p>Approve only if the page on {{ item.hostname }} shows the same code. Decline if it differs.</p>
+                <div v-if="!httpsLink" class="nc-actions">
+                  <v-btn size="small" class="nc-main" :disabled="busy || net.pairing_locked || item.seconds_left <= 0" @click="answer('pair-approve',item)">Codes match · Approve</v-btn>
+                  <v-btn size="small" variant="text" :disabled="busy" @click="answer('pair-decline',item)">Decline</v-btn>
+                </div>
+              </template>
+              <p v-else-if="item.state==='approved'">Approved, waiting for {{ item.hostname }} to finish. This takes a few seconds while {{ item.hostname }} is running.</p>
+              <p v-else>One-sided pairing: {{ item.hostname }} never finished. Remove {{ item.hostname }} under Linked servers, then pair again.</p>
+            </div>
+          </div>
+          <div v-if="net.outgoing.length" class="mt-3">
+            <h4>Waiting for approval</h4>
+            <p>Open MOS NodeControl on each server below. Each server has its own code. Check both screens and approve on the other server only if the codes match.</p>
+            <p v-for="item in net.outgoing" :key="item.id" class="nc-pairbox">
+              <strong>{{ item.hostname }}</strong> · code <strong class="nc-code" data-nc-private>{{ item.code }}</strong> · <span v-if="item.code_digits===10" class="nc-digits">10-digit code · </span>
+              <span class="nc-pair-address">{{ item.endpoint }} · <span class="nc-pair-key">{{ shortKey(item.fingerprint) }}</span></span>
+              <span v-if="item.state==='unreachable'"> not answering right now, still trying · </span>
+              {{ timeLeft(item.seconds_left) }}
+              <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="answer('pair-cancel',item)">Cancel</v-btn>
+            </p>
+          </div>
+          <section v-if="!httpsLink && progress.outcomes.length" class="nc-pair-results" aria-label="Link results">
+            <h4>Link results</h4>
+            <ul data-nc-private aria-live="polite">
+              <li v-for="item in progress.outcomes" :key="item.fingerprint">
+                <span><strong>{{ item.hostname }}</strong> · {{ item.endpoint }} · <span class="nc-pair-key">{{ shortKey(item.fingerprint) }}</span></span>
+                <span>{{ item.status }}</span>
+              </li>
+            </ul>
+            <p v-if="!net.pairing_locked && progress.step === 3">Lock pairing on both servers when you finish.</p>
+            <v-btn size="small" variant="text" :loading="loading" :disabled="busy" @click="refresh">Check links again</v-btn>
+            <v-btn v-if="linkedRows.length" size="small" variant="text" @click="chooseSub('peers')">Review linked servers</v-btn>
+          </section>
+          <ul v-if="net.events.length" class="mt-3" aria-live="polite">
+            <li v-for="(event,i) in recentEvents" :key="i">{{ event.message }}</li>
+          </ul>
           <h4 class="mt-4">Servers on this network</h4>
           <p v-if="!httpsLink && discoveryNote">{{ discoveryNote }}</p>
           <template v-if="!httpsLink && !net.pairing_locked">
-            <p v-if="unpaired.length">These names are unverified. Choose Pair beside one server or select several and check their addresses. Compare each code on both screens.</p>
-            <p>New links share a health summary. After pairing, choose Manage → Linked servers on each host to allow inventory or control.
-              <span v-if="net.accept_introductions">This server also accepts links introduced by a trusted server while pairing is open.</span>
-              <span v-else>Only direct links are added here. Pairing closes after the last link is confirmed.</span>
-            </p>
+            <p v-if="unpaired.length">These names are unverified. Check each address. Choose Pair for one server or select several.</p>
           </template>
           <v-table v-if="unlinked.length" density="compact" class="nc-stack nc-servers">
             <thead><tr><th>Server</th><th>Address</th><th>Version</th><th>Key fingerprint</th><th>Last heard</th><th>State</th></tr></thead>
@@ -159,6 +202,12 @@
             <v-btn v-if="!httpsLink && !net.pairing_locked" size="small" variant="text" :disabled="busy" @click="refreshServers">Refresh servers</v-btn>
             <v-btn v-if="!httpsLink && !net.pairing_locked" size="small" variant="text" :disabled="busy || net.scan.running" @click="scanNetwork">Scan network</v-btn>
           </div>
+          <details v-if="!httpsLink && !net.pairing_locked" class="mt-3">
+            <summary>Pair by address</summary>
+            <p>Use this when a server is not listed. Enter its LAN address as shown under Manage → This server → This server’s cluster address on that server.</p>
+            <label>Other server’s address <input v-model.trim="peerHost" type="text" placeholder="LAN address" /></label>
+            <v-btn :disabled="!peerHost || busy" @click="pairByAddress">Pair</v-btn>
+          </details>
           <!-- Servers linked to the linked servers (D-066): a hint fills in Pair, nothing more. -->
           <div v-if="!httpsLink && peers.length && !net.pairing_locked" class="mt-3 nc-hints">
             <h4>Known to linked servers</h4>
@@ -176,39 +225,14 @@
               </tr></tbody>
             </v-table>
           </div>
-          <div v-if="net.outgoing.length" class="mt-3">
-            <h4>Waiting for approval</h4>
-            <p>Open MOS NodeControl on each server below, check that it shows the same code as here, then choose Approve there. Each server has its own code.</p>
-            <p v-for="item in net.outgoing" :key="item.id" class="nc-pairbox">
-              <strong>{{ item.hostname }}</strong> · code <strong class="nc-code" data-nc-private>{{ item.code }}</strong> ·<template v-if="item.code_digits===10"> 10-digit code ·</template>
-              <span v-if="item.state==='unreachable'"> not answering right now, still trying · </span>
-              {{ timeLeft(item.seconds_left) }}
-              <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="answer('pair-cancel',item)">Cancel</v-btn>
-            </p>
-          </div>
-          <div v-if="net.requests.length" class="mt-3">
-            <h4>Pairing requests</h4>
-            <div v-for="item in net.requests" :key="item.id" class="mb-2 nc-pairbox">
-              <template v-if="item.state==='pending'">
-                <strong>{{ item.hostname }}</strong> ({{ item.endpoint }}) wants to pair · code <strong class="nc-code" data-nc-private>{{ item.code }}</strong> ·<template v-if="item.code_digits===10"> 10-digit code ·</template> {{ timeLeft(item.seconds_left) }}
-                <p>Approve only if the page on {{ item.hostname }} shows the same code.</p>
-                <div v-if="!httpsLink" class="nc-actions">
-                  <v-btn size="small" class="nc-main" :disabled="busy || net.pairing_locked || item.seconds_left <= 0" @click="answer('pair-approve',item)">Codes match · Approve</v-btn>
-                  <v-btn size="small" variant="text" :disabled="busy" @click="answer('pair-decline',item)">Decline</v-btn>
-                </div>
-              </template>
-              <p v-else-if="item.state==='approved'">Approved, waiting for {{ item.hostname }} to finish. This takes a few seconds while {{ item.hostname }} is running.</p>
-              <p v-else>One-sided pairing: {{ item.hostname }} never finished. Remove {{ item.hostname }} under Linked servers, then pair again.</p>
-            </div>
-          </div>
-          <ul v-if="net.events.length" class="mt-3" aria-live="polite">
-            <li v-for="(event,i) in recentEvents" :key="i">{{ event.message }}</li>
-          </ul>
-          <details v-if="!httpsLink && !net.pairing_locked" class="mt-3">
-            <summary>Pair by address</summary>
-            <p>Use this when a server is not listed. Enter its LAN address as shown under Manage → This server → This server’s cluster address on that server.</p>
-            <label>Other server’s address <input v-model.trim="peerHost" type="text" placeholder="LAN address" /></label>
-            <v-btn :disabled="!peerHost || busy" @click="pairByAddress">Pair</v-btn>
+          <details v-if="!httpsLink" class="mt-3" :open="autoLockText.some(line => line.warn)">
+            <summary>Automatic lock settings</summary>
+            <p v-for="line in autoLockText" :key="line.text" :class="line.warn ? 'nc-warn' : 'nc-hint'" :role="line.warn ? 'status' : null">{{ line.text }}</p>
+            <label class="nc-autolock">
+              <template v-if="windowMinutes">Close pairing sooner if no server joins</template>
+              <template v-else>Lock pairing by itself, counted from the last pairing, unlock or change of this setting, whichever is latest</template>
+              <select :key="autoLockDrawn" :value="autoLockMinutes" :disabled="busy" @change="setAutoLock($event.target.value)"><option v-for="c in autoLockOptions" :key="c.minutes" :value="c.minutes">{{ c.label }}</option></select>
+            </label>
           </details>
         </template>
       </v-card-text>
@@ -799,7 +823,7 @@ import { RANGES, createPoller, createStore, query, shownRange } from './metrics.
 import { supportReport } from './support.js';
 import { reportText, selectionPart, textOf } from './copytext.js';
 import { autoLockChoices, autoLockLines, period } from './autolock.js';
-import { pairingReader, sameComparison } from './pairing.js';
+import { pairingProgress, pairingReader, sameComparison, trackComparisons } from './pairing.js';
 
 const POLL_INTERVAL = 10000;
 const dash = '—';
@@ -1114,6 +1138,10 @@ const saveAddress = (where = 'server') => setup(async () => {
 // of the general status refresh.
 const pairTargets = ref([]);
 const networkProblem = ref('');
+const pairingSteps = ['Choose servers', 'Compare codes', 'Check links'];
+const compared = ref([]);
+const linkReading = ref(0);
+const progress = computed(() => pairingProgress(compared.value,net.value,peers.value,linkReading.value,!!peersError.value));
 const sameTarget = (a,b) => a.fingerprint===b.fingerprint && a.endpoint===b.endpoint && a.hostname===b.hostname;
 const pairChosen = row => pairTargets.value.some(item => sameTarget(item,row));
 const choosePair = ({fingerprint,endpoint,hostname},checked) => {
@@ -1122,12 +1150,17 @@ const choosePair = ({fingerprint,endpoint,hostname},checked) => {
   pairTargets.value = remaining;
 };
 const applyNetwork = state => {
+  if (net.value && !state.pairing_locked && (net.value.pairing_locked || state.pairing_until !== net.value.pairing_until)) {
+    compared.value = [];
+    pairTargets.value = [];
+  }
   // Clear the whole selection if a reviewed identity changes. Never select a
   // server just because it appeared during a refresh or reused an address.
   if (state.pairing_locked || pairTargets.value.some(item => !state.servers.some(row => row.state==='not_paired' && sameTarget(item,row)))) {
     pairTargets.value = [];
   }
   networkProblem.value = '';
+  compared.value = trackComparisons(compared.value,state,linkReading.value);
   net.value = state;
   addressOptions.value = state.choices || [];
   if (!addressOptions.value.includes(chosenAddress.value)) {
@@ -1151,7 +1184,10 @@ const pairing = pairingReader({
   },
 });
 const loadNetwork = pairing.load;
-watch([view, () => report.value.node_id], () => pairing.reset(), { flush: 'sync' });
+watch([view, () => report.value.node_id], () => {
+  pairing.reset();
+  compared.value = [];
+}, { flush: 'sync' });
 const refreshServers = () => setup(async () => {
   if (!await loadNetwork('refresh')) return;
   await new Promise(resolve => setTimeout(resolve, 1500));
@@ -1219,7 +1255,8 @@ const pairByAddress = () => setup(async () => {
 });
 const answer = (action, item) => setup(async () => {
   if (action === 'pair-approve') {
-    const match = () => pairing.current() && !net.value?.pairing_locked &&
+    const visit = reviewStep;
+    const match = () => visit === reviewStep && sub.value === 'pairing' && pairing.current() && !net.value?.pairing_locked &&
       net.value?.requests.some(fresh => sameComparison(item, fresh));
     if (!match() || !await loadNetwork() || !match()) {
       setupMessage.value = 'Approval was not sent. Check the current request and compare the codes again.';
@@ -1228,7 +1265,7 @@ const answer = (action, item) => setup(async () => {
   }
   await admin(action,{id:item.id});
   setupMessage.value = {
-    'pair-approve':`Approved ${item.hostname}. It finishes by itself in a few seconds; then it appears under Linked servers.`,
+    'pair-approve':`Approved ${item.hostname}. Check the link after both servers finish.`,
     'pair-decline':`Declined ${item.hostname}. Nothing was changed.`,
     'pair-cancel':`Cancelled the request to ${item.hostname}. Nothing was changed.`,
   }[action];
@@ -1238,7 +1275,7 @@ const answer = (action, item) => setup(async () => {
 const serverState = row => ({
   paired:'Linked',
   waiting:'Waiting for approval',
-  requested:'Wants to pair: see Pairing requests below',
+  requested:'Wants to pair. See Pairing requests.',
   key_changed:'Key changed: do not pair. If this server was reinstalled, remove its old entry under Linked servers and wait two minutes.',
   clock:`Clock differs from ${row.hostname}: set the date and time on both servers, then choose Refresh servers`,
   incompatible:'Incompatible version: update MOS NodeControl on both servers',
@@ -2053,6 +2090,7 @@ const refresh = async () => {
         query('peers'), query('workloads'),
       ]);
       peers.value = peerRead.status === 'fulfilled' ? peerRead.value : [];
+      linkReading.value++;
       peersError.value = peerRead.status === 'rejected' ? peerRead.reason.message : '';
       localWorkloads.value = localRead.status === 'fulfilled' ? localRead.value : { status: 'unknown', items: [] };
       // Pairing state and workload controls are only shown in Manage.
@@ -2225,6 +2263,7 @@ summary { cursor: pointer; padding-block: .625rem; line-height: 1.5rem; }
 /* Vuetify's buttons are 28 or 36 px high and never wrap; on a phone they
    need 44 px and room to wrap a long label. */
 .nc-manage :deep(.v-btn) { min-height: 44px; height: auto; margin: .25rem .5rem .25rem 0; }
+.nc-outdated :deep(.v-btn) { min-height: 44px; height: auto; color: inherit; }
 .nc-manage :deep(.v-btn__content) { white-space: normal; text-align: center; }
 .nc-page :deep(.v-card-title) { white-space: normal; overflow-wrap: anywhere; }
 .nc-actions { display: flex; flex-wrap: wrap; align-items: center; margin: .25rem 0; }
@@ -2234,6 +2273,20 @@ summary { cursor: pointer; padding-block: .625rem; line-height: 1.5rem; }
    large, evenly spaced digits in the groups the agent sends, never split. */
 .nc-code { display: inline-block; font-size: min(1.75rem, 7.5cqi); line-height: 1.25; font-variant-numeric: tabular-nums; letter-spacing: .06em; white-space: nowrap; vertical-align: -.15em; }
 .nc-pairbox { margin: .5rem 0; padding: .6rem .75rem; border: 1px solid rgba(var(--v-theme-on-surface), .2); border-radius: 8px; }
+.nc-pair-steps { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .5rem; margin: 0 0 1rem; padding: 0; list-style: none; }
+.nc-pair-steps li { display: flex; align-items: center; gap: .5rem; padding: .3rem 0 .55rem; border-bottom: 2px solid rgba(var(--v-theme-on-surface), .16); }
+.nc-pair-steps span { display: inline-grid; place-items: center; min-width: 1.65rem; height: 1.65rem; border: 1px solid currentColor; border-radius: 50%; }
+.nc-pair-steps [aria-current] { border-color: rgb(var(--v-theme-primary)); font-weight: 700; }
+.nc-pair-steps [aria-current] span { color: rgb(var(--v-theme-on-primary,255,255,255)); background: rgb(var(--v-theme-primary)); border-color: transparent; }
+@container (max-width: 36rem) {
+  .nc-pair-steps li { flex-direction: column; gap: .25rem; text-align: center; font-size: .85rem; overflow-wrap: anywhere; }
+}
+.nc-pair-access { margin: .75rem 0; padding-inline-start: .75rem; border-inline-start: 3px solid rgb(var(--v-theme-primary)); }
+.nc-pair-address { display: block; overflow-wrap: anywhere; }
+.nc-digits, .nc-pair-key { white-space: nowrap; }
+.nc-pair-results { margin: 1rem 0; }
+.nc-pair-results ul { margin: .25rem 0 .5rem; padding: 0; list-style: none; }
+.nc-pair-results li { display: flex; flex-wrap: wrap; justify-content: space-between; padding: .4rem 0; gap: .15rem 1rem; overflow-wrap: anywhere; border-bottom: 1px solid rgba(var(--v-theme-on-surface), .14); }
 .nc-access { overflow-wrap: anywhere; }
 .nc-review-link { padding: 1rem; border: 1px solid rgba(var(--v-theme-on-surface), .35); border-radius: 6px; overflow-wrap: anywhere; }
 .nc-review-link p, .nc-link-impact { margin: .6rem 0; }

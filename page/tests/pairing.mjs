@@ -6,7 +6,7 @@ import { webcrypto } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { createRenderer, h, nextTick } from 'vue';
 import { load } from './host.mjs';
-import { comparisonLifetime } from '../src/pairing.js';
+import { comparisonLifetime, pairingProgress, trackComparisons } from '../src/pairing.js';
 
 const messages = JSON.parse(await readFile(new URL('../src/locales/en.json', import.meta.url)));
 // The page opens on its Cluster view; these tests cover the Manage view, so
@@ -140,6 +140,8 @@ try {
   assert.deepEqual(sent, []);
   assert.deepEqual(queries, ['discovered']);
   const page = () => text(root);
+  const stage = () => text(find(root,n => n['aria-current']==='step'));
+  assert.match(stage(),/Choose servers/);
   assert.ok(page().includes('This server’s cluster address · 10.0.0.5:9443'));
   for (const shown of ['Servers on this network', 'nas-b', '10.0.0.6:9443', '0.9.9', 'nas-c · found by scan', 'Key changed: do not pair',
     'Clock differs from nas-e', 'Linked', 'Incompatible version', 'Change address', 'Pair by address']) {
@@ -192,9 +194,37 @@ try {
   assert.equal(network.servers.pop().state,'not_paired');
   await refresh(); await settle();
   for (const shown of ['Waiting for approval', 'Each server has its own code', '110 220', '111 221']) assert.ok(page().includes(shown), 'missing: ' + shown);
+  assert.match(stage(),/Compare codes/);
+  assert.ok(page().indexOf('Waiting for approval') < page().indexOf('Servers on this network'));
+  assert.ok(page().includes('Grant inventory or control separately in Linked servers'));
+  const tracked = trackComparisons([],network,1);
+  for (const item of tracked) assert.deepEqual(Object.keys(item).sort(),['endpoint','fingerprint','hostname','reading']);
+  const linked = { peer:{node_id:'id-nas-b', fingerprint:pin('b'), endpoint:'10.0.0.6:9443'}, reachable:true, node:{hostname:'nas-b',status:'ok'} };
+  assert.ok(pairingProgress(tracked,null,[linked],1,false).outcomes.every(item=>item.status==='Checking the local link'));
+  assert.ok(pairingProgress(tracked,null,[linked],2,true).outcomes.every(item=>item.status==='Linked server list unavailable'));
   assert.equal(clicks(root, 'Cancel').length, 2, 'each request can be cancelled');
   assert.equal(clicks(root, 'Pair selected (2)').length + clicks(root, 'Pair selected (0)').length, 0, 'Pair selected hides when nothing is left to ask');
+  // One link finishes while the other request waits. Seeing a different
+  // fingerprint at the second address must not count as a completed link.
+  replies.peers = [linked, {peer:{node_id:'id-nas-c',fingerprint:pin('e'),endpoint:'10.0.0.7:9443'},reachable:true,node:{hostname:'nas-c',status:'ok'}}];
+  network.outgoing.shift();
+  network.servers[0].state = 'paired';
+  await refresh(); await settle();
+  assert.match(stage(),/Compare codes/);
+  assert.match(page(),/Linked here and reachable/);
+  assert.ok(!page().includes('110 220') && page().includes('111 221'));
   network.outgoing = [];
+  network.servers[1].state = 'paired';
+  await refresh(); await settle();
+  assert.match(stage(),/Check links/);
+  assert.equal(page().split('Linked here and reachable').length-1,1);
+  assert.ok(page().includes('No local link confirmed'));
+  const sentBeforeCheck = sent.length;
+  linked.reachable = false;
+  await click(root,'Check links again'); await settle();
+  assert.ok(page().includes('Linked here, reachability unconfirmed'));
+  assert.equal(sent.length,sentBeforeCheck,'a link check must not send another pairing action');
+  replies.peers = [];
   for (const s of network.servers.slice(0, 2)) Object.assign(s, { state: 'not_paired', code: undefined, request_id: undefined });
   sent.length = 0; polls.length = 0;
   await refresh(); await settle();
@@ -230,7 +260,7 @@ try {
   network.requests = [{ id: 'request-2', hostname: 'nas-c', endpoint: '10.0.0.7:9443', fingerprint: pin('c'), code: '654 321', state: 'pending', seconds_left: 45 }];
   network.servers[1].state = 'requested';
   await refresh(); await settle();
-  for (const shown of ['Pairing requests', 'nas-c (10.0.0.7:9443) wants to pair', '654 321', '45 s left', 'Approve only if the page on nas-c shows the same code', 'Wants to pair: see Pairing requests below']) {
+  for (const shown of ['Pairing requests', 'nas-c (10.0.0.7:9443) wants to pair', '654 321', '45 s left', 'Approve only if the page on nas-c shows the same code', 'Wants to pair. See Pairing requests.']) {
     assert.ok(page().includes(shown), 'missing: ' + shown);
   }
   const approve = 'Codes match · Approve';
@@ -280,6 +310,19 @@ try {
   globalThis.document.visibilityState = 'visible'; visibility(); await settle();
   assert.ok(page().includes('654 321'));
   assert.equal(sent.length,before);
+  // An approval waiting for fresh data belongs to the open comparison.
+  // Leaving and returning before the reply must still cancel that click.
+  let finishApproval;
+  readNetwork = () => new Promise(resolve => { finishApproval = resolve; });
+  const delayedApproval = click(root,approve); await settle();
+  assert.equal(typeof finishApproval,'function');
+  const switchTo = label => find(root,n => n.onClick && n['aria-pressed'] != null && text(n).trim().startsWith(label)).onClick();
+  switchTo('This server'); await settle();
+  switchTo('Pairing'); await settle();
+  readNetwork = () => network;
+  finishApproval(network); await delayedApproval; await settle();
+  assert.equal(sent.length,before,'leaving the comparison cancels the delayed approval');
+  assert.ok(page().includes('Approval was not sent'));
   await click(root, 'Codes match · Approve'); await settle();
   assert.deepEqual({ action: sent.at(-1).action, id: sent.at(-1).id }, { action: 'pair-approve', id: 'request-2' });
   assert.ok(page().includes('Approved nas-c'));

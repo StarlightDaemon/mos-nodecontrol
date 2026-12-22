@@ -102,6 +102,12 @@ Compare each code on the two secure pages. The agent omits the code after local 
 
 ## Selecting servers
 
+1. Open **Manage → Pairing** on each server over HTTPS. Choose **Unlock pairing** on both and check the address of each server you want to link.
+2. Choose **Pair** or **Pair selected** on one screen. Compare the entire code for each server on both screens. Approve on the receiving server only if the codes match. Decline a mismatch. If you switch sections during an approval check, compare again before approving.
+3. Read **Link results** on the original screen. **Check links again** refreshes the local list without sending another request. A link can be recorded here while the other server is still unreachable. Check the other screen before relying on it. Follow any one-sided warning before trying again.
+
+Lock pairing on both servers when finished. New links share a health summary. Review each server under **Linked servers** before granting inventory or control.
+
 The page sends the reviewed list of names, addresses and full fingerprints in the sealed administrator request (`pair-selected`). It never selects late arrivals. The agent validates the entire selection against current discovery before starting. Empty, duplicate, changed or ineligible selections send nothing. Each selected server gets a separate TLS connection and a separate result. A stale page using `pair-all` must be reloaded. The console command `nodecontrold pair all` remains an explicit request for every eligible server. Servers shown as key changed, clock differs or incompatible are skipped, and so is any server that already has a request waiting in either direction. Nothing about the exchange differs from a single **Pair**: each server gets its own random values, its own code and its own approval. At most 32 requests can wait on the requesting server.
 
 It is deliberately not one multicast packet with one code. The code must contain a random value from the receiving server, fixed before that server learns the requester's value; a code that came from the requester alone could be learned by an attacker posing as one receiver and replayed to the others.

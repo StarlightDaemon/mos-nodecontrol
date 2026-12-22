@@ -7,6 +7,36 @@ export function sameComparison(before, current) {
     (before.code_digits ?? 6) === (current.code_digits ?? 6);
 }
 
+// Keep only display metadata for the current visit. A name or address
+// cannot establish a link. Require a later registry reading and an exact
+// fingerprint, keeping local membership distinct from peer reachability.
+export function trackComparisons(previous, state, reading) {
+  const tracked = new Map(previous.map(item => [item.fingerprint, item]));
+  for (const { fingerprint, hostname, endpoint } of [...state.requests, ...state.outgoing]) {
+    if (!fingerprint) continue;
+    tracked.delete(fingerprint);
+    tracked.set(fingerprint, { fingerprint, hostname, endpoint, reading });
+  }
+  return [...tracked.values()].slice(-40); // 32 outgoing plus eight incoming
+}
+
+export function pairingProgress(tracked, state, peers, reading, unavailable) {
+  const pending = state?.requests || [];
+  const waiting = state?.outgoing || [];
+  const comparing = waiting.length > 0 || pending.some(r => r.state === 'pending');
+  const active = new Set([...pending, ...waiting].map(r => r.fingerprint));
+  const outcomes = tracked.filter(item => !active.has(item.fingerprint)).map(item => {
+    const entry = peers.find(p => p.peer?.fingerprint === item.fingerprint);
+    const status = unavailable ? 'Linked server list unavailable' :
+      reading <= item.reading ? 'Checking the local link' :
+      !entry ? 'No local link confirmed' :
+      entry.reachable === true ? 'Linked here and reachable' : 'Linked here, reachability unconfirmed';
+    return { ...item, status };
+  });
+  const step = comparing ? 2 : pending.length || outcomes.length ? 3 : 1;
+  return { step, outcomes };
+}
+
 const validCode = item => {
   const digits = item.code_digits ?? 6;
   return typeof item.code === 'string' && (digits === 6 && /^\d{3} \d{3}$/.test(item.code) ||
