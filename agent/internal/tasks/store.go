@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/privatefile"
 	"github.com/google/uuid"
 	_ "modernc.org/sqlite"
 )
@@ -88,7 +88,10 @@ type Detail struct {
 	Events []Event `json:"events"`
 }
 type Store struct {
-	db *sql.DB
+	db        *sql.DB
+	dir       *os.File
+	closeOnce sync.Once
+	closeErr  error
 	// Task changes write activity entries inside their own transaction,
 	// outside the audit logger, so the store bounds them itself.
 	pruneMu     sync.Mutex
@@ -131,23 +134,31 @@ func utc() string { return time.Now().UTC().Format("2006-01-02T15:04:05.00000000
 // Open requires an existing private directory on a verified pool. Caller owns
 // the mount lifetime. All connections use the same SQLite settings.
 func Open(dir string) (*Store, error) {
-	st, err := os.Lstat(dir)
+	root, err := privatefile.Pin(dir, true)
 	if err != nil {
 		return nil, err
 	}
-	if !st.IsDir() || st.Mode().Perm()&0077 != 0 {
-		return nil, errors.New("task storage requires a private directory")
+	main, err := databaseFiles(root, true)
+	if err != nil {
+		root.Close()
+		return nil, err
 	}
-	dsn := url.URL{Scheme: "file", Path: filepath.Join(dir, "tasks.db"), RawQuery: "_pragma=synchronous(FULL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)"}
+	// Refuse to recreate a database lost between inspection and SQLite open.
+	dsn := url.URL{Scheme: "file", Path: fmt.Sprintf("/proc/self/fd/%d/%s", root.Fd(), databaseName), RawQuery: "mode=rw&_pragma=synchronous(FULL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)"}
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
+		root.Close()
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db}
+	s := &Store{db: db, dir: root}
 	if err := s.init(); err != nil {
-		db.Close()
+		s.Close()
 		return nil, err
+	}
+	if current, err := databaseFiles(root, false); err != nil || current == nil || !os.SameFile(main, current) {
+		s.Close()
+		return nil, privatefile.ErrUnsafe
 	}
 	return s, nil
 }
@@ -179,7 +190,10 @@ func (s *Store) init() error {
 	}
 	return tx.Commit()
 }
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	s.closeOnce.Do(func() { s.closeErr = errors.Join(s.db.Close(), s.dir.Close()) })
+	return s.closeErr
+}
 
 type scanner interface{ Scan(...any) error }
 

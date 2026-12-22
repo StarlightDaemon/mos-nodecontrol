@@ -1101,3 +1101,9 @@ Only project the peer identities needed for network operations to the worker. Ke
 The destination chooses a resume offset from its protected staging file. Reuse the archive path's length, checksum and sync checks. Verify the entire disk, including a retained prefix. Require successful source checks after the last byte, destination preparation, durable source release, destination acceptance and source confirmation in that order. Recheck permissions after native lock waits and before release and acceptance. A committed source can repeat delivery of the original grant only. Refuse to reconstruct a lost preparation from a grant alone.
 
 This is an internal engine. The tests use independent local files, generated test identities and an in-memory connection. They simulate native exclusion and approval lookup. Actual enrollment, a relay through the network workers, a real native lock and the MOS integration must pass separately. Add no listener or start operation here.
+
+## D-125 Require owner-only database and log files
+
+**2026-12-22.** A private directory can still contain a more broadly readable file. Create the main database with mode 0600 before SQLite opens it, and check all existing recovery files before use. Require a private task directory, reopen the database without automatic creation and verify the main file identity and side file modes after initialization. Refuse a new store beside orphaned recovery files. Leave unrelated files and directories unchanged.
+
+Pin the directory and check file metadata without opening an extra data descriptor. Accept previous owner-controlled readable files only after restricting them to 0600. This avoids a process-wide change to the file creation mask. Apply the same protection to the active and previous log generations. Keep external rotation support. Never follow links or assume that restrictive permissions establish encryption.
