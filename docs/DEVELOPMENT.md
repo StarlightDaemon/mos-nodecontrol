@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Stored node identity.** D-130 separates read-only signing from startup permission repair, pins the directory and both files and recovers an interrupted first commit. Test synthetic identities on supported storage. Verify an installed upgrade with the same identity, grants and workload records before closing the release check.
+
 **2026-12-22 · Stopped VM relay.** D-129 tested the disk path and restart through the real network proxy handlers and helper channels in one process. All three initiating positions passed. Resolve protected orders, enforce native exclusion, then prove these steps with separate processes and actual MOS controls. The installed agent still has no VM mover.
 
 **2026-12-22 · Signed VM review.** D-128 exercises review, confirmation and receipt lookup from an initiating server under the existing signed control protocol. The local tests supply matching orders at each endpoint. D-129 adds the local relay test. Prove safe recovery on MOS before enabling moves.
@@ -1176,3 +1178,7 @@ Three local race runs covered signed review and task recovery using test identit
 ### 2026-12-22 · Carry a stopped VM transfer through the network proxies
 
 The outbound handler now lives beside the inbound proxy in privsep. The integration test uses both handlers, descriptor passing, separate temporary mirrors, TLS over Unix sockets and two real task workers. The network filters observed encrypted records in both directions. The receiver, sender and a third server each initiated a successful test. Restarted workers reclaimed a verified prefix with fresh streams. Altered data, permission revocation during transfer, a missing signature, a query, a range request, a redirect, unexpected encoding and a changed ticket all left the source fenced with no destination owner. These scenarios passed three runs under the race detector. The tests simulate MOS accounts, placement lookup and native control. They do not run a guest or exercise a network interface.
+
+### 2026-12-22 · Preserve the identity across startup and repair
+
+The first interruption fixture used a searchable temporary directory and was rejected. The corrected test uses a private directory. The identity suite passed five local race runs with an interrupted setup, competing creators, existing modes, a missing public record, substituted files and a changed directory. A different remembered ID prevented permission changes. No local test identified or read an installed node key.

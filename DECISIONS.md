@@ -1139,3 +1139,11 @@ Local tests exercise the control protocol over mutually authenticated connection
 Bind each one-use stream to the local task, enrolled partner, permission revision and agreed order. A fresh attempt gets new identifiers. Allow at most one reserved stream on a server and four waiting peers, one wait per peer. Limit the join and initial authentication to 30 seconds each. A write to a stopped reader also has a 30-second limit. Both participants bound the forward stream by the approved disk length plus five percent and 1 MiB, and the return stream by 1 MiB. Keep the task’s overall deadline.
 
 Only the privileged endpoints authenticate and interpret the inner TLS records. The network process can interrupt a transfer or observe its timing, length and routing metadata. No success status from the relay transfers ownership. Prove recovery, placement, throughput, exclusive launch checks and native registration on real hosts before enabling this transport.
+
+## D-130 Pin the identity directory and verify the same files through use
+
+**2026-12-22.** Follow no symlinks in the configured identity path. Require a private owned directory and bounded, singly linked regular files on its mount. Check ownership and mode on inert file descriptors before reading. Read the same objects, verify the public record and private key together and compare both directory entries again. Keep malformed values out of diagnostics. An identity lookup or signing request never changes permissions. During startup, restrict a matching key only through its open descriptor, after checking the remembered node ID where present.
+
+Serialize first initialization. Publish a private staging record before the key, then commit the public record last without overwriting another record. A matching interrupted pair can finish with its original ID. Preserve a usable key whose record is missing. Only a short, isolated incomplete write from older initialization is eligible for the previous recovery behavior. Existing public records with mode 0644 and private boot-media modes remain readable. If the filesystem cannot enforce private access, refuse initialization.
+
+These checks cannot detect replacement of an entire valid store before startup, undo prior disclosure or guarantee confidentiality of backups. Protect the storage and keep the original identity with its own server.

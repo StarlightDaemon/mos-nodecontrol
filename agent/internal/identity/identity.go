@@ -13,6 +13,7 @@
 package identity
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -25,10 +26,11 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"regexp"
-	"syscall"
 	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/jsoncheck"
+	"golang.org/x/sys/unix"
 )
 
 // File names inside the state directory.
@@ -51,8 +53,8 @@ type Identity struct {
 	PublicKey   ed25519.PublicKey
 	Fingerprint string // lowercase hex SHA-256 of the public key
 	CreatedAt   time.Time
-	// Warnings lists non-fatal findings, such as a filesystem that cannot
-	// enforce mode 0600 on the key file.
+	// Warnings lists non-fatal findings for the health report. Unsafe
+	// identity storage is an error.
 	Warnings []string
 }
 
@@ -63,237 +65,127 @@ type record struct {
 	CreatedAt string `json:"created_at"` // RFC 3339, UTC
 }
 
-// LoadOrCreate returns the identity stored in dir, creating it on first run.
-// created is true when this call made a new identity.
-func LoadOrCreate(dir string) (id *Identity, created bool, err error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, false, err
-	}
-
-	id, err = load(dir)
-	if err == nil {
-		return id, false, nil
-	}
-	if !errors.Is(err, fs.ErrNotExist) {
-		return nil, false, err
-	}
-
-	// No identity.json. Any node.key here is the leftover of a creation that
-	// crashed before committing, so it was never used and can be replaced.
-	id, err = create(dir)
+// LoadOrCreate is the only place allowed to initialize a fresh store.
+// Serialize first use and recovery across processes on the directory.
+func LoadOrCreate(path string) (*Identity, bool, error) {
+	dir, err := openStore(path, true)
 	if err != nil {
 		return nil, false, err
 	}
-	return id, true, nil
+	defer dir.Close()
+	if err := unix.Flock(int(dir.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		return nil, false, fmt.Errorf("cannot lock identity directory: %w", err)
+	}
+	id, err := readIdentity(dir, RecordFile, "", true)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return id, false, err
+	}
+	id, err = initialize(dir)
+	return id, err == nil, err
 }
 
-// Existing loads a previously initialized identity and never creates a replacement.
-func Existing(dir string) (*Identity, error) { return load(dir) }
+// Existing is read-only. In particular, requests for a public identity
+// must not trigger permission changes or key generation.
+func Existing(dir string) (*Identity, error) {
+	id, key, err := Signer(dir)
+	clear(key)
+	return id, err
+}
 
-func load(dir string) (*Identity, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, RecordFile))
+// LoadExpected is used on startup for a remembered identity. Only repair
+// permissions after checking the expected UUID and the full key pair.
+func LoadExpected(path, node string) (*Identity, error) {
+	if !uuidRE.MatchString(node) {
+		return nil, ErrCorrupt
+	}
+	dir, err := openStore(path, false)
 	if err != nil {
-		return nil, err // ErrNotExist is meaningful to the caller
+		return nil, err
 	}
+	defer dir.Close()
+	return readIdentity(dir, RecordFile, node, true)
+}
+
+// Signer checks and returns the same private key it read. It never
+// initializes the store or changes permissions.
+func Signer(path string) (*Identity, ed25519.PrivateKey, error) {
+	dir, err := openStore(path, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer dir.Close()
+	return readPair(dir, RecordFile, "", false)
+}
+
+func parseRecord(raw []byte) (*Identity, error) {
 	var r record
-	if err := json.Unmarshal(raw, &r); err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", ErrCorrupt, RecordFile, err)
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if !jsoncheck.UniqueKeys(raw) || d.Decode(&r) != nil || r.Version != recordVersion || !uuidRE.MatchString(r.NodeID) {
+		return nil, ErrCorrupt
 	}
-	if r.Version != recordVersion {
-		return nil, fmt.Errorf("%w: unsupported record version %d", ErrCorrupt, r.Version)
-	}
-	if !uuidRE.MatchString(r.NodeID) {
-		return nil, fmt.Errorf("%w: node id %q is not a version 4 UUID", ErrCorrupt, r.NodeID)
-	}
-	pubBytes, err := base64.StdEncoding.DecodeString(r.PublicKey)
-	if err != nil || len(pubBytes) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("%w: public key in %s is invalid", ErrCorrupt, RecordFile)
+	pub, err := base64.StdEncoding.DecodeString(r.PublicKey)
+	if err != nil || len(pub) != ed25519.PublicKeySize || base64.StdEncoding.EncodeToString(pub) != r.PublicKey {
+		return nil, ErrCorrupt
 	}
 	created, err := time.Parse(time.RFC3339, r.CreatedAt)
 	if err != nil {
-		return nil, fmt.Errorf("%w: created_at: %v", ErrCorrupt, err)
+		return nil, ErrCorrupt
 	}
-
-	keyPath := filepath.Join(dir, KeyFile)
-	keyPEM, err := os.ReadFile(keyPath)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", ErrCorrupt, KeyFile, err)
-	}
-	priv, err := parseKey(keyPEM)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", ErrCorrupt, KeyFile, err)
-	}
-	pub := priv.Public().(ed25519.PublicKey)
-	if !pub.Equal(ed25519.PublicKey(pubBytes)) {
-		return nil, fmt.Errorf("%w: %s does not match the public key in %s", ErrCorrupt, KeyFile, RecordFile)
-	}
-
-	id := &Identity{
-		NodeID:      r.NodeID,
-		PublicKey:   pub,
-		Fingerprint: fingerprint(pub),
-		CreatedAt:   created.UTC(),
-	}
-	if w := enforceKeyMode(keyPath); w != "" {
-		id.Warnings = append(id.Warnings, w)
-	}
-	return id, nil
+	return &Identity{NodeID: r.NodeID, PublicKey: pub, Fingerprint: fingerprint(pub), CreatedAt: created.UTC()}, nil
 }
 
-func create(dir string) (*Identity, error) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return nil, err
-	}
-	nodeID, err := newUUID()
-	if err != nil {
-		return nil, err
-	}
-	now := time.Now().UTC().Truncate(time.Second)
-
-	der, err := x509.MarshalPKCS8PrivateKey(priv)
-	if err != nil {
-		return nil, err
-	}
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
-
-	keyPath := filepath.Join(dir, KeyFile)
-	if err := writeFileAtomic(keyPath, keyPEM, 0o600); err != nil {
-		return nil, err
-	}
-
-	rec, err := json.MarshalIndent(record{
-		Version:   recordVersion,
-		NodeID:    nodeID,
-		PublicKey: base64.StdEncoding.EncodeToString(pub),
-		CreatedAt: now.Format(time.RFC3339),
-	}, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	if err := writeFileAtomic(filepath.Join(dir, RecordFile), append(rec, '\n'), 0o644); err != nil {
-		return nil, err
-	}
-
-	id := &Identity{NodeID: nodeID, PublicKey: pub, Fingerprint: fingerprint(pub), CreatedAt: now}
-	if w := enforceKeyMode(keyPath); w != "" {
-		id.Warnings = append(id.Warnings, w)
-	}
-	return id, nil
+func readIdentity(dir *os.File, name, expected string, repair bool) (*Identity, error) {
+	id, key, err := readPair(dir, name, expected, repair)
+	clear(key)
+	return id, err
 }
 
-// Signer loads an established identity for authenticated peer operations.
-// It never initializes state. Refuse keys on storage with broad permissions.
-func Signer(dir string) (*Identity, ed25519.PrivateKey, error) {
-	st, err := os.Lstat(dir)
+func readPair(dir *os.File, name, expected string, repair bool) (*Identity, ed25519.PrivateKey, error) {
+	rec, err := readEntry(dir, name, false)
 	if err != nil {
 		return nil, nil, err
 	}
-	owned := func(st os.FileInfo) bool { return st.Sys().(*syscall.Stat_t).Uid == uint32(os.Geteuid()) }
-	if !st.IsDir() || !owned(st) || st.Mode().Perm()&0077 != 0 {
-		return nil, nil, errors.New("peer operations require a private owned identity directory")
+	defer rec.close()
+	id, err := parseRecord(rec.data)
+	if err != nil || expected != "" && expected != id.NodeID {
+		return nil, nil, fmt.Errorf("%w: invalid or unexpected identity record", ErrCorrupt)
 	}
-	keyPath := filepath.Join(dir, KeyFile)
-	for _, path := range []string{keyPath, filepath.Join(dir, RecordFile)} {
-		entry, err := os.Lstat(path)
-		if err != nil || !entry.Mode().IsRegular() || !owned(entry) {
-			return nil, nil, errors.New("invalid identity file or ownership")
-		}
-		if path == keyPath && entry.Mode().Perm()&0077 != 0 {
-			return nil, nil, errors.New("identity key permissions are too broad for enrollment")
-		}
-	}
-	id, err := load(dir)
+	key, err := readEntry(dir, KeyFile, repair)
 	if err != nil {
-		return nil, nil, err
+		// Only the missing public record denotes an uncommitted store.
+		return nil, nil, fmt.Errorf("%w: missing or unsafe private key", ErrCorrupt)
 	}
-	raw, err := os.ReadFile(keyPath)
-	if err != nil {
-		return nil, nil, err
+	defer key.close()
+	priv, err := parseKey(key.data)
+	if err != nil || !priv.Public().(ed25519.PublicKey).Equal(id.PublicKey) {
+		clear(priv)
+		return nil, nil, fmt.Errorf("%w: invalid or mismatched private key", ErrCorrupt)
 	}
-	key, err := parseKey(raw)
-	if err != nil {
-		return nil, nil, err
+	if !rec.current(dir) || repair && key.restrict(dir) != nil ||
+		!key.current(dir) || !rec.current(dir) || !stillHere(dir) {
+		clear(priv)
+		return nil, nil, ErrCorrupt
 	}
-	if !key.Public().(ed25519.PublicKey).Equal(id.PublicKey) {
-		return nil, nil, errors.New("identity changed while loading")
-	}
-	return id, key, nil
+	return id, priv, nil
 }
 
 func parseKey(keyPEM []byte) (ed25519.PrivateKey, error) {
-	block, _ := pem.Decode(keyPEM)
-	if block == nil {
-		return nil, errors.New("not PEM")
+	block, rest := pem.Decode(keyPEM)
+	if block == nil || block.Type != "PRIVATE KEY" || len(block.Headers) != 0 || len(rest) != 0 ||
+		!bytes.Equal(pem.EncodeToMemory(block), keyPEM) {
+		return nil, ErrCorrupt
 	}
+	defer clear(block.Bytes)
 	k, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	if err != nil {
-		return nil, err
+		return nil, ErrCorrupt
 	}
 	priv, ok := k.(ed25519.PrivateKey)
 	if !ok {
-		return nil, errors.New("not an ed25519 key")
+		return nil, ErrCorrupt
 	}
 	return priv, nil
-}
-
-// enforceKeyMode makes sure the key file is not readable by group or others.
-// It returns a warning when the filesystem will not let it. The boot disk may
-// be FAT, which has no per-file modes.
-func enforceKeyMode(path string) string {
-	st, err := os.Stat(path)
-	if err != nil {
-		return "cannot check private key permissions: " + err.Error()
-	}
-	if st.Mode().Perm()&0o077 == 0 {
-		return ""
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		return "private key permissions are wider than 0600 and could not be changed: " + err.Error()
-	}
-	if st, err := os.Stat(path); err != nil || st.Mode().Perm()&0o077 != 0 {
-		return "private key permissions are wider than 0600 and this filesystem does not enforce them"
-	}
-	return ""
-}
-
-// writeFileAtomic writes data to a temporary file in the same directory,
-// flushes it to disk, then renames it into place and flushes the directory.
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	cleanup := func() { _ = os.Remove(tmpName) }
-
-	// Filesystems without per-file modes (FAT) refuse this; callers check the
-	// resulting mode with enforceKeyMode.
-	_ = tmp.Chmod(perm)
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		cleanup()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		cleanup()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		cleanup()
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		cleanup()
-		return err
-	}
-	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync()
-		d.Close()
-	}
-	return nil
 }
 
 func newUUID() (string, error) {

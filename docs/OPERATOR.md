@@ -214,6 +214,10 @@ Under **Moves → Maintenance and evacuation**, use **Enter maintenance** to pre
 **Placement tags.** Under **Moves → Placement tags**, give each server tags for what it has (for example `ssd`, `gpu`, `ups`; lower-case letters, digits and `-`, at most 16), and give a workload a rule: tags its destination **needs** and tags it **avoids**. Set each on its own server. A move to a server that does not meet the rule is refused in the plan and before anything stops; in the move list that server stays listed, greyed, with the reason. An evacuation moves the other workloads and ends with "Finished with N workloads not moved", naming each with its reason. A server that does not report tags (not answering, or an older MOS NodeControl) counts as not meeting a rule. A rule never moves, starts or stops anything (D-067). Release validation includes checking the native MOS controls and cold boot for every supported workload type.
 
 
+## When the node identity is unavailable
+
+Keep the server out of moves. Check that its original storage is mounted and its private state directory is in the original location. Avoid substituting a symlink. Preserve the directory and use only the matching recovery copy for this server. Never delete a key to clear the warning or copy one from a paired server. If there may be another active copy or someone could have read the key, suspend access from the other servers and investigate before reconnecting.
+
 ## When task history or logging is unavailable
 
 Check that the configured pool is mounted and that the plugin still has its original private directory. The agent checks ownership and file types before using the task database and logs. It tightens older readable files to owner-only access when it can verify them. An unexpected link, a file writable by other users or a missing database beside recovery files can prevent opening the store.

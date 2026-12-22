@@ -42,7 +42,7 @@ The agent holds no network sockets and never calls out. Nothing in start-up depe
 
 ### Node identity (`agent/internal/identity`)
 
-`identity.json` holds the node's UUID (version 4), its public key and its creation time. `node.key` holds the private key (PKCS#8 PEM, mode 0600). Both are written atomically, the record last. The health report shows the node id and the SHA-256 fingerprint of the public key, which later milestones will pin when nodes pair.
+`identity.json` holds the node's UUID (version 4), its public key and its creation time. `node.key` holds the private key (PKCS#8 PEM, mode 0600). First setup stages a public record privately, writes the key exclusively, checks the pair and commits the record last (D-130). Both files are read through verified descriptors. The health report shows the node id and the SHA-256 fingerprint of the public key, which paired nodes pin.
 
 ### Health report (`agent/internal/health`)
 
