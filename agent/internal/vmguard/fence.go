@@ -94,7 +94,23 @@ func (f StoppedFence) inspect(ctx context.Context, commit bool) error {
 				return ErrTransfer
 			}
 			guard, err := a.local.source.guardAt(v)
-			if err != nil || guard.FenceInactive(a.proposal.Intent, func() error { return f.current(ctx) }) != nil {
+			if err != nil {
+				return ErrTransfer
+			}
+			// Reject an open writer before changing ownership state.
+			// The later measurement and export take independent leases.
+			lease, err := a.local.source.lockDisk(ctx)
+			if err != nil {
+				return ErrTransfer
+			}
+			defer lease.close()
+			check := func() error {
+				if f.current(ctx) != nil || !lease.current() {
+					return ErrTransfer
+				}
+				return nil
+			}
+			if guard.FenceInactive(a.proposal.Intent, check) != nil || !lease.current() {
 				return ErrTransfer
 			}
 		}

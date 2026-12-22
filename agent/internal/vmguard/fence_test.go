@@ -105,7 +105,7 @@ func TestStoppedFenceLossAndRetry(t *testing.T) {
 }
 
 func TestStoppedFenceRefusesChange(t *testing.T) {
-	for _, name := range []string{"source approval", "destination approval", "start", "slot", "account", "permission", "native", "skipped", "intent", "layout", "during source check"} {
+	for _, name := range []string{"source approval", "destination approval", "start", "writer", "slot", "account", "permission", "native", "skipped", "intent", "layout", "during source check"} {
 		t.Run(name, func(t *testing.T) {
 			p := unfencedMove(t)
 			left, right := p.localBooks(t)
@@ -121,6 +121,10 @@ func TestStoppedFenceRefusesChange(t *testing.T) {
 				var err error
 				run, err = p.guard.ReserveStart()
 				must(t, err)
+			case "writer":
+				other, err := os.OpenFile(p.src.d.disk, os.O_WRONLY, 0)
+				must(t, err)
+				defer other.Close()
 			case "slot":
 				must(t, os.WriteFile(p.dst.d.disk, []byte("occupied"), 0600))
 			case "account":
