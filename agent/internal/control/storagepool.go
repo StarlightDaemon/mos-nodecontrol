@@ -277,11 +277,14 @@ func (s *Service) poolDesktop(w http.ResponseWriter, r *http.Request, actor stri
 		return
 	}
 	view, pin, proof := s.inspectStorage(r.Context())
+	if !s.reviewCurrent(w, r, actor, req) {
+		return
+	}
 	now := time.Now()
 	if req.Action == "lxc-pool-check" {
 		var err error
 		if proof != "" {
-			view.Review, err = s.approvals.issue(actor, chooseStorage, proof, now)
+			view.Review, err = s.approvals.issue(actor, req.Token, chooseStorage, proof, now)
 		}
 		write(w, view, err)
 		return
@@ -291,7 +294,7 @@ func (s *Service) poolDesktop(w http.ResponseWriter, r *http.Request, actor stri
 		write(w, nil, errors.New("confirm the reviewed LXC pool first"))
 		return
 	}
-	if err := s.approvals.take(actor, chooseStorage, c.Review, proof, now); err != nil || pin == nil || c.Name != view.Candidate {
+	if err := s.approvals.take(actor, req.Token, chooseStorage, c.Review, proof, now); err != nil || pin == nil || c.Name != view.Candidate {
 		write(w, nil, errApprovalStale)
 		return
 	}

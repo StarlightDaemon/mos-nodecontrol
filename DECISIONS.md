@@ -970,6 +970,8 @@ Use mount IDs, the filesystem root and the open directory to compare direct and 
 
 Keep workload data, transfer archives and retention together. Keep the identity, ownership records, start checks and templates on the original state storage. The runtime verifies both directory trees. An ordinary move can neither relocate existing profiles nor configure a host pool.
 
+**Approval update, 2026-12-22.** For this choice, D-107, D-113 and D-122, require the same live MOS login at review and confirmation. Bind the reviewed evidence to the login in memory and discard the review on a failed final login check. A new session for the same account needs a new review. Keep signed disconnects between servers separate from the local administrator’s authorization.
+
 ## D-107 Review a direct return after one intervening transfer
 
 After A → B → C, A can approve C as a move peer for this workload. A must hold a completed outbound transfer to B. B must have completed the next transfer to C and know A and C as peers of this workload. C must hold the corresponding ownership record. Both answer signed requests. Compare a digest of the exact handoff, including the workload ID, transaction and epoch. C requires that digest before it answers. Check the saved profiles, link permissions and local controls again during preparation. Every server still makes its own placement and start decisions.

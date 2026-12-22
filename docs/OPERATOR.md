@@ -96,7 +96,7 @@ Use **Clear results** after review. The page also clears results when the select
 ### Use a separate pool for LXC moves
 
 1. On each server, open **Manage → This server → Storage for LXC moves** over HTTPS. Choose **Check LXC storage**. Compare the plugin pool, current choice, native LXC pool and available space.
-2. If MOS already uses a different mounted ext4 pool for LXC, review it on that server. Only the existing native location can be approved. Check the box and choose **Approve LXC storage** within five minutes. A second check replaces that review.
+2. If MOS already uses a different mounted ext4 pool for LXC, review it on that server. Only the existing native location can be approved. Check the box and choose **Approve LXC storage** within five minutes. A second check replaces that review. If MOS renews your session or you sign in again, repeat the check before approving. The same applies to a pending host change, direct return or link removal.
 3. Verify the confirmed choice. Plan the move again and check both pool names. The source needs space for an archive. The destination also needs space for unpacked data. Keep the source pool mounted while retained data is present.
 
 These steps never create a pool or change the MOS storage settings. Templates, start checks, identity and task history stay with the plugin. Move archives and retained LXC data use the approved workload pool. Compose storage stays unchanged.

@@ -8,6 +8,8 @@ MOS NodeControl is built for a private home or lab LAN. It is a test build: noth
 
 Removing a link requires a current local review in the dashboard. Review details stay out of copied reports. Both steps of a reciprocal disconnect require signed requests and answers tied to the current enrollment. A missing task pool or an unreachable peer does not prevent local removal. Check the other server separately and keep any interrupted workload stopped until ownership is clear.
 
+A pending LXC storage choice, direct return, host change or link removal belongs to the MOS login that requested the review. The agent checks that login again after looking up the facts. Signing in again, even as the same account, requires a fresh review. The pending record holds a combined digest in memory. It contains neither a reusable credential nor a separate session identifier. Desktop responses ask browsers and intermediaries to avoid caching the result. An already approved direct return remains a distinct, time-limited permission that a current administrator can cancel.
+
 - Every server has its own key pair, created on first start. The private key never leaves the server.
 - Servers only trust each other after an administrator approves the pairing **on the receiving server**.
 - After pairing, the two servers recognise each other by key, not by name or address, and everything between them is encrypted (mutual TLS 1.3).

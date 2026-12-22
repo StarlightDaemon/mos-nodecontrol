@@ -61,7 +61,7 @@ type Service struct {
 	copies      archiveWatch
 	host        hostPreparation
 	returns     returnBook
-	approvals   localReviews
+	approvals   adminReviews
 	disconnects localReviews
 	vm          vmcheck.Probe
 	vmGate      sync.Mutex
