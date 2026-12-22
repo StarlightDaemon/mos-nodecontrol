@@ -33,6 +33,16 @@ const renderer = createRenderer({
 });
 
 export const pin = letter => letter.repeat(64);
+
+export function removalFacts(request, overrides = {}) {
+  return { node_id: request.id, fingerprint: request.pin, allow: {}, profiles: [], tasks: [],
+    notify: request.tell ? ['id-nas-c'] : [], review: { review_id: 'sample-local-review' }, ...overrides };
+}
+
+export function removalRequests(letter, tell = false) {
+  const fields = { pin: pin(letter), id: 'id-nas-' + letter, ...(tell ? { tell } : {}) };
+  return [{ action: 'removal-review', ...fields }, { action: 'remove', ...fields, removal_review: 'sample-local-review' }];
+}
 export const messages = JSON.parse(await readFile(new URL('../src/locales/en.json', import.meta.url))).plugin_nodecontrol;
 
 // openPage mounts Plugin.vue. `replies` maps the first query word to an

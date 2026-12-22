@@ -45,7 +45,7 @@ type Profile struct {
 
 func (s *Service) profiles() ([]Profile, error) {
 	path := filepath.Join(s.Config.StateDir, "profiles.json")
-	f, e := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, e := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(e, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -54,7 +54,7 @@ func (s *Service) profiles() ([]Profile, error) {
 	}
 	defer f.Close()
 	st, e := f.Stat()
-	if e != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0022 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+	if e != nil || !st.Mode().IsRegular() || st.Size() > 1<<20 || st.Mode().Perm()&0022 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
 		return nil, fmt.Errorf("the list of move profiles, %s, is not read: it must be a regular file owned by the user MOS NodeControl runs as and not writable by group or others (the plugin writes it with mode 0600), and it is not, or it could not be checked. Find out what changed it", path)
 	}
 	var ps []Profile

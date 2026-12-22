@@ -148,7 +148,7 @@ func TestArchiveGoesOnlyToTheGrantsDestination(t *testing.T) {
 // A server that asks to be disconnected removes only its own link.
 func TestSignedDisconnectRemovesOnlyTheSender(t *testing.T) {
 	a, b, c := threePaired(t)
-	body := []byte("{}")
+	body := disconnectBody(t, b, a)
 	code, answer := deliverMethod(a, "POST", b.id.NodeID, "disconnect", body, signAs(t, b, a, "POST", "disconnect", body))
 	if code != http.StatusOK {
 		t.Fatalf("B's signed disconnect: %d %s", code, answer)

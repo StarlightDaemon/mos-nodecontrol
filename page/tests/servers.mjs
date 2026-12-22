@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { clicks, find, findAll, text } from './host.mjs';
-import { openPage, pin } from './pagehost.mjs';
+import { openPage, pin, removalFacts, removalRequests } from './pagehost.mjs';
 
 const heard = '2026-01-02T03:04:05Z';
 const row = (hostname, last, state, extra = {}) => ({ node_id: 'id-' + hostname, hostname, endpoint: `10.0.0.${last}:9443`,
@@ -35,7 +35,11 @@ const cellsOf = (root, hostname) => findAll(table(root), n => n.type === 'tr' &&
 {
   let removed = 0;
   const answers = replies();
-  const host = await openPage({ replies: answers, stored: { 'nodecontrol.view': 'manage' }, onAdmin: request => { if (request.action === 'remove') { removed++; return { remote: true }; } return true; } });
+  const host = await openPage({ replies: answers, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'peers' }, onAdmin: request => {
+    if (request.action === 'removal-review') return removalFacts(request);
+    if (request.action === 'remove') { removed++; return { local: true, remote: true }; }
+    return true;
+  } });
   try {
     const { root } = host;
     const heads = findAll(table(root), n => n.type === 'th').map(n => text(n).trim());
@@ -66,13 +70,15 @@ const cellsOf = (root, hostname) => findAll(table(root), n => n.type === 'tr' &&
     const button = find(b[0], n => typeof n.onClick === 'function');
     assert.equal(button['aria-label'], 'Remove the link between nas-a and nas-b', 'a screen reader hears both servers');
 
-    host.confirm = false;
     await clicks(linked(root), 'Remove link')[0](); await host.refresh();
-    assert.deepEqual(host.confirms, ['Remove the link between nas-a and nas-b?\n\nAddress 10.0.0.6:9443 · key fingerprint bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\nOther links are unaffected. nas-b is asked to remove its entry too.'], 'both ends, the address and the whole key, and the scope');
-    assert.equal(host.sent.length, 0, 'answering No sends nothing');
-    host.confirm = true;
+    const panel = find(root, n => n['aria-labelledby'] === 'nc-remove-heading');
+    for (const expected of ['Remove the link between nas-a and nas-b?', '10.0.0.6:9443', pin('b'), 'Other links are unaffected']) assert.ok(text(panel).includes(expected), expected);
+    await clicks(root, 'Keep link')[0](); await host.refresh();
+    assert.deepEqual(host.sent, [removalRequests('b')[0]], 'cancelling sends only the review request');
+    assert.equal(removed, 0);
     await clicks(linked(root), 'Remove link')[0](); await host.refresh();
-    assert.deepEqual(host.sent, [{ action: 'remove', pin: pin('b') }], 'the administrator action Remove link sends, sealed with the MOS session');
+    await clicks(root, 'Confirm removal')[0](); await host.refresh();
+    assert.deepEqual(host.sent.slice(-2), removalRequests('b'));
     const note = find(root, n => n.role === 'status' && text(n).includes('nas-a and nas-b both removed their link.'));
     assert.ok(note && find(note.parent, n => n === linked(root)), 'the outcome is beside the action, in the Linked servers card');
     assert.equal(removed, 1);
@@ -85,20 +91,25 @@ const cellsOf = (root, hostname) => findAll(table(root), n => n.type === 'tr' &&
   const answers = replies();
   answers.peers = []; // the peer list could not be read: discovery still says nas-b and nas-d are linked
   const host = await openPage({ replies: answers, stored: { 'nodecontrol.view': 'manage' }, onAdmin: request => {
+    if (request.action === 'removal-review') return removalFacts(request, { tasks_incomplete: true });
     if (request.action !== 'remove') return true;
     if (mode === 'refuse') throw 'Only a MOS administrator can remove a link.';
-    return { remote: false };
+    return { local: true, remote: false };
   } });
   try {
     const { root } = host;
     assert.deepEqual(findAll(linked(root), n => n.type === 'tr' && n.parent?.type === 'tbody').map(tr => text(tr.children[0]).trim().split(' ')[0]), ['nas-b', 'nas-d'], 'listed from discovery, so the link can still be removed');
     assert.match(text(linkedCells(root, 'nas-d')[1]), /Linked \(not in the saved list read just now\)/);
     await clicks(linked(root), 'Remove link')[1](); await host.refresh();
-    assert.deepEqual(host.sent, [{ action: 'remove', pin: pin('d') }]);
-    assert.deepEqual(host.confirms, ['Remove the link between nas-a and nas-d?\n\nAddress 10.0.0.8:9443 · key fingerprint dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\n\nOther links are unaffected. nas-d is asked to remove its entry too.']);
-    assert.ok(text(root).includes('nas-a removed its link to nas-d. nas-d did not answer: remove its remaining entry on nas-d (Manage → Linked servers) when it answers again.'), 'a partial removal says where the rest must be removed');
+    assert.ok(text(root).includes('Remove the link between nas-a and nas-d?'));
+    assert.ok(text(root).includes(pin('d')));
+    assert.ok(text(root).includes('Some workloads or tasks could not be checked.'));
+    await clicks(root, 'Confirm removal')[0](); await host.refresh();
+    assert.deepEqual(host.sent, removalRequests('d'));
+    assert.ok(text(root).includes('Confirmation from nas-d is pending. Open Manage → Linked servers on nas-d'), 'a partial removal explains how to finish');
     mode = 'refuse';
     await clicks(linked(root), 'Remove link')[0](); await host.refresh();
+    await clicks(root, 'Confirm removal')[0](); await host.refresh();
     assert.ok(text(root).includes('Only a MOS administrator can remove a link.'), 'a refusal by the agent is shown as it is');
   } finally { host.close(); }
 }

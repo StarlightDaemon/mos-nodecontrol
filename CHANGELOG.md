@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Review a link before removing it.** See local workloads, active tasks, access and any other servers you want to notify. Each end checks its current link. An offline or older server may need a separate local removal.
+
 - **Keep removed links out of automatic introductions.** A returning server needs a direct pairing. Removing a link or suspending remote control still works when the private identity record needs recovery.
 
 - **Check a standalone Docker container.** Compare local MOS and Docker settings, including restart policies, ports, storage, dependencies and changes outside mounted storage. Only a local administrator can request this report. Standalone Docker moves remain disabled.

@@ -31,7 +31,7 @@ func (s *Service) requireAccess(actor, path string) (federation.LinkAccess, erro
 	var allowed bool
 	var label string
 	switch path {
-	case "disconnect":
+	case "disconnect", "disconnect-check":
 		return a, nil // a peer may remove its own link
 	case "command", "tags", "links", "removal-notice", "vm-host":
 		allowed, label = p.Inventory, "inventory"

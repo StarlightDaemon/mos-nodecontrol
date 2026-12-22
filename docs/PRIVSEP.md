@@ -102,8 +102,9 @@ An introduction cannot recreate a former link. The main process checks the curre
 | Anything unsigned in the name of a server that has signed before | Refused, request or answer, whatever it asks. Also refused: that node ID under another key. |
 | An unsigned request from a server that has never signed (0.9.15 or older): `placement`, `compose-placement`, `prepare`, `commit` | Always refused. These make this server take a placement or a workload. |
 | An unsigned request, from any server, for `plan-facts`, `links`, `removal-notice` (D-066), `tags` (D-067), `maintenance-ticket` or `maintenance` (D-069) | Always refused. These are newer than 0.9.15: a server that sends them also signs, so an unsigned one is made up. |
-| Other unsigned requests from a server that has never signed | Only a status read with an inventory grant or disconnecting its own link is accepted. Tasks, writes, preflight, placement proofs, archive requests and activation checks require signatures. |
-| An unsigned answer from a server that has never signed, to `command` or `disconnect` | Accepted. It reports on that server's own tasks and decides nothing about a move. |
+| Other unsigned requests from a server that has never signed | Only a status read with an inventory grant is accepted. Tasks, writes, disconnect requests and move checks require signatures. |
+| An unsigned answer from a server that has never signed, to `command` | Accepted for compatibility with older servers. |
+| `disconnect-check` and `disconnect` | Require signed requests and answers. The main process issues a one-use ticket bound to the caller and current link. The network worker cannot use it for a different link. |
 | An unsigned answer to anything else (`preflight`, `plan-placement`, `prepare`, `commit`, `verify-activation`, `placement`, `compose-placement`, `placement-proof`) | Refused: "the other server does not sign its control messages; update MOS NodeControl on it first". |
 | The record of signers cannot be read | Refused. It is never read as "nobody has signed". |
 

@@ -129,8 +129,10 @@ func TestRemovalNoticeIsASuggestionOnly(t *testing.T) {
 	routeAll(c, a, b)
 	deskA, _ := adminDesk(t, a)
 	deskB, recordB := adminDesk(t, b)
+	waitFor(t, func() bool { _, e := a.s.Jobs.Busy(); return e == nil })
+	waitFor(t, func() bool { _, e := b.s.Jobs.Busy(); return e == nil })
 	// a removes c and tells the others.
-	r := deskA(desktopRequest{Action: "remove", Pin: c.id.Fingerprint, Tell: true})
+	r := deskA(reviewedRemoval(t, deskA, c, true))
 	var out map[string]any
 	must(t, json.Unmarshal(r.Body.Bytes(), &out))
 	if r.Code != 200 || out["local"] != true || out["remote"] != true || out["told"] != float64(1) {
@@ -188,7 +190,7 @@ func TestRemovalNoticeIsASuggestionOnly(t *testing.T) {
 	}
 	// Removing the server here drops a waiting suggestion about it.
 	must(t, a.s.rpc(context.Background(), b.id.NodeID, "removal-notice", removalNotice{NodeID: c.id.NodeID, Fingerprint: c.id.Fingerprint}, &ok))
-	if r := deskB(desktopRequest{Action: "remove", Pin: c.id.Fingerprint}); r.Code != 200 || strings.Contains(r.Body.String(), "told") {
+	if r := deskB(reviewedRemoval(t, deskB, c, false)); r.Code != 200 || strings.Contains(r.Body.String(), "told") {
 		t.Fatalf("remove on b: %d %s", r.Code, r.Body)
 	}
 	raw, _ := os.ReadFile(filepath.Join(b.s.Config.StateDir, SuggestionsFile))

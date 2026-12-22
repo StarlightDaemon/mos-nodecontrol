@@ -96,6 +96,19 @@ func SetAccess(dir string, next LinkAccess) error {
 	})
 }
 
+// RevokeReviewed compares the actual link under the registry lock. A grant
+// change or fresh enrollment, even of the same key, invalidates the review.
+func RevokeReviewed(dir string, seen LinkAccess) error {
+	return edit(dir, func(r registry) error {
+		p, ok := r.Peers[seen.Fingerprint]
+		if !ok || !seen.valid(p) || r.Access[seen.Fingerprint] != seen {
+			return errors.New("the link changed, review it again before removing it")
+		}
+		delete(r.Peers, seen.Fingerprint)
+		return nil
+	})
+}
+
 // Emergency removal and suspension must still work with damaged key
 // history. Skip its update only when every remaining identity is unchanged
 // and the edit merely removes links or reduces their permissions.

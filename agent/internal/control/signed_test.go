@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/google/uuid"
@@ -216,10 +217,8 @@ func TestAServerThatHasSignedIsNeverTakenUnsignedAgain(t *testing.T) {
 	}
 }
 
-// A server on 0.9.15 or older does not sign. What it could ask before, it
-// can still ask, except to hand this server a placement or a workload; and
-// this server takes its unsigned answers only where they decide nothing
-// about a move.
+// A server on 0.9.15 or older can still read status with permission.
+// Removing links and accepting workloads require signatures.
 func TestRuleForServersThatDoNotSign(t *testing.T) {
 	a, b := twoPaired(t)
 	workload := uuid.NewString()
@@ -256,20 +255,20 @@ func TestRuleForServersThatDoNotSign(t *testing.T) {
 		}
 		return answer(true), nil
 	})
-	for _, path := range []string{"preflight", "plan-placement", "prepare", "commit", "verify-activation", "placement", "compose-placement", "placement-proof"} {
+	for _, path := range []string{"preflight", "plan-placement", "prepare", "commit", "verify-activation", "placement", "compose-placement", "placement-proof", "disconnect", "disconnect-check"} {
 		var out any
 		err := a.s.rpc(context.Background(), b.id.NodeID, path, struct{}{}, &out)
 		if err == nil || !strings.Contains(err.Error(), "does not sign its control messages") {
 			t.Fatalf("an unsigned answer to %s was taken: %v", path, err)
 		}
 	}
-	for _, path := range []string{"command", "disconnect"} {
+	for _, path := range []string{"command"} {
 		var out bool
 		if err := a.s.rpc(context.Background(), b.id.NodeID, path, struct{}{}, &out); err != nil || !out {
 			t.Fatalf("an unsigned answer to %s from a server that never signed: %v", path, err)
 		}
 	}
-	if len(asked) != 10 || len(signersOf(t, a)) != 0 {
+	if len(asked) != 11 || len(signersOf(t, a)) != 0 {
 		t.Fatalf("%v %v", asked, signersOf(t, a))
 	}
 }
@@ -587,8 +586,9 @@ func TestSignedDisconnectIsAnsweredBeforeTheReload(t *testing.T) {
 	a, b := twoPaired(t)
 	reloaded := 0
 	a.s.ReloadPeers = func() { reloaded++ }
-	var removed bool
-	must(t, b.s.rpc(context.Background(), a.id.NodeID, "disconnect", struct{}{}, &removed))
+	target, err := federation.AccessFor(b.s.Config.StateDir, a.id.NodeID)
+	must(t, err)
+	removed := b.s.askDisconnect(context.Background(), target)
 	if !removed || reloaded != 1 {
 		t.Fatalf("removed %v, reloads %d", removed, reloaded)
 	}

@@ -18,12 +18,25 @@ export function suggestionText(s = {}, label = id => id) {
   return `${label(s.from)} removed its link to ${label(s.node_id)}. Remove it here too?`;
 }
 
+export function linkPhase(p) {
+  const names = {
+    registered: 'prepared profile',
+    owner: 'owned here',
+    transferred: 'retained copy here',
+    cleaned: 'local copy removed',
+    unknown: 'ownership could not be checked',
+  };
+  return names[p.phase] || 'unfinished move';
+}
+
 // removedText is the outcome of Remove link, with the count of linked
 // servers told when the administrator asked to tell them.
-export function removedText(result = {}, here, there, tell) {
+export function removedText(result = {}, here, there, tell, label = id => id) {
   const base = result.remote ? `${here} and ${there} both removed their link.`
-    : `${here} removed its link to ${there}. ${there} did not answer: remove its remaining entry on ${there} (Manage → Linked servers) when it answers again.`;
+    : `${here} removed its link to ${there}. Confirmation from ${there} is pending. Open Manage → Linked servers on ${there} and remove the entry there if it remains.`;
   if (!tell) return base;
   const n = result.told || 0;
-  return `${base} ${n ? `${n} other linked server${n === 1 ? '' : 's'} ${n === 1 ? 'was' : 'were'} told; each shows a suggestion and removes nothing by itself.` : 'No other linked server took the notice.'}`;
+  const sent = n ? `${n} other linked server${n === 1 ? '' : 's'} ${n === 1 ? 'was' : 'were'} told. Each administrator reviews the suggestion separately.` : 'No other linked server confirmed the notice.';
+  const pending = result.pending?.length ? ` Check pending notices on ${result.pending.map(label).join(', ')}.` : '';
+  return `${base} ${sent}${pending}`;
 }

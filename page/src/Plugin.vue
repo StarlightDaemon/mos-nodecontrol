@@ -341,12 +341,42 @@
     </div>
 
     <!-- Linked servers: one list from the saved links, with what discovery adds. -->
-    <v-card v-if="linkedRows.length || peersError" :hidden="sub !== 'peers'" class="mt-4">
+    <v-card v-if="linkedRows.length || peersError || removal || (setupMessage && setupWhere === 'linked')" :hidden="sub !== 'peers'" class="mt-4">
       <v-card-title>{{ $t('plugin_nodecontrol.paired_nodes') }}</v-card-title>
       <v-card-text>
         <v-alert v-if="peersError" type="warning">{{ peersError }}</v-alert>
         <p v-if="setupMessage && setupWhere === 'linked'" class="nc-outcome" role="status">{{ setupMessage }}</p>
-        <section v-if="!httpsLink && linkedRows.length" class="nc-access mb-4">
+        <section v-if="removal && !httpsLink" ref="removalPanel" tabindex="-1" data-nc-nocopy class="nc-review-link mb-4" aria-labelledby="nc-remove-heading">
+          <h4 id="nc-remove-heading">Remove the link between {{ removal.here }} and {{ removal.there }}?</h4>
+          <p v-if="removal.address">Address {{ removal.address }}</p>
+          <p>Key fingerprint <code>{{ removal.facts.fingerprint }}</code></p>
+          <p>Access this server will revoke — {{ accessText(removal.facts.allow) }}</p>
+          <p v-if="removal.facts.profiles_incomplete || removal.facts.tasks_incomplete" role="alert">
+            Some workloads or tasks could not be checked. Check both servers before going ahead unless access must be revoked now.
+          </p>
+          <p v-if="removal.facts.tasks.length || removal.facts.profiles.some(p => p.unfinished)" role="alert">
+            Removing this link could interrupt work. Finish or recover any move first if possible.
+          </p>
+          <div v-if="removal.facts.profiles.length || removal.facts.tasks.length" class="nc-link-impact" tabindex="0" role="region" aria-label="Affected workloads and active tasks">
+            <ul>
+              <li v-for="p in removal.facts.profiles" :key="p.id">
+                <strong>{{ p.kind }}/{{ p.name }}</strong> · {{ linkPhase(p) }}
+              </li>
+              <li v-for="job in removal.facts.tasks" :key="job.id">
+                {{ job.state === 'queued' ? 'Queued' : 'Running' }} {{ job.move ? 'move' : 'task' }} · {{ job.workload || job.profile || job.id }}
+              </li>
+            </ul>
+          </div>
+          <p v-else-if="!removal.facts.profiles_incomplete && !removal.facts.tasks_incomplete">No local move profiles or active tasks reference this link.</p>
+          <p>Removing a link leaves ownership and stored data in place. {{ removal.there }} will be asked to remove its entry too. Check that server for any work in progress.</p>
+          <p v-if="removal.facts.notify.length">Send a suggestion to {{ removal.facts.notify.map(nodeLabel).join(', ') }}. Each administrator decides whether to remove their link.</p>
+          <p v-else>Other links are unaffected.</p>
+          <div class="nc-actions">
+            <v-btn size="small" variant="outlined" :disabled="busy" @click="removal = null">Keep link</v-btn>
+            <v-btn size="small" color="error" :disabled="busy" @click="confirmRemoval">Confirm removal</v-btn>
+          </div>
+        </section>
+        <section v-if="!httpsLink && linkedRows.length" class="nc-access mb-4" data-nc-nocopy>
           <h4>Access to {{ serverName }}</h4>
           <p>Each linked server starts with identity and health only. This includes existing links after the upgrade. Grant access here for requests coming into {{ serverName }}. To move workloads, allow workload control at both ends and enable workload controls on each.</p>
           <div class="nc-actions">
@@ -725,10 +755,10 @@
 <script setup>
 import { administer, taskSubmitter } from './operator.js';
 import { advancedDefaults, autoFields, backupWarning, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, namedParts, namedText, NEEDS_RESUME, operationWord, planFrom, refWord, resumeMarks, resumeNote, serverStates, startFailure, summary, taskState, taskWords, toResume } from './moveplan.js';
-import { computed, getCurrentInstance, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import ActivityView from './ActivityView.vue';
 import AlertsCard from './AlertsCard.vue';
-import { hintsNote, removedText, suggestionText } from './links.js';
+import { hintsNote, linkPhase, removedText, suggestionText } from './links.js';
 import { parseTags, ruleWords, tagsText, withRule } from './tags.js';
 import { suggestionLines } from './workloadusage.js';
 import { allowWords, confirmTexts, remoteOutcome, runningCount } from './remote.js';
@@ -908,7 +938,7 @@ const hidden = () => globalThis.document?.visibilityState === 'hidden';
 const SUBS = [
   { id: 'pairing', label: 'Pairing', has: () => report.value.node_id },
   { id: 'node', label: 'This server', has: () => true },
-  { id: 'peers', label: 'Linked servers', has: () => linkedRows.value.length || peersError.value },
+  { id: 'peers', label: 'Linked servers', has: () => linkedRows.value.length || peersError.value || removal.value || (setupMessage.value && setupWhere.value === 'linked') },
   { id: 'workloads', label: 'Workloads', has: () => report.value.node_id || inventories.value.length },
   { id: 'controls', label: 'Moves', has: () => report.value.node_id },
   { id: 'alerts', label: 'Notifications', has: () => report.value.node_id && report.value.resources },
@@ -1187,7 +1217,7 @@ const viaLabel = pin => {
 };
 // The registry entry behind a discovered linked server, for Remove link when
 // the saved list could not be read.
-const linkOf = row => peers.value.find(p => p.peer.fingerprint === row.fingerprint)?.peer || { fingerprint: row.fingerprint, endpoint: row.endpoint };
+const linkOf = row => peers.value.find(p => p.peer.fingerprint === row.fingerprint)?.peer || { node_id: row.node_id, fingerprint: row.fingerprint, endpoint: row.endpoint };
 const shortKey = pin => /^[0-9a-f]{64}$/.test(pin || '') ? `${pin.slice(0, 8)}…${pin.slice(-4)}` : dash;
 const clock = value => {
   const time = new Date(typeof value === 'number' ? value * 1000 : value || NaN);
@@ -1312,14 +1342,35 @@ const keepOnText = computed(() => {
 // Removing a link affects this server and the one named, nothing else; with
 // the box ticked the other linked servers get a suggestion (D-066).
 const tellOthers = ref(false);
+const removal = shallowRef(null);
+const removalPanel = ref(null);
+let reviewStep = 0;
 const removeNode = (peer, name) => setup(async () => {
+  const step = ++reviewStep;
+  removal.value = null;
+  setupMessage.value = '';
   const here = serverName.value, there = name || peer.endpoint;
-  const shown = [peer.endpoint && 'Address ' + peer.endpoint, peer.fingerprint && 'key fingerprint ' + peer.fingerprint].filter(Boolean).join(' · ');
-  const tell = tellOthers.value;
-  const scope = `Other links are unaffected. ${there} is asked to remove its entry too.` + (tell ? ' The other linked servers are told, and each shows a suggestion; nothing is removed there by itself.' : '');
-  if (!globalThis.confirm([`Remove the link between ${here} and ${there}?`, shown, scope].filter(Boolean).join('\n\n'))) return;
-  const result=await admin('remove',tell?{pin:peer.fingerprint,tell:true}:{pin:peer.fingerprint}); await refresh();
-  setupMessage.value=removedText(result, here, there, tell);
+  const fields = { pin: peer.fingerprint, id: peer.node_id, ...(tellOthers.value ? { tell: true } : {}) };
+  const facts = await admin('removal-review', fields);
+  if (step !== reviewStep) return;
+  if (!fields.id || !facts?.review?.review_id || facts.node_id !== fields.id || facts.fingerprint !== fields.pin ||
+      !facts.allow || ![facts.tasks, facts.profiles, facts.notify].every(Array.isArray)) {
+    throw new Error('This link could not be reviewed. Refresh the page and check both servers.');
+  }
+  removal.value = { here, there, address: peer.endpoint, facts, fields };
+  await nextTick();
+  removalPanel.value?.focus?.();
+}, 'linked');
+const confirmRemoval = () => setup(async () => {
+  const seen = removal.value;
+  if (!seen) return;
+  removal.value = null;
+  const result = await admin('remove', { ...seen.fields, removal_review: seen.facts.review.review_id });
+  if (result?.local !== true) throw new Error('Local removal could not be confirmed. Check both servers.');
+  accessRows.value = [];
+  accessDraft.value = null;
+  setupMessage.value = removedText(result, seen.here, seen.there, seen.fields.tell, nodeLabel);
+  await refresh();
 }, 'linked');
 // Wake-on-LAN (D-071): offered for a linked server that has not answered
 // for a minute; "sent", never "woken", until it answers.
@@ -1505,7 +1556,7 @@ const suggestions = ref([]);
 const readSuggestions = async () => {
   try { suggestions.value = (await query('suggestions'))?.suggestions || []; } catch { suggestions.value = []; }
 };
-const removeSuggested = item => removeNode({ fingerprint: item.fingerprint, endpoint: peers.value.find(p => p.peer.fingerprint === item.fingerprint)?.peer.endpoint }, nodeLabel(item.node_id));
+const removeSuggested = item => removeNode({ node_id: item.node_id, fingerprint: item.fingerprint, endpoint: peers.value.find(p => p.peer.fingerprint === item.fingerprint)?.peer.endpoint }, nodeLabel(item.node_id));
 const dismissSuggestion = item => setup(async () => {
   await admin('suggestion-dismiss',{id:item.id});
   setupMessage.value = `Suggestion dismissed. ${nodeLabel(item.node_id)} stays linked to ${serverName.value}.`;
@@ -2025,6 +2076,7 @@ const poolText = computed(() => {
 });
 
 const warnings = computed(() => report.value.warnings || []);
+watch([view, sub, () => report.value.node_id], () => { reviewStep++; removal.value = null; }, { flush: 'sync' });
 </script>
 
 <style scoped>
@@ -2059,6 +2111,10 @@ summary { cursor: pointer; padding-block: .625rem; line-height: 1.5rem; }
 .nc-code { display: inline-block; font-size: min(1.75rem, 7.5cqi); line-height: 1.25; font-variant-numeric: tabular-nums; letter-spacing: .06em; white-space: nowrap; vertical-align: -.15em; }
 .nc-pairbox { margin: .5rem 0; padding: .6rem .75rem; border: 1px solid rgba(var(--v-theme-on-surface), .2); border-radius: 8px; }
 .nc-access { overflow-wrap: anywhere; }
+.nc-review-link { padding: 1rem; border: 1px solid rgba(var(--v-theme-on-surface), .35); border-radius: 6px; overflow-wrap: anywhere; }
+.nc-review-link p, .nc-link-impact { margin: .6rem 0; }
+.nc-review-link [role="alert"] { padding-left: .7rem; border-left: .25rem solid rgb(var(--v-theme-warning)); font-weight: 600; }
+.nc-link-impact { max-height: 15rem; overflow-y: auto; padding: .5rem 1.5rem; }
 .nc-access-options { padding: .65rem; margin-top: .5rem; min-width: 0; border: 1px solid rgba(var(--v-theme-on-surface), .3); border-radius: 6px; }
 .nc-access-options label { display: block; margin: .5rem 0; }
 .nc-access-options input { margin-right: .35rem; }

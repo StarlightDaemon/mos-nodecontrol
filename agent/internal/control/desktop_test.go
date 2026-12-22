@@ -126,7 +126,8 @@ func TestMOSBrowserEnrollment(t *testing.T) {
 		}
 	}
 	a.s.clientFor = func(string) (*http.Client, string, error) { return nil, "", errors.New("fixture peer offline") }
-	r, _ := invoke(a, desktopRequest{Action: "remove", Pin: b.id.Fingerprint})
+	waitFor(t, func() bool { _, e := a.s.Jobs.Busy(); return e == nil })
+	r, _ := invoke(a, reviewedRemoval(t, func(q desktopRequest) *httptest.ResponseRecorder { answer, _ := invoke(a, q); return answer }, b, false))
 	if r.Code != 200 {
 		t.Fatal(r.Body.String())
 	}
