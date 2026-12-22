@@ -102,7 +102,7 @@ func (v VMGuard) StartLiveCopy(destination string, slot LiveSlot, check func() e
 		return ErrAuthority
 	}
 	return v.liveEdit(func(a *authority) error {
-		if a.Phase != liveSending || a.Live.Receipt != r || a.VMExited || check() != nil || start(LiveStream{r}) != nil {
+		if a.Phase != liveSending || a.Live.Receipt != r || a.VMExited || check() != nil || start(newLiveStream(r)) != nil {
 			return ErrAuthority
 		}
 		return nil
@@ -113,11 +113,18 @@ func (v VMGuard) StartLiveCopy(destination string, slot LiveSlot, check func() e
 // exact boot, daemon and active ID before native preparation completes.
 // Admission must keep the guest paused and isolate the replica.
 func (v VMGuard) AdmitIncoming(source string, stream LiveStream, native [32]byte, check func() error) error {
-	if check == nil || stream.r.Plan.Source != source || native == ([32]byte{}) {
+	if !stream.take() || stream.r.Plan.Source != source {
+		return ErrAuthority
+	}
+	return v.admitSlot(stream.r, native, check)
+}
+
+func (v VMGuard) admitSlot(r liveReceipt, native [32]byte, check func() error) error {
+	if check == nil || !r.validSlot() || r != r.slot() || native == ([32]byte{}) {
 		return ErrAuthority
 	}
 	return v.liveEdit(func(a *authority) error {
-		if a.Phase != liveIncoming || a.Live.Receipt != stream.r || check() != nil {
+		if a.Phase != liveIncoming || a.Live.Receipt != r || check() != nil {
 			return ErrAuthority
 		}
 		a.Live.Native = liveDigest(native)

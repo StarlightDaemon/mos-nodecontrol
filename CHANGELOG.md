@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Live VM data transfer in development.** Two approved test workers can exchange simulated VM state and disk traffic over separate encrypted connections. A failed attempt consumes the request. Native migration stays disabled.
+
 - **Live VM handover in development.** Two workers can exchange the recorded decisions for a test move after checking both servers and their current permissions. The installed plugin still cannot move a VM.
 
 - **LXC backup warning.** The move plan shows the number of external backups MOS lists. Automatic moves stop for a fresh review if the listing changes before preparation or the source start check. Restoring a backup made before preparation can still create a second runnable copy.

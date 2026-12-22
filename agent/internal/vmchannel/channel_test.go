@@ -11,7 +11,11 @@ import (
 func TestProofSeparation(t *testing.T) {
 	binding := bytes.Repeat([]byte{1}, 32)
 	seen := map[string]bool{}
-	for _, domain := range []purpose{stopped, liveReply} {
+	for _, domain := range []purpose{stopped, liveReply, liveState, liveDisk} {
+		if seen[domain.protocol] || seen[domain.exporter] || domain.protocol == "" || domain.exporter == "" {
+			t.Fatal("shared protocol")
+		}
+		seen[domain.protocol], seen[domain.exporter] = true, true
 		for _, source := range []bool{true, false} {
 			p := domain.proof(source, binding)
 			if seen[string(p)] || privsep.HandshakeInput(p) || federation.SignableMessage(p) {
@@ -19,9 +23,6 @@ func TestProofSeparation(t *testing.T) {
 			}
 			seen[string(p)] = true
 		}
-	}
-	if stopped.protocol == liveReply.protocol || stopped.exporter == liveReply.exporter {
-		t.Fatal("shared protocol")
 	}
 	if !bytes.Equal(stopped.proof(true, binding), append([]byte("mos-nodecontrol stopped VM approval v2\nsource\n"), binding...)) {
 		t.Fatal("changed stopped VM proof")

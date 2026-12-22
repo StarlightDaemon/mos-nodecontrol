@@ -2,6 +2,7 @@ package migration
 
 import (
 	"encoding/hex"
+	"sync/atomic"
 
 	"github.com/google/uuid"
 )
@@ -151,7 +152,17 @@ func (a authority) matchesWatch(run VMRun) bool {
 // No generic start/stop Grant is accepted here.
 type LiveOffer struct{ r liveReceipt }
 type LiveSlot struct{ r liveReceipt }
-type LiveStream struct{ r liveReceipt }
+type LiveStream struct {
+	r    liveReceipt
+	used *atomic.Bool // All local copies share one attempt, including a failed connection.
+}
+
+func newLiveStream(r liveReceipt) LiveStream { return LiveStream{r, new(atomic.Bool)} }
+
+func (s LiveStream) take() bool {
+	return s.used != nil && s.used.CompareAndSwap(false, true) && s.r.validSlot() && s.r == s.r.slot()
+}
+
 type LivePause struct{ r liveReceipt }
 type LiveGrant struct{ r liveReceipt }
 type LiveRunning struct{ r liveReceipt }
