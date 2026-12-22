@@ -1398,3 +1398,5 @@ A two-parent regression also advanced the matching initialization parent during 
 ### 2026-12-22 · Bound placement queries when one peer is slow
 
 D-166. A post-merge CI run lost a responding peer's tags during the placement test. The original test passed locally. A new shorter caller deadline reproduced a separate problem. The observation could consume the whole request. Reserve half the remaining time and test child expiry without a scheduler-dependent delay. Eight focused tests passed ten times under the race detector, including cancellation with a signed reply arriving. The integration test through the separate network process passed three times under race with one server silent and the original time bound. Continue installed checks under OL-048.
+
+On the earlier installed build, one placement tag and one requirement on a stopped LXC were enough to disable only the untagged destination with a specific reason. The two choices became available again after removing the rule and tag. No move was submitted. This observation covers the page and peer reports. The new timing behavior still needs an installed check.
