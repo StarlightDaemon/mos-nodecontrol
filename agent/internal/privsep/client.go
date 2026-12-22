@@ -144,7 +144,9 @@ func (c *Client) Add(peer federation.Peer, window int64) error {
 }
 
 // AddIntroduced implements federation.Registry.
-func (c *Client) AddIntroduced(peer federation.Peer) (bool, error) { return c.add(peer, true, 0) }
+func (c *Client) AddIntroduced(peer federation.Peer, window int64) (bool, error) {
+	return c.add(peer, true, window)
+}
 
 func (c *Client) add(peer federation.Peer, introduced bool, window int64) (bool, error) {
 	raw, _ := json.Marshal(addRequest{Peer: peer, Introduced: introduced, Window: window})
@@ -159,6 +161,8 @@ func (c *Client) add(peer federation.Peer, introduced bool, window int64) (bool,
 		return false, federation.ErrPeerLimit
 	case errors.As(err, &code) && code == "locked":
 		return false, federation.ErrLocked
+	case errors.As(err, &code) && code == "direct-required":
+		return false, federation.ErrDirectRequired
 	case err != nil:
 		return false, err
 	}

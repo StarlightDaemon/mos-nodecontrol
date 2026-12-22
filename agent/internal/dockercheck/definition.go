@@ -1,65 +1,17 @@
 package dockercheck
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/jsoncheck"
 )
 
-// encoding/json would accept duplicate keys and silently keep the last
-// value. Reject ambiguity before projecting either local document.
 func decode(raw []byte, dst any) bool {
-	if len(raw) == 0 || len(raw) > limit || !utf8.Valid(raw) {
-		return false
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	tokens := 0
-	var walk func(int) bool
-	walk = func(depth int) bool {
-		tokens++
-		if depth > 24 || tokens > 65536 {
-			return false
-		}
-		token, err := dec.Token()
-		if err != nil {
-			return false
-		}
-		kind, nested := token.(json.Delim)
-		if !nested {
-			return true
-		}
-		if kind != '{' && kind != '[' {
-			return false
-		}
-		seen := map[string]bool{}
-		for dec.More() {
-			if kind == '{' {
-				x, err := dec.Token()
-				key, ok := x.(string)
-				key = strings.ToLower(key)
-				if err != nil || !ok || seen[key] {
-					return false
-				}
-				seen[key] = true
-			}
-			if !walk(depth + 1) {
-				return false
-			}
-		}
-		_, err = dec.Token()
-		return err == nil
-	}
-	if !walk(0) {
-		return false
-	}
-	_, err := dec.Token()
-	return err == io.EOF && json.Unmarshal(raw, dst) == nil
+	return len(raw) <= limit && jsoncheck.UniqueKeys(raw) && json.Unmarshal(raw, dst) == nil
 }
 
 type declaredMount struct {

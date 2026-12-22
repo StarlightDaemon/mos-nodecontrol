@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Returning members.** D-121 prevents automatic introductions from restoring a former identity. Preserve the registry and first-key history across upgrades and recovery. Simulations cover restart, fresh pairing and private history failures. Continue OL-027 and OL-089 with a link removal review and real MOS checks.
+
 **2026-12-22 · Standalone Docker comparison.** D-120 adds an administrator-only source check. A separate read-only probe on MOS detected a known dependency and unclassified writable-layer changes on a stopped container. Continue OL-088 with a reproducible positive fixture, verified destination checks and protection against all independent starts. The installed plugin has no standalone Docker transfer action.
 
 **2026-12-22 · Direct pairing completion.** D-119 binds a delayed reply to its exact pending request and local enrollment window. Local tests cover cancellation, replacement, expiry on either end, worker restart and stale helper requests. Continue OL-089 with an isolated MOS pairing round, including a one-sided link. Keep enrollment closed on existing servers outside the review.
@@ -1120,3 +1122,7 @@ A scheduling-dependent expiry check exposed two different reports for the same o
 ### 2026-12-22 · Inspect a standalone Docker source
 
 The new local desktop read compares a selected container with its MOS definition and startup entry. Grouped findings distinguish declared dependencies, overlapping paths, writable-layer changes and unresolved execution settings. A separate probe on MOS caught a known network dependency while the source remained stopped. The page excludes Compose members and clears stale results. No destination receives a Docker inspection or move request. A separate isolated container used a pinned local digest and read a marker from a read-only bind. Docker listed its mount destination as an added path. The check blocked that change. A follow-up local test verifies the more specific wording and keeps the blocker.
+
+### 2026-12-22 · Keep a removed link removed
+
+The direct and split implementations now recheck introductions under the registry lock. A known, absent member needs fresh approval. The registry writer checks the identity record and permits emergency removal and suspension without rewriting that record. In-memory LAN and helper tests exercise both the refusal and a fresh direct link. Docker and identity-file parsing share the bounded duplicate-key check.

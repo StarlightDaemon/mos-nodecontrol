@@ -51,7 +51,7 @@ func TestNodeIDCannotComeBackUnderAnotherKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	impostor.IntroducedBy = introducer.Fingerprint
-	if _, err := reg.AddIntroduced(impostor); err == nil {
+	if _, err := reg.AddIntroduced(impostor, PairingWindowID(dir)); err == nil {
 		t.Fatal("introduced under another key")
 	}
 	peers, err := Peers(dir)
@@ -63,6 +63,9 @@ func TestNodeIDCannotComeBackUnderAnotherKey(t *testing.T) {
 	st, err := os.Stat(filepath.Join(dir, NodeKeysFile))
 	if err != nil || st.Mode().Perm()&0o077 != 0 {
 		t.Fatalf("%v %v", st, err)
+	}
+	if err := reg.Add(Peer{NodeID: "11111111-2222-4333-8444-555555555555", Fingerprint: first, Endpoint: impostor.Endpoint}, PairingWindowID(dir)); err == nil {
+		t.Fatal("a retired key changed its server ID")
 	}
 	// A damaged record refuses every new server; it is never read as empty.
 	if err := os.WriteFile(filepath.Join(dir, NodeKeysFile), []byte("{"), 0o600); err != nil {

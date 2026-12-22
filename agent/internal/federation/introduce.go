@@ -293,7 +293,8 @@ func (p *Pairing) handleIntroduce(w http.ResponseWriter, r *http.Request) {
 		pairFail(w, http.StatusConflict, "introductions-off")
 		return
 	}
-	if p.Locked() {
+	window := p.window()
+	if window == 0 {
 		p.mu.Lock()
 		p.event("introduction", "%s offered to link this server with %s. Pairing is locked here, so they are not linked. To link them, choose Unlock pairing, then Pair next to %s.", via, host, host)
 		p.mu.Unlock()
@@ -321,11 +322,17 @@ func (p *Pairing) handleIntroduce(w http.ResponseWriter, r *http.Request) {
 	}
 	result := "accepted"
 	already, err := p.o.registry().AddIntroduced(Peer{NodeID: in.Peer.NodeID, Fingerprint: in.Peer.Fingerprint, Endpoint: in.Peer.Endpoint,
-		IntroducedBy: caller.Fingerprint, Added: p.Now().Unix()})
+		IntroducedBy: caller.Fingerprint, Added: p.Now().Unix()}, window)
 	if already {
 		result = "already"
 	}
 	if err != nil {
+		if errors.Is(err, ErrDirectRequired) {
+			p.mu.Lock()
+			p.event("introduction", "To link with %s again, choose Pair and compare the codes on both servers. An introduction cannot restore a removed link.", host)
+			p.mu.Unlock()
+			p.o.audit(audit.IntroductionRefused, audit.Peer, in.Peer.Fingerprint, "direct pairing required")
+		}
 		pairFail(w, http.StatusConflict, "rejected")
 		return
 	}

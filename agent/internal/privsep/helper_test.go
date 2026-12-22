@@ -87,10 +87,7 @@ func otherPeer(t *testing.T, last byte) federation.Peer {
 }
 
 func (f *fixture) add(p federation.Peer) []byte {
-	req := addRequest{Peer: p, Introduced: p.IntroducedBy != ""}
-	if !req.Introduced {
-		req.Window = federation.PairingWindowID(f.h.MirrorDir)
-	}
+	req := addRequest{Peer: p, Introduced: p.IntroducedBy != "", Window: federation.PairingWindowID(f.h.MirrorDir)}
 	raw, _ := json.Marshal(req)
 	return raw
 }
