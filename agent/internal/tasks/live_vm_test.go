@@ -402,6 +402,9 @@ func TestLiveVMTaskExplicitReconciliation(t *testing.T) {
 			if live, err := s.RunningLiveVM(worker, ticket, raw); err != nil || live != j {
 				t.Fatal("request changed")
 			}
+			if outcome == nil {
+				return s.recordLiveResult(worker, ticket, raw, false)
+			}
 			return outcome
 		}
 		s.Notify = func(context.Context, string, string, string) { cancel() }

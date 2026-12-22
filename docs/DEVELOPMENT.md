@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Verified live VM task outcomes.** D-176 ties local success or cancellation to one worker and one protected decision. Verify the combined host exchange and lost replies under OL-093. Native moves remain disabled.
+
 **2026-12-22 · Declining a live VM offer.** D-175 protects a cancellation before dispatch at both ends. Connect verified cancellation to the task result, test reply loss with the worker and qualify the actual host. Dispatched jobs still require separate recovery. Native execution stays disabled under OL-093.
 
 **2026-12-22 · Interrupted live VM approval.** D-174 holds the task before recording approval. Test the combined controller and host after a power loss on either side of the queue update. Verify the first authenticated reservation and cancellation while native actions remain disabled under OL-093.
@@ -1456,3 +1458,7 @@ D-174. Ran 83 selected tests and subtests three times under the race detector ac
 D-175. Direct refusal and reservation compete for one measured revision. The source checks the authenticated cancellation, the same guest and the original measurement, then keeps both the prior ownership decision and the new reply. Inspection requires the correct local role and a separate observation. Exit, withdrawal and changed state invalidate a running result. Distinct message field names prevent an explicit Go conversion from changing the meaning of a reply.
 
 The reply conversion test failed on the earlier types. The corrected live protocol and protected host tests passed three times under the race detector. A further five runs covered reuse, storage choices, late replies, forty competing decisions, interrupted copies and direct return. These tests use simulated native work. The worker still needs a distinct verified cancellation result. No native move or public action is enabled.
+
+### 2026-12-22 · Independent confirmation of the live VM task outcome
+
+D-176. Exercised the local task pool with simulated worker results and the protected inspection with simulated host observations. Tested loss of the last write, changed input, controller lock, a conflicting task, repeated settlement, stale callbacks and a worker returning with no proof. The 37 selected queue and inspection tests and subtests passed three times under the race detector. A separate controller run found the test setup race documented in D-174. No production host implementation or native transfer was exercised.

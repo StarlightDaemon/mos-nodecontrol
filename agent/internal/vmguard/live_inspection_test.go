@@ -27,6 +27,16 @@ func TestLiveInspectionFollowsConfirmedHandover(t *testing.T) {
 	must(t, err)
 	bs, err := b.InspectLive(ctx, c.rightTask, other)
 	must(t, err)
+	q := c.leftTask
+	if !as.Matches(q.Task, q.Principal, c.p.Intent.Source, id, c.p, as.plan) ||
+		as.Matches(c.rightTask.Task, q.Principal, c.p.Intent.Source, id, c.p, as.plan) ||
+		as.Matches(q.Task, "", c.p.Intent.Source, id, c.p, as.plan) ||
+		as.Matches(q.Task, q.Principal, c.p.Intent.Destination, id, c.p, as.plan) ||
+		as.Matches(q.Task, q.Principal, c.p.Intent.Source, other, c.p, as.plan) ||
+		as.Matches(q.Task, q.Principal, c.p.Intent.Source, id, migration.LiveProposal{}, as.plan) ||
+		as.Matches(q.Task, q.Principal, c.p.Intent.Source, id, c.p, c.p.Intent) {
+		t.Fatal("inspection detached from its private task")
+	}
 	never := func(ctx context.Context, r migration.LiveRecovery) error {
 		t.Fatal("asked for native confirmation before a verified grant")
 		return nil
@@ -110,6 +120,9 @@ func TestLiveInspectionFollowsConfirmedHandover(t *testing.T) {
 	must(t, owner.ConfirmLive(c.p.Intent.Destination, active))
 	must(t, as.Verified(ctx, check))
 	for _, s := range []LiveInspection{as, bs} {
+		if cancelled, err := s.Outcome(ctx, check); err != nil || cancelled {
+			t.Fatal("lost verified handover")
+		}
 		if s.Verified(ctx, nil) == nil || s.Verified(ctx, func(context.Context, migration.LiveRecovery) error { return ErrTransfer }) == nil {
 			t.Fatal("ignored missing or failed independent proof")
 		}

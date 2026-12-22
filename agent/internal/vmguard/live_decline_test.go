@@ -98,6 +98,9 @@ func TestLiveDeclineCheckedAtBothHosts(t *testing.T) {
 				if calls != 1 {
 					t.Fatal("missing independent observation")
 				}
+				if cancelled, err := x.Outcome(ctx, observe); err != nil || !cancelled || calls != 2 {
+					t.Fatal("lost verified cancellation")
+				}
 			}
 			check(inspection, false)
 			l, r = net.Pipe()
