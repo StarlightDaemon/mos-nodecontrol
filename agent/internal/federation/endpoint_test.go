@@ -140,16 +140,26 @@ func TestAddressNoticeIsVerified(t *testing.T) {
 func TestAddressNoticesArePaced(t *testing.T) {
 	l := newLAN()
 	a, b := newLANNode(t, l, "nas-a", 5).start(), newLANNode(t, l, "nas-b", 6).start()
-	pair(t, a, b)
+	// Seed the same two pinned identities without launching the background
+	// pairing acknowledgement. Its retries would also count as LAN dials.
+	for from, to := range map[*lanNode]*lanNode{a: b, b: a} {
+		if err := enrollPeer(from.dir, Peer{NodeID: to.id.NodeID, Fingerprint: to.id.Fingerprint, Endpoint: to.endpoint}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := l.dials.Load()
 	if status, _ := tellAs(t, b, a, notice(ep4(99))); status != http.StatusConflict {
 		t.Fatalf("first attempt answered %d", status)
 	}
 	dials := l.dials.Load()
+	if got := dials - before; got != 2 {
+		t.Fatalf("first notice made %d connections, want the request and one verification", got)
+	}
 	if status, _ := tellAs(t, b, a, notice(ep4(98))); status != http.StatusTooManyRequests {
 		t.Fatalf("second attempt answered %d", status)
 	}
-	if l.dials.Load() != dials+1 { // the test's own connection only
-		t.Fatal("the receiver connected out for a paced notice")
+	if got := l.dials.Load() - dials; got != 1 {
+		t.Fatalf("paced notice made %d connections, want only the request", got)
 	}
 }
 
