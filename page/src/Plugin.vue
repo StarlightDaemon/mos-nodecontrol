@@ -42,10 +42,11 @@
         <template v-else-if="report.needs_pool_setup">
           <p>Choose plugin storage for this server’s identity, tasks and moves to finish setup.</p>
           <v-btn :disabled="busy" @click="discover">Choose storage</v-btn>
-          <p v-if="poolOptions.length">
-            <label>Plugin storage <select v-model="chosenPool"><option disabled value="">Select mounted pool</option><option v-for="pool in poolOptions" :key="pool">{{ pool }}</option></select></label>
+          <div v-if="poolOptions.length">
+            <label>Plugin storage <select :value="chosenPool" @change="chosenPool = $event.target.value"><option disabled value="">Select mounted pool</option><option v-for="pool in poolOptions" :key="pool">{{ pool }}</option></select></label>
+            <StorageProtection v-if="poolOptions.includes(chosenPool)" :candidate="chosenPool" :admin="admin" :run="setup" :busy="busy" />
             <v-btn :disabled="busy || !chosenPool" @click="savePool">Use pool</v-btn>
-          </p>
+          </div>
         </template>
         <template v-else-if="addressNeeded">
           <p>This server has more than one LAN address. Choose the one other MOS servers use to reach it.</p>
@@ -330,6 +331,9 @@
         <p v-if="httpsLink">Open the secure MOS page to connect your MOS session and change these settings. <a :href="httpsLink">Open over HTTPS</a></p>
         <template v-else-if="!report.needs_pool_setup">
           <v-btn :disabled="busy" @click="discover">Connect MOS session</v-btn>
+          <StorageProtection v-if="report.node_id && report.pool?.name && view === 'manage' && sub === 'node'"
+            :key="JSON.stringify([report.node_id, report.started_at, report.pool?.state, report.pool?.name])"
+            :admin="admin" :run="setup" :busy="busy" />
           <NetworkLabels v-if="report.node_id && sub === 'node'" :key="report.node_id"
             :server="serverName" :admin="admin" :run="setup" :busy="busy" />
           <LXCStorage v-if="report.node_id && sub === 'node'" :key="'lxc-storage-' + report.node_id"
@@ -337,10 +341,11 @@
           <HostPreparation v-if="report.node_id && sub === 'node'" :key="'host-' + report.node_id"
             :server="serverName" :node="report.node_id" :admin="admin" :run="setup" :busy="busy" />
           <v-btn v-if="selected==='local' && controls && (controls.unlocked || localWorkloads?.status==='ok')" :disabled="busy" @click="toggleWrite">{{ controls.unlocked ? 'Lock workload controls' : 'Enable workload controls' }}</v-btn>
-          <p v-if="poolOptions.length && !report.pool?.name">
-            <label>Plugin storage <select v-model="chosenPool"><option disabled value="">Select mounted pool</option><option v-for="pool in poolOptions" :key="pool">{{ pool }}</option></select></label>
+          <div v-if="poolOptions.length && !report.pool?.name">
+            <label>Plugin storage <select :value="chosenPool" @change="chosenPool = $event.target.value"><option disabled value="">Select mounted pool</option><option v-for="pool in poolOptions" :key="pool">{{ pool }}</option></select></label>
+            <StorageProtection v-if="poolOptions.includes(chosenPool)" :candidate="chosenPool" :admin="admin" :run="setup" :busy="busy" />
             <v-btn :disabled="busy || !chosenPool" @click="savePool">Use pool</v-btn>
-          </p>
+          </div>
         </template>
         <template v-if="report.node_id && activeAddress">
           <p>This server’s cluster address · {{ activeAddress }}</p>
@@ -818,6 +823,7 @@ import VMCheck from './VMCheck.vue';
 import DockerCheck from './DockerCheck.vue';
 import NetworkLabels from './NetworkLabels.vue';
 import LXCStorage from './LXCStorage.vue';
+import StorageProtection from './StorageProtection.vue';
 import HostPreparation from './HostPreparation.vue';
 import ReturnRoute from './ReturnRoute.vue';
 import { RANGES, createPoller, createStore, query, shownRange } from './metrics.js';

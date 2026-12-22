@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Check storage encryption.** Inspect a pool before choosing it. On an existing server check the identity, tasks, transfers, log and LXC folders independently. Results stay on the local administrator page.
+
 - **Network recovery in development.** A local watchdog can hold a simulated bridge change for confirmation and recover after a worker exits. Host settings remain read-only.
 
 - **Keep approvals in the login that reviewed them.** After signing in again, repeat the review before choosing LXC storage, approving a direct return, preparing a host or removing a link. The dashboard checks the login again after gathering the facts.

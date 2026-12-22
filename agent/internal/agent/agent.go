@@ -330,6 +330,10 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	}}
 	ops.Audit, jobs.Audit = activity.Add, activity
 	ops.Log = log
+	ops.LogDestination = func() (string, bool) {
+		active := collector.Report().Log
+		return active.Path, active.Fallback
+	}
 	ops.SaveAlerts = func(s alerts.Settings) error {
 		return saveAlerts(cfg.StateDir, s, watch.Settings, loadAlerts, activity.Add)
 	}

@@ -81,6 +81,19 @@ Choose the local VM and an online destination, then **Compare VM requirements**.
 
 **Observed** means a prerequisite was reported. **Unknown** means the check lacked evidence. **Blocked** identifies a missing or unsupported requirement. **Unverified** marks a separate test still needed. VM execution is disabled, even when both hosts report live migration. Running guests require a live move and stopped guests must stay stopped. Never infer an empty server or permission to start a second copy from this check.
 
+## Check storage encryption
+
+On first setup, select a mounted pool and choose **Check encryption** before **Use pool**. For an existing installation, open **Manage → This server → Check encryption** over trusted HTTPS. Run this separately on each server. The check reads existing locations and leaves settings unchanged.
+
+| Result | What to do |
+|---|---|
+| LUKS2 active in MOS | Verify that you can recover the unlock key independently. Check other copies, including backups and guest disks, separately. |
+| Direct disk or partition | MOS sees no disk encryption on this path. Verify protection on the underlying host or use a suitable encrypted pool before storing sensitive data. |
+| Unknown | Check that the folder exists and the intended pool is mounted and unlocked. Other layouts can be outside the supported checks. Treat the location as unprotected until verified. |
+| Fallback log | Confirm why logging moved outside the configured pool and check the actual log destination. |
+
+The time shown applies to this check. Repeat it after a storage change. A result does not enforce an encryption policy on a subsequent move.
+
 ## Manage workloads
 
 ### Check a standalone Docker container

@@ -185,7 +185,7 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		write(w, nil, err)
 		return
 	}
-	if s.Config.NeedsPoolSetup && (req.Action == "pools" || req.Action == "pool") {
+	if s.Config.NeedsPoolSetup && (req.Action == "pools" || req.Action == "pool" || req.Action == "pool-protection") {
 		v, e := mos.ReadRelease(s.Config.MOSReleasePath)
 		if e != nil || !mos.Compatible(v) {
 			write(w, nil, errors.New("a supported MOS release is required"))
@@ -201,6 +201,9 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Action {
+	case "pool-protection", "storage-protection":
+		s.protectionDesktop(w, r, actor, req)
+		return
 	case "host-options", "host-preview", "host-approve", "host-initialize", "host-inspect", "host-cancel":
 		s.hostDesktop(w, r, actor, req)
 		return
