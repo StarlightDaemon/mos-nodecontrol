@@ -11,6 +11,21 @@ import (
 // ObserveVM is a stricter local interface than the informational guest
 // view. Do not infer an offline VM from an absent or failed query.
 func (p Probe) ObserveVM(parent context.Context, name, id string, running bool) (vmguard.LocalState, error) {
+	state := "shut off"
+	if running {
+		state = "running"
+	}
+	return p.observeVM(parent, name, id, state)
+}
+
+// ObserveIncomingVM requires a stable migration pause. A user pause,
+// post-copy or an I/O fault must never qualify as an incoming replica.
+// This observation alone cannot establish exclusion or authorize resume.
+func (p Probe) ObserveIncomingVM(parent context.Context, name, id string) (vmguard.LocalState, error) {
+	return p.observeVM(parent, name, id, "paused")
+}
+
+func (p Probe) observeVM(parent context.Context, name, id, state string) (vmguard.LocalState, error) {
 	if !guestName.MatchString(name) || !uuidPattern.MatchString(id) {
 		return vmguard.LocalState{}, ErrGuest
 	}
@@ -24,9 +39,20 @@ func (p Probe) ObserveVM(parent context.Context, name, id string, running bool) 
 	if !ok || info.name != name || info.id != id || info.persistent != "yes" || info.saved != "no" || info.autostart != "disable" && info.autostart != "no" {
 		return vmguard.LocalState{}, ErrGuest
 	}
-	if running {
+	verifyPause := func() bool {
+		if state != "paused" {
+			return true
+		}
+		status, err := p.read(ctx, "domstate", id, "--reason")
+		return err == nil && status == "paused (migrating)"
+	}
+	if info.state != state || !verifyPause() {
+		return vmguard.LocalState{}, ErrGuest
+	}
+	active := state == "running" || state == "paused"
+	if active {
 		instance, err := strconv.ParseUint(info.instance, 10, 31)
-		if info.state != "running" || err != nil || instance == 0 || strconv.FormatUint(instance, 10) != info.instance {
+		if err != nil || instance == 0 || strconv.FormatUint(instance, 10) != info.instance {
 			return vmguard.LocalState{}, ErrGuest
 		}
 	} else if info.state != "shut off" || info.instance != "-" {
@@ -38,7 +64,7 @@ func (p Probe) ObserveVM(parent context.Context, name, id string, running bool) 
 	if err != nil || s.Inactive == "" {
 		return vmguard.LocalState{}, ErrGuest
 	}
-	if running {
+	if active {
 		s.Active, err = p.read(ctx, "dumpxml", id)
 		if err != nil || s.Active == "" {
 			return vmguard.LocalState{}, ErrGuest
@@ -49,7 +75,7 @@ func (p Probe) ObserveVM(parent context.Context, name, id string, running bool) 
 			return vmguard.LocalState{}, ErrGuest
 		}
 	}
-	if after, ok := p.info(ctx, id); !ok || after != info || ctx.Err() != nil {
+	if after, ok := p.info(ctx, id); !ok || after != info || !verifyPause() || ctx.Err() != nil {
 		return vmguard.LocalState{}, ErrGuest
 	}
 	return s, nil

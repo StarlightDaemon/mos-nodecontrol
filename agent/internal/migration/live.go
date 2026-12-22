@@ -163,6 +163,14 @@ func (s LiveStream) take() bool {
 	return s.used != nil && s.used.CompareAndSwap(false, true) && s.r.validSlot() && s.r == s.r.slot()
 }
 
+// Discard closes the one-use attempt when local setup fails before
+// SendLiveData. Only a new reviewed handover can supply a new dispatch.
+func (s LiveStream) Discard() {
+	if s.used != nil {
+		s.used.Store(true)
+	}
+}
+
 type LivePause struct{ r liveReceipt }
 type LiveGrant struct{ r liveReceipt }
 type LiveRunning struct{ r liveReceipt }

@@ -399,3 +399,17 @@ func TestLiveDataStalledPeer(t *testing.T) {
 	}
 	x.inspect(t, liveSending, liveIncoming)
 }
+
+func TestLiveDataDiscardBeforeAuthentication(t *testing.T) {
+	x := prepareData(t, "source")
+	first := x.stream
+	x.stream.Discard()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	x.stream = first
+	expectData(t, x.start(ctx), ErrAuthority)
+	if x.opened.Load() != 0 || ctx.Err() != nil {
+		t.Fatal("reused locally refused dispatch")
+	}
+	x.inspect(t, liveSending, liveIncoming)
+}
