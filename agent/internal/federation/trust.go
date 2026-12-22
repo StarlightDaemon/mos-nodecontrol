@@ -62,11 +62,6 @@ const registryVersion = 3
 var errEnrolled = errors.New("peer already enrolled; revoke before replacing")
 var errPeerLimit = errors.New("peer limit reached")
 
-// enrollPeer adds one verified peer to the registry.
-func enrollPeer(dir string, peer Peer) error {
-	return edit(dir, func(r registry) error { return r.add(peer) })
-}
-
 func (r registry) add(peer Peer) error {
 	if len(r.Peers) >= maxPeers {
 		return errPeerLimit

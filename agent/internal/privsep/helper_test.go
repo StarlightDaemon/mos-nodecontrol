@@ -86,9 +86,42 @@ func otherPeer(t *testing.T, last byte) federation.Peer {
 	return federation.Peer{NodeID: id.NodeID, Fingerprint: id.Fingerprint, Endpoint: fmt.Sprintf("10.0.0.%d:9443", last), Added: time.Now().Unix()}
 }
 
-func add(p federation.Peer) []byte {
-	raw, _ := json.Marshal(addRequest{Peer: p, Introduced: p.IntroducedBy != ""})
+func (f *fixture) add(p federation.Peer) []byte {
+	req := addRequest{Peer: p, Introduced: p.IntroducedBy != ""}
+	if !req.Introduced {
+		req.Window = federation.PairingWindowID(f.h.MirrorDir)
+	}
+	raw, _ := json.Marshal(req)
 	return raw
+}
+
+func TestDirectEnrollmentRequiresOriginalWindow(t *testing.T) {
+	f := newFixture(t)
+	peer := otherPeer(t, 6)
+	old := f.add(peer)
+	for _, lock := range []bool{true, false} {
+		if err := f.h.SetLock(lock); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fresh := f.add(peer)
+	if bytes.Equal(old, fresh) {
+		t.Fatal("test did not rotate the window")
+	}
+	missing, _ := json.Marshal(addRequest{Peer: peer})
+	for _, data := range [][]byte{old, missing} {
+		if code, reason := f.do("POST", "/registry/add", data); code != http.StatusConflict || string(reason) != "locked" {
+			t.Fatalf("unexpected refusal %d %s", code, reason)
+		}
+		for _, dir := range []string{f.h.StateDir, f.h.MirrorDir} {
+			if peers, err := federation.Peers(dir); err != nil || len(peers) != 0 {
+				t.Fatal("stale request changed the registry", err)
+			}
+		}
+	}
+	if code, _ := f.do("POST", "/registry/add", fresh); code != http.StatusOK {
+		t.Fatal("fresh direct request refused", code)
+	}
 }
 
 // Everything outside the closed list is refused: unknown routes, wrong
@@ -193,32 +226,32 @@ func TestHelperSignsOnlyTheAllowedShapes(t *testing.T) {
 func TestHelperGuardsTheRegistry(t *testing.T) {
 	f := newFixture(t)
 	first := otherPeer(t, 6)
-	if code, body := f.do("POST", "/registry/add", add(first)); code != http.StatusOK {
+	if code, body := f.do("POST", "/registry/add", f.add(first)); code != http.StatusOK {
 		t.Fatalf("valid peer refused: %d %s", code, body)
 	}
 	mirrored, err := federation.Peers(f.h.MirrorDir)
 	if err != nil || len(mirrored) != 1 {
 		t.Fatalf("the copy was not refreshed: %v %v", mirrored, err)
 	}
-	if code, body := f.do("POST", "/registry/add", add(first)); code != http.StatusConflict || string(body) != "enrolled" {
+	if code, body := f.do("POST", "/registry/add", f.add(first)); code != http.StatusConflict || string(body) != "enrolled" {
 		t.Fatalf("second enrollment: %d %s", code, body)
 	}
 	second := otherPeer(t, 7)
-	bad := func(change func(*federation.Peer)) []byte { p := second; change(&p); return add(p) }
+	bad := func(change func(*federation.Peer)) []byte { p := second; change(&p); return f.add(p) }
 	self := second
 	self.NodeID, self.Fingerprint = f.id.NodeID, f.id.Fingerprint
-	unknownField, _ := json.Marshal(map[string]any{"peer": second, "introduced": false, "path": "/etc/passwd"})
+	unknownField, _ := json.Marshal(map[string]any{"peer": second, "introduced": false, "window": federation.PairingWindowID(f.h.MirrorDir), "path": "/etc/passwd"})
 	for name, body := range map[string][]byte{
 		"public endpoint": bad(func(p *federation.Peer) { p.Endpoint = "8.8.8.8:9443" }),
 		"host name":       bad(func(p *federation.Peer) { p.Endpoint = "example.org:9443" }),
 		"bad node ID":     bad(func(p *federation.Peer) { p.NodeID = "../../etc" }),
 		"bad fingerprint": bad(func(p *federation.Peer) { p.Fingerprint = "abc" }),
-		"this server":     add(self),
+		"this server":     f.add(self),
 		"unknown field":   unknownField,
-		"two values":      append(add(second), add(second)...),
+		"two values":      append(f.add(second), f.add(second)...),
 		"not JSON":        []byte("peer"),
 		"oversized":       bytes.Repeat([]byte("a"), maxSmallBody+1),
-		"mismatched flag": []byte(strings.Replace(string(add(second)), `"introduced":false`, `"introduced":true`, 1)),
+		"mismatched flag": []byte(strings.Replace(string(f.add(second)), `"introduced":false`, `"introduced":true`, 1)),
 	} {
 		if code, _ := f.do("POST", "/registry/add", body); code == http.StatusOK {
 			t.Errorf("registry accepted: %s", name)
@@ -227,13 +260,13 @@ func TestHelperGuardsTheRegistry(t *testing.T) {
 	// An introduction needs an enrolled introducer and the setting.
 	stranger := second
 	stranger.IntroducedBy = otherPeer(t, 8).Fingerprint
-	if code, _ := f.do("POST", "/registry/add", add(stranger)); code == http.StatusOK {
+	if code, _ := f.do("POST", "/registry/add", f.add(stranger)); code == http.StatusOK {
 		t.Fatal("introduction by a server that is not enrolled accepted")
 	}
 	introduced := second
 	introduced.IntroducedBy = first.Fingerprint
 	f.h.AcceptIntroductions = false
-	if code, _ := f.do("POST", "/registry/add", add(introduced)); code == http.StatusOK {
+	if code, _ := f.do("POST", "/registry/add", f.add(introduced)); code == http.StatusOK {
 		t.Fatal("introduction accepted although the setting is off")
 	}
 	f.h.AcceptIntroductions = true
@@ -242,7 +275,7 @@ func TestHelperGuardsTheRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []federation.Peer{second, introduced} {
-		if code, body := f.do("POST", "/registry/add", add(p)); code != http.StatusConflict || string(body) != "locked" {
+		if code, body := f.do("POST", "/registry/add", f.add(p)); code != http.StatusConflict || string(body) != "locked" {
 			t.Fatalf("added while locked: %d %s", code, body)
 		}
 	}
@@ -255,7 +288,7 @@ func TestHelperGuardsTheRegistry(t *testing.T) {
 	if err := f.h.SetLock(false); err != nil {
 		t.Fatal(err)
 	}
-	if code, body := f.do("POST", "/registry/add", add(introduced)); code != http.StatusOK {
+	if code, body := f.do("POST", "/registry/add", f.add(introduced)); code != http.StatusOK {
 		t.Fatalf("introduction refused after unlock: %d %s", code, body)
 	}
 	// Taking back: only the introducer's own addition.
@@ -306,7 +339,7 @@ func TestHelperStoresOnlyBoundedState(t *testing.T) {
 		t.Fatalf("address copy = %q", got)
 	}
 	// Once paired, the address is the administrator's to change.
-	if code, _ := f.do("POST", "/registry/add", add(otherPeer(t, 6))); code != http.StatusOK {
+	if code, _ := f.do("POST", "/registry/add", f.add(otherPeer(t, 6))); code != http.StatusOK {
 		t.Fatal("peer refused")
 	}
 	if code, _ := f.do("PUT", "/state/address", []byte("10.0.0.9:9443")); code == http.StatusOK {
@@ -338,7 +371,7 @@ func TestHelperStoresOnlyBoundedState(t *testing.T) {
 func TestHelperChecksTheControlCaller(t *testing.T) {
 	f := newFixture(t)
 	peer := otherPeer(t, 6)
-	if code, _ := f.do("POST", "/registry/add", add(peer)); code != http.StatusOK {
+	if code, _ := f.do("POST", "/registry/add", f.add(peer)); code != http.StatusOK {
 		t.Fatal("peer refused")
 	}
 	stranger := otherPeer(t, 7)
@@ -424,7 +457,7 @@ func TestLaunchAttributes(t *testing.T) {
 func TestLockedHelperRefusesDiscoveryAndNewPairingMessages(t *testing.T) {
 	f := newFixture(t)
 	peer := otherPeer(t, 6)
-	if code, _ := f.do("POST", "/registry/add", add(peer)); code != http.StatusOK {
+	if code, _ := f.do("POST", "/registry/add", f.add(peer)); code != http.StatusOK {
 		t.Fatal(code)
 	}
 	if err := f.h.SetLock(true); err != nil {

@@ -272,6 +272,7 @@ func flag(v string) bool { return v == "0" || v == "1" }
 type addRequest struct {
 	Peer       federation.Peer `json:"peer"`
 	Introduced bool            `json:"introduced"`
+	Window     int64           `json:"window,omitempty"`
 }
 
 func (h *Helper) registryAdd(w http.ResponseWriter, r *http.Request) {
@@ -280,7 +281,7 @@ func (h *Helper) registryAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req addRequest
-	if !strict(raw, &req) || !federation.ValidPeer(req.Peer) || req.Introduced != (req.Peer.IntroducedBy != "") {
+	if !strict(raw, &req) || !federation.ValidPeer(req.Peer) || req.Introduced != (req.Peer.IntroducedBy != "") || (req.Introduced && req.Window != 0) {
 		refuse(w, http.StatusBadRequest, "rejected")
 		return
 	}
@@ -315,9 +316,12 @@ func (h *Helper) registryAdd(w http.ResponseWriter, r *http.Request) {
 		}
 		already, err = files.AddIntroduced(req.Peer)
 	} else {
-		err = files.Add(req.Peer)
+		err = files.Add(req.Peer, req.Window)
 	}
 	switch {
+	case errors.Is(err, federation.ErrLocked):
+		refuse(w, http.StatusConflict, "locked")
+		return
 	case errors.Is(err, federation.ErrEnrolled):
 		refuse(w, http.StatusConflict, "enrolled")
 		return

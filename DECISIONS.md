@@ -1051,3 +1051,9 @@ Use a separate read-only query outside the libvirt callback. Keep guest definiti
 **2026-12-22.** Only a local administrator can request the guest comparison. A linked server still receives the host question and optional CPU model only. For a running guest, check the local domain job before and after inspecting disk health and block jobs. Report uncertainty if the active and saved layout differ, a target is ambiguous or a result cannot be read. A job observed in progress stays a blocker even if it finishes during the check. No job is started, paused, cancelled or resumed.
 
 Check exact local migration options separately for live state and full disk copy. A supported option says nothing about access to the other host, negotiated encryption, version compatibility or who can resume a paused guest. A live transfer requires all of those checks again at handover. Keep execution disabled.
+
+## D-119 Pairing approval belongs to one waiting request
+
+**2026-12-22.** An administrator may withdraw a request while the other server is already replying. Serialize local enrollment with cancellation and replacement. After validating the approval, require the exact request still waiting and check its lifetime. Carry the original local window deadline over the private helper channel and compare it under the registry lock when either end adds a direct peer. Keep the wire exchange unchanged.
+
+An approval already recorded at the other end remains that administrator's decision. Show how to remove a one-sided link. When either side reports expiry, explain the same recovery. Never infer that the other administrator made no change.

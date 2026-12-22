@@ -80,6 +80,8 @@ A is the server where the operator clicks **Pair**; B is the server that approve
 
 **One-sided result.** If B approves but A never finishes (for example A was switched off), B keeps A enrolled and shows "One-sided pairing". Remove the link on B and pair again.
 
+**Late replies.** After checking a signed approval, A must still hold that exact outgoing request. It checks the request lifetime and local window again and adds the peer before releasing the request lock. If cancellation or replacement wins first, the late approval leaves the local registry alone. If admission wins, cancellation reports that the request is no longer waiting. The main process checks the original local window under the registry lock on both A and B. Closing and reopening pairing cannot authorize a previous direct request. The window identifier stays local.
+
 **Errors** returned on pair routes are fixed strings; input is never echoed. Logs carry node IDs and fingerprints, never nonces.
 
 ## Longer code
