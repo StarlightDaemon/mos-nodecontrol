@@ -3,6 +3,7 @@ package vmguard
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
@@ -19,6 +20,13 @@ type StoppedOrder struct {
 
 func (StoppedOrder) String() string     { return "[private stopped VM order]" }
 func (o StoppedOrder) GoString() string { return o.String() }
+
+// Reference identifies an already agreed order on the signed control
+// connection. Never forward a disk manifest or permission record there.
+func (o StoppedOrder) Reference() string {
+	sum := o.digest()
+	return hex.EncodeToString(sum[:])
+}
 
 func (o StoppedOrder) digest() [32]byte {
 	raw, _ := json.Marshal(struct {

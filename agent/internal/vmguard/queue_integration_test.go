@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/control"
-	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/tasks"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/vmguard"
@@ -66,6 +65,15 @@ func await(t *testing.T, fn func() bool) {
 	t.Fatal("task state timed out")
 }
 
+func queueAccount(t *testing.T) *inventory.Adapter {
+	t.Helper()
+	claims, _ := json.Marshal(map[string]any{"role": "admin", "id": "example", "exp": time.Now().Add(time.Hour).Unix(), "nonce": time.Now().UnixNano()})
+	session := "fixture." + base64.RawURLEncoding.EncodeToString(claims) + ".test"
+	adapter := inventory.WithTransport("http://127.0.0.1/api/v1", mockMOS(session))
+	require(t, adapter.UseSession(session))
+	return adapter
+}
+
 func queueNode(t *testing.T, f vmguard.QueueFixture, left bool, wire net.Conn) *control.Service {
 	t.Helper()
 	g := f.Order.Offer.Grant
@@ -73,11 +81,14 @@ func queueNode(t *testing.T, f vmguard.QueueFixture, left bool, wire net.Conn) *
 	if !left {
 		dir, native, node = f.Right, f.Receive, g.Destination
 	}
-	claims, _ := json.Marshal(map[string]any{"role": "admin", "id": "example", "exp": time.Now().Add(time.Hour).Unix(), "nonce": time.Now().UnixNano()})
-	session := "fixture." + base64.RawURLEncoding.EncodeToString(claims) + ".test"
-	adapter := inventory.WithTransport("http://127.0.0.1/api/v1", mockMOS(session))
-	require(t, adapter.UseSession(session))
+	adapter := queueAccount(t)
 	platform := &control.StoppedPlatform{Native: native,
+		Resolve: func(ctx context.Context, request string) (vmguard.StoppedOrder, error) {
+			if request != f.Order.Request {
+				return vmguard.StoppedOrder{}, tasks.ErrVMTask
+			}
+			return f.Order, ctx.Err()
+		},
 		Current: func(ctx context.Context, o vmguard.StoppedOrder) error {
 			if o != f.Order {
 				return tasks.ErrVMTask
@@ -94,36 +105,13 @@ func queueNode(t *testing.T, f vmguard.QueueFixture, left bool, wire net.Conn) *
 	return s
 }
 
-// Simulate prior remote authentication and keep the real decision,
-// task and execution checks on both sides.
-func remoteQueue(t *testing.T, ctx context.Context, f vmguard.QueueFixture, s *control.Service, left bool) tasks.Task {
-	t.Helper()
-	o := f.Order
-	proof, err := s.Write.AdministratorProof(ctx, o.Request)
-	require(t, err)
-	a, err := federation.AccessFor(s.Config.StateDir, o.Initiator)
-	require(t, err)
-	q := vmguard.StoppedRequest{StateDir: s.Config.StateDir, Principal: proof, Order: o, Authorize: s.StoppedVM.Current}
-	var r vmguard.StoppedReview
-	if left {
-		r, err = f.Source.ReviewStopped(ctx, q)
-	} else {
-		r, err = f.Target.ReviewStopped(ctx, q)
-	}
-	require(t, err)
-	rev, err := r.Confirm(ctx, q)
-	require(t, err)
-	j := tasks.StoppedVM{Node: s.NodeID(), Principal: proof, AccessReview: a.Review, Order: o, Revision: rev}
-	task, err := s.Jobs.EnqueueStoppedVM(ctx, j)
-	require(t, err)
-	return task
-}
-
+// Only native exclusion, the node-local MOS server and the byte relay
+// are simulated. The coordinator signs and verifies real peer requests.
 func TestStoppedVMTaskAcrossWorkerRestart(t *testing.T) {
 	for _, third := range []bool{false, true} {
 		t.Run(fmt.Sprint("third=", third), func(t *testing.T) {
 			f := vmguard.NewQueueFixture(t, third)
-			var source, destination tasks.Task
+			var accepted control.StoppedTasks
 			for attempt := range 2 {
 				ctx, stop := context.WithCancel(t.Context())
 				t.Cleanup(stop)
@@ -147,20 +135,14 @@ func TestStoppedVMTaskAcrossWorkerRestart(t *testing.T) {
 				t.Cleanup(func() { stop(); a.Close(); b.Close(); <-done })
 				if attempt == 0 {
 					await(t, func() bool { _, l := left.Jobs.Busy(); _, r := right.Jobs.Busy(); return l == nil && r == nil })
-					if third {
-						source = remoteQueue(t, ctx, f, left, true)
-					} else {
-						review, err := left.ReviewStoppedVM(ctx, f.Order)
-						require(t, err)
-						source, err = left.ConfirmStoppedVM(ctx, f.Order, review)
-						require(t, err)
-						repeated, err := left.ConfirmStoppedVM(ctx, f.Order, review)
-						require(t, err)
-						if !source.Fresh || repeated.Fresh || repeated.ID != source.ID {
-							t.Fatal("approval replay created another task")
-						}
+					coordinator := signedDashboard(t, f, left, right, nil)
+					review, err := coordinator.ReviewStoppedPlan(t.Context(), control.StoppedPlanFor(f.Order))
+					require(t, err)
+					accepted, err = coordinator.ConfirmStoppedPlan(t.Context(), review)
+					require(t, err)
+					if _, err = coordinator.ConfirmStoppedPlan(t.Context(), review); err == nil {
+						t.Fatal("order replay accepted")
 					}
-					destination = remoteQueue(t, ctx, f, right, false)
 					select {
 					case <-done:
 					case <-time.After(12 * time.Second):
@@ -180,7 +162,7 @@ func TestStoppedVMTaskAcrossWorkerRestart(t *testing.T) {
 							t.Fatal("recovered tasks did not finish")
 						}
 					}
-					if !seen[source.ID+" succeeded"] || !seen[destination.ID+" succeeded"] {
+					if !seen[accepted.Source+" succeeded"] || !seen[accepted.Destination+" succeeded"] {
 						t.Fatal("original task identities did not finish", seen)
 					}
 					if wire.sent.Load() >= f.Order.Offer.Manifest.Length-100000 {

@@ -110,6 +110,23 @@ func (e stoppedEndpoint) review(ctx context.Context, q StoppedRequest) (StoppedR
 	return StoppedReview{e, a, old, time.Now().Add(5 * time.Minute), new(atomic.Bool)}, nil
 }
 
+// Recheck immediately before the coordinator sends either confirmation.
+// It stores nothing and cannot consume or extend a review.
+func (r StoppedReview) Recheck(ctx context.Context, q StoppedRequest) error {
+	if r.used == nil || r.used.Load() || !time.Now().Before(r.expires) {
+		return ErrTransfer
+	}
+	fresh, err := r.endpoint.snapshot(ctx, q)
+	if err != nil || fresh.value != r.snapshot.value || !r.endpoint.position(q.Order) {
+		return ErrTransfer
+	}
+	old, err := fresh.store.current()
+	if err != nil || old != r.before || !time.Now().Before(r.expires) || r.used.Load() || ctx.Err() != nil {
+		return ErrTransfer
+	}
+	return nil
+}
+
 // Confirm consumes the review even if it fails. Persist the returned
 // revision with the local task. It identifies one generation only and
 // never grants access on its own. Reconfirming supersedes an old revision.

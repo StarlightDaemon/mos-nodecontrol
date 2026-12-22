@@ -65,6 +65,7 @@ type Service struct {
 	vm          vmcheck.Probe
 	vmGate      sync.Mutex
 	StoppedVM   *StoppedPlatform
+	vmOrders    vmOrderBook
 	dockerCheck dockercheck.Probe
 	dockerGate  sync.Mutex
 	reviews     moveReviews
@@ -207,8 +208,8 @@ func (s *Service) client(node string) (*http.Client, string, error) {
 	return s.Federation.Client(node)
 }
 func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error {
-	// There is no VM transfer endpoint. Never send a VM grant to a
-	// container peer, including one that rejects unknown request fields.
+	// The VM coordinator only exchanges opaque order references. Never
+	// send a VM grant to a container peer.
 	switch v := in.(type) {
 	case migration.Grant:
 		if v.VM {
@@ -382,6 +383,8 @@ func (s *Service) Peer(actor string, w http.ResponseWriter, r *http.Request) {
 		s.receiveTerminal(actor, w, r)
 	case "/v1/control/vm-host":
 		s.vmHost(actor, w, r)
+	case "/v1/control/vm-order":
+		s.vmOrderPeer(actor, w, r)
 	case "/v1/control/deploy":
 		s.receiveDeploy(actor, w, r)
 	case "/v1/control/tags":

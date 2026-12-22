@@ -14,6 +14,9 @@ import (
 // catalog, a real native interlock and a bounded relay. The shipping
 // agent installs none. Never accept an address or disk path from the task.
 type StoppedPlatform struct {
+	// Resolve is a local lookup of a previously agreed order. Never
+	// construct a placement or accept a disk offered by the network.
+	Resolve func(context.Context, string) (vmguard.StoppedOrder, error)
 	Native  vmguard.NativeExclusion
 	Current func(context.Context, vmguard.StoppedOrder) error
 	Source  func(context.Context, vmguard.StoppedOrder) (vmguard.StoppedSource, error)

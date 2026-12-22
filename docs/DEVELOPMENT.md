@@ -4,7 +4,9 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
-**2026-12-22 · Stopped VM workers.** D-127 connects the task store and control checks to the private transfer. Two restarted workers completed the same task IDs from a verified prefix in local tests. The signed coordinator, actual placement resolution, relay and native exclusion remain open. The installed agent has no stopped VM runtime.
+**2026-12-22 · Signed VM review.** D-128 exercises review, confirmation and receipt lookup from an initiating server under the existing signed control protocol. The local tests supply matching orders at each endpoint. Complete the transfer path across the network workers and prove safe recovery on MOS before enabling moves.
+
+**2026-12-22 · Stopped VM workers.** D-127 connects the task store and control checks to the private transfer. Two restarted workers completed the same task IDs from a verified prefix in local tests. D-128 adds signed coordination. Actual placement resolution, relay and native exclusion remain open. The installed agent has no stopped VM runtime.
 
 **2026-12-22 · Saved VM decisions.** D-126 binds a single order to both local file identities, including a retained disk on return. The endpoints recheck a third initiating link as well as the disk transfer link. The tests simulate administrator and native authorization. D-127 adds task and session checks. Prove them on MOS alongside the relay before enabling this path.
 
@@ -1164,3 +1166,7 @@ The first copy test found that the new approval check tried to acquire the same 
 ### 2026-12-22 · Recover a stopped VM task under current controls
 
 Two fresh workers reopened the original SQLite task inputs after an interrupted encrypted transfer and completed the original task IDs without a complete recopy. The same test runs with a local source or third initiator. Inputs are synthetic, and prior remote authentication is simulated. Repeated race checks cover the task store, approval, account replacement, relay refusal, permission change, cancellation and loss of the mounted pool. Native exclusion and MOS replies are simulated. The queue can report affected tasks for either participant and the initiating link without returning their payloads.
+
+### 2026-12-22 · Check both VM endpoints before dispatch
+
+Three local race runs covered signed review and task recovery using test identities, TLS over Unix sockets and temporary task stores. Lost confirmation replies after a durable submission yielded exactly the receipts available on disk. A replay could not create a second task. Tests also blocked changed grants, a different placement, invalid signatures, an unavailable runtime and expired or already used tickets. The disk stream used an in-memory connection. No guest was started.
