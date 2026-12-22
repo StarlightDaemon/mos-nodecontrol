@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Local review sessions.** Recheck renewed and revoked logins in an installed dashboard under OL-089. Local tests distinguish an authentication failure from a disclosure and require the same session at confirmation.
+
 **2026-12-22 · Withdrawal during a stopped VM move.** D-147 verifies fresh decisions on the same boot. Still qualify enrollment, native exclusion and recovery after a reboot under OL-092. Keep the installed operation disabled.
 
 **2026-12-22 · Pairing comparisons.** D-145 clears stale codes and separates the server list from local pairing data. D-146 adds separate link results for the current visit. Verify current request checks on installed pages before closing OL-089.
@@ -1286,3 +1288,9 @@ D-146 reproduced a delayed approval after navigating away and back. The correcte
 ### 2026-12-22 · Recover withdrawn stopped VM orders
 
 D-147 passed three focused race-tested runs of 17 tests and 73 subtests per run. Both workers and proxies reopened after withdrawal at preparation, relinquishment, acceptance and final acknowledgement. Fresh local decisions and a separate dashboard confirmation completed the original transfer without recopying the installed disk. Old task failures remained in history. Tests also covered a private partial disk, an interrupted approval write, an outstanding launch and a withdrawal between fencing and measurement. The host and MOS account were simulated. The feature remains internal.
+
+### 2026-12-22 · Reviews stay with the original administrator login
+
+A test replaced its simulated MOS session during approval, then continued with the old login. The synthetic tokens used to match within one second. Separating the assertions reproduced HTTP 403 with no exposed storage identifier. The test now keeps one caller and explicitly exercises a second session. The original test passed 300 consecutive runs.
+
+Independent local checks showed that a new login for the same administrator could confirm a pending LXC storage choice, direct return or link removal. All three now reject a changed login. Host preparation uses the same check. Local tests also revoke a login during inspection and verify that no change or private response follows. Signed peer disconnects retain their separate link checks.

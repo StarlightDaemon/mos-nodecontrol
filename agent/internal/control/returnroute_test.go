@@ -234,3 +234,19 @@ func TestReturnProofRequiresExactPriorReceipt(t *testing.T) {
 	}
 	onlyOwner(t, uid, c, a, b, c)
 }
+
+func TestReturnRouteCannotMoveToNewLogin(t *testing.T) {
+	a, b, c, _ := returnHosts(t)
+	uid := sourceWorkload(a.id.NodeID, "guest")
+	first, _ := adminDesk(t, a)
+	apply := reviewReturn(t, first, uid, c.id.NodeID)
+	second, records := adminDesk(t, a)
+	if w := second(apply); w.Code != 409 {
+		t.Fatalf("new login reused the old return review, HTTP %d", w.Code)
+	}
+	if _, ok := a.s.returns.lookup(uid, time.Now()); ok || len(recorded(records)) != 0 {
+		t.Fatal("unreviewed return")
+	}
+	onlyOwner(t, uid, c, a, b, c)
+	authorizeReturn(t, second, uid, c.id.NodeID)
+}

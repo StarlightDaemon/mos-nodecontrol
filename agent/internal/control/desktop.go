@@ -174,6 +174,7 @@ func (c *challenges) open(packet sealed) (desktopRequest, error) {
 	return req, nil
 }
 func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	var packet sealed
 	if err := decode(http.MaxBytesReader(w, r.Body, 32768), &packet); err != nil {
 		write(w, nil, err)

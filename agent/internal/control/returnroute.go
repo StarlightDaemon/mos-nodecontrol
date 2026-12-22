@@ -239,6 +239,9 @@ func (s *Service) returnDesktop(w http.ResponseWriter, r *http.Request, actor st
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
 	if req.Action == "return-cancel" {
+		if !s.reviewCurrent(w, r, actor, req) {
+			return
+		}
 		if !c.Confirm || !s.returns.take(c.Workload, c.Owner, c.Review, time.Now()) {
 			write(w, nil, errApprovalStale)
 			return
@@ -259,6 +262,9 @@ func (s *Service) returnDesktop(w http.ResponseWriter, r *http.Request, actor st
 			write(w, nil, errApprovalStale)
 			return
 		}
+		if !s.reviewCurrent(w, r, actor, req) {
+			return
+		}
 		write(w, returnView{Workload: p.ID, Name: p.Name, Kind: p.Kind, Owner: existing.owner,
 			Pending: &approvalReview{existing.revision, existing.until.UTC().Format(time.RFC3339)}}, nil)
 		return
@@ -268,13 +274,16 @@ func (s *Service) returnDesktop(w http.ResponseWriter, r *http.Request, actor st
 		write(w, nil, err)
 		return
 	}
+	if !s.reviewCurrent(w, r, actor, req) {
+		return
+	}
 	now := time.Now()
 	if req.Action == "return-check" {
-		v.Review, err = s.approvals.issue(actor, approveReturn, permit.binding, now)
+		v.Review, err = s.approvals.issue(actor, req.Token, approveReturn, permit.binding, now)
 		write(w, v, err)
 		return
 	}
-	if !c.Confirm || s.approvals.take(actor, approveReturn, c.Review, permit.binding, now) != nil {
+	if !c.Confirm || s.approvals.take(actor, req.Token, approveReturn, c.Review, permit.binding, now) != nil {
 		write(w, nil, errApprovalStale)
 		return
 	}

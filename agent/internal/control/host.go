@@ -127,7 +127,9 @@ func (s *Service) hostDesktop(w http.ResponseWriter, r *http.Request, actor stri
 				response.Latest = &hostStatus{latest.ID, latest.Operation, latest.State}
 			}
 		}
-		write(w, response, nil)
+		if s.reviewCurrent(w, r, actor, req) {
+			write(w, response, nil)
+		}
 		return
 	case "host-inspect":
 		if !plain || h.Change != nil || h.Review != "" || !id(h.Record) || driver == nil || s.Jobs == nil {
@@ -175,6 +177,10 @@ func (s *Service) hostDesktop(w http.ResponseWriter, r *http.Request, actor stri
 		write(w, nil, err)
 		return
 	}
+	if !s.reviewCurrent(w, r, actor, req) {
+		s.approvals.discardHost(actor, h.Review)
+		return
+	}
 	out := hostPlan{Preview: view}
 	if proof != "" {
 		if driver == nil || s.Jobs == nil {
@@ -190,10 +196,10 @@ func (s *Service) hostDesktop(w http.ResponseWriter, r *http.Request, actor stri
 		// Bind the last completed operation too. Reverting a competing
 		// host change to identical settings must invalidate the old review.
 		proofFor := func(initialize bool) string {
-			return approvalProof(proof, last.ID, initialize, definitionHash([]byte(req.Token)))
+			return approvalProof(proof, last.ID, initialize)
 		}
 		if req.Action != "host-preview" {
-			if e := s.approvals.take(actor, hostAction, h.Review, proofFor(h.Initialize), time.Now()); e != nil {
+			if e := s.approvals.take(actor, req.Token, hostAction, h.Review, proofFor(h.Initialize), time.Now()); e != nil {
 				write(w, nil, e)
 				return
 			}
@@ -210,7 +216,7 @@ func (s *Service) hostDesktop(w http.ResponseWriter, r *http.Request, actor stri
 			// No formatting or registry change has been requested yet.
 			out.Initialization = true
 		}
-		out.Review, err = s.approvals.issue(actor, hostAction, proofFor(out.Initialization), time.Now())
+		out.Review, err = s.approvals.issue(actor, req.Token, hostAction, proofFor(out.Initialization), time.Now())
 	} else if req.Action != "host-preview" {
 		s.approvals.discardHost(actor, h.Review)
 		write(w, nil, errApprovalStale)
