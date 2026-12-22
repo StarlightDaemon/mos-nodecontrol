@@ -89,6 +89,7 @@ type domainNIC struct {
 	VirtualPort *struct{} `xml:"virtualport"`
 }
 type domain struct {
+	edited  string   // private timestamp, included in the saved/running comparison
 	XMLName xml.Name `xml:"domain"`
 	Type    string   `xml:"type,attr"`
 	Name    string   `xml:"name"`
@@ -206,7 +207,8 @@ func (g *Guest) definition(d domain) {
 	if d.CPU.Mode == "host-model" || d.CPU.Mode == "host-passthrough" {
 		g.CPU = d.CPU.Mode
 		g.issue("Host-dependent CPU configuration needs a verified migration baseline.")
-	} else if d.CPU.Mode != "custom" || g.CPU == "unknown" {
+	} else if d.CPU.Mode != "custom" || !CPUModel(g.CPU) {
+		g.CPU = "unknown"
 		g.issue("The guest CPU model cannot be confirmed.")
 	}
 	if d.CPUConfig != nil || d.NUMA != nil || d.VCPUs.Placement != "" || d.Devices.Memory != nil {

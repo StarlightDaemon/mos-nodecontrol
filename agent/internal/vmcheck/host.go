@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/vmguard"
 )
 
 // Host is the only capability record sent to a linked controller. Exclude
@@ -62,6 +64,7 @@ func decodeXML(raw string, out any) bool {
 	}
 	d := xml.NewDecoder(strings.NewReader(raw))
 	roots, depth := 0, 0
+	var edited string
 	// encoding/xml normally lets the last matching child win. Reject
 	// ambiguous identity and attachment fields before decoding them.
 	var parents [32]string
@@ -69,7 +72,13 @@ func decodeXML(raw string, out any) bool {
 	for i := 0; i < 65536; i++ {
 		token, err := d.Token()
 		if err == io.EOF {
-			return depth == 0 && roots == 1 && xml.Unmarshal([]byte(raw), out) == nil
+			if depth != 0 || roots != 1 || xml.Unmarshal([]byte(raw), out) != nil {
+				return false
+			}
+			if guest, ok := out.(*domain); ok {
+				guest.edited = edited
+			}
+			return true
 		}
 		if err != nil {
 			return false
@@ -92,6 +101,18 @@ func decodeXML(raw string, out any) bool {
 			depth++
 			if roots > 1 || depth > 32 || v.Name.Space != "" || len(v.Attr) > 48 {
 				return false
+			}
+			if v.Name.Local == "metadata" {
+				if _, guest := out.(*domain); !guest || depth != 2 || parents[0] != "domain" || len(v.Attr) != 0 || edited != "" {
+					return false
+				}
+				value, ok := vmguard.ReadEditMarker(d)
+				if !ok {
+					return false
+				}
+				edited = value
+				depth--
+				continue
 			}
 			if depth > 1 {
 				parent, key := parents[depth-2], v.Name.Local

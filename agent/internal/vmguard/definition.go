@@ -70,6 +70,22 @@ func decode(raw string) (*element, error) {
 				return nil, ErrDefinition
 			}
 			e := &element{Tag: x.Name.Local, Attr: map[string]string{}}
+			if e.Tag == "metadata" {
+				if len(stack) != 1 || parent.Tag != "domain" || len(x.Attr) != 0 {
+					return nil, ErrDefinition
+				}
+				stamp, ok := ReadEditMarker(dec)
+				if !ok {
+					return nil, ErrDefinition
+				}
+				e.Text = stamp
+				parent.Children = append(parent.Children, e)
+				count += 3
+				if count > 256 {
+					return nil, ErrDefinition
+				}
+				continue
+			}
 			for _, a := range x.Attr {
 				_, duplicate := e.Attr[a.Name.Local]
 				if duplicate || a.Name.Space != "" || a.Name.Local == "xmlns" || len(a.Name.Local) > 48 || len(a.Value) > 4096 || a.Value == "" {
@@ -217,7 +233,7 @@ func Parse(raw string) (Definition, error) {
 
 func parseDefinition(root *element) (Definition, error) {
 	if root.Tag != "domain" || !root.attrs("type=kvm") ||
-		!root.family("name uuid memory currentMemory vcpu os features cpu clock on_poweroff on_reboot on_crash devices", "", "") {
+		!root.family("name uuid memory currentMemory vcpu os features cpu clock on_poweroff on_reboot on_crash devices", "metadata", "") {
 		return Definition{}, ErrDefinition
 	}
 	d := Definition{name: root.one("name").value(), id: root.one("uuid").value()}
@@ -246,8 +262,12 @@ func parseDefinition(root *element) (Definition, error) {
 		return Definition{}, ErrDefinition
 	}
 	d.digest = sha256.Sum256(canonical)
-	// Only these two local placements can differ across servers. Keep the
-	// guest identity, hardware, MAC and every other setting in the digest.
+	// Each host records when MOS saved the edit. Bind the time locally,
+	// and keep the presence of the edit marker in the portable layout.
+	if edit := root.one("metadata"); edit != nil {
+		edit.Text = "$edited"
+	}
+	// Keep guest identity, hardware, MAC and every other setting.
 	dev := root.one("devices")
 	dev.one("disk").one("source").Attr["file"] = "$disk"
 	if nic := dev.one("interface"); nic != nil {
@@ -288,7 +308,7 @@ func (d *Definition) processor(cpu *element, n string) bool {
 			return false
 		}
 		d.cpu = cpu.one("model").value("fallback=forbid")
-		if !model.MatchString(d.cpu) || d.cpu == "host-passthrough" || d.cpu == "host-model" {
+		if !NamedCPU(d.cpu) {
 			return false
 		}
 		seen := map[string]bool{}

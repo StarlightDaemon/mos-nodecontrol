@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Review VMs saved in the MOS XML editor.** Recognize the standard edit marker and check whether the running and saved definitions agree. Host-dependent CPU aliases no longer count as a named model in a custom CPU definition.
+
 - **Live VM storage in development.** A reviewed live move binds the disk protection on both servers. Simulated moves now check the full replica, cancellation, interrupted replies and a later move of the same VM. Native live transfer remains disabled.
 
 - **Stopped VM storage in development.** Keep approved encrypted disks on verified encrypted pools. Recheck the pool when recovering a partial copy and before granting ownership. These tests run separately from installed VM controls.
