@@ -228,6 +228,6 @@ Keep the database, its journal and its shared-memory file together. Preserve any
 
 To send what a page shows as text instead of a screenshot, use **Copy this view** at the top of any view ([what it holds](CLUSTER-DASHBOARD.md#copying-a-page-as-text)).
 
-For help, choose **Manage → This server → Preview redacted report**. Review the versions, health, inventory and counts before choosing **Save redacted JSON**. Server aliases apply to this snapshot only. A null value means information was unavailable. The support file omits names, IDs, addresses, raw errors and the activity timeline.
+For help, choose **Manage → This server → Preview redacted report**. The preview stays available if this server stops answering. It updates after each refresh, and **Save redacted JSON** waits for the refresh to finish. Review the versions, health, inventory and counts before saving. Server aliases apply to this snapshot only. A null value means information was unavailable. The support file omits names, IDs, addresses, raw errors and the activity timeline.
 
 For local investigation, open **Private diagnostics** and confirm **Download private report (JSON)**. This file includes host and workload names, IDs, error details, migrations and the activity timeline. Keep it private. For reboot testing, compare the server ID before and after reboot, then reconnect the MOS session. For migration testing, check application data on the destination and source start refusal after cutover.

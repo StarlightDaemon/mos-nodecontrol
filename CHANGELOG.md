@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Support reports during an outage.** You can preview and save the redacted report when this server stops answering. Missing readings appear as null. An open preview updates after each refresh, and Save waits for the refresh to finish.
+
 - **Node identity storage.** Startup checks the directory and both identity files before use. A new node can finish a matching first-time setup after interruption. An existing key whose public record is missing now stops setup for recovery. A signing request cannot repair a file or create a replacement.
 
 - **Stopped VM transfer in development.** Two approved workers can exchange an encrypted test disk through the existing network processes. The transfer can resume on fresh connections after a worker restart. The installed plugin still has no VM move command.

@@ -199,4 +199,6 @@ In the order we plan to do it:
 
 ## Reporting a problem
 
+Review the redacted JSON before sharing it. Versions, health and counts can help identify a deployment. This preview uses a fixed set of fields, server aliases and labels. It requests no activity timeline. Cached details for an unreachable server do not contribute workload counts. A failed status check leaves the preview available with missing readings marked null. **Copy this view** and the separately confirmed **Private diagnostics** can include identifying data. Keep both private.
+
 Open an issue on the repository. Leave out addresses, host names and keys, or ask for a private channel first.

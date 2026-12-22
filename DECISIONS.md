@@ -1147,3 +1147,9 @@ Only the privileged endpoints authenticate and interpret the inner TLS records. 
 Serialize first initialization. Publish a private staging record before the key, then commit the public record last without overwriting another record. A matching interrupted pair can finish with its original ID. Preserve a usable key whose record is missing. Only a short, isolated incomplete write from older initialization is eligible for the previous recovery behavior. Existing public records with mode 0644 and private boot-media modes remain readable. If the filesystem cannot enforce private access, refuse initialization.
 
 These checks cannot detect replacement of an entire valid store before startup, undo prior disclosure or guarantee confidentiality of backups. Protect the storage and keep the original identity with its own server.
+
+## D-131 Keep redacted support available through status failures
+
+**2026-12-22.** The health card owns the redacted preview so it remains reachable while server identity and settings are unavailable. An open preview follows completed refreshes, including partial failures. Save writes the displayed JSON and waits for any refresh to complete. Closing the preview or switching sections clears it. Missing identity cannot make two absent IDs match. Missing readings use null so an outage cannot imply zero tasks or an empty cluster.
+
+Keep activity, names, identifiers and free-form errors out of the fixed report format. The separate private download still requires explicit confirmation.
