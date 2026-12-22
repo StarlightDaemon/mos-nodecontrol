@@ -46,6 +46,20 @@ func (a LiveApproval) current(ctx context.Context) error {
 	return ctx.Err()
 }
 
+func (a LiveApproval) binding(ctx context.Context, v VMGuard, source bool) (vmchannel.Binding, error) {
+	deadline, ok := ctx.Deadline()
+	p := a.Plan
+	local, peer := p.Source, p.Destination
+	if !source {
+		local, peer = peer, local
+	}
+	if !ok || !deadline.After(time.Now()) || !p.valid() || !validID(a.Request) || !validID(a.Initiator) ||
+		v.ledger.Node != local || v.id != p.Workload || !validVMBinding(v.binding) || a.Peer.NodeID != peer || a.Current == nil {
+		return vmchannel.Binding{}, ErrAuthority
+	}
+	return vmchannel.Binding{StateDir: a.StateDir, Source: p.Source, Destination: p.Destination, Access: a.Peer, Current: a.current}, nil
+}
+
 // Both ends supply the intended message and direction independently.
 // Recovering a durable reply on a new TLS session requires fresh proof
 // of both roles, the locally approved operation and the expected phase.
@@ -53,15 +67,9 @@ func (a LiveApproval) exchange(ctx context.Context, wire net.Conn, v VMGuard, k 
 	if wire == nil {
 		return ErrAuthority
 	}
-	deadline, ok := ctx.Deadline()
-	p := a.Plan
 	source := sending == k.sourceSends()
-	local, peer := p.Source, p.Destination
-	if !source {
-		local, peer = peer, local
-	}
-	if !ok || !deadline.After(time.Now()) || !p.valid() || !validID(a.Request) || !validID(a.Initiator) ||
-		v.ledger.Node != local || v.id != p.Workload || !validVMBinding(v.binding) || a.Peer.NodeID != peer || a.Current == nil {
+	b, err := a.binding(ctx, v, source)
+	if err != nil {
 		_ = wire.Close()
 		return ErrAuthority
 	}
@@ -69,16 +77,15 @@ func (a LiveApproval) exchange(ctx context.Context, wire net.Conn, v VMGuard, k 
 		Kind               replyKind
 		Request, Initiator string
 		Plan               LivePlan
-	}{k, a.Request, a.Initiator, p})
+	}{k, a.Request, a.Initiator, a.Plan})
 	if err != nil {
 		_ = wire.Close()
 		return ErrAuthority
 	}
-	b := vmchannel.Binding{StateDir: a.StateDir, Source: p.Source, Destination: p.Destination, Access: a.Peer, Current: a.current}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if b.LiveReply(ctx, wire, source, approval, func(c *tls.Conn) error {
-		return run(c, func() error { return b.Check(ctx, peer) })
+		return run(c, func() error { return b.Check(ctx, a.Peer.NodeID) })
 	}) != nil {
 		return ErrAuthority
 	}

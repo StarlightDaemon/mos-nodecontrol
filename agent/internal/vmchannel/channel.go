@@ -51,6 +51,8 @@ type purpose struct{ protocol, exporter, proofPrefix string }
 
 var stopped = purpose{"mos-nodecontrol-stopped-vm/2", "EXPORTER-mos-nodecontrol-stopped-vm-v2", "mos-nodecontrol stopped VM approval v2\n"}
 var liveReply = purpose{"mos-nodecontrol-live-reply/1", "EXPORTER-mos-nodecontrol-live-reply-v1", "mos-nodecontrol live VM reply v1\n"}
+var liveState = purpose{"mos-nodecontrol-live-state/1", "EXPORTER-mos-nodecontrol-live-state-v1", "mos-nodecontrol live VM state v1\n"}
+var liveDisk = purpose{"mos-nodecontrol-live-disk/1", "EXPORTER-mos-nodecontrol-live-disk-v1", "mos-nodecontrol live VM disk v1\n"}
 
 func (r Binding) Stopped(ctx context.Context, wire net.Conn, source bool, approval []byte, run func(*tls.Conn) error) error {
 	return r.exchange(ctx, wire, source, stopped, approval, run)

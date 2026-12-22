@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Live data transport.** D-136 tests two encrypted paths with local Unix socket pairs and simulated native state. Continue OL-093 with the actual socket owner, host exclusion, durable local approval and native job checks. Never expose a management socket.
+
 **2026-12-22 · Live VM control messages.** D-135 authenticates each recorded reply against the local plan, role and ledger. Continue OL-093 with a separate single-use data connection and native admission checks. Keep live moves disabled.
 
 **2026-12-22 · External LXC backups.** D-134 adds a count and rechecks the selected listing. Verify a real plan and compare it with MOS on the installed candidate. Older backups can still bypass a start check when restored outside the plugin.
@@ -1216,3 +1218,7 @@ D-134 adds a bounded source listing and distinguishes unavailable data from a re
 ### 2026-12-22 · Authenticate live VM replies
 
 D-135 exercises both directions with independent records and paired test identities. The cancellation tests caught a stale slot after a permission check and a refused new attempt at the same epoch. Both cases now pass. A dropped acknowledgement preserves the original grant. A return requires the earlier receipt to be confirmed and a different destination disk. The tests simulate native state and use no VM data.
+
+### 2026-12-22 · Bind both data paths to a single live dispatch
+
+D-136 fixed a copied in-memory dispatch that could be presented again after a refused admission. An idle revocation test also showed that a stalled connection waited for its deadline. Both tests now pass. Three race runs covered the live protocol with local socket pairs, independent TLS purposes, early disk traffic, changed permissions, transfer limits, incomplete data and process holds. Native endpoint identity and execution remain open.
