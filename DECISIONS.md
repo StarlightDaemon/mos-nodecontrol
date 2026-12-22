@@ -1171,3 +1171,9 @@ Reconstruct the catalog from independent local enrollment on worker restart. Che
 **2026-12-22.** MOS returns a flat list from `GET /lxc/containers/:name/backups` and can return an empty list for absent settings or a storage read error. Never infer the safety, age relative to preparation or completeness of backups from this response. Keep the warning visible for zero, absent and unreadable results.
 
 Read only the selected container on the source. Preserve a count for the plan and a private, order-independent comparison in the review. Reject a changed observation before preparation and again before entering source exclusion. Unchanged unknown results remain advisory. Keep the existing checks for active operations. Do not consult the listing to complete an interrupted handover. This is no protection against a later independent restore.
+
+## D-135 Authenticate durable live VM replies separately from dispatch
+
+**2026-12-22.** Use one pinned TLS connection for one expected offer, slot, pause, grant, running acknowledgement or cancellation. Share the authentication checks with the stopped disk channel while separating the negotiated protocol, exporter and role signatures. Bind the request, initiating member, entire approved live plan and expected message into the proof. Both workers independently require a current local decision and the saved access grants.
+
+Send only the required receipt fields in a canonical message of at most 256 bytes. Check the source of the reply against the durable record again after permission checks. Check the receiving ledger before and after acknowledgement. Recover a missed reply only at a compatible stage, including a confirmed direct return with a different disk binding. A receipt cannot recreate the single-use copy dispatch. All native transitions still need fresh local evidence under exclusion. This change supplies no route, VM execution or automatic retry.
