@@ -209,6 +209,8 @@ During streaming both ends check local lock and session continuity on each read.
 
 These controls do not encrypt the on-disk archive, protect a compromised administrator account or recall data already delivered to a peer. Protect the pool, backups and accounts separately.
 
+For a new evacuation the destination adds an opaque revision to each signed placement answer (D-151). The two servers compare local profiles, permission changes and current network and storage mappings. The source keeps the comparisons in memory for this execution. The task records the affected workload and reason. It omits the revisions, Compose content and backup filenames. A preview grants no right to move anything. Available capacity is measured again for each move and can change during a transfer.
+
 ## Local task history and logs
 
 D-139 shows live archive counts only for a currently running transfer. Local control reads and signed requests from links with current workload permission may see them. Inventory alone grants no byte counts. The source does not journal measurements or write them to support reports. A counter, percentage or estimate never grants ownership or permits a start.

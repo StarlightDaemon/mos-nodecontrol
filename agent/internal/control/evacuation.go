@@ -176,10 +176,12 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 		notMoved += " " + vmNote
 	}
 	var reserved migration.Reservations
+	checked := make([]evacuationCheck, len(owners))
 	var refused int
-	for _, p := range owners {
+	for i, p := range owners {
 		check := Command{Workload: p.ID, Destination: q.Destination}
-		message, err := s.preview(ctx, check, moveID(p), &reserved)
+		checked[i].profile = approvalProof(p)
+		message, err := s.previewPlacement(ctx, check, moveID(p), &reserved, &checked[i])
 		if err != nil {
 			refused++
 			message = p.Name + " blocked: " + err.Error()
@@ -210,7 +212,7 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 		moveProgress := func(percent int, msg string) error {
 			return progress(35+(i*100+percent)*60/(len(owners)*100), p.Name+" · "+msg)
 		}
-		if err := s.move(ctx, p.ID, q.Destination, moveID(p), moveProgress); err != nil {
+		if err := s.moveFor(ctx, p.ID, q.Destination, moveID(p), moveExpectation{batch: &checked[i]}, moveProgress); err != nil {
 			return fmt.Errorf("%s: %w. %s", p.Name, err, notReached(owners[i+1:]))
 		}
 		if err := moveProgress(100, "destination confirmed the transfer"); err != nil {

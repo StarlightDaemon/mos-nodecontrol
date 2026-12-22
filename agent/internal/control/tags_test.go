@@ -157,6 +157,7 @@ func TestEvacuationLeavesRuleBoundWorkloadsAndNamesThem(t *testing.T) {
 	}
 	for _, nodes := range [][2]testPeer{{a, b}, {b, a}} {
 		n := nodes[0]
+		evacuationNetwork(t, n)
 		fixture(t, n, nodes[1], first)
 		ps, err := n.s.profiles()
 		must(t, err)
