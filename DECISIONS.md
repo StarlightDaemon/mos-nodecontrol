@@ -1309,3 +1309,15 @@ These observations cover the current mount namespace. Independent checks of host
 For qualification, run observation separately from the requesting process. Accept one name on a dedicated private anonymous pipe. Send only fixed progress messages, without waiting for a reader. An attachment notice follows two successful checks of the running guest. A recorded exit still requires an independent stopped review. Neither status message can release a reservation.
 
 The separate binary is excluded from release packages. A disconnected requester and a restarted supervisor have different failure modes. Loss of the observer itself, an exit before attachment and real service ordering remain open in OL-092.
+
+## D-154 Distinguish an untagged bridge from a tagged uplink
+
+**2026-12-22.** An untagged segment requires its own operation. Keep a VLAN in the range 1–4094 for a tagged request. Changing the attachment invalidates the review. Both operations require the same independent confirmation and rollback checks. Limit proposed MTUs to 576–9000. A move must never substitute one attachment for the other.
+
+Read the saved interface list without invoking the settings route. Compare it across two live observations. Check the selected MAC, port name, addresses, MTU, memberships, saved VLANs and name conflicts. Keep the original settings private. A missing file, conflicting assignment or changed link cannot identify a spare port. Even an otherwise suitable preview cannot establish switch configuration or exclusive use.
+
+The pinned mos-api source at `d4455cf3b754`, `src/services/mos.service.js` lines 2748–2756 and 3042–3140, reconciles interfaces during a settings read and can save the result. Lines 3311–3330 drop members without a matching bridged interface. Lines 3399–3406 and 3452–3460 validate MTUs. Lines 3514–3544 update settings and LXC defaults, restart networking before arming rollback and may update web access. The rollback timer and backup are held in memory, lines 2197–2248. The mos-rootfs networking script at `a4f919d27175`, `rootfs_files/etc/init.d/networking` lines 412–425, 455–483 and 536–567, handles physical bridge members and VLAN interfaces separately.
+
+The mos-boot-files template at `6df5bb4d41a9`, `config/network.json` lines 2–14, can omit the status and VLAN list. The same mos-rootfs script lines 273–290, 408 and 536 can add a MAC and use defaults for the omitted fields. Report an existing address assignment even on that older form. Missing fields never qualify a spare port.
+
+These source observations do not establish installed behavior. Prove that the intended tagged layout persists through reconciliation and restart. Qualify rollback outside the affected service and verify management, peer, storage and guest paths before enabling a native provider.

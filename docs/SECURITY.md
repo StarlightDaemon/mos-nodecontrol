@@ -173,6 +173,8 @@ The current plugin installs no VM hook. Before enabling transfers, verify every 
 
 D-113 limits local hardware previews to a verified MOS administrator over the sealed desktop channel. The page displays device identities locally and excludes the review from copied reports. Read-only queries use bounded output and fixed arguments. They cannot establish exclusive ownership or safe recovery. No native change provider is enabled.
 
+D-154 distinguishes tagged and untagged bridge requests. Each kind has a separate approval and confirmation. The preview compares the saved MOS port assignment and two live observations. It reports a missing or conflicting assignment without exposing the saved configuration, host addresses or unrelated ports. An empty address list cannot prove that a port is spare. A native provider must verify all host roles, the switch and an independent rollback path before any network change.
+
 D-149 checks the saved pool index through a pinned regular file with bounded reads and rejects ambiguous registrations. The administrator sees the selected disk identity and capacity locally. Filesystem and partition identifiers, registration fields, mount paths and native output stay out of previews, receipts and reports. An already mounted pool grants no approval. Disk exclusivity and workload placement still need independent evidence.
 
 D-152 compares the disk and its partition separately with the current kernel mount table. Missing fields, hidden or conflicting targets and mismatched observations prevent approval. A private preview may report a mount count. Additional mounts cannot produce a verified mount receipt, even when the registration matches.

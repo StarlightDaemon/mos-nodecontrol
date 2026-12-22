@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Network preparation.** D-154 compares live Ethernet use with the saved MOS port. Check the installed tagged and untagged previews, persistence of bridge membership and independent rollback under OL-091. Native host changes remain disabled.
+
 **2026-12-22 · VM shutdown.** D-153 retains an observed exit during brief lock contention and checks the original boot catalog file. Qualify independent supervision during actual service restarts under OL-092. Keep the observer and launch helper out of both packages.
 
 **2026-12-22 · Mounted storage.** D-152 compares mount lists for the whole disk and its selected partition. Check the installed warning for disks already in use and keep native host changes disabled under OL-091.

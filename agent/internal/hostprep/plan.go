@@ -19,10 +19,15 @@ import (
 type Operation string
 
 const (
-	Bridge Operation = "tagged-bridge"
-	Mount  Operation = "mount-pool"
-	Create Operation = "new-pool"
+	Bridge         Operation = "tagged-bridge"
+	UntaggedBridge Operation = "untagged-bridge"
+	Mount          Operation = "mount-pool"
+	Create         Operation = "new-pool"
 )
+
+func (op Operation) IsBridge() bool {
+	return op == Bridge || op == UntaggedBridge
+}
 
 var (
 	ErrRequest  = errors.New("choose one local host operation and check its fields")
@@ -60,11 +65,13 @@ func (n Network) Tagged() string { return n.Port + "." + strconv.Itoa(n.VLAN) }
 
 func (r Request) Valid() bool {
 	switch r.Operation {
-	case Bridge:
+	case Bridge, UntaggedBridge:
 		n := r.Network
 		return r.Pool == nil && n != nil && segmentName.MatchString(n.Segment) &&
 			portName.MatchString(n.Port) && n.Port != "lo" && bridgeName.MatchString(n.Bridge) &&
-			n.Port != n.Bridge && n.VLAN >= 1 && n.VLAN <= 4094 && n.MTU >= 576 && n.MTU <= 65535 && len(n.Tagged()) <= 15
+			n.Port != n.Bridge && n.MTU >= 576 && n.MTU <= 9000 &&
+			(r.Operation == UntaggedBridge && n.VLAN == 0 ||
+				r.Operation == Bridge && n.VLAN >= 1 && n.VLAN <= 4094 && len(n.Tagged()) <= 15)
 	case Mount, Create:
 		p := r.Pool
 		return r.Network == nil && p != nil && poolName.MatchString(p.Name) &&
@@ -90,6 +97,7 @@ type Link struct {
 	Physical, Up, Carrier, Unassigned, NamesFree bool
 	// Includes management, storage, migration, cluster and workload traffic.
 	UnusedByHost, SwitchVerified, RollbackBeforeRestart bool
+	saved                                               savedPort
 }
 
 type Disk struct {
@@ -212,8 +220,12 @@ func Evaluate(r Request, f Facts) (Preview, string, error) {
 }
 
 func (v *Preview) network(n Network, l *Link) string {
-	v.After = fmt.Sprintf("Create %s on %s and attach it to %s for %s with MTU %d. Leave host addresses and routes unchanged.", n.Tagged(), n.Port, n.Bridge, n.Segment, n.MTU)
-	v.Impact = "MOS can restart networking. Management, peer and storage connections can drop. No workload will move."
+	if n.VLAN == 0 {
+		v.After = fmt.Sprintf("Create %s for %s with MTU %d. Attach %s as its only untagged port. Leave both without host addresses, DHCP or routes.", n.Bridge, n.Segment, n.MTU, n.Port)
+	} else {
+		v.After = fmt.Sprintf("Create %s on %s and attach it to %s for %s with MTU %d. Leave host addresses and routes unchanged.", n.Tagged(), n.Port, n.Bridge, n.Segment, n.MTU)
+	}
+	v.Impact = "MOS can restart networking and change web access or LXC defaults. Management, peer and storage connections can drop. No workload will move."
 	v.Recovery = "Arm rollback before restarting networking. Confirm only after independent checks of access, peers, storage and the intended segment. Otherwise restore the previous configuration."
 	switch {
 	case l == nil || l.Name != n.Port || !validMAC(l.MAC) || l.Index <= 0 || l.MTU < 576 || l.MTU > 65535:
@@ -221,16 +233,25 @@ func (v *Preview) network(n Network, l *Link) string {
 	}
 	v.Identity = l.MAC
 	v.Before = fmt.Sprintf("Port %s has MTU %d.", n.Port, l.MTU)
+	if reason := v.savedPort(n, l); reason != "" {
+		return reason
+	}
 	switch {
 	case !l.Physical || !l.Up || !l.Carrier || l.MTU < n.MTU:
 		return "Use a connected physical Ethernet port with enough MTU."
 	case !l.Unassigned:
 		return "This port has an assignment or its addresses, routes and attachments could not be ruled out."
 	case !l.NamesFree:
+		if n.VLAN == 0 {
+			return "The bridge name is already in use or could not be checked."
+		}
 		return "The tagged interface or bridge name is already in use or could not be checked."
 	case !l.UnusedByHost:
 		return "Verify a spare port outside management, storage, migration and workload paths in MOS."
 	case !l.SwitchVerified:
+		if n.VLAN == 0 {
+			return "Verify the untagged network and MTU on the switch before changing this server."
+		}
 		return "Verify the requested VLAN and MTU on the switch before changing this server."
 	case !l.RollbackBeforeRestart:
 		return "Automatic rollback must be armed before networking restarts."

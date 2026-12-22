@@ -19,7 +19,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 )
 
-// Survey reads kernel observations and saved pool registrations on demand.
+// Survey reads kernel observations and saved MOS assignments on demand.
 // Never use the interface or pool list handlers here. Both may save settings.
 // This reader cannot establish all assignments, designate a disposable disk
 // or authorize a change. There is deliberately no ApplyHost method.
@@ -28,6 +28,7 @@ type Survey struct {
 	mountInfo string
 	run       func(context.Context, ...string) ([]byte, error)
 	registry  func() ([]byte, error)
+	network   func() ([]byte, error)
 	mount     func(string, string, string) (uint64, error)
 }
 
@@ -130,7 +131,7 @@ func (s Survey) Observe(parent context.Context, r Request) (Facts, error) {
 		if !slices.Contains(options.Ports, r.Network.Port) {
 			return Facts{}, ErrSurvey
 		}
-		link, err := s.inspectLink(ctx, *r.Network)
+		link, err := s.observePort(ctx, *r.Network)
 		if err != nil || ctx.Err() != nil {
 			return Facts{}, ErrSurvey
 		}
@@ -204,7 +205,8 @@ func (s Survey) inspectLink(ctx context.Context, n Network) (*Link, error) {
 		return nil, ErrSurvey
 	}
 	l := &Link{Name: n.Port, Index: idx, MAC: value(dir, "address"), MTU: mtu, Physical: directory(filepath.Join(dir, "device")),
-		Up: flags&1 != 0 && flags&8 == 0, Carrier: value(dir, "carrier") == "1", NamesFree: missing(filepath.Join(base, n.Bridge)) && missing(filepath.Join(base, n.Tagged()))}
+		Up: flags&1 != 0 && flags&8 == 0, Carrier: value(dir, "carrier") == "1",
+		NamesFree: missing(filepath.Join(base, n.Bridge)) && (n.VLAN == 0 || missing(filepath.Join(base, n.Tagged())))}
 	var addresses []addressRecord
 	if s.json(ctx, &addresses, "/sbin/ip", "-j", "address", "show") != nil || len(addresses) == 0 {
 		return nil, ErrSurvey

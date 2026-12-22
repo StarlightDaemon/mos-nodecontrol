@@ -62,7 +62,7 @@ func (h *localTest) InspectHost(_ context.Context, r Receipt) (Result, error) {
 		panic("wrong receipt")
 	}
 	v := Result{ID: r.ID, Node: r.Node, Target: r.Target, Settled: true}
-	if r.Operation == Bridge {
+	if r.Operation.IsBridge() {
 		v.Segment, v.Peer, v.Management, v.Storage = true, true, true, true
 		v.Settled = h.confirms == 1
 		v.Confirmed = v.Settled
@@ -80,7 +80,7 @@ func (h *localTest) InspectHost(_ context.Context, r Receipt) (Result, error) {
 	return v, h.checkErr
 }
 func (h *localTest) ConfirmNetwork(_ context.Context, r Receipt) error {
-	if h.r != r || r.State != Confirming || r.Operation != Bridge || h.checks != 1 {
+	if h.r != r || r.State != Confirming || !r.Operation.IsBridge() || h.checks != 1 {
 		panic("wrong confirmation")
 	}
 	h.confirms++
@@ -109,12 +109,12 @@ func attempt(t *testing.T, op Operation, edit func(*localTest)) (*localTest, Rec
 }
 
 func TestHostChangeVerification(t *testing.T) {
-	for _, op := range []Operation{Bridge, Mount, Create} {
+	for _, op := range []Operation{Bridge, UntaggedBridge, Mount, Create} {
 		h, r, err := attempt(t, op, nil)
 		if err != nil || h.calls != 1 || r != h.r || r.State != Applied {
 			t.Fatal(op, h, r, err)
 		}
-		if op == Bridge && (h.confirms != 1 || h.checks != 2) || op != Bridge && (h.confirms != 0 || h.checks != 1) {
+		if op.IsBridge() && (h.confirms != 1 || h.checks != 2) || !op.IsBridge() && (h.confirms != 0 || h.checks != 1) {
 			t.Fatal(op, h)
 		}
 		if done, err := simulatedEngine(h).Reconcile(t.Context(), r.Node, r.ID); done != r || err != nil || h.calls != 1 {
@@ -140,9 +140,9 @@ func TestHostChangeVerification(t *testing.T) {
 }
 
 func TestHostChangeDoesNotTrustPartialSuccess(t *testing.T) {
-	for _, op := range []Operation{Bridge, Mount, Create} {
+	for _, op := range []Operation{Bridge, UntaggedBridge, Mount, Create} {
 		bad := []func(*Result){func(v *Result) { v.ID = uuid.NewString() }, func(v *Result) { v.Node = uuid.NewString() }, func(v *Result) { v.Target = strings.Repeat("e", 64) }}
-		if op == Bridge {
+		if op.IsBridge() {
 			bad = append(bad, func(v *Result) { v.Peer = false }, func(v *Result) { v.Management = false }, func(v *Result) { v.Storage = false }, func(v *Result) { v.Segment = false }, func(v *Result) { v.RollbackArmed = false }, func(v *Result) { v.Confirmed = true; v.Settled = true; v.RollbackArmed = false })
 		} else {
 			bad = append(bad, func(v *Result) { v.Writable = false }, func(v *Result) { v.Registered = false }, func(v *Result) { v.MountedExt4 = false }, func(v *Result) { v.FreeMiB-- }, func(v *Result) { v.Settled = false })
@@ -224,7 +224,7 @@ func TestHostConflictingEffectsRequireInspection(t *testing.T) {
 
 func TestLostRepliesDoNotRepeatChanges(t *testing.T) {
 	lost := errors.New("private native error")
-	for _, op := range []Operation{Bridge, Mount, Create} {
+	for _, op := range []Operation{Bridge, UntaggedBridge, Mount, Create} {
 		for _, edit := range []func(*localTest){
 			func(h *localTest) { h.cancel = func() {} },
 			func(h *localTest) { h.applyErr = lost },
@@ -240,7 +240,7 @@ func TestLostRepliesDoNotRepeatChanges(t *testing.T) {
 			}
 			h.checkErr = nil
 			want := Applied
-			if op == Bridge {
+			if op.IsBridge() {
 				if _, err := restart.Reconcile(t.Context(), r.Node, r.ID); err != ErrUncertain || h.confirms != 0 {
 					t.Fatal("confirmed on reconnect")
 				}
