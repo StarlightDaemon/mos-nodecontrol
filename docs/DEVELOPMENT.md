@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Private transfer files and active permissions.** D-132 checks both ends of a container archive and tracks the original unlock during execution. Exercise the installed transfer on supported storage, including lock, reconnection and a separate resume. Keep OL-090 open.
+
 **2026-12-22 · Support report during recovery.** D-131 keeps the redacted report available when local status fails. Verify the corrected preview and saved file during a failure and after recovery on an installed page. OL-086 stays open.
 
 **2026-12-22 · Stored node identity.** D-130 separates read-only signing from startup permission repair, pins the directory and both files and recovers an interrupted first commit. Test synthetic identities on supported storage. Verify an installed upgrade with the same identity, grants and workload records before closing the release check.
@@ -1192,3 +1194,7 @@ The first interruption fixture used a searchable temporary directory and was rej
 ### 2026-12-22 · Support report during a failed read
 
 Loss of local status hid the report and left the old preview to reappear on recovery. The mounted page test first reproduced the missing action. A second case reproduced a cached peer inventory counted as current. The health card now keeps the redacted action independent of settings. Only a reachable peer supplies current health and workload counts. Mounted checks cover local status failure, missing controls with available history, loss of a peer, recovery, saving the exact preview, refusing a stale save during refresh and clearing the preview on close or navigation. The checks use simulated replies. Recheck the installed page and downloaded bytes after an upgrade.
+
+### 2026-12-22 · Retain custody of LXC and Compose archives
+
+Synthetic signed downloads reproduced unsafe export and prefix handling. An immediate lock and reconnect could also let an old check reach source quarantine. D-132 keeps one descriptor for the inspected file, limits source reads to its checked length, verifies the approved mount and active access while streaming and rejects a stale unlock. A fresh signed request resumed the unchanged prefix. A changed destination, alias, file mode, mount or access revision blocked the affected copy. Three focused race runs passed, including ordinary LXC and Compose moves, return, receipt cleanup, interrupted recovery and refusal before the fence. Check real pool behavior and installed upgrades separately.

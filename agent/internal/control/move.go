@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +24,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/privatefile"
 	"golang.org/x/sys/unix"
 )
 
@@ -290,23 +290,27 @@ func (r runtimeAdapter) Prepare(g migration.Grant) error {
 	if e != nil {
 		return e
 	}
-	f, e := os.OpenFile(filepath.Join(r.dir.Path(), stageKey(g)+".incoming"), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0600)
+	f, e := r.archive(g, true)
 	if e != nil {
 		return e
 	}
-	defer f.Close()
+	defer f.close()
 	// The request for the archive is signed like every control request. The
 	// archive itself is checked against the digest in the signed offer.
 	path := "artifact/" + g.Workload + "/" + g.Transaction
 	fetch := *c
-	fetch.Transport = signingTransport{base: c.Transport, s: r.s, node: g.Source, path: path}
-	if e := artifact.Receive(r.ctx, &fetch, base+path, f, r.offer.Manifest); e != nil {
+	fetch.Transport = signingTransport{base: c.Transport, s: r.s, node: g.Source, path: path,
+		guard: func(body io.Reader) io.Reader { return r.checkedArchive(body, f, g, true) }}
+	if e := artifact.Receive(r.ctx, &fetch, base+path, f.data, r.offer.Manifest); e != nil {
 		return e
 	}
 	if err := r.s.writeAuthority(r.ctx, g.Source); err != nil {
 		return err
 	}
-	return r.invoke("prepare", g, nil, f)
+	if !r.dir.Mounted() || f.check(r.offer.Manifest.Length, false) != nil {
+		return errArchiveFile
+	}
+	return r.invoke("prepare", g, nil, f.data)
 }
 func (s *Service) adapter(ctx context.Context, workload, peer string) (runtimeAdapter, error) {
 	return s.openAdapter(ctx, workload, peer, false)
@@ -511,17 +515,15 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 	if e := a.run("export", g, nil); e != nil {
 		return e
 	}
-	f, e := os.Open(filepath.Join(a.dir.Path(), stageKey(g)+".archive"))
+	f, e := a.archive(g, false)
 	if e != nil {
 		return e
 	}
-	defer f.Close()
-	hash := sha256.New()
-	length, e := io.Copy(hash, f)
+	defer f.close()
+	o.Manifest, e = f.manifest(ctx)
 	if e != nil {
 		return e
 	}
-	o.Manifest = artifact.Manifest{Length: length, SHA256: hex.EncodeToString(hash.Sum(nil))}
 	if g.Digest != "" && g.Digest != o.Manifest.SHA256 {
 		return errors.New("immutable source archive changed")
 	}
@@ -614,7 +616,8 @@ func (s *Service) finishMove(ctx context.Context, o offer, progress func(int, st
 	return nil
 }
 func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request) {
-	if !s.Write.Authorized(r.Context()) {
+	r = r.WithContext(s.pinWrite(r.Context()))
+	if s.writeAuthority(r.Context(), "") != nil {
 		write(w, nil, errors.New("local write authority locked"))
 		return
 	}
@@ -803,8 +806,8 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 // prepared. A preparation that has to run again after a crash downloads the
 // archive from the source again (Prepare, artifact.Receive). The caller
 // holds runtimeMu, so no archive is being received meanwhile. Only regular
-// files are deleted, never through a link; a receipt that is not a regular
-// file counts as missing. A failure is logged and changes nothing else.
+// private files with a single link are deleted. Treat an unsafe receipt
+// as missing. A failure is logged and changes nothing else.
 func (s *Service) dropReceived(a runtimeAdapter) {
 	logf := func(msg string, args ...any) {
 		if s.Log != nil {
@@ -830,8 +833,8 @@ func (s *Service) dropReceived(a runtimeAdapter) {
 	}
 	fd := int(stage.Fd())
 	regular := func(name string) bool {
-		var st unix.Stat_t
-		return unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW) == nil && st.Mode&unix.S_IFMT == unix.S_IFREG
+		st, err := privatefile.Inspect(stage, name, false)
+		return err == nil && st != nil
 	}
 	unlink := s.unlinkReceived
 	if unlink == nil {
@@ -875,14 +878,14 @@ func (s *Service) serveArchive(actor string, w http.ResponseWriter, r *http.Requ
 		return
 	}
 	defer a.dir.Close()
-	f, e := os.Open(filepath.Join(a.dir.Path(), stageKey(g)+".archive"))
+	f, e := a.archive(g, false)
 	if e != nil {
 		http.NotFound(w, r)
 		return
 	}
-	defer f.Close()
-	h := sha256.New()
-	if _, e := io.Copy(h, f); e != nil {
+	defer f.close()
+	m, e := f.manifest(r.Context())
+	if e != nil || (g.Digest != "" && g.Digest != m.SHA256) {
 		http.Error(w, "archive unavailable", 503)
 		return
 	}
@@ -890,8 +893,15 @@ func (s *Service) serveArchive(actor string, w http.ResponseWriter, r *http.Requ
 		write(w, nil, e)
 		return
 	}
-	w.Header().Set("ETag", strconv.Quote(hex.EncodeToString(h.Sum(nil))))
-	http.ServeContent(w, r, "workload.tar", time.Time{}, f)
+	w.Header().Set("ETag", strconv.Quote(m.SHA256))
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	section := artifact.Section(r.Context(), f.data, m.Length)
+	reader := struct {
+		io.Reader
+		io.Seeker
+	}{a.checkedArchive(section, f, g, false), section}
+	http.ServeContent(w, r, "workload.tar", time.Time{}, reader)
 }
 
 // A prepared guest may not appear in native inventory yet. Reserve its name,

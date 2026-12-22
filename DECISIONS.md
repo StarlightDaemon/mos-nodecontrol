@@ -1153,3 +1153,9 @@ These checks cannot detect replacement of an entire valid store before startup, 
 **2026-12-22.** The health card owns the redacted preview so it remains reachable while server identity and settings are unavailable. An open preview follows completed refreshes, including partial failures. Save writes the displayed JSON and waits for any refresh to complete. Closing the preview or switching sections clears it. Missing identity cannot make two absent IDs match. Missing readings use null so an outage cannot imply zero tasks or an empty cluster.
 
 Keep activity, names, identifiers and free-form errors out of the fixed report format. The separate private download still requires explicit confirmation.
+
+## D-132 Pin container archives and the original unlock during use
+
+**2026-12-22.** Only accept a private, single-link file through a pinned transfer directory. Open a pre-existing file through its inspected descriptor. Only the receiver can create a missing prefix, with exclusive creation and a nonblocking lock. Do not repair, overwrite or discard an unsafe entry. The verified descriptor goes to native preparation.
+
+Keep the current unlock revision in memory for running control tasks and incoming transfer requests. A lock or change of account cancels that authority even when the same session returns. The original transaction and its signed manifest still govern an explicit resume. Check for link, storage and source ownership changes while reading. Rate-limit repeated checks against MOS. A partial stream cannot serve as a receipt.

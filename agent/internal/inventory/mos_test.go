@@ -121,3 +121,31 @@ func TestLockDuringSessionValidation(t *testing.T) {
 		t.Fatal("locked session authorized after delayed MOS reply")
 	}
 }
+
+func TestReconnectingCannotReviveInFlightChecks(t *testing.T) {
+	var a *Adapter
+	token := testSession("1", "admin", "same-session")
+	a = WithTransport("http://127.0.0.1/api/v1", roundTrip(func(*http.Request) (*http.Response, error) {
+		a.Forget()
+		if err := a.UseSession(token); err != nil {
+			t.Fatal(err)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("[]"))}, nil
+	}))
+	if err := a.UseSession(token); err != nil {
+		t.Fatal(err)
+	}
+	initial := a.AccessRevision()
+	if err := a.UseSession(token); err != nil || initial == 0 || a.AccessRevision() != initial {
+		t.Fatal("refreshing the same session ended current access")
+	}
+	if a.Authorized(t.Context()) {
+		t.Error("old validation accepted across a lock and unlock")
+	}
+	if proof, err := a.AdministratorProof(t.Context(), "test"); proof != "" || err == nil {
+		t.Error("old account check accepted across a lock and unlock")
+	}
+	if a.AccessRevision() == initial || !a.Available() {
+		t.Error("newly connected session did not get a fresh revision")
+	}
+}

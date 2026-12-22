@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **LXC and Compose transfer safety.** Both servers check the private archive file and active access during a copy. Locking and reconnecting cannot revive a running download. Review an interrupted move before resuming it.
+
 - **Support reports during an outage.** You can preview and save the redacted report when this server stops answering. Missing readings appear as null. An open preview updates after each refresh, and Save waits for the refresh to finish.
 
 - **Node identity storage.** Startup checks the directory and both identity files before use. A new node can finish a matching first-time setup after interruption. An existing key whose public record is missing now stops setup for recovery. A signing request cannot repair a file or create a replacement.

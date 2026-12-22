@@ -1,4 +1,4 @@
-// Package privatefile protects the plugin's database and log files.
+// Package privatefile protects the plugin's database, logs and transfers.
 // A verified parent directory and a private file are separate checks.
 package privatefile
 
@@ -21,13 +21,20 @@ func Pin(path string, private bool) (*os.File, error) {
 	if err != nil {
 		return nil, ErrUnsafe
 	}
-	st, err := f.Stat()
-	if err != nil || !st.IsDir() || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) ||
-		st.Mode().Perm()&0022 != 0 || private && st.Mode().Perm()&0077 != 0 {
+	if !trustedDir(f, private) {
 		f.Close()
 		return nil, ErrUnsafe
 	}
 	return f, nil
+}
+
+func trustedDir(f *os.File, private bool) bool {
+	if f == nil {
+		return false
+	}
+	st, err := f.Stat()
+	return err == nil && st.IsDir() && st.Sys().(*syscall.Stat_t).Uid == uint32(os.Geteuid()) &&
+		st.Mode().Perm()&0022 == 0 && (!private || st.Mode().Perm()&0077 == 0)
 }
 
 func child(dir *os.File, name string, flags, mode uint64) (*os.File, error) {
@@ -67,6 +74,10 @@ func Inspect(dir *os.File, name string, tighten bool) (os.FileInfo, error) {
 		return nil, ErrUnsafe
 	}
 	defer f.Close()
+	return inspectHandle(f, tighten)
+}
+
+func inspectHandle(f *os.File, tighten bool) (os.FileInfo, error) {
 	st, err := f.Stat()
 	if err != nil || !valid(st) {
 		return nil, ErrUnsafe
@@ -80,6 +91,62 @@ func Inspect(dir *os.File, name string, tighten bool) (os.FileInfo, error) {
 		if err != nil || !valid(st) || st.Mode().Perm() != 0600 {
 			return nil, ErrUnsafe
 		}
+	}
+	return st, nil
+}
+
+// OpenTransfer never opens an existing device, follows a replacement or
+// repairs permissions. Only an incoming transfer may create a new file.
+// A reader shares its lock with other readers. A receiver owns its prefix.
+func OpenTransfer(dir *os.File, name string, incoming bool) (*os.File, error) {
+	if !trustedDir(dir, true) {
+		return nil, ErrUnsafe
+	}
+	pin, err := child(dir, name, unix.O_PATH, 0)
+	var f *os.File
+	if incoming && errors.Is(err, unix.ENOENT) {
+		f, err = child(dir, name, unix.O_RDWR|unix.O_NONBLOCK|unix.O_CREAT|unix.O_EXCL, 0600)
+	} else if err == nil {
+		defer pin.Close()
+		if _, err = inspectHandle(pin, false); err != nil {
+			return nil, ErrUnsafe
+		}
+		flags := unix.O_RDONLY
+		if incoming {
+			flags = unix.O_RDWR
+		}
+		f, err = os.OpenFile(fmt.Sprintf("/proc/self/fd/%d", pin.Fd()), flags|unix.O_NONBLOCK, 0)
+	}
+	if err != nil {
+		return nil, ErrUnsafe
+	}
+	lock := unix.LOCK_SH
+	if incoming {
+		lock = unix.LOCK_EX
+	}
+	if unix.Flock(int(f.Fd()), lock|unix.LOCK_NB) != nil {
+		f.Close()
+		return nil, ErrUnsafe
+	}
+	if _, err := CheckTransfer(dir, name, f); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+// CheckTransfer requires the private file still named by the pinned parent.
+func CheckTransfer(dir *os.File, name string, f *os.File) (os.FileInfo, error) {
+	if !trustedDir(dir, true) {
+		return nil, ErrUnsafe
+	}
+	current, err := Inspect(dir, name, false)
+	if err != nil || current == nil || f == nil {
+		return nil, ErrUnsafe
+	}
+	st, err := inspectHandle(f, false)
+	if err != nil || !os.SameFile(st, current) {
+		return nil, ErrUnsafe
 	}
 	return st, nil
 }

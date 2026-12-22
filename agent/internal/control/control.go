@@ -643,11 +643,30 @@ func (s *Service) ensureLedgerDir() error {
 // authenticated identity across the worker's local phases and lock waits.
 type initiatingPeerKey struct{}
 
+type writeRevisionKey struct{}
+
+// A running command or transfer belongs to one interval of unlocked
+// controls. Never let an intervening lock be hidden by reconnecting.
+// A new recovery command starts with a fresh context and checks the
+// durable transaction again.
+func (s *Service) pinWrite(ctx context.Context) context.Context {
+	if ctx.Value(writeRevisionKey{}) != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, writeRevisionKey{}, s.Write.AccessRevision())
+}
+
+func (s *Service) currentWrite(ctx context.Context) bool {
+	want, bound := ctx.Value(writeRevisionKey{}).(uint64)
+	current := s.Write.AccessRevision()
+	return current != 0 && (!bound || current == want)
+}
+
 func (s *Service) writeAuthority(ctx context.Context, participant string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !s.Write.Authorized(ctx) {
+	if !s.currentWrite(ctx) || !s.Write.Authorized(ctx) || !s.currentWrite(ctx) {
 		return errors.New("write access locked")
 	}
 	requester, _ := ctx.Value(initiatingPeerKey{}).(string)
@@ -676,6 +695,7 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 	if err := s.ready(); err != nil {
 		return err
 	}
+	ctx = s.pinWrite(ctx)
 	if id(t.Actor) {
 		ctx = context.WithValue(ctx, initiatingPeerKey{}, t.Actor)
 		ctx = context.WithValue(ctx, callerAccessKey{}, federation.LinkAccess{NodeID: t.Actor, Review: queued.AccessReview})
