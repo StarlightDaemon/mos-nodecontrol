@@ -22,9 +22,7 @@ func TestLiveDeclineCheckedAtBothHosts(t *testing.T) {
 			must(t, err)
 			dst, err := right.ResumeLive(ctx, c.rightTask, other)
 			must(t, err)
-			a, err := src.Channel(ctx)
-			must(t, err)
-			b, err := dst.Channel(ctx)
+			a, err := src.checkedChannel(ctx)
 			must(t, err)
 			offer, err := src.Offer(ctx)
 			must(t, err)
@@ -32,8 +30,8 @@ func TestLiveDeclineCheckedAtBothHosts(t *testing.T) {
 			must(t, err)
 			done := make(chan error, 1)
 			l, r := net.Pipe()
-			go func() { done <- migration.SendLiveReply[migration.LiveOffer](ctx, l, c.x.b.guard, a) }()
-			received, err := migration.ReceiveLiveReply[migration.LiveOffer](ctx, r, target, b)
+			go func() { done <- SendLiveReply[migration.LiveOffer](ctx, l, src) }()
+			received, err := ReceiveLiveReply[migration.LiveOffer](ctx, r, dst)
 			sent := <-done
 			must(t, err)
 			must(t, sent)
@@ -103,9 +101,11 @@ func TestLiveDeclineCheckedAtBothHosts(t *testing.T) {
 				}
 			}
 			check(inspection, false)
+			resumed, err := after.ResumeLive(ctx, c.rightTask, other)
+			must(t, err)
 			l, r = net.Pipe()
-			go func() { done <- migration.SendLiveReply[migration.LiveCancellation](ctx, r, target, b) }()
-			ack, err := migration.ReceiveLiveReply[migration.LiveCancellation](ctx, l, c.x.b.guard, a)
+			go func() { done <- SendLiveReply[migration.LiveCancellation](ctx, r, resumed) }()
+			ack, err := ReceiveLiveReply[migration.LiveCancellation](ctx, l, src)
 			sent = <-done
 			must(t, err)
 			must(t, sent)

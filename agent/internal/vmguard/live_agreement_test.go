@@ -278,9 +278,9 @@ func TestLiveAgreementUsesSameApprovalOnBothChannels(t *testing.T) {
 			must(t, err)
 			dst, err := b.Authorize(ctx, plan, check)
 			must(t, err)
-			left, err := src.Channel(ctx)
+			left, err := src.checkedChannel(ctx)
 			must(t, err)
-			right, err := dst.Channel(ctx)
+			right, err := dst.checkedChannel(ctx)
 			must(t, err)
 			for _, approval := range []migration.LiveApproval{left, right} {
 				if (approval.Controller.NodeID == m.p.Initiator) != (who == "dashboard") ||
@@ -316,7 +316,7 @@ func TestLiveAgreementUsesSameApprovalOnBothChannels(t *testing.T) {
 				t.Fatal("changed slot")
 			}
 			valid = false
-			if _, err := src.Channel(ctx); err == nil {
+			if _, err := src.checkedChannel(ctx); err == nil {
 				t.Fatal("lost task authority")
 			}
 			if right.Current(ctx, m.p.Request, m.p.Initiator, plan) == nil {

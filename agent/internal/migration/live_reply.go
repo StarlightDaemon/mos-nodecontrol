@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 )
 
-// Only durable replies cross this channel. LiveStream, a one-use local
+// LiveReply admits only durable replies. LiveStream, a one-use local
 // dispatch, is deliberately absent even though it also contains a slot.
-type durableReply interface {
+type LiveReply interface {
 	LiveOffer | LiveSlot | LivePause | LiveGrant | LiveRunning | LiveCancellation
 }
 
@@ -23,7 +23,7 @@ const (
 	replyLimit = 256
 )
 
-func kindOf[T durableReply]() replyKind {
+func kindOf[T LiveReply]() replyKind {
 	var zero T
 	switch any(zero).(type) {
 	case LiveOffer:

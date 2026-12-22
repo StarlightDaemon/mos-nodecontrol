@@ -14,6 +14,7 @@ type LiveOperation struct {
 	channel  migration.LiveApproval
 	sender   *LiveSender
 	receiver *LiveReceiver
+	ledger   liveLedger
 }
 
 func (LiveOperation) String() string     { return "[local live VM operation]" }
@@ -70,7 +71,7 @@ func (a LiveAgreement) authorize(ctx context.Context, order migration.LiveOrder,
 	return op, nil
 }
 
-func (o LiveOperation) Channel(ctx context.Context) (migration.LiveApproval, error) {
+func (o LiveOperation) checkedChannel(ctx context.Context) (migration.LiveApproval, error) {
 	a := o.channel
 	if a.Current == nil || a.Current(ctx, a.Request, a.Initiator, a.Plan) != nil {
 		return migration.LiveApproval{}, ErrTransfer

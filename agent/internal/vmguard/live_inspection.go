@@ -2,7 +2,6 @@ package vmguard
 
 import (
 	"context"
-	"os"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 )
@@ -32,39 +31,15 @@ func (a LiveAgreement) InspectLive(ctx context.Context, q LiveRequest, revision 
 		return LiveInspection{}, ErrTransfer
 	}
 	source := a.sender != nil
-	node := plan.Destination
-	if source {
-		node = plan.Source
-	}
+	ledger := a.liveLedger(q, revision, order, plan)
 	read := func(ctx context.Context) (migration.LiveRecovery, error) {
 		var result migration.LiveRecovery
-		_, err := a.withLiveDecision(ctx, q, revision, func(c catalog, dir *os.File, actual migration.LiveOrder) error {
-			if order != actual || c.Node != node || !plan.MatchesStorage(source, c.Encrypted) || ctx.Err() != nil {
-				return ErrTransfer
-			}
-			l := migration.Ledger{Node: node, Dir: (vault{dir: dir}).path()}
-			for _, g := range c.Guests {
-				if g.Workload != plan.Workload {
-					continue
-				}
-				binding, ok := digest32(g.Binding)
-				if !ok || g.Bytes != plan.Bytes {
-					return ErrTransfer
-				}
-				guard, err := l.BindVM(g.Workload, binding)
-				if err != nil {
-					return ErrTransfer
-				}
-				result, err = guard.RecoverLive(plan)
-				return err
-			}
-			return ErrTransfer
+		err := ledger(ctx, func(v migration.VMGuard) error {
+			var err error
+			result, err = v.RecoverLive(plan)
+			return err
 		})
 		if err != nil {
-			return migration.LiveRecovery{}, ErrTransfer
-		}
-		again, err := a.loadLive(ctx, q, revision)
-		if err != nil || again != order || ctx.Err() != nil {
 			return migration.LiveRecovery{}, ErrTransfer
 		}
 		return result, nil

@@ -205,13 +205,18 @@ func (a LiveAgreement) ResumeLive(ctx context.Context, q LiveRequest, revision [
 	if err != nil {
 		return LiveOperation{}, ErrTransfer
 	}
-	return a.authorize(ctx, order, func(ctx context.Context, o migration.LiveOrder) error {
+	op, err := a.authorize(ctx, order, func(ctx context.Context, o migration.LiveOrder) error {
 		current, err := a.loadLive(ctx, q, revision)
 		if err != nil || current != order || current != o {
 			return ErrTransfer
 		}
 		return nil
 	})
+	if err != nil {
+		return LiveOperation{}, ErrTransfer
+	}
+	op.ledger = a.liveLedger(q, revision, order, op.channel.Plan)
+	return op, nil
 }
 
 // WithdrawLive is the local restart path. The original peer may have

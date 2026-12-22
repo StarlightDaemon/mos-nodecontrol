@@ -98,9 +98,9 @@ func TestLivePermitsIndependentRestartAndWithdrawal(t *testing.T) {
 			must(t, err)
 			reopened, err := b.ResumeLive(ctx, c.rightTask, remote)
 			must(t, err)
-			ch, err := src.Channel(ctx)
+			ch, err := src.checkedChannel(ctx)
 			must(t, err)
-			response, err := reopened.Channel(ctx)
+			response, err := reopened.checkedChannel(ctx)
 			must(t, err)
 			if ch.Plan != response.Plan || ch.Plan.Review != c.leftTask.Review {
 				t.Fatal("restored wrong channel")
@@ -113,10 +113,10 @@ func TestLivePermitsIndependentRestartAndWithdrawal(t *testing.T) {
 			}
 			must(t, request.Withdraw(local))
 			must(t, receiver.Withdraw(remote))
-			if _, err := sender.Channel(ctx); err == nil {
+			if _, err := sender.checkedChannel(ctx); err == nil {
 				t.Fatal("initial handle survived withdrawal")
 			}
-			if _, err := src.Channel(ctx); err == nil {
+			if _, err := src.checkedChannel(ctx); err == nil {
 				t.Fatal("reopened handle survived withdrawal")
 			}
 			if _, err := b.ResumeLive(ctx, c.rightTask, remote); err == nil {
@@ -281,7 +281,7 @@ func TestLivePermitsOneGenerationAtATime(t *testing.T) {
 	if old == next || first.Withdraw(old) == nil {
 		t.Fatal("changed generation")
 	}
-	if _, err := revision.Channel(ctx); err == nil {
+	if _, err := revision.checkedChannel(ctx); err == nil {
 		t.Fatal("superseded channel")
 	}
 	pending, err := c.a.ReviewLive(ctx, q)
@@ -391,14 +391,14 @@ func TestLivePermitsRefuseChangedPrivateStorage(t *testing.T) {
 							must(t, os.Symlink(path+".saved", path))
 						}
 					}
-					if _, err := op.Channel(ctx); err == nil {
+					if _, err := op.checkedChannel(ctx); err == nil {
 						t.Fatal("open channel kept access")
 					}
 					if _, err := c.b.ResumeLive(ctx, q, id); err == nil {
 						t.Fatal("reopened through changed private storage")
 					}
 				})
-				if _, err := op.Channel(ctx); err != nil {
+				if _, err := op.checkedChannel(ctx); err != nil {
 					t.Fatal("original record lost after isolated check")
 				}
 			}
