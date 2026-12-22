@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Network recovery in development.** A local watchdog can hold a simulated bridge change for confirmation and recover after a worker exits. Host settings remain read-only.
+
 - **Keep approvals in the login that reviewed them.** After signing in again, repeat the review before choosing LXC storage, approving a direct return, preparing a host or removing a link. The dashboard checks the login again after gathering the facts.
 
 - **Stopped VM planning in development.** Local tests now compare a measured source disk with a separately selected destination. Both servers have to record the same move before review. A changed disk or a lost reply leaves the guest stopped. Planning uses a dedicated exchange through both network workers. Locking workload controls withdraws pending reviews, including when the same administrator signs back in. Each server can reopen its own approval during the same boot. A withdrawn request stays withdrawn. A separate readiness check verifies the chosen destination before blocking starts on the source. The source checks for an open disk writer before blocking starts. It also rejects reads after a competing writer requests access. The destination checks the completed disk for competing writers and verifies the original file again before installation or recovery. The plugin still cannot move VMs.
