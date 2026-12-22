@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Stopped VM source disk.** D-156 detects competing opens before start denial and rejects interrupted disk reads and handovers. Check real storage support, unsupported filesystems and native writer exclusion under OL-092. VM moves remain disabled.
+
 **2026-12-22 · Interrupted live VM setup.** D-155 tests local permission recovery after a worker exits at either end. Keep OL-093 open for independent native release, existing connections, service restart and removal of retained files. No live action is installed.
 
 **2026-12-22 · Network preparation.** D-154 compares live Ethernet use with the saved MOS port. Check the installed tagged and untagged previews, persistence of bridge membership and independent rollback under OL-091. Native host changes remain disabled.

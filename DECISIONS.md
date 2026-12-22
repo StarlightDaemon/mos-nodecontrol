@@ -1331,3 +1331,11 @@ Before opening access, sync a private record and its service-owned parent. The r
 A local helper checks the current boot catalog and takes the original directory lock without waiting. It accepts the exact grant, the same grant with a cleared mask, or the verified private result of an earlier revocation. Leave every name in place. A different plan, unknown permissions or substitution requires investigation. A live worker still revokes on its pinned directory if a name changes.
 
 Only the original worker with independent native release and verified socket identities may remove the two names, empty directory and finally the record. An interrupted worker cannot establish that other clients disconnected. No automatic restart, deletion, handover or installed recovery service follows from this check.
+
+## D-156 Detect competing writers on the stopped VM source
+
+**2026-12-22.** A writer can keep a file open without taking the advisory lock or changing a byte. Require a Linux read lease on the pinned source disk before blocking starts. Take fresh leases for measurement, export and the final handover check. An unavailable lease blocks the operation. Keep the advisory lock, metadata comparison, registration, ownership checks and independent native exclusion.
+
+A competing open or truncation can break a lease. Subscribe to notifications only while a lease is in use. Check the individual descriptor before invalidating a reader, so a conflict on a second disk does not disrupt the first transfer. Cancel the affected reader before releasing the writer. Also check the lease around each read and before returning a decision. A committed grant can replay unchanged after a lost reply.
+
+The [Linux lease interface](https://man7.org/linux/man-pages/man2/F_SETLEASE.2const.html) reports the pending break through `F_GETLEASE` and permits forced removal. [Go signal handling](https://pkg.go.dev/os/signal) allows each active operation to stop its own subscription. A lease gives no protection between operations or across process loss. No installed VM controls follow from this change.

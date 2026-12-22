@@ -52,8 +52,12 @@ func (d Definition) offer(a Approval, intent migration.Grant, m artifact.Manifes
 }
 
 func diskManifest(ctx context.Context, f *os.File, size uint64) (artifact.Manifest, error) {
+	return hashDisk(ctx, artifact.Section(ctx, f, int64(size)), size)
+}
+
+func hashDisk(ctx context.Context, section *io.SectionReader, size uint64) (artifact.Manifest, error) {
 	h := sha256.New()
-	n, err := io.Copy(h, artifact.Section(ctx, f, int64(size)))
+	n, err := io.Copy(h, section)
 	if err != nil || n != int64(size) || ctx.Err() != nil {
 		return artifact.Manifest{}, ErrTransfer
 	}
@@ -177,8 +181,21 @@ func (s StoppedSource) handover(ctx context.Context, preparedBy string, native N
 	var grant migration.Grant
 	err = s.withStopped(ctx, preparedBy, native, func(guard migration.VMGuard) error {
 		var e error
+		// Keep the original read lease through the ledger commit. A
+		// previously committed decision can replay without another read.
+		var lease *diskLease
+		defer func() {
+			if lease != nil {
+				lease.close()
+			}
+		}()
 		grant, e = guard.Relinquish(preparedBy, offer.Grant, func() error {
-			current, err := s.readFenced(ctx, nil)
+			var err error
+			lease, err = s.lockDisk(ctx)
+			if err != nil {
+				return err
+			}
+			current, err := s.readLease(ctx, lease, nil)
 			if err != nil {
 				return err
 			}
@@ -186,10 +203,18 @@ func (s StoppedSource) handover(ctx context.Context, preparedBy string, native N
 				return ErrChanged
 			}
 			if check != nil {
-				return check()
+				if err := check(); err != nil {
+					return err
+				}
+			}
+			if !lease.current() {
+				return ErrChanged
 			}
 			return nil
 		})
+		if e == nil && lease != nil && !lease.current() {
+			return ErrChanged
+		}
 		return e
 	})
 	if err != nil {
@@ -200,41 +225,62 @@ func (s StoppedSource) handover(ctx context.Context, preparedBy string, native N
 
 // Call only inside both locks. A nil stream is a local verification.
 func (s StoppedSource) readFenced(ctx context.Context, send Stream) (DiskOffer, error) {
-	var f *os.File
-	current, err := s.sys.observe(s.d, s.a, false, &f)
+	lease, err := s.lockDisk(ctx)
 	if err != nil {
 		return DiskOffer{}, err
 	}
-	defer f.Close()
+	defer lease.close()
+	return s.readLease(ctx, lease, send)
+}
+
+// A preflight may lock the approved disk under native exclusion before
+// denying starts. Only the fenced read path may consume its contents.
+func (s StoppedSource) lockDisk(ctx context.Context) (*diskLease, error) {
+	var f *os.File
+	current, err := s.sys.observe(s.d, s.a, false, &f)
+	if err != nil {
+		return nil, err
+	}
 	if s.approved.Check(current) != nil {
-		return DiskOffer{}, ErrChanged
+		f.Close()
+		return nil, ErrChanged
 	}
 	if unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
-		return DiskOffer{}, ErrBusy
+		f.Close()
+		return nil, ErrBusy
 	}
+	lease, err := leaseDisk(ctx, f, int64(s.a.Bytes))
+	if err != nil {
+		f.Close()
+	}
+	return lease, err
+}
+
+func (s StoppedSource) readLease(ctx context.Context, lease *diskLease, send Stream) (DiskOffer, error) {
+	f := lease.file
 	before, err := diskStamp(f, s.a.Bytes)
 	if err != nil {
 		return DiskOffer{}, err
 	}
-	manifest, err := diskManifest(ctx, f, s.a.Bytes)
+	manifest, err := hashDisk(ctx, lease.section(), s.a.Bytes)
 	if err != nil {
 		return DiskOffer{}, err
 	}
-	if now, e := diskStamp(f, s.a.Bytes); e != nil || now != before {
+	if now, e := diskStamp(f, s.a.Bytes); e != nil || now != before || !lease.current() {
 		return DiskOffer{}, ErrChanged
 	}
 	offer, err := s.d.offer(s.a, s.intent, manifest)
 	if err != nil {
 		return DiskOffer{}, err
 	}
-	if send != nil && send(offer, artifact.Section(ctx, f, int64(s.a.Bytes))) != nil {
+	if send != nil && send(offer, lease.section()) != nil {
 		return DiskOffer{}, ErrTransfer
 	}
 	again, err := s.d.inspect(s.a, s.sys)
 	if err != nil || s.approved.Check(again) != nil {
 		return DiskOffer{}, ErrChanged
 	}
-	if now, e := diskStamp(f, s.a.Bytes); e != nil || now != before || ctx.Err() != nil {
+	if now, e := diskStamp(f, s.a.Bytes); e != nil || now != before || !lease.current() {
 		return DiskOffer{}, ErrChanged
 	}
 	return offer, nil
