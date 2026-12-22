@@ -42,7 +42,7 @@ func (s *Store) ReserveHost(ctx context.Context, r hostprep.Receipt, previous st
  SELECT ?,?,?,?,?,?,?,?,?,?
  WHERE NOT EXISTS(SELECT 1 FROM host_changes WHERE `+pendingHost+`)
  AND COALESCE((SELECT id FROM host_changes ORDER BY seq DESC LIMIT 1),'')=?
- AND NOT EXISTS(SELECT 1 FROM tasks WHERE state IN ('running','queued') AND operation<>'inventory-refresh')`,
+ AND NOT EXISTS(SELECT 1 FROM tasks WHERE `+unfinishedTasks+` AND operation<>'inventory-refresh')`,
 		r.ID, r.Node, r.Actor, r.Operation, r.Proof, r.Target, r.RequiredMiB, r.State, now, now, previous)
 	if err != nil {
 		return hostprep.ErrJournal

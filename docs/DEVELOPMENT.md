@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Live VM task recovery.** D-172 keeps a possible dispatch in reconciliation after a worker restart or uncertain result. Connect the worker to local approvals, administrator identity and qualification checks under OL-093. Keep native dispatch disabled.
+
 **2026-12-22 · Protected live VM decisions.** D-171 checks both endpoint records after a worker restart. Bind them to the durable task queue, administrator session and recovery worker. Keep live dispatch disabled until the native requirements in OL-093 are verified.
 
 **2026-12-22 · Live VM channel.** D-170 joins local observations through a dedicated live review session. Next bind the independent administrator decisions to protected task storage, revocation and reconciliation after a worker restart. Live actions remain disabled under OL-093.
@@ -1428,3 +1430,7 @@ D-170. Eighteen focused tests passed three times under the race detector. Partic
 ### 2026-12-22 · Protected decisions through live VM worker restarts
 
 D-171. Twenty-two focused tests passed three times under the race detector with no skips. Fresh local worker objects reopened the original permission and recovered existing durable replies without duplicating either transition. Replaced directories, copied or edited files, link aliases, extra metadata, changed accounts, stale revisions and a changed boot blocked access. Interrupted confirmation and local withdrawal after peer access loss preserved the original ownership records. Real task execution, loss of the worker process and native migration are still open.
+
+### 2026-12-22 · Live VM queue and explicit reconciliation
+
+D-172. Ran all 22 local task tests three times under the race detector. Used temporary SQLite databases and simulated worker results. Repeated recovery retained the original task and never repeated dispatch. Uncertain replies and lock loss kept maintenance and host changes blocked. Stale retries, a changed initiating member, input replacement and ordinary cancellation of recovery were rejected. A fresh inspection could settle the task. Checked redaction in task history and peer previews. No native transfer or remote endpoint is installed.

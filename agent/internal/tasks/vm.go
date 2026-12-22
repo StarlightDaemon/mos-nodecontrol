@@ -184,14 +184,18 @@ func (s *Store) runningStoppedVM(ctx context.Context, t Task, raw string) (Stopp
 	if err != nil || !inputServer.MatchString(t.ID) || t.State != "running" || t.Operation != MoveStoppedVM || t.Actor != j.actor() || t.RequestID != j.Order.Request {
 		return StoppedVM{}, ErrVMTask
 	}
+	if !s.currentVM(ctx, t, raw) {
+		return StoppedVM{}, ErrVMTask
+	}
+	return j, nil
+}
+
+func (s *Store) currentVM(ctx context.Context, t Task, raw string) bool {
 	var current bool
-	err = s.db.QueryRowContext(ctx, `SELECT EXISTS(
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(
   SELECT 1 FROM tasks t JOIN inputs i ON t.id=i.task
   WHERE t.id=? AND t.actor=? AND t.request_id=? AND t.operation=?
     AND t.state='running' AND t.created=? AND i.payload=?)`,
 		t.ID, t.Actor, t.RequestID, t.Operation, t.Created, raw).Scan(&current)
-	if err != nil || !current {
-		return StoppedVM{}, ErrVMTask
-	}
-	return j, nil
+	return err == nil && current
 }

@@ -108,7 +108,7 @@ func (s *Service) work(ctx context.Context, store *Store, anchor *mos.PoolDir) {
 		}
 		// A query issued while unlocked can see a job that arrived after
 		// the controls were locked. Keep it queued for the next unlock.
-		if operation == MoveStoppedVM && s.CanExecute != nil && !s.CanExecute() {
+		if (operation == MoveStoppedVM || IsLiveVM(operation)) && s.CanExecute != nil && !s.CanExecute() {
 			continue
 		}
 		if err := store.change(id, "queued", "running", 10, "worker started"); err != nil {
@@ -118,6 +118,7 @@ func (s *Service) work(ctx context.Context, store *Store, anchor *mos.PoolDir) {
 			return
 		}
 		detail := "operation completed"
+		uncertain := operation == ReconcileLiveVM
 		if operation == "inventory-refresh" {
 			detail, err = s.refresh(ctx)
 		} else {
@@ -127,6 +128,9 @@ func (s *Service) work(ctx context.Context, store *Store, anchor *mos.PoolDir) {
 			if err == nil {
 				t, err = scan(store.db.QueryRow("SELECT "+columns+" FROM tasks WHERE id=?", id))
 			}
+			if err == nil && operation != t.Operation {
+				err = ErrConflict
+			}
 			if err == nil && s.Execute != nil {
 				progress := func(percent int, detail string) error {
 					if !anchor.Mounted() {
@@ -134,7 +138,27 @@ func (s *Service) work(ctx context.Context, store *Store, anchor *mos.PoolDir) {
 					}
 					return store.change(id, "running", "running", percent, detail)
 				}
-				if operation == MoveStoppedVM {
+				if IsLiveVM(operation) {
+					worker, stop := vmContext(ctx, store, t.ID)
+					if _, err = s.RunningLiveVM(worker, t, payload); err == nil {
+						err = s.Execute(worker, t, payload, func(percent int, _ string) error {
+							if _, err := s.RunningLiveVM(worker, t, payload); err != nil || percent < 0 || percent >= 100 {
+								return ErrLiveVM
+							}
+							return progress(percent, "live VM task in progress")
+						})
+						uncertain = uncertain || err != ErrLiveVMNotStarted
+						if err == nil {
+							_, err = s.RunningLiveVM(worker, t, payload)
+						}
+					} else {
+						err = ErrLiveVM
+					}
+					stop()
+					if err != nil {
+						err = ErrLiveVM
+					}
+				} else if operation == MoveStoppedVM {
 					worker, stop := vmContext(ctx, store, t.ID)
 					err = s.Execute(worker, t, payload, progress)
 					stop()
@@ -155,6 +179,12 @@ func (s *Service) work(ctx context.Context, store *Store, anchor *mos.PoolDir) {
 		if err != nil {
 			state = "failed"
 			detail = err.Error()
+			if uncertain {
+				state = "interrupted"
+				detail = "check live VM ownership before continuing"
+			} else if IsLiveVM(operation) {
+				detail = ErrLiveVM.Error()
+			}
 		}
 		if store.change(id, "running", state, 100, detail) != nil {
 			return
@@ -221,6 +251,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) Enqueue(actor, request, operation, payload string) (Task, error) {
+	if IsLiveVM(operation) {
+		return Task{}, ErrLiveVM
+	}
 	if operation == MoveStoppedVM {
 		return Task{}, ErrVMTask
 	}
