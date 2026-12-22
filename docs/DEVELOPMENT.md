@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Docker mount destinations.** D-148 verifies an empty upper directory and no matching entry in any reported lower layer locally. Validate the installed report separately under OL-088. Start exclusion and private execution settings remain open.
+
 **2026-12-22 · Withdrawal during a stopped VM move.** D-147 verifies fresh decisions on the same boot. Still qualify enrollment, native exclusion and recovery after a reboot under OL-092. Keep the installed operation disabled.
 
 **2026-12-22 · Pairing comparisons.** D-145 clears stale codes and separates the server list from local pairing data. D-146 adds separate link results for the current visit. Verify current request checks on installed pages before closing OL-089.
@@ -1286,3 +1288,7 @@ D-146 reproduced a delayed approval after navigating away and back. The correcte
 ### 2026-12-22 · Recover withdrawn stopped VM orders
 
 D-147 passed three focused race-tested runs of 17 tests and 73 subtests per run. Both workers and proxies reopened after withdrawal at preparation, relinquishment, acceptance and final acknowledgement. Fresh local decisions and a separate dashboard confirmation completed the original transfer without recopying the installed disk. Old task failures remained in history. Tests also covered a private partial disk, an interrupted approval write, an outstanding launch and a withdrawal between fencing and measurement. The host and MOS account were simulated. The feature remains internal.
+
+### 2026-12-22 · Check what lies beneath standalone Docker mounts
+
+D-148 uses the local Docker inspector and bounded directory reads to distinguish simple empty bind destinations from unresolved writes. Local fixtures cover reordered additions, protected filesystem metadata, hidden entries, image conflicts, changed directories, unsupported layouts and a blocked start. The trusted marker check uses a private test attribute in the fixture. Deployment and actual transfer remain unverified.

@@ -17,7 +17,9 @@ const inspectFormat = `{"id":{{json .Id}},"name":{{json .Name}},"status":{{json 
 	`"network":{{json .HostConfig.NetworkMode}},"networks":{{len .NetworkSettings.Networks}},` +
 	`"mounts":{{json .Mounts}},"ports":{{json .HostConfig.PortBindings}},` +
 	`"attached":{{if or .HostConfig.Privileged (index .HostConfig "Devices") (index .HostConfig "DeviceRequests") (index .HostConfig "CapAdd") (index .HostConfig "Links") (index .HostConfig "VolumesFrom") (index .HostConfig "SecurityOpt") (index .HostConfig "PidMode") (index .HostConfig "CpusetCpus") (index .HostConfig "AutoRemove") (index .HostConfig "Tmpfs") (index .HostConfig "GroupAdd") (index .HostConfig "Sysctls") (index .HostConfig "ExtraHosts") (index .HostConfig "Dns") (index .HostConfig "PublishAllPorts")}}true{{else}}false{{end}},` +
-	`"ipc":{{json .HostConfig.IpcMode}}}`
+	`"ipc":{{json .HostConfig.IpcMode}}` +
+	`{{if and (eq (json (index .HostConfig "ReadonlyRootfs")) "true") (eq .State.Status "exited")}}{{with index . "GraphDriver"}}{{if eq (index . "Name") "overlay2"}}` +
+	`{{with index . "Data"}},"layers":{"upper":{{json (index . "UpperDir")}},"lower":{{json (index . "LowerDir")}}}{{end}}{{end}}{{end}}{{end}}}`
 
 const imageFormat = `{"id":{{json .Id}},"digests":{{json .RepoDigests}}}`
 
@@ -32,6 +34,7 @@ type running struct {
 	Networks                                                int
 	Managed, Compose, Attached                              *bool
 	Mounts                                                  []mount
+	Layers                                                  *overlayPaths
 	Ports                                                   map[string][]binding
 }
 

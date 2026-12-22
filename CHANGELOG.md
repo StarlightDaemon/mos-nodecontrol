@@ -48,7 +48,7 @@ Versions are plain `X.Y.Z`.
 
 - **Keep removed links out of automatic introductions.** A returning server needs a direct pairing. Removing a link or suspending remote control still works when the private identity record needs recovery.
 
-- **Check a standalone Docker container.** Compare local MOS and Docker settings, including restart policies, ports, storage, dependencies and changes outside mounted storage. Only a local administrator can request this report. Standalone Docker moves remain disabled.
+- **Check a standalone Docker container.** Compare local MOS and Docker settings, including restart policies, ports, storage, dependencies and changes outside mounted storage. For a stopped container with a read-only root, the check can distinguish empty bind directories from unverified changes on a supported OverlayFS store. Only a local administrator can request this report. Standalone Docker moves remain disabled.
 
 - **Pairing checks late replies.** A cancelled, replaced or expired request can no longer add a local link when approval arrives late. Both ends check the original pairing window. If only one server approved, remove the one-sided link there before trying again.
 

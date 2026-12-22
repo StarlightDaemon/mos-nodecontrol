@@ -1253,3 +1253,11 @@ Track at most the current visit's 32 outgoing and eight incoming identities. Kee
 After measurement, require the original order and a terminal withdrawal on each participant. Each local administrator reviews the old reference and the same fresh ID. Compare every field of the local order, including the initiating server, transaction, epoch, disk manifest and both placements. Recheck the current account, links, storage, native interlock and local ownership. An existing installation must have its own original receipt. A pending start blocks recovery. A destination without an installed disk can resume private staging only before preparation.
 
 Persist the new order before its approval. The approval depends on the old order and withdrawal marker on every use. Replacing the ID creates no task and changes no ownership. The initiator must obtain a fresh two-server review and confirmation. Either missing decision blocks the operation. Retain failed tasks under the original ID. After handover only the original grant may be sent again. Keep the entry point internal until host exclusion, reconciliation and restart behavior pass on supported installations.
+
+## D-148 Account for empty Docker mount destinations
+
+**2026-12-22.** An added path in Docker’s list of changes may be an empty mount directory or it may conceal files. Report a local observation only when the MOS definition and the exited, managed container agree on the binds, the root filesystem is read-only and the restart policy is disabled. Accept only simple top-level names and a complete match to at most eight additions.
+
+Use the standard local overlay2 store. Require the matching init layer, distinct image layers and the expected root ownership. Inspect directories through pinned descriptors without following links, crossing mounts below the store or opening application files. Check for the single standard OverlayFS filesystem identity marker on the upper root by name and length. Block unfamiliar attributes, missing visibility, unexpected entries or modes, and any lower-layer object at a bind destination.
+
+Repeat the change list, directory checks and source inspection before returning the observation. Discard changed results. Keep backing paths, directory names and identifiers out of the report. This provides no permission to move, recreate or start a container.
