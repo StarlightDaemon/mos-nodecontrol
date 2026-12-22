@@ -92,7 +92,15 @@ On first setup, select a mounted pool and choose **Check encryption** before **U
 | Unknown | Check that the folder exists and the intended pool is mounted and unlocked. Other layouts can be outside the supported checks. Treat the location as unprotected until verified. |
 | Fallback log | Confirm why logging moved outside the configured pool and check the actual log destination. |
 
-The time shown applies to this check. Repeat it after a storage change. A result does not enforce an encryption policy on a subsequent move.
+The time shown applies to this check. Repeat it after a storage change.
+
+### Moving a container from encrypted storage
+
+Update both servers first. The source checks the current LXC pool independently of the page. An unknown source blocks a new move. An active LUKS2 source requires verified active LUKS2 for the workload pool and the plugin state directory on both servers. This covers the container, transfer archive and portable template. The plan shows a check for this requirement. A different pool name is fine when the destination has its own valid mapping.
+
+If the check fails before shutdown, leave the container on the owner. If the move has started, check **Manage → Moves** on both servers. Restore the original storage and use **Resume** from the source. Never edit the saved profile, erase a move record or start a second copy. A change to encryption during an older interrupted move can require operator recovery. Finish outstanding moves before changing storage.
+
+A direct source can still move to a direct disk. Verify protection for those disks, backups, logs and any separate host or hypervisor storage independently. Compose and VM data need their own checks.
 
 ## Manage workloads
 

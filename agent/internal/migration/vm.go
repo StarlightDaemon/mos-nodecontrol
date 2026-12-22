@@ -46,7 +46,7 @@ func (a authority) validRuntime() bool {
 	}
 	return (a.Version == vmVersion || a.Version == vmLiveVersion && a.liveVersion()) &&
 		validVMBinding(a.VMBinding) && a.VMRevision > 0 &&
-		(a.Transfer == (Grant{}) || a.Transfer.VM && a.Transfer.KeepStopped) &&
+		(a.Transfer == (Grant{}) || a.Transfer.VM && a.Transfer.KeepStopped && !a.Transfer.ProtectedLXC) &&
 		(a.VMRun == "" || (a.Phase == "owner" || a.Phase == liveSending) && validID(a.VMRun))
 }
 
@@ -214,7 +214,7 @@ func (v VMGuard) FinishRun(run VMRun, stopped func(VMRun) error) error {
 // Only an explicitly stopped transfer can use this protocol. A live move
 // needs a separate handover of execution and disk write authority.
 func (v VMGuard) accepts(g Grant) bool {
-	return g.Workload == v.id && g.VM && g.KeepStopped && validVMBinding(v.binding)
+	return g.Workload == v.id && g.VM && g.KeepStopped && !g.ProtectedLXC && validVMBinding(v.binding)
 }
 
 func (v VMGuard) Fence(g Grant, r Runtime) error {

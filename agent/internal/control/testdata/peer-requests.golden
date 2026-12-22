@@ -44,6 +44,7 @@ placement
   network_segment?.label
   network_segment?.mtu
   network_segment?.vlan
+  protected_lxc?
   source_name
 plan-facts
   guest
@@ -68,12 +69,14 @@ plan-facts
   network_segment?.mtu
   network_segment?.vlan
   ports?
+  protected_lxc?
   spec?
 preflight, prepare, commit, plan-placement
   grant
   grant.destination
   grant.epoch
   grant.keep_stopped?
+  grant.protected_lxc?
   grant.sha256
   grant.source
   grant.transaction
@@ -112,6 +115,7 @@ verify-activation
   destination
   epoch
   keep_stopped?
+  protected_lxc?
   sha256
   source
   transaction

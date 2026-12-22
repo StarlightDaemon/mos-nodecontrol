@@ -32,6 +32,9 @@ func (s *Service) verifyActivation(ctx context.Context, actor string, grant migr
 	if phase != "owner" || prior != grant {
 		return migration.ErrAuthority
 	}
+	if err := a.checkProtection(grant); err != nil {
+		return err
+	}
 	receipt, err := os.ReadFile(filepath.Join(a.dir.Path(), stageKey(grant)+".activated"))
 	if err != nil || string(receipt) != grant.Digest {
 		return errors.New("destination activation receipt unavailable")
@@ -47,7 +50,7 @@ func (s *Service) verifyActivation(ctx context.Context, actor string, grant migr
 				if current != "owner" || latest != grant {
 					return migration.ErrAuthority
 				}
-				return nil
+				return a.checkProtection(grant)
 			}
 		}
 	}

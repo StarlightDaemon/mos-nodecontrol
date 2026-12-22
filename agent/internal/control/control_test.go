@@ -30,6 +30,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/tasks"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 	"github.com/google/uuid"
@@ -83,6 +84,14 @@ func newPeer(t *testing.T, index byte) testPeer {
 		return nil, errors.New("no simulated MOS response")
 	}))
 	s := &Service{Config: cfg, Federation: overview, NodeID: func() string { return ident.NodeID }, Write: writer}
+	// The mount table above is synthetic. Never query the build host's
+	// device mapper for a simulated peer.
+	s.protection.check = func(_ context.Context, _, pool, _ string) mos.Protection {
+		if pool == "" {
+			return mos.UnknownProtection
+		}
+		return mos.DirectDevice
+	}
 	// No test peer may inspect the build host's virtual machines.
 	s.vm.Platform = func() (bool, bool) { return true, true }
 	s.vm.Run = func(ctx context.Context, args ...string) (string, error) {

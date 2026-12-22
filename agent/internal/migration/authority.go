@@ -27,18 +27,19 @@ func (r refusal) Is(target error) bool { return target == ErrAuthority }
 // Grant is carried inside an authenticated peer request. Source and destination
 // must agree on every field including the digest of the prepared artifact.
 type Grant struct {
-	Transaction string `json:"transaction"`
-	Workload    string `json:"workload"`
-	Source      string `json:"source"`
-	Destination string `json:"destination"`
-	Epoch       uint64 `json:"epoch"`
-	Digest      string `json:"sha256"`
-	KeepStopped bool   `json:"keep_stopped,omitempty"`
-	VM          bool   `json:"virtual_machine,omitempty"`
+	Transaction  string `json:"transaction"`
+	Workload     string `json:"workload"`
+	Source       string `json:"source"`
+	Destination  string `json:"destination"`
+	Epoch        uint64 `json:"epoch"`
+	Digest       string `json:"sha256"`
+	KeepStopped  bool   `json:"keep_stopped,omitempty"`
+	VM           bool   `json:"virtual_machine,omitempty"`
+	ProtectedLXC bool   `json:"protected_lxc,omitempty"`
 }
 
 func (g Grant) validMove() bool {
-	return validID(g.Transaction) && validID(g.Workload) && validID(g.Source) && validID(g.Destination) && g.Source != g.Destination && g.Epoch > 1 && (!g.VM || g.KeepStopped)
+	return validID(g.Transaction) && validID(g.Workload) && validID(g.Source) && validID(g.Destination) && g.Source != g.Destination && g.Epoch > 1 && (!g.VM || g.KeepStopped && !g.ProtectedLXC)
 }
 func (g Grant) valid() bool {
 	d, err := hex.DecodeString(g.Digest)
@@ -100,6 +101,14 @@ func (a authority) validFor(node, id string) bool {
 // An older installation must refuse a stopped transfer rather than drop
 // its run-state requirement while reading a persisted grant on restart.
 func (g Grant) recordVersion() int {
+	// Versions 3 and 4 are VM records. Keep both requirements visible
+	// after a restart, even to a reader that ignores unknown fields.
+	if g.ProtectedLXC {
+		if g.KeepStopped {
+			return 6
+		}
+		return 5
+	}
 	if g.KeepStopped {
 		return 2
 	}
@@ -307,7 +316,8 @@ func (l writer) fence(g Grant, r Runtime) error {
 		if a.Transfer == g && (a.Phase == "fencing" || a.Phase == "fenced") {
 			return nil
 		}
-		if a.Phase != "owner" || a.VMRun != "" || a.Epoch == math.MaxUint64 || g.Epoch != a.Epoch+1 {
+		if a.Phase != "owner" || a.VMRun != "" || a.Epoch == math.MaxUint64 || g.Epoch != a.Epoch+1 ||
+			a.Transfer.ProtectedLXC && !g.ProtectedLXC {
 			return ErrAuthority
 		}
 		a.Transfer = g
@@ -352,7 +362,7 @@ func (l writer) prepare(g Grant, r Runtime) error {
 			}
 			return nil
 		}
-		if a.Epoch != 0 && (a.Phase != "relinquished" || g.Epoch <= a.Epoch) {
+		if a.Epoch != 0 && (a.Phase != "relinquished" || g.Epoch <= a.Epoch || a.Transfer.ProtectedLXC && !g.ProtectedLXC) {
 			return ErrAuthority
 		}
 		if g.VM && a.Epoch != 0 && (l.returning == nil || !a.ActivationConfirmed) {

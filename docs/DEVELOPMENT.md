@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · LXC storage protection.** D-160 binds an active LUKS2 source to protected storage through move and recovery. Verify with actual encrypted mounts, a split state pool, a locked destination, interrupted transfers and a return. OL-089 remains open for other data paths.
+
 **2026-12-22 · Storage encryption.** D-159 checks active local storage on request. Test installed setup, native encrypted pools, locked mounts, backup recovery and protection through a move under OL-089.
 
 **2026-12-22 · Bridge rollback.** D-158 adds an independent supervisor for a staged bridge. Keep changes disabled under OL-091 until a native provider can prevent late writes, survive restart and restore verified network paths.
@@ -1360,3 +1362,7 @@ The local host preparation tests passed three times under the race detector. A s
 ### 2026-12-22 · Inspect storage encryption on the local administrator page
 
 The storage and login tests passed three times under the race detector. Simulated devices covered direct disks, matching and partial encryption mappings, an unsupported cipher, an inactive mapping, changed mounts and a replaced child folder. The mounted page rejected a late reply after the selected pool changed, hid results on server replacement and left the readings out of copied text. The mobile layout test caught a viewport rule. The panel now uses its own width and the focused test passed. A positive native encrypted mount still requires independent qualification.
+
+### 2026-12-22 · Preserve LXC encryption through a move
+
+The focused control and ownership tests passed three times under the race detector. Signed peers on local sockets used simulated storage and workloads. They covered changing protection after review, a mapped return, an unchanged direct request, separate preparation, a batch, a stopped installation, interruptions and recovery. The wire test records four optional fields. Legacy requests omit all four. Verify native encrypted mounts separately.
