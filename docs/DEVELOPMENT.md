@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Interrupted live VM setup.** D-155 tests local permission recovery after a worker exits at either end. Keep OL-093 open for independent native release, existing connections, service restart and removal of retained files. No live action is installed.
+
 **2026-12-22 · Network preparation.** D-154 compares live Ethernet use with the saved MOS port. Check the installed tagged and untagged previews, persistence of bridge membership and independent rollback under OL-091. Native host changes remain disabled.
 
 **2026-12-22 · VM shutdown.** D-153 retains an observed exit during brief lock contention and checks the original boot catalog file. Qualify independent supervision during actual service restarts under OL-092. Keep the observer and launch helper out of both packages.

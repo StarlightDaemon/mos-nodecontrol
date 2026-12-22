@@ -81,7 +81,7 @@ func (e LiveEndpoint) runSockets(ctx context.Context, r socketRoot, source bool,
 		check() != nil || job.Check() != nil || ctx.Err() != nil {
 		return ErrObservation
 	}
-	p, err := r.prepare(e.Approval.Request, uid, gid, source)
+	p, err := r.prepare(e.socketRequest(uid, gid, source))
 	if err != nil {
 		return ErrObservation
 	}

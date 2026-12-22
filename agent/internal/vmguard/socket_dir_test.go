@@ -29,10 +29,11 @@ func TestSocketDirectoryExclusion(t *testing.T) {
 	for _, access := range []uint16{1, 3} {
 		r := testSocketRoot(t)
 		id := uuid.NewString()
-		d, err := r.create(id, 61001, 61002)
+		q := socketRequest{request: id, uid: 61001, gid: 61002, source: access == 1}
+		d, err := r.lock(q, true)
 		must(t, err)
 		defer d.release()
-		if again, err := r.create(id, 61001, 61002); err == nil || again != nil {
+		if again, err := r.lock(q, true); err == nil || again != nil {
 			t.Fatal("reused directory")
 		}
 		must(t, d.grant(access))
@@ -60,7 +61,7 @@ func TestSocketDirectoryExclusion(t *testing.T) {
 
 func TestSocketDirectoryChecksNamesAndType(t *testing.T) {
 	r := testSocketRoot(t)
-	d, err := r.create(uuid.NewString(), 61001, 61002)
+	d, err := r.lock(socketRequest{request: uuid.NewString(), uid: 61001, gid: 61002, source: true}, true)
 	must(t, err)
 	defer d.release()
 	if d.pairOnly() {

@@ -17,6 +17,10 @@ func accessList(uid uint32, directory bool) [44]byte {
 }
 
 func namedAccess(uid uint32, owner, user uint16) [44]byte {
+	return maskedAccess(uid, owner, user, user)
+}
+
+func maskedAccess(uid uint32, owner, user, mask uint16) [44]byte {
 	const (
 		aclUserObject  = 1
 		aclUser        = 2
@@ -29,7 +33,7 @@ func namedAccess(uid uint32, owner, user uint16) [44]byte {
 		tag, access uint16
 		id          uint32
 	}{
-		{aclUserObject, owner, undefined}, {aclUser, user, uid}, {aclGroupObject, 0, undefined}, {aclMask, user, undefined}, {aclOther, 0, undefined},
+		{aclUserObject, owner, undefined}, {aclUser, user, uid}, {aclGroupObject, 0, undefined}, {aclMask, mask, undefined}, {aclOther, 0, undefined},
 	}
 	var encoded [44]byte
 	binary.LittleEndian.PutUint32(encoded[:], 2)

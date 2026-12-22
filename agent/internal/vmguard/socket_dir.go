@@ -36,15 +36,18 @@ func (r socketRoot) open() (*os.File, object, error) {
 // The root is preprovisioned. Never adopt an existing request directory,
 // even if empty. A stale job needs independent local recovery.
 type socketDirectory struct {
-	root        socketRoot
-	folder      string
-	uid, gid    uint32
-	parent, dir *os.File
-	base, job   object
+	socketRequest
+	root              socketRoot
+	folder            string
+	parent, dir       *os.File
+	base, job, record object
+	creator           bool
 }
 
-func (r socketRoot) create(request string, uid, gid uint32) (*socketDirectory, error) {
-	folder, err := socketFolder(r.base, request)
+// Only a new owner may create a grant. An interrupted job can be
+// opened under the same exclusive lock only to take access away.
+func (r socketRoot) lock(q socketRequest, create bool) (*socketDirectory, error) {
+	folder, err := socketFolder(r.base, q.request)
 	if err != nil {
 		return nil, ErrObservation
 	}
@@ -53,20 +56,29 @@ func (r socketRoot) create(request string, uid, gid uint32) (*socketDirectory, e
 		return nil, err
 	}
 	fd := int(parent.Fd())
-	if unix.Mkdirat(fd, folder, 0700) != nil {
+	d := &socketDirectory{socketRequest: q, root: r, folder: folder, parent: parent, base: base, creator: create}
+	var st unix.Stat_t
+	if create && (unix.Fstatat(fd, d.recordName(), &st, unix.AT_SYMLINK_NOFOLLOW) != unix.ENOENT || unix.Mkdirat(fd, folder, 0700) != nil) {
 		parent.Close()
 		return nil, ErrObservation
 	}
 	dir, job, err := heldChild(fd, folder, true, 0)
-	if err != nil || job.Mount != base.Mount || !privateObject(dir, job, r.host, 0700) || unix.Flock(int(dir.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
+	if err != nil || job.Mount != base.Mount || job.UID != r.host.uid || job.GID != r.host.gid ||
+		unix.Flock(int(dir.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
 		if dir != nil {
 			dir.Close()
 		}
 		parent.Close()
 		return nil, ErrObservation
 	}
-	d := &socketDirectory{r, folder, uid, gid, parent, dir, base, job}
-	if d.recheck(0) != nil {
+	d.dir, d.job = dir, job
+	d.job.Mode = 0700
+	if create {
+		if !privateObject(dir, job, r.host, 0700) || d.writeRecord() != nil || d.recheck(0) != nil {
+			d.release()
+			return nil, ErrObservation
+		}
+	} else if d.record, err = d.readRecord(); err != nil {
 		d.release()
 		return nil, ErrObservation
 	}
@@ -83,12 +95,16 @@ func (d *socketDirectory) file(name string) string {
 }
 
 func (d *socketDirectory) recheck(access uint16) error {
+	return d.checkMask(access, access)
+}
+
+func (d *socketDirectory) checkMask(access, mask uint16) error {
 	parent, base, err := d.root.open()
 	if err != nil {
 		return ErrObservation
 	}
 	defer parent.Close()
-	if base != d.base {
+	if base != d.base || !d.recordOK() {
 		return ErrObservation
 	}
 	dir, job, err := heldChild(int(parent.Fd()), d.folder, true, 0)
@@ -97,7 +113,7 @@ func (d *socketDirectory) recheck(access uint16) error {
 	}
 	defer dir.Close()
 	want := d.job
-	want.Mode = 0700 | access<<3
+	want.Mode = 0700 | mask<<3
 	if job != want {
 		return ErrObservation
 	}
@@ -115,7 +131,7 @@ func (d *socketDirectory) recheck(access uint16) error {
 		return ErrObservation
 	}
 	n, e = unix.Fgetxattr(fd, accessKey, acl[:])
-	if e != nil || n != len(acl) || acl != namedAccess(d.uid, 7, access) {
+	if e != nil || n != len(acl) || access != d.access() || acl != maskedAccess(d.uid, 7, access, mask) {
 		return ErrObservation
 	}
 	return nil
@@ -124,7 +140,7 @@ func (d *socketDirectory) recheck(access uint16) error {
 // Permit only traversal on the source. The isolated receiving process
 // needs create permission until it has bound both sockets.
 func (d *socketDirectory) grant(access uint16) error {
-	if (access != 1 && access != 3) || d.recheck(0) != nil {
+	if !d.creator || access != d.access() || d.recheck(0) != nil {
 		return ErrObservation
 	}
 	acl := namedAccess(d.uid, 7, access)
