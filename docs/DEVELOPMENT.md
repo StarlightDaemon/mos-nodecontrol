@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Support report during recovery.** D-131 keeps the redacted report available when local status fails. Verify the corrected preview and saved file during a failure and after recovery on an installed page. OL-086 stays open.
+
 **2026-12-22 · Stored node identity.** D-130 separates read-only signing from startup permission repair, pins the directory and both files and recovers an interrupted first commit. Test synthetic identities on supported storage. Verify an installed upgrade with the same identity, grants and workload records before closing the release check.
 
 **2026-12-22 · Stopped VM relay.** D-129 tested the disk path and restart through the real network proxy handlers and helper channels in one process. All three initiating positions passed. Resolve protected orders, enforce native exclusion, then prove these steps with separate processes and actual MOS controls. The installed agent still has no VM mover.
@@ -1186,3 +1188,7 @@ The outbound handler now lives beside the inbound proxy in privsep. The integrat
 ### 2026-12-22 · Preserve the identity across startup and repair
 
 The first interruption fixture used a searchable temporary directory and was rejected. The corrected test uses a private directory. The identity suite passed five local race runs with an interrupted setup, competing creators, existing modes, a missing public record, substituted files and a changed directory. A different remembered ID prevented permission changes. No local test identified or read an installed node key.
+
+### 2026-12-22 · Support report during a failed read
+
+Loss of local status hid the report and left the old preview to reappear on recovery. The mounted page test first reproduced the missing action. A second case reproduced a cached peer inventory counted as current. The health card now keeps the redacted action independent of settings. Only a reachable peer supplies current health and workload counts. Mounted checks cover local status failure, missing controls with available history, loss of a peer, recovery, saving the exact preview, refusing a stale save during refresh and clearing the preview on close or navigation. The checks use simulated replies. Recheck the installed page and downloaded bytes after an upgrade.

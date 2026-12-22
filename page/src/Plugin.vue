@@ -263,6 +263,21 @@
         <div class="text-caption text-medium-emphasis mt-4">
           {{ $t('plugin_nodecontrol.last_updated') }}: {{ lastUpdated }}
         </div>
+        <div class="nc-support mt-3" data-nc-nocopy>
+          <h4>Support report</h4>
+          <p>Review versions, server health and counts before sharing. The preview updates on refresh. Unavailable readings appear as null.</p>
+          <v-btn :disabled="loading" @click="previewSupport">Preview redacted report</v-btn>
+          <div v-if="supportPreview" :aria-busy="loading">
+            <textarea readonly rows="10" aria-label="Redacted support report" :value="supportPreview"></textarea>
+            <v-btn :disabled="loading" @click="saveSupport">Save redacted JSON</v-btn>
+            <v-btn variant="text" @click="supportPreview = null">Close preview</v-btn>
+          </div>
+          <details v-if="report.node_id">
+            <summary>Private diagnostics</summary>
+            <p>Includes names, identifiers, activity and error details. Keep this file private.</p>
+            <v-btn variant="text" :disabled="loading" @click="downloadReport">Download private report (JSON)</v-btn>
+          </details>
+        </div>
       </v-card-text>
     </v-card>
     <v-card v-if="report.node_id || report.needs_pool_setup" class="mt-4">
@@ -295,21 +310,6 @@
         <p v-else-if="report.node_id && net && !addressOptions.length">No LAN address was found on this server. Connect it to your network; the address appears here by itself.</p>
         <p v-if="setupMessage && setupWhere === 'server'" class="nc-outcome" role="status">{{ setupMessage }}</p>
         <p v-if="keepOnText" class="nc-hint nc-keepon" role="status">{{ keepOnText }}</p>
-        <div v-if="report.node_id" class="nc-support mt-3" data-nc-nocopy>
-          <h4>Support report</h4>
-          <p>Review versions, server health and counts before sharing. Unavailable readings appear as null.</p>
-          <v-btn :disabled="loading" @click="previewSupport">Preview redacted report</v-btn>
-          <div v-if="supportPreview">
-            <textarea readonly rows="10" aria-label="Redacted support report" :value="supportPreview"></textarea>
-            <v-btn @click="saveReport(supportPreview, 'mos-nodecontrol-support.json')">Save redacted JSON</v-btn>
-            <v-btn variant="text" @click="supportPreview=''">Close preview</v-btn>
-          </div>
-          <details>
-            <summary>Private diagnostics</summary>
-            <p>Includes names, identifiers, activity and error details. Keep this file private.</p>
-            <v-btn variant="text" :disabled="loading" @click="downloadReport">Download private report (JSON)</v-btn>
-          </details>
-        </div>
         <p v-if="syncSummary" aria-live="polite">{{ syncSummary }}</p>
         <!-- Remote maintenance (D-069): each action off until turned on here. -->
         <div v-if="report.node_id && remoteAllow" class="mt-3 nc-remote-allow">
@@ -1975,6 +1975,10 @@ const refresh = async () => {
     peers.value = [];
     peersError.value = '';
   } finally {
+    // Publish a complete reading, including failures, before enabling Save.
+    if (supportPreview.value !== null && managing) {
+      supportPreview.value = JSON.stringify(supportReport(reportSnapshot()), null, 2);
+    }
     loading.value = false;
     lastUpdated.value = new Date().toLocaleTimeString();
     syncPoller();
@@ -1994,21 +1998,26 @@ const reportActivity=async()=>{
       entries:store.rows().map(e=>{const d=describeActivity(e,serverNames.value);return {time:e.time,server:e.server,server_id:e.node,kind:e.kind,actor:e.actor,subject:e.subject,detail:e.detail,text:d.title,note:d.note || undefined};})};
   } catch (e) { return {error:e.message}; }
 };
-const supportPreview = ref('');
+// null is closed. An empty string means the first reading is in progress.
+const supportPreview = ref(null);
 const reportSnapshot=()=>{
   const inventory=snapshot=>({inventory_status:snapshot?.status || 'unavailable',workloads:(snapshot?.items || []).map(({kind,name,state,compose})=>({kind,name,state,compose}))});
   return {observed_at:new Date().toISOString(),plugin_version:report.value.plugin_version,mos_version:report.value.mos_version,
     local:{name:report.value.hostname,id:report.value.node_id,status:report.value.status,pool:report.value.pool?.state,...inventory(localWorkloads.value)},
     peers:peers.value.map(p=>({id:p.peer.node_id,name:p.node?.hostname,status:p.node?.status,reachable:p.reachable,last_seen:p.last_seen,observed_at:p.node?.observed_at,...inventory(p.node?.workloads)})),
-    peer_error:peersError.value || undefined,task_node:currentID.value,control_error:controlError.value || undefined,task_error:taskError.value || undefined,
+    peer_error:peersError.value || (!report.value.resources || report.value.needs_pool_setup ? 'Linked server information is unavailable.' : undefined),
+    task_node:currentID.value,control_error:controlError.value || undefined,task_error:taskError.value || undefined,
     migrations:(controls.value?.profiles || []).map(({id,name,kind,phase,destination,transaction})=>({id,name,kind,phase,destination,transaction})),
     tasks:tasks.value.map(({id,operation,state,progress,updated_at})=>({id,operation,state,progress,updated_at,needs_resume:resumeMarked.value.has(id) || undefined})),
   };
 };
-const previewSupport = async () => {
+const previewSupport = () => {
+  if (loading.value) return;
   supportPreview.value = '';
-  await refresh();
-  supportPreview.value = JSON.stringify(supportReport(reportSnapshot()), null, 2);
+  return refresh();
+};
+const saveSupport = () => {
+  if (!loading.value && supportPreview.value) saveReport(supportPreview.value, 'mos-nodecontrol-support.json');
 };
 const downloadReport = async () => {
   if (!globalThis.confirm('Download private diagnostics including server and workload names, IDs, activity and errors? Keep the file private.')) return;
@@ -2077,6 +2086,7 @@ const poolText = computed(() => {
 
 const warnings = computed(() => report.value.warnings || []);
 watch([view, sub, () => report.value.node_id], () => { reviewStep++; removal.value = null; }, { flush: 'sync' });
+watch([view, sub, selected], () => { supportPreview.value = null; }, { flush: 'sync' });
 </script>
 
 <style scoped>
