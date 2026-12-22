@@ -96,6 +96,10 @@ On a network you trust less (a shared LAN, many unknown devices), a server can a
 - **Pair selected** uses the right length for each server. Introductions carry no code and do not change.
 - **Requests saved before the setting was turned on** (in `pairing.json`, with a 6-digit code) do not survive the restart that turns it on. On the approving server a waiting 6-digit request is closed when the agent starts and cannot be approved; the requester then hears that the request is gone. On the asking server a waiting 6-digit request is withdrawn: it tells the other server to cancel it (best effort) and the page says why. A request the other server had already approved is not completed here either; remove this server there and pair again. Requests the administrator had already approved on this server stay approved. (Since 2026-12-06.)
 
+## Keeping a comparison current
+
+Compare each code on the two secure pages. The agent omits the code after local approval, on expiry or when the original window closes. The page clears comparisons when hidden or unable to refresh. Use **Check pairing again** to read the current state. Before sending approval, the page checks the same request, endpoint, name, fingerprint, code and code length. A changed request needs a new comparison. An incomplete link can still appear as a warning after the code disappears.
+
 ## Selecting servers
 
 The page sends the reviewed list of names, addresses and full fingerprints in the sealed administrator request (`pair-selected`). It never selects late arrivals. The agent validates the entire selection against current discovery before starting. Empty, duplicate, changed or ineligible selections send nothing. Each selected server gets a separate TLS connection and a separate result. A stale page using `pair-all` must be reloaded. The console command `nodecontrold pair all` remains an explicit request for every eligible server. Servers shown as key changed, clock differs or incompatible are skipped, and so is any server that already has a request waiting in either direction. Nothing about the exchange differs from a single **Pair**: each server gets its own random values, its own code and its own approval. At most 32 requests can wait on the requesting server.
@@ -176,7 +180,9 @@ A paired server whose LAN address changes does not need to be removed and paired
 
 ## Console
 
-`nodecontrol-ctl discovered [refresh]` and `nodecontrol-ctl pairing` are read-only and show what the page shows. `nodecontrold pair list | scan | all | lock | unlock | request ADDRESS | approve ID | decline ID | cancel ID` performs the page's actions from the root console.
+`nodecontrol-ctl discovered servers` returns just the server list. The HTTP page uses this command and offers a link to HTTPS for pairing. Older agents may lack the list command. The page never retries with comparison data over HTTP.
+
+`nodecontrol-ctl discovered [refresh]` and `nodecontrol-ctl pairing` include active comparison codes. Keep their output on the local console. Use `refresh` to request announcements. `nodecontrold pair list | scan | all | lock | unlock | request ADDRESS | approve ID | decline ID | cancel ID` performs the page's actions from the root console.
 
 ## Registry
 

@@ -1251,32 +1251,47 @@ func (p *Pairing) commitApproval(rec *outbound, peer Peer) bool {
 // View lists what the page shows: requests to approve, requests this server
 // is waiting on, and recent outcomes.
 func (p *Pairing) View() ([]RequestView, []OutgoingView, []Event) {
+	in, out, events, _ := p.view()
+	return in, out, events
+}
+
+// Use the same window for the comparison codes and the reported lock.
+// An outbound worker can still be finishing an expired request. Its
+// pending cleanup must never extend the time a comparison is shown.
+func (p *Pairing) view() ([]RequestView, []OutgoingView, []Event, int64) {
 	in, out := []RequestView{}, []OutgoingView{}
 	self, err := p.o.keys().Public()
 	if err != nil {
-		return in, out, []Event{}
+		return in, out, []Event{}, 0
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.load()
 	p.expire()
 	now := p.Now().Unix()
+	window := p.window()
 	for _, rec := range p.in {
-		if rec.State == "new" {
-			continue
-		}
 		state := rec.State
 		code := ""
-		if state == "approved" && (now >= rec.Expires || len(rec.NonceA) == 0) {
-			state = "one-sided"
-		} else {
+		switch {
+		case state == "approved":
+			if now >= rec.Expires || len(rec.NonceA) == 0 {
+				state = "one-sided"
+			}
+		case state == "pending" && now < rec.Expires && window != 0 && window == rec.Window:
 			code = pairCode(rec.Digits, rec.From.Fingerprint, self.Fingerprint, rec.NonceA, rec.NonceB)
+		default:
+			continue
 		}
 		in = append(in, RequestView{rec.ID, rec.Hostname, rec.From.Endpoint, rec.From.Fingerprint,
 			code, state, max(0, rec.Expires-now), max(rec.Digits, shortCode)})
 	}
 	for _, rec := range p.out {
-		out = append(out, p.outgoing(rec, self.Fingerprint))
+		if window != 0 && window == rec.Window && now < rec.Expires {
+			if item := p.outgoing(rec, self.Fingerprint); item.SecondsLeft > 0 {
+				out = append(out, item)
+			}
+		}
 	}
-	return in, out, append([]Event{}, p.events...)
+	return in, out, append([]Event{}, p.events...), window
 }

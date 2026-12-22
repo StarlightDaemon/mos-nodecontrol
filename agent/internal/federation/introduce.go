@@ -408,8 +408,8 @@ type ServerView struct {
 	RequestID string `json:"request_id,omitempty"`
 }
 
-// State is everything the page needs for discovery and pairing. It holds
-// public LAN data only.
+// State combines unverified LAN advertisements with local, short-lived
+// comparison codes. Never broadcast this page response or log its body.
 type State struct {
 	ClusterAddress      string          `json:"cluster_address"`
 	Choices             []string        `json:"choices"`
@@ -423,6 +423,7 @@ type State struct {
 	// PairingLocked: this server refuses pairing requests and introductions.
 	PairingLocked        bool   `json:"pairing_locked"`
 	PairingUntil         string `json:"pairing_until,omitempty"`
+	PairingSecondsLeft   *int64 `json:"pairing_seconds_left,omitempty"`
 	PairingWindowMinutes int    `json:"pairing_window_minutes,omitempty"`
 	// LongCode: this server asks for the 10-digit pairing code.
 	LongCode bool `json:"long_code"`
@@ -432,6 +433,20 @@ func major(v string) string { m, _, _ := strings.Cut(v, "."); return m }
 
 // State assembles the discovery and pairing view.
 func (o *Overview) State(pluginVersion string) State {
+	return o.discoveryView(pluginVersion, true)
+}
+
+type ServerList struct {
+	Servers []ServerView `json:"servers"`
+}
+
+// DiscoveredServers never reads local pairing requests. Use it for pages
+// that only need the list. Only State reports the pairing settings.
+func (o *Overview) DiscoveredServers(pluginVersion string) ServerList {
+	return ServerList{Servers: o.discoveryView(pluginVersion, false).Servers}
+}
+
+func (o *Overview) discoveryView(pluginVersion string, comparisons bool) State {
 	s := State{ClusterAddress: o.Address(), Choices: []string{}, Servers: []ServerView{}, Requests: []RequestView{}, Outgoing: []OutgoingView{}, Events: []Event{}}
 	peers, _ := Peers(o.dir)
 	// The address can be changed until the first pairing, so offer the
@@ -441,14 +456,19 @@ func (o *Overview) State(pluginVersion string) State {
 			s.Choices = choices
 		}
 	}
-	if o.Pair != nil {
-		s.Requests, s.Outgoing, s.Events = o.Pair.View()
+	if comparisons && o.Pair != nil {
+		var window int64
+		s.Requests, s.Outgoing, s.Events, window = o.Pair.view()
 		s.AcceptIntroductions = o.Pair.AcceptIntroductions
 		s.LongCode = o.Pair.LongCode
-		end, open := pairingWindow(o.dir, time.Now())
 		s.PairingWindowMinutes = int(enrollmentWindow / time.Minute)
-		s.PairingLocked = !open
-		if open {
+		s.PairingLocked = window == 0
+		if window != 0 {
+			end := time.Unix(0, window)
+			// A browser clock may differ. Supply a conservative relative
+			// lifetime for hiding expired comparisons between refreshes.
+			left := max(int64(0), int64(time.Until(end)/time.Second))
+			s.PairingSecondsLeft = &left
 			s.PairingUntil = end.UTC().Format(time.RFC3339)
 		}
 	}

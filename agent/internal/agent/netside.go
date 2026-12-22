@@ -257,7 +257,12 @@ func (n *netSide) Routes(m *http.ServeMux, ready func() error) {
 	m.HandleFunc("GET /metrics/{scope}/{id}", n.overview.ServeMetrics)
 	m.HandleFunc("GET /activity/{scope}", n.overview.ServeActivity)
 	m.HandleFunc("GET /storage/{scope}", n.overview.ServeStorage)
-	// Read-only discovery and pairing state for the page: public LAN data.
+	// The read-only server list omits all local comparisons. Only the
+	// secure management page requests the full pairing state.
+	m.HandleFunc("GET /discovery/servers", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(n.overview.DiscoveredServers(version.Version))
+	})
 	state := func(w http.ResponseWriter, _ *http.Request) {
 		if n.opts.Identified() {
 			// The network may have come up, or the address changed, since

@@ -100,16 +100,22 @@
       <v-card-title>Pairing on {{ serverName }}</v-card-title>
       <v-card-text>
         <p v-if="httpsLink">Open the secure MOS page to pair servers and manage workloads. <a :href="httpsLink">Open over HTTPS</a></p>
+        <div v-else-if="networkProblem" class="nc-warn" role="status">
+          {{ networkProblem }}
+          <v-btn size="small" variant="text" :disabled="busy" @click="loadNetwork()">Check pairing again</v-btn>
+          <v-btn size="small" variant="text" :disabled="busy" @click="setLock(true)">Lock pairing</v-btn>
+          <p v-if="setupMessage && setupWhere==='pairing'">{{ setupMessage }}</p>
+        </div>
         <p v-if="!activeAddress && net">Choose this server’s cluster address first, under Set up this server above.</p>
         <template v-if="net && activeAddress">
-          <p class="mt-2">
+          <p v-if="!httpsLink" class="mt-2">
             <template v-if="net.pairing_locked">Pairing is locked on {{ serverName }}: it refuses pairing requests and automatic links. Existing links keep working.</template>
             <template v-else-if="net.pairing_until">Pairing is unlocked on {{ serverName }} until {{ clock(net.pairing_until) }} at the latest. Lock it as soon as you finish.</template>
             <template v-else>Pairing is unlocked on {{ serverName }}: other servers can ask to pair. Lock it when every server you want is linked.</template>
             <v-btn v-if="!httpsLink" size="small" variant="text" :disabled="busy" @click="setLock(!net.pairing_locked)">{{ net.pairing_locked ? (windowMinutes ? 'Unlock pairing (' + windowMinutes + ' min)' : 'Unlock pairing') : 'Lock pairing' }}</v-btn>
           </p>
           <p v-if="windowMinutes && net.pairing_locked">To add a server, unlock pairing on both screens. Each server can advertise its identity on this network while unlocked. You have up to {{ windowMinutes }} minutes to compare codes.</p>
-          <p v-for="line in autoLockText" :key="line.text" :class="line.warn ? 'nc-warn' : 'nc-hint'" :role="line.warn ? 'status' : null">{{ line.text }}</p>
+          <p v-for="line in httpsLink ? [] : autoLockText" :key="line.text" :class="line.warn ? 'nc-warn' : 'nc-hint'" :role="line.warn ? 'status' : null">{{ line.text }}</p>
           <label v-if="!httpsLink" class="nc-autolock">
             <template v-if="windowMinutes">Close pairing sooner if no server joins</template>
             <template v-else>Lock pairing by itself, counted from the last pairing, unlock or change of this setting, whichever is latest</template>
@@ -118,7 +124,7 @@
           <p v-if="net.long_code">This server asks for 10-digit pairing codes (the setting "longPairingCode" is on). A server on 0.9.14 or older cannot pair with it.</p>
           <p v-if="setupMessage && setupWhere === 'pairing'" class="nc-outcome" role="status">{{ setupMessage }}</p>
           <h4 class="mt-4">Servers on this network</h4>
-          <p v-if="discoveryNote">{{ discoveryNote }}</p>
+          <p v-if="!httpsLink && discoveryNote">{{ discoveryNote }}</p>
           <template v-if="!httpsLink && !net.pairing_locked">
             <p v-if="unpaired.length">These names are unverified. Choose Pair beside one server or select several and check their addresses. Compare each code on both screens.</p>
             <p>New links share a health summary. After pairing, choose Manage → Linked servers on each host to allow inventory or control.
@@ -143,14 +149,14 @@
               <td data-label="Last heard">{{ clock(row.heard) }}</td>
               <td data-label="State" class="nc-wide">
                 <template v-if="row.state==='not_paired'">Not linked <v-btn v-if="!httpsLink && !net.pairing_locked" size="small" :disabled="busy" @click="pairWith(row)">Pair</v-btn></template>
-                <span v-else :data-nc-private="row.state==='waiting'">{{ serverState(row) }}</span>
+                <span v-else>{{ serverState(row) }}</span>
               </td>
             </tr></tbody>
           </v-table>
           <p v-if="pairTargets.length && !net.pairing_locked" aria-live="polite">Send requests to {{ pairTargets.map(row => row.hostname + ' (' + row.endpoint + ')').join(', ') }}</p>
           <div class="nc-actions">
             <v-btn v-if="!httpsLink && unpaired.length && !net.pairing_locked" size="small" class="nc-main" :disabled="busy || !pairTargets.length" @click="pairSelected">Pair selected ({{ pairTargets.length }})</v-btn>
-            <v-btn v-if="!net.pairing_locked" size="small" variant="text" :disabled="busy" @click="refreshServers">Refresh servers</v-btn>
+            <v-btn v-if="!httpsLink && !net.pairing_locked" size="small" variant="text" :disabled="busy" @click="refreshServers">Refresh servers</v-btn>
             <v-btn v-if="!httpsLink && !net.pairing_locked" size="small" variant="text" :disabled="busy || net.scan.running" @click="scanNetwork">Scan network</v-btn>
           </div>
           <!-- Servers linked to the linked servers (D-066): a hint fills in Pair, nothing more. -->
@@ -793,6 +799,7 @@ import { RANGES, createPoller, createStore, query, shownRange } from './metrics.
 import { supportReport } from './support.js';
 import { reportText, selectionPart, textOf } from './copytext.js';
 import { autoLockChoices, autoLockLines, period } from './autolock.js';
+import { pairingReader, sameComparison } from './pairing.js';
 
 const POLL_INTERVAL = 10000;
 const dash = '—';
@@ -1102,10 +1109,11 @@ const saveAddress = (where = 'server') => setup(async () => {
   setupMessage.value = 'Cluster address saved. Other servers on this network appear under Manage → Pairing within a minute.';
   await loadNetwork();
 }, where);
-// Discovery and pairing. The list is public LAN data read through
-// `nodecontrol-ctl discovered`; every action goes through the sealed
-// administrator channel and needs no earlier "Connect MOS session".
+// Discovery includes local comparison codes alongside unverified names.
+// Keep these readings on the secure page and expire them independently
+// of the general status refresh.
 const pairTargets = ref([]);
+const networkProblem = ref('');
 const sameTarget = (a,b) => a.fingerprint===b.fingerprint && a.endpoint===b.endpoint && a.hostname===b.hostname;
 const pairChosen = row => pairTargets.value.some(item => sameTarget(item,row));
 const choosePair = ({fingerprint,endpoint,hostname},checked) => {
@@ -1119,24 +1127,35 @@ const applyNetwork = state => {
   if (state.pairing_locked || pairTargets.value.some(item => !state.servers.some(row => row.state==='not_paired' && sameTarget(item,row)))) {
     pairTargets.value = [];
   }
+  networkProblem.value = '';
   net.value = state;
   addressOptions.value = state.choices || [];
   if (!addressOptions.value.includes(chosenAddress.value)) {
     chosenAddress.value = state.cluster_address || addressOptions.value.find(ip => ip === globalThis.location?.hostname + ':9443') ||
       (addressOptions.value.length === 1 ? addressOptions.value[0] : '');
   }
-  // While something is in flight, look again soon.
-  clearTimeout(networkTimer);
-  if (state.outgoing.length || state.requests.some(r => r.state !== 'one-sided') || state.scan.running) networkTimer = setTimeout(loadNetwork, 2000);
 };
-let networkTimer = null;
-const loadNetwork = async (...extra) => {
-  try { applyNetwork(await query('discovered', ...extra)); } catch { /* An older agent, or one that is restarting: the status card says so. */ }
-};
+let disposed = false;
+const pairing = pairingReader({
+  read: async (...extra) => {
+    if (!httpsLink) return query('discovered', ...extra);
+    const { servers } = await query('discovered', 'servers');
+    return { servers, requests: [], outgoing: [], events: [], scan: {}, discovery: {} };
+  },
+  apply: applyNetwork,
+  available: () => !disposed && !hidden() && !!report.value.node_id && view.value === 'manage',
+  clear: message => {
+    net.value = null;
+    pairTargets.value = [];
+    networkProblem.value = message;
+  },
+});
+const loadNetwork = pairing.load;
+watch([view, () => report.value.node_id], () => pairing.reset(), { flush: 'sync' });
 const refreshServers = () => setup(async () => {
-  await loadNetwork('refresh');
+  if (!await loadNetwork('refresh')) return;
   await new Promise(resolve => setTimeout(resolve, 1500));
-  await loadNetwork();
+  if (!await loadNetwork()) return;
   setupMessage.value = net.value?.servers.length ? '' : 'No servers answered. If you expected one, choose Scan network, or use Pair by address.';
 });
 const scanNetwork = () => setup(async () => {
@@ -1146,6 +1165,7 @@ const scanNetwork = () => setup(async () => {
 });
 // The request then shows under "Waiting for approval" with its code.
 const pairWith = row => setup(async () => {
+  if (!pairing.current() || net.value?.pairing_locked) return;
   await admin('pair',{pin:row.fingerprint,endpoint:row.endpoint});
   setupMessage.value = '';
   await loadNetwork();
@@ -1155,7 +1175,7 @@ const addressNeeded = computed(() => !!report.value.node_id && !!net.value && !a
 const setupNeeded = computed(() => !!report.value.needs_pool_setup || addressNeeded.value);
 const unpaired = computed(() => (net.value?.servers || []).filter(row => row.state==='not_paired'));
 const pairSelected = () => setup(async () => {
-  if (!pairTargets.value.length || net.value?.pairing_locked) return;
+  if (!pairing.current() || !pairTargets.value.length || net.value?.pairing_locked) return;
   const result = await admin('pair-selected',{targets:pairTargets.value});
   pairTargets.value = [];
   const failed = result.failed || [];
@@ -1165,7 +1185,9 @@ const pairSelected = () => setup(async () => {
   await loadNetwork();
 });
 const setLock = on => setup(async () => {
-  await admin(on ? 'pair-lock' : 'pair-unlock',{});
+  if (on) pairing.reset('Closing pairing…');
+  try { await admin(on ? 'pair-lock' : 'pair-unlock',{}); }
+  catch (e) { pairing.reset('Could not confirm the pairing lock.'); throw e; }
   setupMessage.value = '';
   await loadNetwork();
   await readAutoLock();
@@ -1189,12 +1211,21 @@ const setAutoLock = minutes => setup(async () => {
   } finally { autoLockDrawn.value++; }
 });
 const pairByAddress = () => setup(async () => {
+  if (!pairing.current() || net.value?.pairing_locked) return;
   await admin('pair',{address:peerHost.value});
   setupMessage.value = '';
   peerHost.value = '';
   await loadNetwork();
 });
 const answer = (action, item) => setup(async () => {
+  if (action === 'pair-approve') {
+    const match = () => pairing.current() && !net.value?.pairing_locked &&
+      net.value?.requests.some(fresh => sameComparison(item, fresh));
+    if (!match() || !await loadNetwork() || !match()) {
+      setupMessage.value = 'Approval was not sent. Check the current request and compare the codes again.';
+      return;
+    }
+  }
   await admin(action,{id:item.id});
   setupMessage.value = {
     'pair-approve':`Approved ${item.hostname}. It finishes by itself in a few seconds; then it appears under Linked servers.`,
@@ -1206,7 +1237,7 @@ const answer = (action, item) => setup(async () => {
 });
 const serverState = row => ({
   paired:'Linked',
-  waiting:`Waiting (code ${row.code})`,
+  waiting:'Waiting for approval',
   requested:'Wants to pair: see Pairing requests below',
   key_changed:'Key changed: do not pair. If this server was reinstalled, remove its old entry under Linked servers and wait two minutes.',
   clock:`Clock differs from ${row.hostname}: set the date and time on both servers, then choose Refresh servers`,
@@ -2039,13 +2070,13 @@ const refresh = async () => {
       peers.value = [];
       localWorkloads.value = null;
       peersError.value = '';
-      net.value = null;
+      pairing.reset();
     }
   } catch (e) {
     clearControlSnapshot(e.message);
     report.value = { status: 'unreachable', error: e.message };
     activeAddress.value = '';
-    net.value = null;
+    pairing.reset();
     localWorkloads.value = null;
     peers.value = [];
     peersError.value = '';
@@ -2117,10 +2148,17 @@ onMounted(() => {
   }, POLL_INTERVAL);
   globalThis.document?.addEventListener?.('visibilitychange', onShown);
 });
-const onShown = () => { if (!hidden()) { reviewNow.value = Date.now(); refresh(); } };
+const onShown = () => {
+  if (hidden()) { pairing.reset(); return; }
+  reviewNow.value = Date.now();
+  if (loading.value) loadNetwork();
+  refresh();
+};
 onBeforeUnmount(() => {
   invalidatePlan();
-  clearInterval(timer); clearTimeout(networkTimer); poller.stop(); activityPoller.stop();
+  disposed = true;
+  pairing.reset();
+  clearInterval(timer); poller.stop(); activityPoller.stop();
   globalThis.document?.removeEventListener?.('visibilitychange', onShown);
 });
 

@@ -115,3 +115,45 @@ func TestPairApprovalOrdering(t *testing.T) {
 		})
 	}
 }
+
+func TestPairingViewDropsOldComparison(t *testing.T) {
+	for _, event := range []string{"approved", "expired", "window replaced", "storage lost"} {
+		t.Run(event, func(t *testing.T) {
+			a, b, rec := pairingStep(t)
+			requests := b.waiting()
+			if len(requests) != 1 || requests[0].Code == "" {
+				t.Fatal("missing pending comparison")
+			}
+			switch event {
+			case "approved":
+				if err := b.view.Pair.Approve(rec.ID); err != nil {
+					t.Fatal(err)
+				}
+				requests = b.waiting()
+				if len(requests) != 1 || requests[0].State != "approved" || requests[0].Code != "" {
+					t.Fatal("finished comparison retained on the approving host")
+				}
+				a.view.Pair.poll(bg, rec)
+				if !linked(a, b) {
+					t.Fatal("comparison cleanup prevented completion")
+				}
+				return
+			case "expired":
+				a.offset.Store(int64(pairLifetime + time.Second))
+			case "window replaced":
+				if err := writePairingLock(a.dir, false, time.Now().Add(-time.Minute)); err != nil {
+					t.Fatal(err)
+				}
+			case "storage lost":
+				a.view.Pair.failed.Store(true)
+			}
+			state := a.view.State("0.9.9")
+			if len(state.Outgoing) != 0 || event == "storage lost" && !state.PairingLocked {
+				t.Fatal("inactive comparison visible before the next poll")
+			}
+			if len(a.peers())+len(b.peers()) != 0 {
+				t.Fatal("reading the page enrolled a server")
+			}
+		})
+	}
+}

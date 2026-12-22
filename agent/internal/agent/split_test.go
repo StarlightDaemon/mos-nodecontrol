@@ -774,6 +774,18 @@ func TestSplitPairSelected(t *testing.T) {
 	if len(pairingView(t, b.cfg)) != 1 || len(pairingView(t, c.cfg)) != 0 {
 		t.Fatal("request went to the wrong set")
 	}
+	for _, n := range []*splitNode{a, b} {
+		raw, err := local(t, n.cfg, http.MethodGet, "/discovery/servers", nil)
+		var list federation.ServerList
+		if err != nil || json.Unmarshal(raw, &list) != nil || n == a && len(list.Servers) != 2 {
+			t.Fatal("missing server list")
+		}
+		for _, private := range []string{result.Requested[0].Code, result.Requested[0].ID, `"requests"`, `"outgoing"`, `"events"`, `"code"`, `"request_id"`} {
+			if strings.Contains(string(raw), private) {
+				t.Fatal("comparison data included with advertisements")
+			}
+		}
+	}
 }
 
 func TestSplitClosedUntilAdministratorOpensPairing(t *testing.T) {
@@ -788,7 +800,11 @@ func TestSplitClosedUntilAdministratorOpensPairing(t *testing.T) {
 		if _, err := local(t, n.cfg, http.MethodPost, "/pair", map[string]string{"action": "unlock"}); err != nil {
 			t.Fatal(err)
 		}
-		end, err := time.Parse(time.RFC3339, discoveryState(t, n.cfg).PairingUntil)
+		open := discoveryState(t, n.cfg)
+		if open.PairingSecondsLeft == nil || *open.PairingSecondsLeft > 600 || *open.PairingSecondsLeft < 540 {
+			t.Fatal("missing or invalid relative deadline")
+		}
+		end, err := time.Parse(time.RFC3339, open.PairingUntil)
 		if err != nil || time.Until(end) > 10*time.Minute || time.Until(end) < 9*time.Minute {
 			t.Fatal("bad enrollment deadline", err)
 		}

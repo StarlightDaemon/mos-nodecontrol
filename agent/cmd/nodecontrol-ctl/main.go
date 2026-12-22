@@ -4,6 +4,7 @@
 //	nodecontrol-ctl status [--strict]   print the agent's health JSON
 //	nodecontrol-ctl version             print the version
 //	nodecontrol-ctl discovered          servers found on the LAN and pairing state (read-only)
+//	nodecontrol-ctl discovered servers  server list without pairing requests or events
 //	nodecontrol-ctl pairing             pairing requests in both directions (read-only)
 //	nodecontrol-ctl metrics local       this server's system metrics and one hour of history (read-only)
 //	nodecontrol-ctl metrics cluster [--since CURSOR] [--res fine|coarse] [--current]
@@ -167,6 +168,9 @@ func run(args []string) int {
 		}
 		return query("/alerts", true)
 	case "discovered":
+		if len(args) == 2 && args[1] == "servers" {
+			return query("/discovery/servers", true)
+		}
 		// "discovered refresh" also asks the other servers to announce now.
 		if len(args) == 2 && args[1] == "refresh" {
 			return post("/discovery/query")
@@ -188,7 +192,7 @@ func run(args []string) int {
 }
 
 func usage() int {
-	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | activity [local|cluster] [--since CURSOR] | storage [local|cluster] | suggestions | placement | remote | deploy | terminal | alerts | version")
+	fmt.Fprintln(os.Stderr, "usage: nodecontrol-ctl status [--strict] | peers | discovered [refresh|servers] | pairing | workloads | tasks | metrics local|cluster|node ID [--since CURSOR] [--res fine|coarse] [--current] | activity [local|cluster] [--since CURSOR] | storage [local|cluster] | suggestions | placement | remote | deploy | terminal | alerts | version")
 	return 2
 }
 
