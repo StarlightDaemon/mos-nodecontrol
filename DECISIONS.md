@@ -1021,3 +1021,19 @@ The local read-only page reports the status of the selected plugin pool and, on 
 **Recovery.** The existing SQLite task store keeps a separate local table for up to 100 decisions. It holds an operation ID, administrator, times, operation, node, minimum space, state and digests. Ordinary task workers cannot replay it. Reserve one slot and check again before submission. Pending work blocks conflicting queued operations and new starts. Safety stops and read-only checks remain possible. A lost reply requires a local inspection. Network confirmation is specific to the pending operation and requires rollback armed before restart and independent management, peer, storage and segment checks. Verify registration, filesystem, mount, writability and free space after any pool change. Never treat formatting as reversible. Recovery does not send or confirm a change.
 
 The local simulation covers these transitions. Real hardware qualification, rollback across service loss, conflicting native operations and reboot persistence remain open under OL-091.
+
+## D-114 Check registered VM starts twice before execution
+
+**2026-12-22.** Use two synchronous libvirt QEMU callbacks for a future dedicated, fully managed hypervisor. Reject new execution by default. Restrict scope to independently approved disconnected guests. Require an exact local registration, including the disk and its access list. Reject unknown names, renamed guests, alternate storage, incoming migration, restore and attach. A shared hypervisor with unrelated workloads needs separate qualification before deploying any hook.
+
+Record a launch reservation at `prepare begin`. At `start begin` require the same boot, root hypervisor executable, process ID, process start time, active domain ID and local registration. Atomically consume this admission. Both steps recheck the registration under the nonblocking ownership lock. Never contact libvirt from its own callback or rewrite the XML. Only recognize specific generated attributes and elements before startup. Leave active terminal paths, hotplug and networking out of the accepted profile.
+
+`started` can arrive after execution has begun. Failing a reconnect can terminate an existing guest. Neither is an admission point. Shutdown notifications can be late or incomplete. Never clear a reservation from a notification. Require separate proof of a fully stopped attempt under exclusion before handover. The local interface installs nothing. A durable deployment, a complete local catalog, independent stop verification and real callback evidence remain open under OL-092.
+
+## D-115 Separate boot authorization from durable VM ownership
+
+**2026-12-22.** Build a standalone QEMU launch verifier as an opt-in qualification target only. Keep it out of plugin binaries, installers and service changes. There is no operator command or peer endpoint to enroll a guest. The verifier must never run on a mixed hypervisor without a policy for unrelated workloads.
+
+Use a private catalog for this boot under a fixed root-owned directory. Require one approved pool, one dedicated directory, an independently protected authority directory and unique guest registrations. Verify the actual mount and directory identity with open descriptors. When the MOS account owns the pool, require the independently approved immutable directory from D-112. Keep the authority directory separate from the guest disks.
+
+Catalog creation requires an existing matching record for every entry, no pending launch, native exclusion and an existing private boot directory. Refuse a conflicting rewrite. Canonical encoding and a checksum catch corruption. The boot file alone cannot grant ownership. Check the persistent authority on every launch. Reboot with a missing or stale catalog must deny new execution until independent, trusted revalidation. Deployment, revalidation, enrollment, stopped evidence and change or removal procedures remain open.

@@ -111,6 +111,13 @@ echo "== release tarball (plugin-store layout)"
 mkdir -p "$T/plugins"
 tar -xzf "$TARBALL" -C "$T/plugins"
 P=$T/plugins/nodecontrol
+without_vm_hooks() {
+  local found
+  found=$(find "$1" \( -name 'nodecontrol-vmhook*' -o -path '*/libvirt/hooks*' -o -name 'mos-nodecontrol-vm' \) -print -quit) || return 1
+  test -z "$found"
+}
+check "the Debian package excludes the experimental VM helper and hooks" without_vm_hooks "$T/root"
+check "the release archive excludes loose VM helpers and hooks" without_vm_hooks "$T/plugins"
 check "top level is only nodecontrol/" test "$(ls "$T/plugins")" = nodecontrol
 check "template.json present and valid" python3 -I -c 'import json,sys; t=json.load(open(sys.argv[1])); assert t["name"]=="nodecontrol" and t["tag"]==sys.argv[2] and t["version"]==sys.argv[2]' "$P/template.json" "$VERSION"
 check "settings.json present" test -f "$P/settings.json"
