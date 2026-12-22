@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Stopped VM approval in development.** The internal transfer now requires a local decision on each endpoint. A permission change on the initiating server’s link, a different disk or a changed destination invalidates that review. VM moves remain unavailable in the plugin.
+
 - **Keep task data and logs private.** The agent now creates its SQLite database and operational logs with owner-only access. It tightens older files at open, checks SQLite recovery files and refuses unexpected links or unsafe ownership.
 
 - **Stopped VM transfer in development.** Local tests now exercise an encrypted disk stream, interrupted transfers, permission changes and the return trip with new writes. The plugin does not enable VM moves.

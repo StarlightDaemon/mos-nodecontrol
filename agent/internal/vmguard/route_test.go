@@ -21,7 +21,7 @@ import (
 
 type routeCase struct {
 	staging
-	send, receiveReview StoppedReview
+	send, receiveReview stoppedChannel
 	target              StoppedTarget
 	sending, receiving  NativeExclusion
 }
@@ -74,7 +74,7 @@ func newRoute(t *testing.T) routeCase {
 	p := pairWithLedgers(t, newFixture(t), newFixture(t), a, b)
 	offer, data := p.seal(t)
 	x := staging{p, p.vacantSlot(t), offer, data}
-	return routeCase{x, StoppedReview{first, left, offer, approvedOffer(offer)}, StoppedReview{second, right, offer, approvedOffer(offer)},
+	return routeCase{x, stoppedChannel{first, left, offer, approvedOffer(offer), [32]byte{1}}, stoppedChannel{second, right, offer, approvedOffer(offer), [32]byte{1}},
 		StoppedTarget{x.slot, b, x.intent, nil}, exclusive{a: p.src.a}, exclusive{a: p.dst.a}}
 }
 
@@ -107,8 +107,8 @@ func (x routeCase) interrupt(t *testing.T, success bool, cut int) int {
 	a, b := net.Pipe()
 	left, right := &captureConn{Conn: a, cut: cut}, &captureConn{Conn: b}
 	received := make(chan error, 1)
-	go func() { received <- x.target.ReceiveStopped(ctx, right, x.receiveReview, x.receiving) }()
-	sent := x.stopped().SendStopped(ctx, left, x.send, x.sending)
+	go func() { received <- x.target.receiveStopped(ctx, right, x.receiveReview, x.receiving) }()
+	sent := x.stopped().sendStopped(ctx, left, x.send, x.sending)
 	result := <-received
 	if (sent == nil) != success || (result == nil) != success || ctx.Err() != nil {
 		t.Fatalf("send %v receive %v timeout %v", sent, result, ctx.Err())
@@ -172,12 +172,26 @@ func TestStoppedRouteMovesAndReturnsOnAuthenticatedStream(t *testing.T) {
 	y := staging{p, p.vacantSlot(t), offer, data}
 	prior := Retained{x.src.d, x.src.a, x.approved, x.offer.Grant}
 	left, right := x.receiveReview, x.send
-	for _, r := range []*StoppedReview{&left, &right} {
+	for _, r := range []*stoppedChannel{&left, &right} {
 		r.Offer = offer
 		r.Current = approvedOffer(offer)
 	}
 	back := routeCase{y, left, right, StoppedTarget{y.slot, y.receiver, y.intent, &prior}, exclusive{a: y.src.a}, exclusive{a: y.dst.a}}
-	back.run(t, true)
+	reviewed := back.orderFor(t, back.receiver.Node)
+	reviewed.confirm(t)
+	changed := reviewed
+	changed.target.Prior = nil
+	changed.transfer(t, false, 0)
+	bad := prior
+	bad.Grant.Transaction = uuid.NewString()
+	changed.target.Prior = &bad
+	changed.transfer(t, false, 0)
+	must(t, os.Rename(x.src.d.disk, x.src.d.disk+".saved"))
+	rawFile(t, x.src.d.disk, x.src.a)
+	reviewed.transfer(t, false, 0)
+	must(t, os.Rename(x.src.d.disk, x.src.d.disk+".replacement"))
+	must(t, os.Rename(x.src.d.disk+".saved", x.src.d.disk))
+	reviewed.transfer(t, true, 0)
 	back.positions(t, "transferred", "owner")
 	original, err := os.ReadFile(x.src.d.disk)
 	must(t, err)

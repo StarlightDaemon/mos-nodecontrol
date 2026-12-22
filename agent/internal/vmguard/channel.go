@@ -15,27 +15,28 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 )
 
-// StoppedReview is local authorization, never decoded from a peer. Current
+// stoppedChannel is local authorization, never decoded from a peer. Current
 // must recheck the local administrator's saved decision, workload controls
 // and placement. Permission to manage a link alone cannot authorize copying.
-type StoppedReview struct {
+type stoppedChannel struct {
 	StateDir string                                 `json:"-"`
 	Access   federation.LinkAccess                  `json:"-"`
 	Offer    DiskOffer                              `json:"-"`
 	Current  func(context.Context, DiskOffer) error `json:"-"`
+	order    [32]byte
 }
 
-func (StoppedReview) String() string     { return "[private stopped VM review]" }
-func (r StoppedReview) GoString() string { return r.String() }
+func (stoppedChannel) String() string     { return "[private stopped VM review]" }
+func (r stoppedChannel) GoString() string { return r.String() }
 
-func (r StoppedReview) matches(intent migration.Grant) bool {
+func (r stoppedChannel) matches(intent migration.Grant) bool {
 	g := r.Offer.Grant
 	g.Digest = ""
 	return g == intent && intent.ValidVMIntent() && r.Offer.Manifest.Length > 0 && r.Offer.Grant.Digest != ""
 }
 
-func (r StoppedReview) check(ctx context.Context, peer string) error {
-	if ctx.Err() != nil || r.Current == nil || r.StateDir == "" || r.Access.NodeID != peer ||
+func (r stoppedChannel) check(ctx context.Context, peer string) error {
+	if ctx.Err() != nil || r.order == ([32]byte{}) || r.Current == nil || r.StateDir == "" || r.Access.NodeID != peer ||
 		r.Access.Review == "" || !r.Access.Allow.Workloads || r.Current(ctx, r.Offer) != nil {
 		return ErrTransfer
 	}
@@ -46,7 +47,7 @@ func (r StoppedReview) check(ctx context.Context, peer string) error {
 	return nil
 }
 
-const stoppedProtocol = "mos-nodecontrol-stopped-vm/1"
+const stoppedProtocol = "mos-nodecontrol-stopped-vm/2"
 
 // The network worker can ask the supervisor to sign TLS handshakes and
 // pairing JSON. It cannot ask for this purpose-specific signature. Bind
@@ -57,10 +58,10 @@ func stoppedProof(source bool, binding []byte) []byte {
 	if source {
 		role = "source"
 	}
-	return append([]byte("mos-nodecontrol stopped VM approval v1\n"+role+"\n"), binding...)
+	return append([]byte("mos-nodecontrol stopped VM approval v2\n"+role+"\n"), binding...)
 }
 
-func (r StoppedReview) authenticate(ctx context.Context, wire net.Conn, source bool) (*tls.Conn, error) {
+func (r stoppedChannel) authenticate(ctx context.Context, wire net.Conn, source bool) (*tls.Conn, error) {
 	local, peer := r.Offer.Grant.Source, r.Offer.Grant.Destination
 	if !source {
 		local, peer = peer, local
@@ -106,11 +107,14 @@ func (r StoppedReview) authenticate(ctx context.Context, wire net.Conn, source b
 	if !ok || cert.Subject.CommonName != peer || hex.EncodeToString(hash[:]) != r.Access.Fingerprint {
 		return nil, ErrTransfer
 	}
-	offer, err := json.Marshal(r.Offer)
+	offer, err := json.Marshal(struct {
+		Offer DiskOffer
+		Order [32]byte
+	}{r.Offer, r.order})
 	if err != nil {
 		return nil, ErrTransfer
 	}
-	binding, err := state.ExportKeyingMaterial("EXPORTER-mos-nodecontrol-stopped-vm-v1", offer, 32)
+	binding, err := state.ExportKeyingMaterial("EXPORTER-mos-nodecontrol-stopped-vm-v2", offer, 32)
 	if err != nil {
 		return nil, ErrTransfer
 	}
@@ -144,7 +148,7 @@ func (r StoppedReview) authenticate(ctx context.Context, wire net.Conn, source b
 // A connection is consumed once, even on rejection. The caller supplies
 // both a finite transfer deadline and the already-connected byte stream.
 // Cancel the underlying I/O even if the remote process is silent.
-func (r StoppedReview) exchange(ctx context.Context, wire net.Conn, source bool, run func(*tls.Conn) error) error {
+func (r stoppedChannel) exchange(ctx context.Context, wire net.Conn, source bool, run func(*tls.Conn) error) error {
 	if wire == nil {
 		return ErrTransfer
 	}

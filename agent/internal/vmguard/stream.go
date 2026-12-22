@@ -26,7 +26,7 @@ const (
 type stoppedStream struct {
 	ctx    context.Context
 	wire   io.ReadWriter
-	review StoppedReview
+	review stoppedChannel
 	peer   string
 }
 
