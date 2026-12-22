@@ -20,6 +20,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/alerts"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/audit"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/dockercheck"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
@@ -57,16 +58,18 @@ type Command struct {
 	Key         string `json:"request_id,omitempty"`
 }
 type Service struct {
-	host       hostPreparation
-	returns    returnBook
-	approvals  localReviews
-	vm         vmcheck.Probe
-	vmGate     sync.Mutex
-	reviews    moveReviews
-	Config     *config.Config
-	Federation *federation.Overview
-	Write      *inventory.Adapter
-	Jobs       *tasks.Service
+	host        hostPreparation
+	returns     returnBook
+	approvals   localReviews
+	vm          vmcheck.Probe
+	vmGate      sync.Mutex
+	dockerCheck dockercheck.Probe
+	dockerGate  sync.Mutex
+	reviews     moveReviews
+	Config      *config.Config
+	Federation  *federation.Overview
+	Write       *inventory.Adapter
+	Jobs        *tasks.Service
 	// remote holds remote-maintenance tickets and the one action being sent (D-069).
 	remote remoteState
 	wakes  wakeBook

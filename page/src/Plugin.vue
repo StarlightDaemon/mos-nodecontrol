@@ -471,6 +471,9 @@
         </template>
         <VMCheck v-if="!httpsLink && selected === 'local' && report.node_id && sub === 'workloads'"
           :server="serverName" :peers="peers" :label="nodeLabel" :admin="admin" :run="setup" :busy="busy" />
+        <DockerCheck v-if="!httpsLink && selected === 'local' && report.node_id && sub === 'workloads' && localWorkloads?.status === 'ok'"
+          :key="report.node_id"
+          :server="serverName" :items="localWorkloads?.items" :admin="admin" :run="setup" :busy="busy" />
         <div v-for="source in inventories" :key="source.id" class="mb-3 nc-source">
           <strong>{{ nodeLabel(source.id) }}</strong><small v-if="source.id === report.node_id"> · this server</small>
           <span v-if="!source.live"> · {{ $t('plugin_nodecontrol.offline') }}</span>
@@ -735,6 +738,7 @@ import { createActivityStore, describe as describeActivity, notes as activityNot
 import ClusterView from './ClusterView.vue';
 import NodeView from './NodeView.vue';
 import VMCheck from './VMCheck.vue';
+import DockerCheck from './DockerCheck.vue';
 import NetworkLabels from './NetworkLabels.vue';
 import LXCStorage from './LXCStorage.vue';
 import HostPreparation from './HostPreparation.vue';

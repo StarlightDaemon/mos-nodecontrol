@@ -8,7 +8,7 @@ The goal is one choice of workload and destination, one review of a move and one
 |---|---|---|
 | Directory-backed LXC | Automatic preparation, destination folder and configuration, copy and start | Check the MAC and address independently. Test restoration of backups from before and after installation of the start hook. |
 | Supported Compose project | Recreate the project and local volumes, map bind data into a workload-specific directory, return it to the saved path on a reverse move | Verify first-move folder detection on MOS, including a mixed project, a sibling directory and a stopped container that shares storage. |
-| Standalone Docker | Start, stop, restart and evacuation exclusions | Read a candidate's declared storage, image and runtime dependencies. Establish a durable start check before allowing transfers. |
+| Standalone Docker | Start, stop, restart, evacuation exclusions and a [local source comparison](../OPERATOR.md#check-a-standalone-docker-container) | Verify reproducible settings, storage identity and destination dependencies. Establish a durable start check before allowing transfers. |
 | Virtual machine | Report local VM exclusions during evacuation, subject to libvirt availability | Build a read-only disk and device inventory and test every independent start path before implementing offline moves. |
 
 The new folder suggestion and evacuation reporting have local test coverage. Neither has passed MOS acceptance yet.

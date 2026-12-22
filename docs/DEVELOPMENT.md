@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Standalone Docker comparison.** D-120 adds an administrator-only source check. A separate read-only probe on MOS detected a known dependency and unclassified writable-layer changes on a stopped container. Continue OL-088 with a reproducible positive fixture, verified destination checks and protection against all independent starts. The installed plugin has no standalone Docker transfer action.
+
 **2026-12-22 · Direct pairing completion.** D-119 binds a delayed reply to its exact pending request and local enrollment window. Local tests cover cancellation, replacement, expiry on either end, worker restart and stale helper requests. Continue OL-089 with an isolated MOS pairing round, including a one-sided link. Keep enrollment closed on existing servers outside the review.
 
 **2026-12-22 · Live handover.** D-118 implements the local transition rules for a full replica and direct return. Tests reopen both ledgers, interrupt replies, contest a resume, cancel and preserve the retained disk. Still required under OL-093 are native start and resume exclusion, protected transport for every channel, independent checkpoint verification, continuous service tests and a shared-storage path.
@@ -1114,3 +1116,7 @@ The two local authorities record separate decisions for admission, paused readin
 ### 2026-12-22 · Resolve late direct approvals
 
 A scheduling-dependent expiry check exposed two different reports for the same outcome. Tests now drive both outcomes and hold an actual signed reply until after a local decision. A late reply no longer adds a peer after withdrawal. The local registry and the separate privileged helper both check the original permission. The operator guide covers the case where the approving server already recorded its half of the link.
+
+### 2026-12-22 · Inspect a standalone Docker source
+
+The new local desktop read compares a selected container with its MOS definition and startup entry. Grouped findings distinguish declared dependencies, overlapping paths, writable-layer changes and unresolved execution settings. A separate probe on MOS caught a known network dependency while the source remained stopped. The page excludes Compose members and clears stale results. No destination receives a Docker inspection or move request. A separate isolated container used a pinned local digest and read a marker from a read-only bind. Docker listed its mount destination as an added path. The check blocked that change. A follow-up local test verifies the more specific wording and keeps the blocker.

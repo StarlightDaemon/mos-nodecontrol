@@ -1067,3 +1067,9 @@ The first protocol covers a full local replica. Native exclusion, disk consisten
 **2026-12-22.** An administrator may withdraw a request while the other server is already replying. Serialize local enrollment with cancellation and replacement. After validating the approval, require the exact request still waiting and check its lifetime. Carry the original local window deadline over the private helper channel and compare it under the registry lock when either end adds a direct peer. Keep the wire exchange unchanged.
 
 An approval already recorded at the other end remains that administrator's decision. Show how to remove a one-sided link. When either side reports expiry, explain the same recovery. Never infer that the other administrator made no change.
+
+## D-120 Compare standalone Docker sources without exporting their settings
+
+**2026-12-22.** A MOS template can survive an unsuccessful deployment. Use the runtime, saved template and boot list as separate observations. Check the image identity, restart and update policies, port bindings, network mode, declared paths, host dependencies and changes outside mounted storage. Look for dependencies in stopped containers as well as running ones. Treat a changed target, template or boot record as a stale comparison.
+
+Only a local administrator can start this bounded check. Send back fixed findings and counts. Keep the settings and any dependency names out of reports and activity. A matching local path does not prove common storage. A clean writable layer does not prove application consistency. No observation supplies a start permit. Standalone transfer remains blocked until direct Docker starts, MOS recreation, boot, restart policies and watchdog actions can all be excluded on the previous owner.
