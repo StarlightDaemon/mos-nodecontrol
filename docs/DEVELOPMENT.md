@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Link removal.** D-122 adds the local impact review and signed reciprocal check. Older pages must reload, and older peers may need their administrator to remove the link locally. Continue OL-027 and OL-089 on MOS with a stopped workload and an offline peer.
+
 **2026-12-22 · Returning members.** D-121 prevents automatic introductions from restoring a former identity. Preserve the registry and first-key history across upgrades and recovery. Simulations cover restart, fresh pairing and private history failures. Continue OL-027 and OL-089 with a link removal review and real MOS checks.
 
 **2026-12-22 · Standalone Docker comparison.** D-120 adds an administrator-only source check. A separate read-only probe on MOS detected a known dependency and unclassified writable-layer changes on a stopped container. Continue OL-088 with a reproducible positive fixture, verified destination checks and protection against all independent starts. The installed plugin has no standalone Docker transfer action.
@@ -1126,3 +1128,7 @@ The new local desktop read compares a selected container with its MOS definition
 ### 2026-12-22 · Keep a removed link removed
 
 The direct and split implementations now recheck introductions under the registry lock. A known, absent member needs fresh approval. The registry writer checks the identity record and permits emergency removal and suspension without rewriting that record. In-memory LAN and helper tests exercise both the refusal and a fresh direct link. Docker and identity-file parsing share the bounded duplicate-key check.
+
+### 2026-12-22 · Review link removal
+
+The dashboard shows the current permissions, local ownership, unfinished transfers and active tasks before removal. It identifies unconfirmed peers and keeps the review out of copied text. The local and reciprocal approvals are separate, expire after five minutes and stay in memory. Tests exercise replay, re-pairing, incomplete observations and older queued work. Removing a link leaves workload ownership unchanged. A local transport test reuses the very same authenticated connection after revocation and gets HTTP 403.

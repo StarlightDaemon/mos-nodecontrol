@@ -74,7 +74,7 @@ var signedOnly = map[string]bool{"placement": true, "compose-placement": true, "
 	// links and removal-notice (D-066) only inform an administrator, but
 	// are new: the list of links and a suggestion must come from the
 	// server's own root process.
-	"links": true, "removal-notice": true,
+	"links": true, "removal-notice": true, "disconnect-check": true, "disconnect": true,
 	// tags (D-067): a destination's placement tags decide whether a move
 	// may go there, so they must come from its root process.
 	"tags": true,
@@ -90,7 +90,7 @@ var signedOnly = map[string]bool{"placement": true, "compose-placement": true, "
 // Answers that may come without a signature from a server that has never
 // signed (0.9.15 or older): they report on that server's own workloads and
 // tasks and decide nothing about a move.
-var unsignedAnswerOK = map[string]bool{"command": true, "disconnect": true}
+var unsignedAnswerOK = map[string]bool{"command": true}
 
 var errSignature = errors.New("the control message is not correctly signed by the paired server")
 

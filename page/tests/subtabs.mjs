@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { clicks, find, findAll, text } from './host.mjs';
-import { openPage, pin } from './pagehost.mjs';
+import { openPage, pin, removalFacts, removalRequests } from './pagehost.mjs';
 
 const row = (hostname, last, state) => ({ node_id: 'id-' + hostname, hostname, endpoint: `10.0.0.${last}:9443`, fingerprint: pin(hostname.at(-1)), plugin_version: '0.9.15',
   heard: '2026-01-02T03:04:05Z', scan: false, clock_differs: false, state });
@@ -110,12 +110,19 @@ const MARK = { 'Pairing': 'Servers on this network', 'This server': 'Last update
 // --- an action's outcome is shown beside the action, in its own section (OL-060) ---
 {
   const w = world();
-  const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'peers' }, onAdmin: request => request.action === 'remove' ? { remote: true } : true });
+  const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'peers' }, onAdmin: request =>
+    request.action === 'removal-review' ? removalFacts(request) : request.action === 'remove' ? { local: true, remote: true } : true });
   try {
     const { root } = host;
     assert.equal(chosen(root), 'Linked servers');
     await clicks(root, 'Remove link')[0](); await host.refresh();
-    assert.deepEqual(host.sent, [{ action: 'remove', pin: pin('b') }]);
+    assert.equal(clicks(root, 'Confirm removal').length, 1);
+    await tab(root, 'Notifications').onClick(); await host.refresh();
+    assert.equal(clicks(root, 'Confirm removal').length, 0, 'leaving the review drops the pending decision');
+    await tab(root, 'Linked servers').onClick(); await host.refresh();
+    await clicks(root, 'Remove link')[0](); await host.refresh();
+    await clicks(root, 'Confirm removal')[0](); await host.refresh();
+    assert.deepEqual(host.sent.slice(-2), removalRequests('b'));
     assert.ok(seen(root).includes('nas-a and nas-b both removed their link.'), 'the outcome of Remove link is visible in Linked servers');
     await tab(root, 'Notifications').onClick(); await host.refresh();
     assert.ok(!seen(root).includes('nas-a and nas-b both removed their link.'), 'not in another section');

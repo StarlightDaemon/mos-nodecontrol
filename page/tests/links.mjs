@@ -5,14 +5,15 @@ import assert from 'node:assert/strict';
 import { hintsNote, removedText, suggestionText } from '../src/links.js';
 import { describe } from '../src/activity.js';
 import { clicks, find, findAll, text } from './host.mjs';
-import { openPage, pin } from './pagehost.mjs';
+import { openPage, pin, removalFacts, removalRequests } from './pagehost.mjs';
 
 const label = id => ({ 'id-nas-b': 'nas-b', 'id-nas-c': 'nas-c', 'id-nas-d': 'nas-d' })[id] || id;
 assert.equal(hintsNote({ hints: [], unanswered: [] }, label), 'Your linked servers know no server that is not linked here.');
 assert.equal(hintsNote({ hints: [{}], unanswered: ['id-nas-d'] }, label),
   '1 server linked to your linked servers is not linked here. Pair asks it for a code to compare, as always. No list from nas-d (not answering, or MOS NodeControl there is older).');
 assert.equal(suggestionText({ from: 'id-nas-b', node_id: 'id-nas-c' }, label), 'nas-b removed its link to nas-c. Remove it here too?');
-assert.equal(removedText({ remote: true, told: 2 }, 'nas-a', 'nas-c', true), 'nas-a and nas-c both removed their link. 2 other linked servers were told; each shows a suggestion and removes nothing by itself.');
+assert.equal(removedText({ remote: true, told: 2 }, 'nas-a', 'nas-c', true), 'nas-a and nas-c both removed their link. 2 other linked servers were told. Each administrator reviews the suggestion separately.');
+assert.match(removedText({ remote: false, pending: ['id-nas-b'] }, 'nas-a', 'nas-c', true, label), /Confirmation from nas-c is pending.*Check pending notices on nas-b/);
 assert.equal(removedText({ remote: true }, 'nas-a', 'nas-c', false), 'nas-a and nas-c both removed their link.');
 const names = { [pin('b')]: 'nas-b', [pin('c')]: 'nas-c' };
 assert.deepEqual(describe({ kind: 'removal-suggested', actor: 'peer', subject: pin('c'), detail: pin('b') }, names),
@@ -43,6 +44,12 @@ const host = await openPage({ replies, stored: { 'nodecontrol.view': 'manage', '
   }
   if (request.action === 'access-suspend') return [{ ...inbound, review: pin('d'), allow: { ...emptyAccess, inventory: true } }];
   if (request.action === 'link-hints') return { hints: [hint], unanswered: [] };
+  if (request.action === 'removal-review') return removalFacts(request, {
+    allow: { inventory: true, terminal: true }, profiles: [
+      { id: 'a', kind: 'lxc', name: 'local-owner', phase: 'owner' },
+      { id: 'b', kind: 'compose', name: 'unfinished-project', phase: 'fenced', unfinished: true },
+    ], tasks: [{ id: 'active', state: 'running', move: true, workload: 'lxc/guest' }], profiles_incomplete: true,
+  });
   if (request.action === 'remove') return { local: true, remote: true, ...(request.tell ? { told: 1 } : {}) };
   if (request.action === 'suggestion-dismiss') { waiting = []; return true; }
   return {};
@@ -87,21 +94,31 @@ try {
   assert.ok(!text(root).includes('Inventory, Workloads'));
   console.log('PASS explicit inbound access by link, independent controls, confirmation and suspension');
   assert.ok(text(root).includes('nas-b removed its link to nas-c. Remove it here too?'));
+  await clicks(root, 'Remove link')[0](); await host.settle();
+  assert.deepEqual(host.sent.at(-1), removalRequests('c')[0], 'suggestion requires a review of that server');
+  await clicks(root, 'Keep link')[0](); await host.settle();
+  assert.equal(clicks(root, 'Confirm removal').length, 0);
   await clicks(root, 'Dismiss')[0](); await host.settle();
   assert.deepEqual(host.sent.at(-1), { action: 'suggestion-dismiss', id: '0123456789abcdef' });
   assert.ok(text(root).includes('Suggestion dismissed. nas-c stays linked to nas-a.'));
   assert.ok(!text(root).includes('Remove it here too?'));
-  // The box: off by default, so Remove link sends what it always did.
+  // The box is off by default. Confirm only the reviewed link and recipient list.
   const tell = find(root, n => typeof n.class === 'string' && n.class.includes('nc-tell'));
   const box = tell && find(tell, n => n.type === 'checkbox');
   assert.ok(box, 'the box is there with two or more links');
   await clicks(root, 'Remove link')[0](); await host.settle();
-  assert.deepEqual(host.sent.at(-1), { action: 'remove', pin: pin('b') });
+  const panel = find(root, n => n['aria-labelledby'] === 'nc-remove-heading');
+  assert.ok(panel && 'data-nc-nocopy' in panel);
+  for (const word of ['Inventory, Terminal', 'owned here', 'unfinished move', 'could not be checked', 'Running move', 'lxc/guest', 'Other links are unaffected']) assert.ok(text(panel).includes(word), word);
+  assert.ok(!text(root).includes('sample-local-review'));
+  await clicks(root, 'Confirm removal')[0](); await host.settle();
+  assert.deepEqual(host.sent.slice(-2), removalRequests('b'));
   box.checked = true; box.onChange({ target: box });
   await host.settle();
   await clicks(root, 'Remove link')[0](); await host.settle();
-  assert.deepEqual(host.sent.at(-1), { action: 'remove', pin: pin('b'), tell: true });
-  assert.match(host.confirms.at(-1), /The other linked servers are told, and each shows a suggestion; nothing is removed there by itself\.$/);
+  assert.match(text(root), /Send a suggestion to nas-c.*Each administrator decides/);
+  await clicks(root, 'Confirm removal')[0](); await host.settle();
+  assert.deepEqual(host.sent.slice(-2), removalRequests('b', true));
   assert.ok(text(root).includes('1 other linked server was told'));
   console.log('PASS removal suggestions and the tell box on the page');
 } finally { host.close(); }

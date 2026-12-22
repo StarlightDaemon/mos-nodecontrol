@@ -150,6 +150,10 @@ Calls that fail because a server is unreachable are retried every 30 s for 10 mi
 
 ## Hints and removal suggestions
 
+**Removal on this server (D-122).** A local administrator asks for `removal-review` over the sealed desktop channel. The review covers the server ID, fingerprint, current permissions, observed local work and named recipients. A five-minute, one-use approval is required for `remove`. A changed decision or fresh pairing invalidates it. The local console can still revoke a link directly.
+
+For the other end, a signed `POST /v1/control/disconnect-check` obtains a one-use confirmation of the current link. A signed `POST /v1/control/disconnect` must use that confirmation before it expires. The receiving server verifies its own registry again. A peer can remove only its own link. A missing answer leaves that end unconfirmed. No automatic retries or cluster-wide eviction follow.
+
 Two helps for clusters that grew by separate pairings (D-066, OL-027). Neither adds, removes or changes a link by itself, on any server.
 
 - **Hints.** Under **Manage → Pairing → Known to linked servers**, **Ask linked servers** sends each linked server a signed `links` control request (`POST /v1/control/links`). Each answers, signed by its root process, with the servers it is linked to: node ID, host name when known, key fingerprint and address, never the asker's own entry, at most 64. A server linked there and not here is listed with the servers that know it and the normal **Pair** button, which sends the normal pairing request with that key and address: the code is compared and approved on that server as always. Left out: this server, every key or node ID linked here, a node ID this server has on record as a signer under another key (D-041), an address that is not a private literal. A linked server that gives no list (not answering, or an older version) is named.

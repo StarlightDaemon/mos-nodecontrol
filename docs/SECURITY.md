@@ -6,6 +6,8 @@ MOS NodeControl is built for a private home or lab LAN. It is a test build: noth
 
 ## The short version
 
+Removing a link requires a current local review in the dashboard. Review details stay out of copied reports. Both steps of a reciprocal disconnect require signed requests and answers tied to the current enrollment. A missing task pool or an unreachable peer does not prevent local removal. Check the other server separately and keep any interrupted workload stopped until ownership is clear.
+
 - Every server has its own key pair, created on first start. The private key never leaves the server.
 - Servers only trust each other after an administrator approves the pairing **on the receiving server**.
 - After pairing, the two servers recognise each other by key, not by name or address, and everything between them is encrypted (mutual TLS 1.3).

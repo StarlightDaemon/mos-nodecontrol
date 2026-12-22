@@ -87,7 +87,8 @@ type desktopRequest struct {
 	Minutes *int
 	// Tell: with remove, also send a removal notice to the other linked
 	// servers (D-066).
-	Tell bool
+	Tell          bool
+	RemovalReview string `json:"removal_review,omitempty"`
 	// Placement tags and rules (D-067): tags-set takes Tags; rule-set takes
 	// Ref ("kind/name"), Needs and Avoid.
 	Tags  []string
@@ -307,32 +308,8 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		}
 	case "accept":
 		err = federation.AcceptMatching(s.Config.StateDir, req.Pin, req.Invite, time.Now())
-	case "remove":
-		peers, e := federation.Peers(s.Config.StateDir)
-		if e != nil {
-			write(w, nil, e)
-			return
-		}
-		var remote bool
-		peer, known := peers[req.Pin]
-		if known {
-			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-			_ = s.rpc(ctx, peer.NodeID, "disconnect", struct{}{}, &remote)
-			cancel()
-		}
-		err = federation.Revoke(s.Config.StateDir, req.Pin)
-		if err == nil {
-			s.audit(audit.PeerRemoved, audit.Administrator, req.Pin, "here")
-			s.dropSuggestions(req.Pin, "")
-		}
-		out := map[string]any{"local": err == nil, "remote": remote}
-		if err == nil && known && req.Tell {
-			out["told"] = s.tellRemoval(r.Context(), peer)
-		}
-		if err == nil && s.ReloadPeers != nil {
-			s.ReloadPeers()
-		}
-		write(w, out, err)
+	case "removal-review", "remove":
+		s.removalDesktop(w, r, actor, req)
 		return
 	case "wake":
 		if err = s.wake(r.Context(), req.ID); err == nil {

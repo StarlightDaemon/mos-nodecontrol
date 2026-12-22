@@ -61,6 +61,7 @@ type Service struct {
 	host        hostPreparation
 	returns     returnBook
 	approvals   localReviews
+	disconnects localReviews
 	vm          vmcheck.Probe
 	vmGate      sync.Mutex
 	dockerCheck dockercheck.Probe
@@ -356,7 +357,7 @@ func (s *Service) Peer(actor string, w http.ResponseWriter, r *http.Request) {
 		}()
 		w = answer
 	}
-	if sig == nil && path != "command" && path != "disconnect" {
+	if sig == nil && path != "command" {
 		http.Error(w, "a signed control request is required", http.StatusForbidden)
 		return
 	}
@@ -368,31 +369,8 @@ func (s *Service) Peer(actor string, w http.ResponseWriter, r *http.Request) {
 	}
 	r = r.WithContext(context.WithValue(r.Context(), callerAccessKey{}, access))
 	switch r.URL.Path {
-	case "/v1/control/disconnect":
-		if r.Method != "POST" {
-			http.Error(w, "POST required", 405)
-			return
-		}
-		peers, err := federation.Peers(s.Config.StateDir)
-		if err != nil {
-			write(w, nil, err)
-			return
-		}
-		for pin, peer := range peers {
-			if peer.NodeID == actor {
-				err = federation.Revoke(s.Config.StateDir, pin)
-				write(w, err == nil, err)
-				if err == nil {
-					s.audit(audit.PeerRemoved, audit.Peer, pin, "by the other server")
-				}
-				if err == nil && s.ReloadPeers != nil {
-					_ = http.NewResponseController(w).Flush()
-					s.ReloadPeers()
-				}
-				return
-			}
-		}
-		http.Error(w, "unknown peer", 403)
+	case "/v1/control/disconnect-check", "/v1/control/disconnect":
+		s.disconnectPeer(w, r, path, access)
 	case "/v1/control/command":
 		s.command(actor, false, w, r)
 	case "/v1/control/maintenance-ticket":

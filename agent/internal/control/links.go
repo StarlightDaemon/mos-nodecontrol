@@ -185,37 +185,32 @@ func (s *Service) LinkHints(parent context.Context) (Hints, error) {
 	return out, nil
 }
 
-// tellRemoval sends a removal notice about the removed server to every
-// server still linked here, and returns how many took it.
-func (s *Service) tellRemoval(parent context.Context, removed federation.Peer) int {
-	peers, err := federation.Peers(s.Config.StateDir)
-	if err != nil {
-		return 0
-	}
-	// 3 seconds: with the 3-second disconnect before it, the answer stays
-	// inside the page's 9-second limit when both servers are off.
+// Notify only the other links the administrator reviewed. A new partner
+// must not learn about removals from an earlier configuration.
+func (s *Service) tellRemoval(parent context.Context, removed federation.LinkAccess, others []federation.LinkAccess) (int, []string) {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
-	var mu sync.Mutex
-	told := 0
+	sent := make([]bool, len(others))
 	var wg sync.WaitGroup
-	for _, p := range peers {
-		if p.NodeID == removed.NodeID {
-			continue
-		}
+	for i, p := range others {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			var ok bool
-			if s.rpc(ctx, p.NodeID, "removal-notice", removalNotice{NodeID: removed.NodeID, Fingerprint: removed.Fingerprint}, &ok) == nil && ok {
-				mu.Lock()
-				told++
-				mu.Unlock()
+			if current, err := federation.AccessFor(s.Config.StateDir, p.NodeID); err != nil || current != p {
+				return
 			}
+			var ok bool
+			sent[i] = s.rpc(ctx, p.NodeID, "removal-notice", removalNotice{NodeID: removed.NodeID, Fingerprint: removed.Fingerprint}, &ok) == nil && ok
 		}()
 	}
 	wg.Wait()
-	return told
+	pending := []string{}
+	for i, ok := range sent {
+		if !ok {
+			pending = append(pending, others[i].NodeID)
+		}
+	}
+	return len(sent) - len(pending), pending
 }
 
 // receiveRemoval stores a linked server's notice that it removed its link
