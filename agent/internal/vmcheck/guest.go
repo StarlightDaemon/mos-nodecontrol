@@ -42,6 +42,7 @@ type Guest struct {
 	NICs          []NIC    `json:"nics"`
 	Issues        []string `json:"issues"`
 	offlineLayout string
+	activity      liveActivity
 }
 
 type domainDisk struct {
@@ -359,9 +360,12 @@ func (p Probe) Guest(parent context.Context, name string) (Guest, error) {
 		if err != nil || !ok {
 			return Guest{}, ErrGuest
 		}
+		disks := g.Disks
 		if !reflect.DeepEqual(d, active) {
 			g.issue("The running definition differs from the saved definition. Review both before moving.")
+			disks = nil
 		}
+		g.activity = p.activity(ctx, info.id, info.instance, disks)
 	}
 	for i, disk := range g.Disks {
 		if disk.Target == "unknown" {

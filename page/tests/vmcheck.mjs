@@ -15,6 +15,13 @@ const replies = {
 };
 let list = { host: { kvm: true, socket: false }, known: false, names: null };
 let mismatched = false, wrongModel = false;
+let checks = [
+  { subject: 'Disk activity', status: 'observed', detail: 'No pending copy.' },
+  { subject: 'Destination pause', status: 'unverified', detail: 'Check resume protection.' },
+  { subject: 'VM activity', status: 'blocked', detail: 'Another VM job is running.' },
+  { subject: 'Disk errors', status: 'unknown', detail: 'Check the local disk report.' },
+  { subject: 'Ownership', status: 'blocked', detail: 'VM start protection requires validation.' },
+];
 let storage = 'protection-required';
 const host = await openPage({ replies, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'workloads' }, onAdmin: req => {
   if (req.action === 'vm-list') return list;
@@ -24,7 +31,7 @@ const host = await openPage({ replies, stored: { 'nodecontrol.view': 'manage', '
     source: facts, destination: facts, node: mismatched ? 'another' : req.vm.destination,
     guest: { name: req.vm.name, state: 'running', mode: 'live', architecture: facts.architecture, machine: 'pc-test', firmware: 'BIOS', vcpus: 2, cpu: facts.cpu, memory_mib: 2048,
       disks: [{ target: 'vda', bus: 'virtio', format: 'qcow2', capacity_bytes: 1073741824 }], nics: [{ model: 'virtio', bridge: 'br-private' }] },
-    checks: [{ subject: 'Ownership', status: 'blocked', detail: 'VM start protection requires validation.' }],
+    checks,
   };
   return {};
 } });
@@ -51,9 +58,11 @@ try {
   assert.match(text(panel), /bridge br-private/);
   assert.match(text(panel), /VM moves are unavailable/);
   assert.match(text(panel), /Ownership · blocked/);
+  assert.match(text(panel), /Job and disk activity can change/);
+  assert.match(text(panel), /Blockers \(2\).*Another VM job.*Still to verify \(2\).*Destination pause.*Observed \(1\).*No pending copy/s);
   const copied = textOf(panel);
   assert.ok(copied.includes('[hidden]'));
-  assert.doesNotMatch(copied, /private-guest|br-private|SampleCPU/);
+  assert.doesNotMatch(copied, /private-guest|br-private|SampleCPU|Another VM job|No pending copy/);
   const enterModel = async value => { find(panel, n => n.tagName === 'INPUT').onInput({ target: { value } }); await host.settle(); };
   const before = host.sent.length;
   await enterModel('host-passthrough');
@@ -78,6 +87,13 @@ try {
   assert.equal(host.sent.at(-1).vm.cpu_model, undefined);
   assert.match(text(panel), /Comparison unavailable/);
   assert.doesNotMatch(text(panel), /bridge br-private/);
+  mismatched = false;
+  for (const bad of [[], [null], [{ subject: 'Permission', status: 'observed' }]]) {
+    checks = bad;
+    await click('Compare VM requirements');
+    assert.match(text(panel), /Comparison unavailable/);
+    assert.doesNotMatch(text(panel), /Another VM job|No pending copy/);
+  }
   await click('Check pool ownership');
   assert.deepEqual(host.sent.at(-1), { action: 'vm-storage', vm_storage: { folder: '' } });
   assert.match(text(panel), /immutable folder/);

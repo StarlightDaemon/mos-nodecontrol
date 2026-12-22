@@ -48,11 +48,15 @@
           <p><strong>{{ label(report.node) }}</strong> · {{ hostSummary(report.destination) }}</p>
           <p v-if="report.cpu_model">Tested CPU model · <strong>{{ report.cpu_model }}</strong></p>
           <p class="vm-blocked">VM moves are unavailable. Observed capabilities alone cannot establish safe transfer.</p>
-          <ul class="vm-checks">
-            <li v-for="(check,i) in report.checks" :key="i">
-              <strong>{{ check.subject }} · {{ check.status }}</strong> — {{ check.detail }}
-            </li>
-          </ul>
+          <p v-if="report.guest.mode === 'live'">Job and disk activity can change. Compare again after any VM or storage work. This check leaves the guest running.</p>
+          <section v-for="group in groups" :key="group.title">
+            <h5>{{ group.title }} ({{ group.rows.length }})</h5>
+            <ul class="vm-checks">
+              <li v-for="(check,i) in group.rows" :key="i">
+                <strong>{{ check.subject }} · {{ check.status }}</strong> — {{ check.detail }}
+              </li>
+            </ul>
+          </section>
         </section>
         <section class="vm-storage">
           <h4>Local VM storage</h4>
@@ -85,6 +89,14 @@ const props = defineProps({
 });
 const list = ref(null);
 const report = ref(null);
+const groups = computed(() => {
+  const rows = report.value?.checks || [];
+  return [
+    { title: 'Blockers', rows: rows.filter(row => row.status === 'blocked') },
+    { title: 'Still to verify', rows: rows.filter(row => row.status !== 'blocked' && row.status !== 'observed') },
+    { title: 'Observed', rows: rows.filter(row => row.status === 'observed') },
+  ].filter(group => group.rows.length);
+});
 const problem = ref('');
 const guest = ref('');
 const target = ref('');
@@ -164,7 +176,9 @@ const compare = () => props.run(async () => {
     const result = await props.admin('vm-compare', { vm });
     if (current !== revision) return;
     if (result?.guest?.name !== vm.name || result.node !== vm.destination || result.cpu_model !== vm.cpu_model ||
-        !result.source || !result.destination || !Array.isArray(result.checks)) throw new Error();
+        !result.source || !result.destination || !Array.isArray(result.checks) || !result.checks.length ||
+        !result.checks.every(row => row && ['subject', 'status', 'detail'].every(key =>
+          typeof row[key] === 'string' && row[key].trim()))) throw new Error();
     report.value = result;
   } catch {
     if (current === revision) problem.value = 'Comparison unavailable. Refresh the VM list and check libvirt, agent versions and inventory permission on the destination.';
@@ -179,6 +193,7 @@ summary { cursor: pointer; font-weight: 600; }
 .vm-controls label { display: block; max-width: 100%; min-width: 0; }
 .vm-controls select, .vm-controls input { display: block; max-width: 100%; margin-top: .25rem; padding: .45rem .65rem; border: 1px solid currentColor; border-radius: .35rem; }
 .vm-checks, .vm-results ul { padding-inline-start: 1.2rem; }
+.vm-results h5 { margin-top: 1rem; font-size: inherit; font-weight: 600; }
 .vm-storage { border-top: 1px solid rgba(var(--v-theme-on-surface), .2); margin-top: 1rem; padding-top: .75rem; }
 .vm-checks li, .vm-results p, .nc-vm-check p { margin: .45rem 0; }
 .vm-blocked { font-weight: 600; }
