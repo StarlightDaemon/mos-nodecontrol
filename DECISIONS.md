@@ -1275,3 +1275,11 @@ Use the kernel device, held mount root, filesystem identity and available space.
 For the simulated change path, bind the mount receipt to the expected media, filesystem and registration. Recheck the original administrator session before any effect. Require an independent mount observation before accepting success or recovering a missing reply. Contradictory network and storage effects always require inspection. Never confirm a network change with a mixed result.
 
 Native changes stay disabled pending installed qualification, exclusive access, independent rollback and recovery evidence (OL-091).
+
+## D-150 Compare destination resources without sending guest requirements
+
+**2026-12-22.** The existing signed VM host reply may include two optional measurements in whole MiB. One estimates available memory. The other measures space on the selected writable ext4 pool. Read the held mount with its device and mount identity checked on both sides of the measurement. An absent measurement is unknown. A measured zero is a shortage.
+
+Round availability down and round every virtual disk up separately. Require a complete set of independent, supported disks before summing them. A mismatch between running and saved definitions prevents an estimate from those inconsistent observations. Distinguish the memory needed by a running guest from a later boot of a stopped guest.
+
+The source administrator sees estimates, including how much more memory or space would be needed. No per-guest requirement travels with the request. Recheck both the local login and destination inventory permission. Exclude these observations from copied reports and persistent browser data. Actual mappings, overhead, reservations, exclusivity, continuity and ownership remain separate checks. No VM action is enabled.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
@@ -76,17 +77,33 @@ func (s Survey) observeMount(r Request, d *Disk) *MountedPool {
 // Open only the pool root. Never create a marker, replay a journal,
 // mount a filesystem or write to the device during a storage preview.
 func mountedCapacity(path, device, volume string) (uint64, error) {
+	if !validDevice(device) || !canonicalID(volume) {
+		return 0, ErrSurvey
+	}
+	return poolCapacity("/proc/self/mountinfo", path, device, volume)
+}
+
+// PoolAvailableMiB measures the selected plugin pool for a capacity
+// estimate only. It supplies neither a registered pool identity nor a
+// MountedPool proof. A missing mount must never count free root space.
+func PoolAvailableMiB(mounts, path string) (uint64, error) {
+	if !filepath.IsAbs(mounts) || !filepath.IsAbs(path) || filepath.Clean(path) != path || path == "/" {
+		return 0, ErrSurvey
+	}
+	return poolCapacity(mounts, path, "", "")
+}
+
+func poolCapacity(mounts, path, device, volume string) (uint64, error) {
 	fd, err := unix.Openat2(unix.AT_FDCWD, path, &unix.OpenHow{
 		Flags: unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: unix.RESOLVE_NO_SYMLINKS,
 	})
 	if err != nil {
 		return 0, ErrSurvey
 	}
-	root := os.NewFile(uintptr(fd), "registered pool root")
+	root := os.NewFile(uintptr(fd), "selected pool root")
 	defer root.Close()
-	const mounts = "/proc/self/mountinfo"
 	before, err := mos.PinnedPoolRecord(mounts, path, root)
-	if err != nil || mos.MountedUUID(device) != volume {
+	if err != nil || volume != "" && mos.MountedUUID(device) != volume {
 		return 0, ErrSurvey
 	}
 	var fs unix.Statfs_t
@@ -95,8 +112,11 @@ func mountedCapacity(path, device, volume string) (uint64, error) {
 		return 0, ErrSurvey
 	}
 	after, err := mos.PinnedPoolRecord(mounts, path, root)
-	if err != nil || after != before || mos.MountedUUID(device) != volume {
+	if err != nil || after != before || volume != "" && mos.MountedUUID(device) != volume {
 		return 0, ErrSurvey
+	}
+	if device == "" {
+		device = fmt.Sprintf("%d:%d", unix.Major(st.Dev), unix.Minor(st.Dev))
 	}
 	return measuredCapacity(after, device, st.Dev, fs)
 }
@@ -105,7 +125,7 @@ func measuredCapacity(record, device string, dev uint64, fs unix.Statfs_t) (uint
 	fields := strings.Fields(record)
 	if !validDevice(device) || len(fields) < 6 || fields[2] != device || fmt.Sprintf("%d:%d", unix.Major(dev), unix.Minor(dev)) != device ||
 		fs.Type != unix.EXT4_SUPER_MAGIC || fs.Flags&unix.ST_RDONLY != 0 || fs.Bsize <= 0 ||
-		fs.Blocks == 0 || fs.Bavail > fs.Bfree || fs.Bfree > fs.Blocks || fs.Bavail > math.MaxUint64/uint64(fs.Bsize) {
+		fs.Blocks == 0 || fs.Bavail > fs.Bfree || fs.Bfree > fs.Blocks || fs.Blocks > math.MaxUint64/uint64(fs.Bsize) {
 		return 0, ErrSurvey
 	}
 	return fs.Bavail * uint64(fs.Bsize) >> 20, nil

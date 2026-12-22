@@ -56,6 +56,8 @@ Versions are plain `X.Y.Z`.
 
 - **Keep live handover decisions separate.** Local tests cover a paused arrival, interruption, a single resume and a return that retains the old disk. No live migration command is enabled.
 
+- **Check VM capacity on the destination.** Compare configured memory and a full local copy of the virtual disks with the available memory and selected pool on a linked server. The comparison flags shortages and incomplete measurements. A stopped guest stays stopped.
+
 - **See what blocks a live VM move.** The comparison lists blockers first and checks for other VM jobs, disk activity, errors and local migration options. The checks leave running guests alone. VM moves remain disabled.
 
 - **Verify that a VM has stopped before clearing a launch.** Development tests now follow the exact process through shutdown and recheck the guest and disk. A missing process file or a cancelled check keeps the launch blocked. No VM controls are enabled.

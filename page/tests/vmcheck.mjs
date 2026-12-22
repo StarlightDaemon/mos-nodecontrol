@@ -63,10 +63,18 @@ try {
   const copied = textOf(panel);
   assert.ok(copied.includes('[hidden]'));
   assert.doesNotMatch(copied, /private-guest|br-private|SampleCPU|Another VM job|No pending copy/);
+  checks.push({ subject: 'Destination memory', status: 'blocked', detail: 'The live guest needs at least 782 MiB more.' },
+    { subject: 'Full local disk copy', status: 'observed', detail: 'The selected pool has 5432 MiB available.' });
+  await click('Compare VM requirements');
+  assert.match(text(panel), /Capacity is a snapshot/);
+  assert.match(text(panel), /Destination memory.*782 MiB/s);
+  assert.match(text(panel), /Full local disk copy.*5432 MiB/s);
+  assert.doesNotMatch(textOf(panel), /782 MiB|5432 MiB|Destination memory|Full local disk copy/);
+  assert.doesNotMatch(JSON.stringify(host.store), /5432|782|private-guest/);
   const enterModel = async value => { find(panel, n => n.tagName === 'INPUT').onInput({ target: { value } }); await host.settle(); };
   const before = host.sent.length;
   await enterModel('host-passthrough');
-  assert.doesNotMatch(text(panel), /Live migration required/);
+  assert.doesNotMatch(text(panel), /Live migration required|782 MiB|5432 MiB|Capacity is a snapshot/);
   assert.match(text(panel), /specific model name/);
   assert.equal(host.sent.length, before);
   await enterModel('Private-test-model');
@@ -88,7 +96,8 @@ try {
   assert.match(text(panel), /Comparison unavailable/);
   assert.doesNotMatch(text(panel), /bridge br-private/);
   mismatched = false;
-  for (const bad of [[], [null], [{ subject: 'Permission', status: 'observed' }]]) {
+  for (const bad of [[], [null], [{ subject: 'Permission', status: 'observed' }],
+    [{ subject: 'Destination memory', status: 'approved', detail: 'incorrect' }]]) {
     checks = bad;
     await click('Compare VM requirements');
     assert.match(text(panel), /Comparison unavailable/);

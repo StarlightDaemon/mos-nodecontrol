@@ -544,6 +544,7 @@
           <p v-if="controls && !controls.unlocked && controls.workload_access !== false" class="nc-hint">{{ selected === 'local' ? `To start, stop or move workloads on ${serverName}, choose Enable workload controls under This server.` : `To start, stop or move workloads on ${nodeLabel(currentID)}, enable workload controls on ${nodeLabel(currentID)} itself.` }}</p>
         </template>
         <VMCheck v-if="!httpsLink && selected === 'local' && report.node_id && sub === 'workloads'"
+          :key="'vm-' + report.node_id"
           :server="serverName" :peers="peers" :label="nodeLabel" :admin="admin" :run="setup" :busy="busy" />
         <DockerCheck v-if="!httpsLink && selected === 'local' && report.node_id && sub === 'workloads' && localWorkloads?.status === 'ok'"
           :key="report.node_id"

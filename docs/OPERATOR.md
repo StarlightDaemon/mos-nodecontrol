@@ -77,6 +77,8 @@ Choose **Check pool ownership** to inspect this server's selected plugin pool. O
 
 Choose the local VM and an online destination, then **Compare VM requirements**. The destination must permit inventory for the source. The check uses the signed connection and does not send the guest name or definition to that server. It shows the reported host CPU, architecture and versions, the guest's requested CPU and machine type, disks, network bridges and known dependencies. Review both running and saved configurations if they differ. Use **Clear results** when finished. The comparison is excluded from **Copy this view**.
 
+**Destination memory** compares configured memory with a current estimate. Leave headroom for the hypervisor and other guests. A shortage for a stopped VM needs attention before its next boot. **Full local disk copy** compares the total virtual disk sizes with the available space on the destination’s selected MOS NodeControl pool. Verify the intended storage mapping, metadata overhead and other files separately. Neither check reserves resources. Older peers can leave either figure unknown. Repeat the comparison after any change.
+
 **Observed** means a prerequisite was reported. **Unknown** means the check lacked evidence. **Blocked** identifies a missing or unsupported requirement. **Unverified** marks a separate test still needed. VM execution is disabled, even when both hosts report live migration. Running guests require a live move and stopped guests must stay stopped. Never infer an empty server or permission to start a second copy from this check.
 
 ## Manage workloads

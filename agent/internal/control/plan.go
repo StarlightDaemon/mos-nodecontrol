@@ -225,6 +225,7 @@ type moveSteps struct {
 // planHooks lets tests replace what the plan reads from the system.
 type planHooks struct {
 	vmPool            *vmPoolProbes
+	vmSpace           func(string, string) (uint64, error)
 	volumeID          func(string) string
 	cgroup, proc, net string
 	space             uint64

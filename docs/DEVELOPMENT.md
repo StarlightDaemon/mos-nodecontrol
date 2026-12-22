@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · VM capacity.** D-150 compares destination estimates without sending guest details. Verify installed comparisons and actual placement separately in OL-092 and OL-093.
+
 **2026-12-22 · Existing MOS storage.** D-149 checks whether the requested ext4 pool already has a verified mount and enough space. A successful measurement gives no approval. Follow OL-091 for installed checks and qualification of each native operation.
 
 **2026-12-22 · Docker mount destinations.** D-148 verifies an empty upper directory and no matching entry in any reported lower layer locally. Validate the installed report separately under OL-088. Start exclusion and private execution settings remain open.
@@ -1312,3 +1314,9 @@ The host survey checks the saved MOS pool index before and after observation. It
 A simulated mount must present the matching independent measurement even after a lost response. The controller revalidates the original administrator session after reservation and before applying or confirming. Conflicting kinds of effects prevent confirmation and completion.
 
 Focused host, desktop and journal tests cover changed settings or devices, forged results, interrupted operations, login expiry and ambiguous effects. Page tests cover the existing mount and shortage states. Installed evidence and native changes remain open in OL-091.
+
+### 2026-12-22 · VM memory and space comparison
+
+D-150 adds two capacity observations to a source-side comparison. Estimate memory for a running guest or a future boot and calculate a full local disk copy. Retain the ownership blocker and recheck authorization around the local and peer reads. The dashboard discards a changed selection and keeps the report out of copied text.
+
+Local tests cover signed inventory replies, older peers, zero versus unknown space, complete disk totals, read-only capacity checks, a missing mount and revocation. Installed acceptance and migration remain open.
