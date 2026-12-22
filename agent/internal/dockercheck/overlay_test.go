@@ -222,14 +222,14 @@ func TestDockerOverlayRequiresFreshEvidence(t *testing.T) {
 }
 
 func TestDockerOverlayChangeListing(t *testing.T) {
-	for _, kind := range []string{"transient merge", "active merge", "link", "permissions", "upper", "lower", "mount", "after listing"} {
+	for _, kind := range []string{"transient merge", "transient pair", "active merge", "active init", "link", "permissions", "upper", "lower", "mount", "image parent", "after listing", "late init"} {
 		t.Run(kind, func(t *testing.T) {
 			x := newLayers(t)
 			c := x.sample(t, true, "overlay2")
 			run := c.p.Run
 			parent := filepath.Dir(x.upper)
-			transient := func() {
-				dir := filepath.Join(parent, "merged")
+			transient := func(folder string) {
+				dir := filepath.Join(folder, "merged")
 				checked(t, os.Mkdir(dir, 0700))
 				checked(t, os.Remove(dir))
 			}
@@ -238,7 +238,14 @@ func TestDockerOverlayChangeListing(t *testing.T) {
 					time.Sleep(10 * time.Millisecond) // advance the filesystem clock tick
 					switch kind {
 					case "transient merge":
-						transient()
+						transient(parent)
+					case "transient pair":
+						transient(parent)
+						transient(filepath.Dir(x.init))
+					case "image parent":
+						transient(filepath.Dir(x.base))
+					case "active init":
+						checked(t, os.Mkdir(filepath.Join(filepath.Dir(x.init), "merged"), 0700))
 					case "active merge":
 						checked(t, os.Mkdir(filepath.Join(parent, "merged"), 0700))
 					case "link":
@@ -251,13 +258,17 @@ func TestDockerOverlayChangeListing(t *testing.T) {
 						checked(t, os.Chmod(dir, 0755))
 					}
 				}
-				if kind == "after listing" && args[len(args)-1] == "sample" && c.calls["target"] == 1 {
+				if (kind == "after listing" || kind == "late init") && args[len(args)-1] == "sample" && c.calls["target"] == 1 {
 					time.Sleep(10 * time.Millisecond)
-					transient()
+					if kind == "late init" {
+						transient(filepath.Dir(x.init))
+					} else {
+						transient(parent)
+					}
 				}
 				return run(ctx, args...)
 			}
-			if kind == "transient merge" {
+			if kind == "transient merge" || kind == "transient pair" {
 				x.check(t, c, "observed")
 			} else if got, err := c.p.compare(t.Context(), "sample", x.store); err != ErrUnavailable || !reflect.DeepEqual(got, Report{}) {
 				t.Fatal("unexpected change accepted")

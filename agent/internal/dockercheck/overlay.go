@@ -59,11 +59,12 @@ type layerIdentity struct {
 	created, changed unix.StatxTimestamp
 	mode             uint16
 	links            uint32
-	upperParent      bool
+	diffParent       bool
 }
 
 // Docker can create and remove the merged directory while listing
-// changes. Only the upper parent can change its ctime across that call.
+// changes. Only the upper and its matching init parent can change
+// their ctime across that call.
 // Require the same object, permissions, link count and absence of a
 // merged directory on either side. Recheck all timestamps afterward.
 func sameAcrossDiff(before, after []layerIdentity) bool {
@@ -72,7 +73,7 @@ func sameAcrossDiff(before, after []layerIdentity) bool {
 	}
 	for i, a := range before {
 		b := after[i]
-		if a.upperParent && b.upperParent {
+		if a.diffParent && b.diffParent {
 			a.changed = b.changed
 		}
 		if a != b {
@@ -164,7 +165,7 @@ func (s overlayStore) emptyMounts(ctx context.Context, c running, diff string) [
 		if ctx.Err() != nil {
 			return nil
 		}
-		entries := s.checkLayer(store, name, c.Mounts, i == 0)
+		entries := s.checkLayer(store, name, c.Mounts, i)
 		if len(entries) == 0 {
 			return nil
 		}
@@ -173,18 +174,21 @@ func (s overlayStore) emptyMounts(ctx context.Context, c running, diff string) [
 	return evidence
 }
 
-func (s overlayStore) checkLayer(store *os.File, name string, mounts []mount, upper bool) []layerIdentity {
+func (s overlayStore) checkLayer(store *os.File, name string, mounts []mount, position int) []layerIdentity {
+	upper := position == 0
 	layer, id := s.directory(int(store.Fd()), name)
 	if layer == nil {
 		return nil
 	}
 	defer layer.Close()
-	if upper {
+	// layerNames requires the upper directory followed by the init
+	// layer with the same ID. No image parent gets this exception.
+	if upper || position == 1 {
 		var st unix.Stat_t
 		if unix.Fstatat(int(layer.Fd()), "merged", &st, unix.AT_SYMLINK_NOFOLLOW|unix.AT_NO_AUTOMOUNT) != unix.ENOENT {
 			return nil
 		}
-		id.upperParent = true
+		id.diffParent = true
 	}
 	diff, root := s.directory(int(layer.Fd()), "diff")
 	if diff == nil {
