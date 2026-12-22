@@ -57,6 +57,7 @@ Versions are plain `X.Y.Z`.
 - **Keep live handover decisions separate.** Local tests cover a paused arrival, interruption, a single resume and a return that retains the old disk. No live migration command is enabled.
 
 - **Explain storage already in use.** A host preview compares the disk’s reported mounts with the kernel, including empty lists. It can explain additional mounts and missing hardware identity without displaying private paths. It leaves the existing pool alone.
+- **VM shutdown tests.** A local observer can keep watching after its requester exits. It rejects replaced approval files and retains the original process handle during brief lock contention. The observer stays outside the release packages.
 - **Recheck each workload during evacuation.** If a later workload changes state, its backup list changes or either server changes the approved placement, the batch stops before denying starts for that workload. Completed moves stay in place. Update both agents for the new batch check.
 - **Check VM capacity on the destination.** Compare configured memory and a full local copy of the virtual disks with the available memory and selected pool on a linked server. The comparison flags shortages and incomplete measurements. A stopped guest stays stopped.
 

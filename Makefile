@@ -39,6 +39,12 @@ help:
 build: build-agent build-page
 
 # Local qualification only. Keep this command out of package directories.
+.PHONY: build-vmwatch-check
+build-vmwatch-check:
+	mkdir -p .tmp
+	cd agent && CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -buildvcs=false \
+	  -ldflags '-s -w' -o ../.tmp/nodecontrol-vmwatch-$(ARCH) ./cmd/nodecontrol-vmwatch
+
 .PHONY: build-vmhook-check
 build-vmhook-check:
 	mkdir -p .tmp

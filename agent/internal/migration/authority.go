@@ -1,6 +1,7 @@
 package migration
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -168,6 +169,7 @@ type writer struct {
 	Ledger
 	vm         string
 	try        bool
+	exitWait   context.Context // only the independent exit observer may wait
 	enroll     bool
 	returning  *previousVM
 	liveReturn *priorLive
@@ -202,7 +204,11 @@ func (l writer) edit(id string, fn func(*authority) error) error {
 	if l.try {
 		flags |= syscall.LOCK_NB
 	}
-	if err := syscall.Flock(int(lock.Fd()), flags); err != nil {
+	if l.exitWait != nil {
+		if !l.try || l.vm == "" || lockForExit(l.exitWait, lock) != nil {
+			return ErrAuthority
+		}
+	} else if err := syscall.Flock(int(lock.Fd()), flags); err != nil {
 		return err
 	}
 	floor, err := readPosition(lock)

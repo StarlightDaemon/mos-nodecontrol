@@ -1301,3 +1301,11 @@ Use the complete [lsblk mount-point list](https://man7.org/linux/man-pages/man8/
 A plain, unshared registration can omit the key-file creation option or explicitly disable it, as the MOS pool form does. Require literal false when present. Unknown options and other values block the match. Recognizing the form does not affect mount or disk requirements.
 
 These observations cover the current mount namespace. Independent checks of host assignments, storage exclusivity, physical identity and recovery remain necessary before any host change.
+
+## D-153 Retain evidence of the exact VM process exit
+
+**2026-12-22.** A transient ownership lock conflict used to discard an observed exit. A later check cannot reconstruct that evidence from the absence of a guest. Keep the kernel handle until the observer has made a single attempt to record the exit. Wait up to two seconds for the original private lock using bounded, cancellable backoff. Recheck the lock identity, current admission, original boot catalog file and process exit under that lock. Never repeat the verification callback or replay an uncertain write. The synchronous launch path still returns immediately on contention.
+
+For qualification, run observation separately from the requesting process. Accept one name on a dedicated private anonymous pipe. Send only fixed progress messages, without waiting for a reader. An attachment notice follows two successful checks of the running guest. A recorded exit still requires an independent stopped review. Neither status message can release a reservation.
+
+The separate binary is excluded from release packages. A disconnected requester and a restarted supervisor have different failure modes. Loss of the observer itself, an exit before attachment and real service ordering remain open in OL-092.
