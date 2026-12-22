@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Check a standalone Docker container.** Compare local MOS and Docker settings, including restart policies, ports, storage, dependencies and changes outside mounted storage. Only a local administrator can request this report. Standalone Docker moves remain disabled.
+
 - **Keep live handover decisions separate.** Local tests cover a paused arrival, interruption, a single resume and a return that retains the old disk. No live migration command is enabled.
 
 - **See what blocks a live VM move.** The comparison lists blockers first and checks for other VM jobs, disk activity, errors and local migration options. The checks leave running guests alone. VM moves remain disabled.

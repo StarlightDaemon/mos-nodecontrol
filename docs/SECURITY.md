@@ -93,6 +93,14 @@ If you turn on the offline notice (Manage → Notifications, off by default), th
 
 Anyone who can open the MOS WebUI page of one server sees these numbers for all paired servers. A MOS user who is not an administrator cannot: MOS refuses every request under `/api/v1/mos/`, the plugin query interface included, to anyone but an administrator, before the plugin runs (read from MOS's source, D-064; still to be seen once on a real server).
 
+### Standalone Docker comparisons
+
+The local desktop action checks the MOS administrator session before the first read and again before returning a report. There is no peer action. One check can run at a time. The agent uses the local Docker socket with fixed CLI arguments, an empty configuration location, bounded output and a deadline. It reads only the selected MOS template and the local startup list. It refuses linked or oversized files and never follows a path declared inside them.
+
+The template can contain secrets. Comparison happens in memory. The response contains a coarse state, counts and fixed findings. Names, paths, ports, label values, environment values, image identifiers, native errors and changed file names stay out of the report. The page excludes the private selection and results from its text export. This does not hide existing workload inventory or prevent someone with access to the local browser from reading the screen.
+
+The dependency check includes stopped containers. It compares paths and namespace references across at most 128 containers. Aliases for the same filesystem, an unseen mount, a later restart or a change between reads still require independent controls at transfer time. The check gives no permission to move or resume a container.
+
 ### VM comparisons
 
 An administrator can compare a local guest with a linked destination that permits inventory. The destination receives a signed request for host capabilities. If the administrator enters a CPU model, that name also goes to the destination. The request excludes the guest name, guest ID, disks, IP addresses, device configuration and XML. The destination can report a count of explicitly listed CPU features. The list itself stays local.

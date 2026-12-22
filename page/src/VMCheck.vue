@@ -49,14 +49,7 @@
           <p v-if="report.cpu_model">Tested CPU model · <strong>{{ report.cpu_model }}</strong></p>
           <p class="vm-blocked">VM moves are unavailable. Observed capabilities alone cannot establish safe transfer.</p>
           <p v-if="report.guest.mode === 'live'">Job and disk activity can change. Compare again after any VM or storage work. This check leaves the guest running.</p>
-          <section v-for="group in groups" :key="group.title">
-            <h5>{{ group.title }} ({{ group.rows.length }})</h5>
-            <ul class="vm-checks">
-              <li v-for="(check,i) in group.rows" :key="i">
-                <strong>{{ check.subject }} · {{ check.status }}</strong> — {{ check.detail }}
-              </li>
-            </ul>
-          </section>
+          <MigrationChecks :checks="report.checks" />
         </section>
         <section class="vm-storage">
           <h4>Local VM storage</h4>
@@ -83,20 +76,13 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { bytes as capacity } from './metrics.js';
+import MigrationChecks from './MigrationChecks.vue';
 
 const props = defineProps({
   server: String, peers: Array, label: Function, admin: Function, run: Function, busy: Boolean,
 });
 const list = ref(null);
 const report = ref(null);
-const groups = computed(() => {
-  const rows = report.value?.checks || [];
-  return [
-    { title: 'Blockers', rows: rows.filter(row => row.status === 'blocked') },
-    { title: 'Still to verify', rows: rows.filter(row => row.status !== 'blocked' && row.status !== 'observed') },
-    { title: 'Observed', rows: rows.filter(row => row.status === 'observed') },
-  ].filter(group => group.rows.length);
-});
 const problem = ref('');
 const guest = ref('');
 const target = ref('');
@@ -192,9 +178,8 @@ summary { cursor: pointer; font-weight: 600; }
 .vm-controls { display: flex; gap: .75rem; align-items: end; flex-wrap: wrap; margin: .6rem 0; }
 .vm-controls label { display: block; max-width: 100%; min-width: 0; }
 .vm-controls select, .vm-controls input { display: block; max-width: 100%; margin-top: .25rem; padding: .45rem .65rem; border: 1px solid currentColor; border-radius: .35rem; }
-.vm-checks, .vm-results ul { padding-inline-start: 1.2rem; }
-.vm-results h5 { margin-top: 1rem; font-size: inherit; font-weight: 600; }
+.vm-results ul { padding-inline-start: 1.2rem; }
 .vm-storage { border-top: 1px solid rgba(var(--v-theme-on-surface), .2); margin-top: 1rem; padding-top: .75rem; }
-.vm-checks li, .vm-results p, .nc-vm-check p { margin: .45rem 0; }
+.vm-results p, .nc-vm-check p { margin: .45rem 0; }
 .vm-blocked { font-weight: 600; }
 </style>

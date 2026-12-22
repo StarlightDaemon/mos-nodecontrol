@@ -130,6 +130,7 @@ test-page:
 	cd page && node tests/moveagain.mjs
 	cd page && node tests/needsresume.mjs
 	cd page && node tests/vmcheck.mjs
+	cd page && node tests/dockercheck.mjs
 	cd page && node tests/network-labels.mjs
 	cd page && node tests/lxc-storage.mjs
 	cd page && node tests/return-route.mjs

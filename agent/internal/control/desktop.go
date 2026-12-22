@@ -214,6 +214,9 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 	case "access-list", "access-set", "access-suspend":
 		s.desktopAccess(w, req)
 		return
+	case "docker-check":
+		s.dockerDesktop(w, r, actor, req)
+		return
 	case "vm-list", "vm-compare", "vm-storage":
 		s.vmDesktop(w, r, req)
 		return

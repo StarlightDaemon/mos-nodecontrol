@@ -75,6 +75,14 @@ Choose the local VM and an online destination, then **Compare VM requirements**.
 
 ## Manage workloads
 
+### Check a standalone Docker container
+
+On the source server over HTTPS, open **Manage → Workloads → Standalone Docker checks**. Select a local container and choose **Check Docker requirements**. Compose members belong to their project. If the list is missing, verify local inventory and the MOS administrator session.
+
+Read **Blockers** first. A stopped container can still depend on another container or share its storage. Check both ends of a reported link and account for writes outside mounted storage. If Docker reports only added mount destinations, confirm the underlying paths are empty. A mount can hide existing files. **Observed** reports a local fact only. For example, matching published ports still require a separate destination check. **Still to verify** includes incomplete reads and settings that must be checked privately.
+
+Use **Clear results** after review. The page also clears results when the selection or inventory state changes. Recheck after editing settings. The check never pulls an image, stops a container or transfers data. Standalone moves require protection against the old copy starting again and remain unavailable.
+
 ### Use a separate pool for LXC moves
 
 1. On each server, open **Manage → This server → Storage for LXC moves** over HTTPS. Choose **Check LXC storage**. Compare the plugin pool, current choice, native LXC pool and available space.
