@@ -1052,6 +1052,16 @@ Use a separate read-only query outside the libvirt callback. Keep guest definiti
 
 Check exact local migration options separately for live state and full disk copy. A supported option says nothing about access to the other host, negotiated encryption, version compatibility or who can resume a paused guest. A live transfer requires all of those checks again at handover. Keep execution disabled.
 
+## D-118 Separate live replication, handover and execution
+
+**2026-12-22.** Use distinct local receipt types for a live move. A stopped archive and an ordinary start grant cannot represent this operation. A running source must match the admitted process. The receiving system reserves an independently approved empty file under native exclusion. The source records one dispatch before asking the native engine to begin. A receiver consumes the reservation before launch and must remain paused and isolated from independent writers.
+
+A verified paused checkpoint commits the destination to wait. The source can relinquish only after independently observing its original process exit, verifying the writer fence and matching the same checkpoint. Acceptance on the destination still leaves the guest paused. Persist a single resume intent, then verify execution independently. A lost reply calls for inspection. Never repeat an uncertain dispatch or resume. Cancellation before the paused commitment requires an authenticated terminal cancellation on the destination and the original running process on the source. An admitted receiver needs its own exit evidence.
+
+The version-four authority record and its lock retain the reviewed layout, byte count, placement commitment, per-attempt identities and decisions. The previous format remains unchanged for ordinary registrations. Require a new disk and match the retained registration and confirmed decision on direct return. Never overwrite a retained file.
+
+The first protocol covers a full local replica. Native exclusion, disk consistency, isolated authenticated transport, XML remapping and client continuity require independent proof. The test harness supplies simulated native observations. No command, hook or peer endpoint starts a live migration. Shared storage still requires an independently verified writer fence.
+
 ## D-119 Pairing approval belongs to one waiting request
 
 **2026-12-22.** An administrator may withdraw a request while the other server is already replying. Serialize local enrollment with cancellation and replacement. After validating the approval, require the exact request still waiting and check its lifetime. Carry the original local window deadline over the private helper channel and compare it under the registry lock when either end adds a direct peer. Keep the wire exchange unchanged.

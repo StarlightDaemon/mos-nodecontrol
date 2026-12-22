@@ -6,6 +6,8 @@ Versions are plain `X.Y.Z`.
 
 - **Pairing checks late replies.** A cancelled, replaced or expired request can no longer add a local link when approval arrives late. Both ends check the original pairing window. If only one server approved, remove the one-sided link there before trying again.
 
+- **Keep live handover decisions separate.** Local tests cover a paused arrival, interruption, a single resume and a return that retains the old disk. No live migration command is enabled.
+
 - **See what blocks a live VM move.** The comparison lists blockers first and checks for other VM jobs, disk activity, errors and local migration options. The checks leave running guests alone. VM moves remain disabled.
 
 - **Verify that a VM has stopped before clearing a launch.** Development tests now follow the exact process through shutdown and recheck the guest and disk. A missing process file or a cancelled check keeps the launch blocked. No VM controls are enabled.

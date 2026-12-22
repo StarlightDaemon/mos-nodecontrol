@@ -22,6 +22,12 @@ func validVMBinding(binding string) bool {
 }
 
 func (a authority) validRuntime() bool {
+	if a.VMImported && (a.Origin == (liveReceipt{}) || !a.VMAdmitted) {
+		return false
+	}
+	if a.liveVersion() && (a.Version != vmLiveVersion || a.VMBinding == "") {
+		return false
+	}
 	if a.VMExited && !a.VMAdmitted {
 		return false
 	}
@@ -38,9 +44,10 @@ func (a authority) validRuntime() bool {
 	if a.VMBinding == "" {
 		return !a.Transfer.VM && a.VMRevision == 0 && a.VMRun == "" && a.Version == a.Transfer.recordVersion()
 	}
-	return a.Version == vmVersion && validVMBinding(a.VMBinding) && a.VMRevision > 0 &&
+	return (a.Version == vmVersion || a.Version == vmLiveVersion && a.liveVersion()) &&
+		validVMBinding(a.VMBinding) && a.VMRevision > 0 &&
 		(a.Transfer == (Grant{}) || a.Transfer.VM && a.Transfer.KeepStopped) &&
-		(a.VMRun == "" || a.Phase == "owner" && validID(a.VMRun))
+		(a.VMRun == "" || (a.Phase == "owner" || a.Phase == liveSending) && validID(a.VMRun))
 }
 
 // VMGuard protects one independently verified local registration. Each side
@@ -199,6 +206,7 @@ func (v VMGuard) FinishRun(run VMRun, stopped func(VMRun) error) error {
 		a.VMNative = ""
 		a.VMAdmitted = false
 		a.VMExited = false
+		a.VMImported = false
 		return nil
 	})
 }
@@ -267,6 +275,15 @@ func (p *previousVM) digest() string {
 }
 
 func (w writer) matchesBinding(a authority) bool {
+	if prev := w.liveReturn; prev != nil {
+		if w.returning != nil || a.Epoch == 0 {
+			return false
+		}
+		if a.VMBinding == w.vm {
+			return (a.Phase == liveIncoming || a.Phase == liveCancelled) && a.Live.Prior == prev.digest()
+		}
+		return a.VMBinding == prev.binding && a.Phase == liveSent && a.Live.Confirmed && a.Live.Receipt == prev.receipt
+	}
 	if w.returning == nil {
 		return a.Epoch == 0 || a.VMBinding == w.vm
 	}

@@ -26,15 +26,15 @@ type position struct {
 func (a authority) position() position {
 	var step uint8
 	switch a.observedPhase() {
-	case "prepared":
+	case "prepared", liveIncoming, liveReceiving, liveCancelled, livePaused, liveAccepted, liveResuming:
 		step = 1
-	case "owner":
+	case "owner", liveSending:
 		step = 2
 	case "fencing":
 		step = 3
 	case "fenced":
 		step = 4
-	case "relinquished":
+	case "relinquished", liveSent:
 		step = 5
 	case "transferred":
 		step = 6
