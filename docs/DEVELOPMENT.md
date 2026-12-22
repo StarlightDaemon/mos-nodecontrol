@@ -1394,3 +1394,7 @@ D-165. Local tests covered changed directory identity, symlinks, same-device ali
 The Docker overlay regression tests reproduced a transient parent change during a change listing and a separate late change after it. Six overlay tests passed twelve times under the race detector after the correction. The checks still reject a remaining merged directory, a changed link count, permissions, lower or upper data changes and a change during final inspection.
 
 A two-parent regression also advanced the matching initialization parent during the same operation. The previous check refused this case. All 21 Docker tests passed twelve times under the race detector after recognizing the matching pair. Ordinary image parent changes, a remaining merged directory and late initialization parent changes still invalidated the result.
+
+### 2026-12-22 · Bound placement queries when one peer is slow
+
+D-166. A post-merge CI run lost a responding peer's tags during the placement test. The original test passed locally. A new shorter caller deadline reproduced a separate problem. The observation could consume the whole request. Reserve half the remaining time and test child expiry without a scheduler-dependent delay. Eight focused tests passed ten times under the race detector, including cancellation with a signed reply arriving. The integration test through the separate network process passed three times under race with one server silent and the original time bound. Continue installed checks under OL-048.

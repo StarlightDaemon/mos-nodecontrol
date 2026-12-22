@@ -298,45 +298,68 @@ type PlacementView struct {
 // page's 5-second read is not lost to a server that is off; a server not
 // asked is "not reported".
 func (s *Service) ServePlacement(w http.ResponseWriter, r *http.Request) {
-	out := PlacementView{Tags: ReadTags(s.Config.StateDir), Rules: s.rules(), Servers: map[string][]string{}}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	out := PlacementView{Tags: ReadTags(s.Config.StateDir), Rules: s.rules()}
 	peers, err := federation.Peers(s.Config.StateDir)
 	if err != nil {
 		write(w, nil, err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-	defer cancel()
+	end, _ := ctx.Deadline()
+	seen, cancelSeen := context.WithDeadline(ctx, observationEnd(time.Now(), end))
+	defer cancelSeen()
+	out.Servers = s.placementServers(ctx, seen, peers)
+	write(w, out, nil)
+}
+
+// Reserve half the remaining request for signed tag reads, including
+// when the caller has a shorter deadline or the local reads were slow.
+func observationEnd(now, end time.Time) time.Time {
+	if !end.After(now) {
+		return end
+	}
+	return now.Add(end.Sub(now) / 2)
+}
+
+func (s *Service) placementServers(ctx, seen context.Context, peers map[string]federation.Peer) map[string][]string {
+	servers := make(map[string][]string, len(peers))
+	for _, p := range peers {
+		servers[p.NodeID] = nil // not reported until a signed answer arrives
+	}
+	if ctx.Err() != nil {
+		return servers
+	}
 	var away map[string]time.Duration
 	if s.Away != nil {
-		// One observation for all, with its own share of the time, so a
-		// server that is off leaves time to ask the others.
-		seen, cancelSeen := context.WithTimeout(ctx, 1500*time.Millisecond)
+		var err error
 		away, err = s.Away(seen)
-		cancelSeen()
 		if err != nil {
-			away = nil // nothing could be told: every server is not reported
+			return servers
 		}
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, p := range peers {
 		if s.Away != nil {
-			if d, known := away[p.NodeID]; !known || d > 0 {
-				mu.Lock()
-				out.Servers[p.NodeID] = nil // not reported
-				mu.Unlock()
+			if d, known := away[p.NodeID]; !known || d != 0 {
 				continue
 			}
 		}
 		wg.Add(1)
 		go func(id string) {
 			defer wg.Done()
+			if ctx.Err() != nil {
+				return
+			}
 			tags := s.destinationTags(ctx, id)
 			mu.Lock()
-			out.Servers[id] = tags
+			if ctx.Err() == nil {
+				servers[id] = tags
+			}
 			mu.Unlock()
 		}(p.NodeID)
 	}
 	wg.Wait()
-	write(w, out, nil)
+	return servers
 }

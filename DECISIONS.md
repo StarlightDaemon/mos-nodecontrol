@@ -1415,3 +1415,9 @@ Use the same named CPU check in registration, inventory and read-only comparison
 Ask the local Docker CLI only for counts of environment and argument entries and presence of a user, working directory or health check. Compare with the exact local image identified by the pinned digest. A difference requires review. Missing observations cannot stand in for zero and matching counts cannot prove equality. Never put private values or their hashes in a finding. Keep the source check read-only and standalone transfers disabled.
 
 **OverlayFS follow-up.** A Docker change listing can advance the change times of the writable layer parent and its matching initialization layer parent. Verify the same parents, ownership, permissions and link count and require the merged directory to be absent on both sides. Permit only those two timestamps to vary across the listing. Require the data directories, ordinary image layers and mount destinations to remain identical throughout. Check the full identities and every change time again after the last container and storage reads. A changed observation discards the report.
+
+## D-166 Reserve time for signed placement answers
+
+**2026-12-22.** Start the three-second placement timeout before reading local state. At the start of the peer check, give one reachability observation half of the time remaining under the earlier of that limit and the caller's deadline. Use the parent request for signed tag reads from the peers that answered. A missing, failed or inconsistent observation cannot establish reachability. A cancelled read cannot add a late tag result to the view. This changes no rule, ownership decision or start permission.
+
+Check deadline allocation separately from signed responses after observation expiry. Keep the test through the split network process with one server silent and its 3.5 second bound.
