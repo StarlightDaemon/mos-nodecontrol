@@ -140,7 +140,7 @@ func (p *socketPair) bind(parent context.Context, job NativeCopy, check func() e
 	if !p.bindingOK() || ctx.Err() != nil {
 		return ErrObservation
 	}
-	state, disk := p.dir.path("state"), p.dir.path("disk")
+	state, disk := p.dir.path("mem"), p.dir.path("disk")
 	done := make(chan error, 1)
 	go func() { done <- job.Bind(ctx, state, disk) }()
 	tick := time.NewTicker(time.Second)

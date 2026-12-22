@@ -62,7 +62,7 @@ func TestSocketJobRevocationWhileBinding(t *testing.T) {
 	if err == nil || ctx.Err() != nil {
 		t.Fatal("pending socket setup retained access until its deadline")
 	}
-	if st, err := os.Stat(filepath.Join(r.base, e.Approval.Request)); err != nil || st.Mode().Perm() != 0700 {
+	if st, err := os.Stat(testSocketFolder(t, r, e.Approval.Request)); err != nil || st.Mode().Perm() != 0700 {
 		t.Fatal("access was not revoked")
 	}
 }
@@ -74,7 +74,7 @@ func TestSocketJobApprovalAndCleanup(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 			defer cancel()
 			uid := uint32(61001)
-			dir := filepath.Join(r.base, e.Approval.Request)
+			dir := testSocketFolder(t, r, e.Approval.Request)
 			switch what {
 			case "injected":
 				w.Disk.Open = func(context.Context) (*net.UnixConn, error) { t.Fatal("foreign open"); return nil, ErrObservation }
@@ -86,7 +86,7 @@ func TestSocketJobApprovalAndCleanup(t *testing.T) {
 			var changed atomic.Bool
 			bound, transferred, released := false, false, false
 			job.bind = func(ctx context.Context, state, disk string) error {
-				if state != filepath.Join(dir, "state") || disk != filepath.Join(dir, "disk") {
+				if state != filepath.Join(dir, "mem") || disk != filepath.Join(dir, "disk") {
 					return ErrObservation
 				}
 				bound = true
@@ -202,7 +202,7 @@ func cancelSocketJob(t *testing.T, phase string) {
 		t.Fatal("setup never started")
 	}
 	cancel()
-	dir := filepath.Join(r.base, e.Approval.Request)
+	dir := testSocketFolder(t, r, e.Approval.Request)
 	if phase == "initial" {
 		close(unblock)
 		err := <-done

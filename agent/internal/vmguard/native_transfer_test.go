@@ -2,6 +2,7 @@ package vmguard
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -22,15 +23,26 @@ func TestNativePeerLocalNames(t *testing.T) {
 	request := uuid.NewString()
 	state, disk, err := socketPaths(nativeRoot, request)
 	must(t, err)
-	if state != nativeRoot+"/"+request+"/state" || disk != nativeRoot+"/"+request+"/disk" {
+	dir := filepath.Base(filepath.Dir(state))
+	raw, err := base64.RawURLEncoding.DecodeString(dir)
+	must(t, err)
+	id, err := uuid.FromBytes(raw)
+	must(t, err)
+	if id.String() != request || state != nativeRoot+"/"+dir+"/mem" || disk != nativeRoot+"/"+dir+"/disk" {
 		t.Fatal("data paths not separated")
+	}
+	// 72 bytes for NC_TEST_TMP plus the test's own short directory.
+	_, longest, err := socketPaths("/"+strings.Repeat("x", 78), request)
+	must(t, err)
+	if len(longest) != 107 {
+		t.Fatal("socket path limit")
 	}
 	for _, bad := range []string{"", "x", "../" + request, request + "/state", uuid.Nil.String()} {
 		if _, _, err := socketPaths(nativeRoot, bad); err == nil {
 			t.Fatal("ambiguous request")
 		}
 	}
-	for _, base := range []string{"", "/", "relative", "/a/../b", "/" + strings.Repeat("x", 78)} {
+	for _, base := range []string{"", "/", "relative", "/a/../b", "/" + strings.Repeat("x", 79)} {
 		if _, _, err := socketPaths(base, request); err == nil {
 			t.Fatal("unsafe socket root")
 		}

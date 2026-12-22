@@ -18,6 +18,13 @@ func testSocketRoot(t *testing.T) socketRoot {
 	return socketRoot{localSystem{uid: uint32(os.Geteuid()), gid: uint32(os.Getegid())}, dir}
 }
 
+func testSocketFolder(t *testing.T, r socketRoot, id string) string {
+	t.Helper()
+	name, err := socketFolder(r.base, id)
+	must(t, err)
+	return filepath.Join(r.base, name)
+}
+
 func TestSocketDirectoryExclusion(t *testing.T) {
 	for _, access := range []uint16{1, 3} {
 		r := testSocketRoot(t)
@@ -36,7 +43,7 @@ func TestSocketDirectoryExclusion(t *testing.T) {
 		must(t, d.revoke())
 		must(t, d.recheck(0))
 		must(t, d.grant(access))
-		dir := filepath.Join(r.base, id)
+		dir := testSocketFolder(t, r, id)
 		must(t, os.Rename(dir, dir+".away"))
 		must(t, os.Mkdir(dir, 0700))
 		if d.recheck(access) == nil || d.revoke() == nil {
@@ -59,20 +66,20 @@ func TestSocketDirectoryChecksNamesAndType(t *testing.T) {
 	if d.pairOnly() {
 		t.Fatal("empty pair")
 	}
-	listener := dataListener(t, d.path("state"))
+	listener := dataListener(t, d.path("mem"))
 	listener.SetUnlinkOnClose(false)
 	acl := namedAccess(d.uid, 6, 2)
-	must(t, unix.Lsetxattr(d.file("state"), accessKey, acl[:], unix.XATTR_CREATE))
-	s, err := d.socket("state", true)
+	must(t, unix.Lsetxattr(d.file("mem"), accessKey, acl[:], unix.XATTR_CREATE))
+	s, err := d.socket("mem", true)
 	must(t, err)
 	if s.Mode != 0620 {
 		t.Fatal("unexpected socket mode")
 	}
-	must(t, os.Symlink(d.path("state"), d.path("disk")))
+	must(t, os.Symlink(d.path("mem"), d.path("disk")))
 	if _, err := d.socket("disk", true); err == nil {
 		t.Fatal("accepted socket link")
 	}
-	if _, err := d.socket("state", false); err == nil {
+	if _, err := d.socket("mem", false); err == nil {
 		t.Fatal("wrong owner")
 	}
 	must(t, os.WriteFile(d.path("other"), nil, 0600))

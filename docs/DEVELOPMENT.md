@@ -1234,3 +1234,5 @@ D-137 tested a real child process leaving a queued byte at exit. The socket was 
 ### 2026-12-22 · Restrict native socket access during setup
 
 D-138 reproduced a delayed revocation while a local decision was pending. Cancellation now closes access independently of the waiting check. Three integrated race runs passed. Twenty focused repeats covered cancellation before creation, during review and during a blocked bind. Tests use isolated local sockets and simulated native reservations. Actual native process isolation, driver behavior and guest continuity remain open.
+
+The first directory names exceeded the Unix path limit at the documented 72-byte test root. Encoding the entire binary request ID as unpadded URL-safe base64 and using `mem` and `disk` leaves the longest socket path at 107 bytes. All socket and peer checks passed three race runs at that boundary.

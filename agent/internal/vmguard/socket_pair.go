@@ -32,7 +32,7 @@ func (r socketRoot) prepare(request string, uid, gid uint32, source bool) (*sock
 		return nil, ErrObservation
 	}
 	p := &socketPair{dir: d, source: source}
-	p.ends[0].name, p.ends[1].name = "state", "disk"
+	p.ends[0].name, p.ends[1].name = "mem", "disk"
 	if source {
 		// Both listeners stay inaccessible to QEMU until their exact
 		// identities and connect-only permissions have been verified.
@@ -237,7 +237,7 @@ func (p *socketPair) close(released func() error) error {
 			return ErrObservation
 		}
 	}
-	if d.recheck(0) != nil || unix.Unlinkat(int(d.parent.Fd()), d.request, unix.AT_REMOVEDIR) != nil {
+	if d.recheck(0) != nil || unix.Unlinkat(int(d.parent.Fd()), d.folder, unix.AT_REMOVEDIR) != nil {
 		return ErrObservation
 	}
 	return nil

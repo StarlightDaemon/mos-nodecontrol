@@ -58,7 +58,7 @@ build-page:
 
 test: check-test-tmp lint check-version check-mos hygiene test-go test-shell test-runtime test-operator
 
-# Unix socket paths are limited to about 108 bytes, and the tests add up to 25
+# Unix socket paths are limited to 107 bytes, and the tests add up to 35
 # bytes below NC_TEST_TMP. Stop at once with advice when the folder's path is
 # too long, instead of failing in the middle of the run (OL-040).
 NC_TEST_TMP_MAX := 72

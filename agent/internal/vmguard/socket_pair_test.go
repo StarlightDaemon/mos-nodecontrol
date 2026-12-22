@@ -92,7 +92,7 @@ func TestSocketPairBothRoles(t *testing.T) {
 			}
 		}
 		must(t, p.close(func() error { return nil }))
-		if _, err := os.Lstat(filepath.Dir(p.dir.path("state"))); !os.IsNotExist(err) {
+		if _, err := os.Lstat(filepath.Dir(p.dir.path("mem"))); !os.IsNotExist(err) {
 			t.Fatal("retained released sockets")
 		}
 	}
@@ -103,7 +103,7 @@ func TestSocketPairPreserveOnUncertainty(t *testing.T) {
 		t.Run(what, func(t *testing.T) {
 			p, _ := testSockets(t, true)
 			d := p.dir
-			dir := filepath.Dir(d.path("state"))
+			dir := filepath.Dir(d.path("mem"))
 			disk := d.path("disk")
 			replace := func() {
 				must(t, os.Rename(disk, disk+".old"))
@@ -150,7 +150,7 @@ func TestSocketPairPreserveOnUncertainty(t *testing.T) {
 			if st, err := os.Stat(dir); err != nil || st.Mode().Perm() != 0700 {
 				t.Fatal("unsealed directory")
 			}
-			for _, path := range []string{disk, filepath.Join(dir, "state")} {
+			for _, path := range []string{disk, filepath.Join(dir, "mem")} {
 				if _, err := os.Lstat(path); err != nil {
 					t.Fatal("removed unverified name", err)
 				}
@@ -172,7 +172,7 @@ func TestSocketPairRejectsChangedReceiver(t *testing.T) {
 		t.Run(what, func(t *testing.T) {
 			p, _ := testSockets(t, false)
 			dir := p.dir
-			state, disk := dir.path("state"), dir.path("disk")
+			state, disk := dir.path("mem"), dir.path("disk")
 			if what == "after seal" {
 				must(t, p.seal())
 			}

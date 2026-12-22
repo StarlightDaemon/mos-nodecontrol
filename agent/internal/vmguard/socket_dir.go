@@ -37,14 +37,15 @@ func (r socketRoot) open() (*os.File, object, error) {
 // even if empty. A stale job needs independent local recovery.
 type socketDirectory struct {
 	root        socketRoot
-	request     string
+	folder      string
 	uid, gid    uint32
 	parent, dir *os.File
 	base, job   object
 }
 
 func (r socketRoot) create(request string, uid, gid uint32) (*socketDirectory, error) {
-	if _, _, err := socketPaths(r.base, request); err != nil {
+	folder, err := socketFolder(r.base, request)
+	if err != nil {
 		return nil, ErrObservation
 	}
 	parent, base, err := r.open()
@@ -52,11 +53,11 @@ func (r socketRoot) create(request string, uid, gid uint32) (*socketDirectory, e
 		return nil, err
 	}
 	fd := int(parent.Fd())
-	if unix.Mkdirat(fd, request, 0700) != nil {
+	if unix.Mkdirat(fd, folder, 0700) != nil {
 		parent.Close()
 		return nil, ErrObservation
 	}
-	dir, job, err := heldChild(fd, request, true, 0)
+	dir, job, err := heldChild(fd, folder, true, 0)
 	if err != nil || job.Mount != base.Mount || !privateObject(dir, job, r.host, 0700) || unix.Flock(int(dir.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil {
 		if dir != nil {
 			dir.Close()
@@ -64,7 +65,7 @@ func (r socketRoot) create(request string, uid, gid uint32) (*socketDirectory, e
 		parent.Close()
 		return nil, ErrObservation
 	}
-	d := &socketDirectory{r, request, uid, gid, parent, dir, base, job}
+	d := &socketDirectory{r, folder, uid, gid, parent, dir, base, job}
 	if d.recheck(0) != nil {
 		d.release()
 		return nil, ErrObservation
@@ -90,7 +91,7 @@ func (d *socketDirectory) recheck(access uint16) error {
 	if base != d.base {
 		return ErrObservation
 	}
-	dir, job, err := heldChild(int(parent.Fd()), d.request, true, 0)
+	dir, job, err := heldChild(int(parent.Fd()), d.folder, true, 0)
 	if err != nil {
 		return ErrObservation
 	}
@@ -159,13 +160,13 @@ func (d *socketDirectory) pairOnly() bool {
 		return false
 	}
 	sort.Strings(names)
-	return names[0] == "disk" && names[1] == "state"
+	return names[0] == "disk" && names[1] == "mem"
 }
 
 func (d *socketDirectory) socket(name string, source bool) (object, error) {
 	var st unix.Statx_t
 	const need = unix.STATX_TYPE | unix.STATX_MODE | unix.STATX_MNT_ID | unix.STATX_INO | unix.STATX_BTIME | unix.STATX_UID | unix.STATX_GID | unix.STATX_NLINK
-	if (name != "state" && name != "disk") || unix.Statx(int(d.dir.Fd()), name, unix.AT_SYMLINK_NOFOLLOW|unix.AT_NO_AUTOMOUNT, need, &st) != nil ||
+	if (name != "mem" && name != "disk") || unix.Statx(int(d.dir.Fd()), name, unix.AT_SYMLINK_NOFOLLOW|unix.AT_NO_AUTOMOUNT, need, &st) != nil ||
 		st.Mask&need != need || st.Btime.Sec <= 0 || st.Ino == 0 || st.Mnt_id != d.job.Mount || st.Mode&unix.S_IFMT != unix.S_IFSOCK ||
 		st.Mode&07000 != 0 || st.Nlink != 1 {
 		return object{}, ErrObservation
@@ -181,5 +182,5 @@ func (d *socketDirectory) socket(name string, source bool) (object, error) {
 }
 
 func (d *socketDirectory) path(name string) string {
-	return filepath.Join(d.root.base, d.request, name)
+	return filepath.Join(d.root.base, d.folder, name)
 }

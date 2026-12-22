@@ -2,12 +2,14 @@ package vmguard
 
 import (
 	"context"
+	"encoding/base64"
 	"net"
 	"path/filepath"
 	"sync"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/vmchannel"
+	"github.com/google/uuid"
 )
 
 // LiveEndpoint runs inside one trusted worker, outside libvirt hooks.
@@ -25,17 +27,26 @@ func (e LiveEndpoint) GoString() string { return e.String() }
 
 const nativeRoot = "/run/mos-nodecontrol-live"
 
-// The worker derives both names from a protected local request.
+// Preserve all 128 bits in a single component. The longest socket uses
+// 28 bytes below the root, including both separators.
+func socketFolder(root, request string) (string, error) {
+	id, err := uuid.Parse(request)
+	if err != nil || id == uuid.Nil || request != id.String() || root == "/" || !filepath.IsAbs(root) || filepath.Clean(root) != root {
+		return "", ErrObservation
+	}
+	folder := base64.RawURLEncoding.EncodeToString(id[:])
+	if len(filepath.Join(root, folder, "disk")) > 107 {
+		return "", ErrObservation
+	}
+	return folder, nil
+}
+
 func socketPaths(root, request string) (string, string, error) {
-	if !canonical(request) || root == "/" || !filepath.IsAbs(root) || filepath.Clean(root) != root {
+	folder, err := socketFolder(root, request)
+	if err != nil {
 		return "", "", ErrObservation
 	}
-	base := filepath.Join(root, request)
-	state, disk := filepath.Join(base, "state"), filepath.Join(base, "disk")
-	if len(state) > 107 {
-		return "", "", ErrObservation
-	}
-	return state, disk, nil
+	return filepath.Join(root, folder, "mem"), filepath.Join(root, folder, "disk"), nil
 }
 
 func (e LiveEndpoint) send(ctx context.Context, stream migration.LiveStream, paths vmchannel.DataPaths) error {
