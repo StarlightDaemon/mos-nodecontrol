@@ -139,7 +139,12 @@ func (d *Disk) matchPool(p Pool, raw []byte) {
 		var config fields
 		auto := string(row["automount"])
 		if auto != "true" && auto != "false" || json.Unmarshal(row["config"], &config) != nil ||
-			!config.only("encrypted", "shared", "usage_alert") || string(config["encrypted"]) != "false" || string(config["shared"]) != "false" {
+			!config.only("encrypted", "shared", "usage_alert", "create_keyfile") || string(config["encrypted"]) != "false" || string(config["shared"]) != "false" {
+			return
+		}
+		// The MOS single-disk form explicitly disables key-file creation
+		// for a plain pool. Only an absent option or literal false qualifies.
+		if create, present := config["create_keyfile"]; present && string(create) != "false" {
 			return
 		}
 		v, _ := json.Marshal([4]string{id, name, d.UUID, auto})

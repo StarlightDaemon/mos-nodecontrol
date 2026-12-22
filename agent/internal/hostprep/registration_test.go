@@ -12,6 +12,38 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func TestPoolRegistrationSingleDiskForm(t *testing.T) {
+	x := registeredStorage(t, true)
+	original := x.index
+	before := x.observe(t).Registration
+	if before == "" {
+		t.Fatal("baseline registration missing")
+	}
+	for _, kind := range []string{"false", "true", "null", "0", `"false"`, "{}", "[]", `false,"CREATE_KEYFILE":false`, `false,"other":true`} {
+		t.Run(kind, func(t *testing.T) {
+			x.index = strings.Replace(original, `"shared":false`, `"shared":false,"create_keyfile":`+kind, 1)
+			d := x.observe(t)
+			if kind == "false" {
+				if !d.registered(*x.req.Pool) || d.Registration != before {
+					t.Fatal("optional disabled setting altered identity")
+				}
+			} else if d.RegistrationMatches || d.Registration != "" || MountTarget(x.req, d) != "" {
+				t.Fatal("unsupported key-file option accepted")
+			}
+		})
+	}
+	// Recognizing a registration must never approve a disk already in use.
+	x.index = strings.Replace(original, `"shared":false`, `"shared":false,"create_keyfile":false`, 1)
+	x.mounted(t, true)
+	x.disks = strings.NewReplacer(`["/mnt/guest-data"]`, `["/srv/other","/mnt/guest-data"]`, `"0x5000000000000001"`, "null", `[null]`, `[]`).Replace(x.disks)
+	x.mountTable(t, poolRecord+otherRecord)
+	d := x.observe(t)
+	v, p, err := Evaluate(x.req, Facts{Disk: d})
+	if err != nil || !d.RegistrationMatches || d.Mounted != nil || v.NoChange || p != "" || MountTarget(x.req, d) != "" || !strings.Contains(v.Blocked, "additional mounts") || !strings.Contains(v.Blocked, "worldwide") {
+		t.Fatal("recognizing the MOS registration weakened the mount check")
+	}
+}
+
 func TestPoolRegistrationRefusesConflicts(t *testing.T) {
 	x := registeredStorage(t, true)
 	saved := x.index

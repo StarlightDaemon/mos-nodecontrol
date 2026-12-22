@@ -1337,4 +1337,4 @@ Local simulations exercise changes between two moves and during peer checks. The
 
 D-152 recognizes both empty array forms in disk listings and compares them with the kernel. A mounted filesystem with additional users or missing disk identity gives an explanation without revealing paths or enabling a storage operation.
 
-Local tests use separate block listings and mount tables. They include disagreement on either device, hidden mounts, escaped paths, an interrupted observation, read-only warnings and a sole registered mount. Native changes and installed acceptance remain open.
+Local tests use separate block listings and mount tables. They include disagreement on either device, hidden mounts, escaped paths, an interrupted observation, read-only warnings and a sole registered mount. Native changes and installed acceptance remain open. The single-disk registration test also covers the disabled creation option sent by the MOS form. A matching record still cannot approve a disk with additional mounts or missing hardware identity.

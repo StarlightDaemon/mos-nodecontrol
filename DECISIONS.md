@@ -1298,4 +1298,6 @@ Repeat placement before fencing each new workload. Recheck local state after the
 
 Use the complete [lsblk mount-point list](https://man7.org/linux/man-pages/man8/lsblk.8.html) and the local [kernel mount table](https://man7.org/linux/man-pages/man5/proc_pid_mountinfo.5.html). Compare device numbers and every reported target. Require a filesystem root at the selected pool and reject stacked targets. Keep paths private. A matching registration with additional mounts or missing hardware identity can explain why the existing filesystem needs inspection. Neither case yields a verified mount receipt or permission to initialize a disk.
 
+A plain, unshared registration can omit the key-file creation option or explicitly disable it, as the MOS pool form does. Require literal false when present. Unknown options and other values block the match. Recognizing the form does not affect mount or disk requirements.
+
 These observations cover the current mount namespace. Independent checks of host assignments, storage exclusivity, physical identity and recovery remain necessary before any host change.
