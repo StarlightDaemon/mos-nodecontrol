@@ -12,14 +12,18 @@ import (
 // idle owner. The lock floor covers both current and preceding decisions.
 const (
 	vmLiveVersion = 4
-	liveSending   = "live-sending"
-	liveIncoming  = "live-incoming"
-	liveReceiving = "live-receiving"
-	liveCancelled = "live-cancelled"
-	livePaused    = "live-paused"
-	liveSent      = "live-sent"
-	liveAccepted  = "live-accepted"
-	liveResuming  = "live-resuming"
+	// Keep the original direct-to-direct encoding. A reader that cannot
+	// check both storage choices must reject either protected variant.
+	vmLiveUpgradeVersion   = 9
+	vmLiveProtectedVersion = 10
+	liveSending            = "live-sending"
+	liveIncoming           = "live-incoming"
+	liveReceiving          = "live-receiving"
+	liveCancelled          = "live-cancelled"
+	livePaused             = "live-paused"
+	liveSent               = "live-sent"
+	liveAccepted           = "live-accepted"
+	liveResuming           = "live-resuming"
 )
 
 // LivePlan names the exact, independently reviewed migration. Review
@@ -33,13 +37,42 @@ type LivePlan struct {
 	Layout                                     [32]byte
 	Bytes                                      uint64
 	Previous                                   string // digest required for a direct return
+	SourceEncrypted                            bool   `json:",omitempty"`
+	DestinationEncrypted                       bool   `json:",omitempty"`
 }
 
 func (p LivePlan) valid() bool {
 	return validID(p.Transaction) && validID(p.Workload) && validID(p.Source) && validID(p.Destination) &&
 		p.Source != p.Destination && p.Epoch > 1 && p.Review != ([32]byte{}) &&
 		p.Layout != ([32]byte{}) && p.Bytes >= 512 && p.Bytes < 1<<53 && p.Bytes%512 == 0 &&
+		(!p.SourceEncrypted || p.DestinationEncrypted) &&
 		(p.Previous == "" || p.Epoch > 2 && validVMBinding(p.Previous))
+}
+
+// MatchesStorage compares the independent local approval for the role.
+// A live copy includes memory and a full, separately registered replica.
+func (p LivePlan) MatchesStorage(source, encrypted bool) bool {
+	if p.SourceEncrypted && !p.DestinationEncrypted {
+		return false
+	}
+	if source {
+		return p.SourceEncrypted == encrypted
+	}
+	return p.DestinationEncrypted == encrypted
+}
+
+func (p LivePlan) recordVersion() int {
+	if p.SourceEncrypted {
+		return vmLiveProtectedVersion
+	}
+	if p.DestinationEncrypted {
+		return vmLiveUpgradeVersion
+	}
+	return vmLiveVersion
+}
+
+func (p LivePlan) reversesStorage(old LivePlan) bool {
+	return p.SourceEncrypted == old.DestinationEncrypted && p.DestinationEncrypted == old.SourceEncrypted
 }
 
 type liveReceipt struct {

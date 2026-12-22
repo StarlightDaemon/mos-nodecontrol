@@ -103,7 +103,13 @@ func (h recoveryHost) runTransfer(ctx context.Context, name string, source bool,
 			return ctx.Err()
 		}
 		delegated = true
-		return transfer(p, a, paths)
+		// A completed copy may no longer have a running source. Check
+		// the local catalog and its pinned pool again without requiring
+		// that process to survive handover.
+		if transfer(p, a, paths) != nil || ctx.Err() != nil || p.scope.recheck() != nil {
+			return ErrObservation
+		}
+		return ctx.Err()
 	})
 	if err != nil {
 		return ErrObservation
@@ -117,7 +123,7 @@ func (p processProof) match(plan migration.LivePlan, source bool) error {
 		node = plan.Source
 	}
 	layout, err := p.definition.LiveLayout(p.guest.Approval)
-	if err != nil || layout != plan.Layout || p.guest.Approval.Bytes != plan.Bytes ||
+	if err != nil || layout != plan.Layout || p.guest.Approval.Bytes != plan.Bytes || !plan.MatchesStorage(source, p.guest.Approval.Encrypted) ||
 		p.guest.Workload != plan.Workload || p.scope.set.ledger.Node != node {
 		return ErrObservation
 	}

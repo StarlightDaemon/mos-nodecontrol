@@ -17,11 +17,14 @@ const vmVersion = 3
 const vmProtectedVersion = 8
 
 func (a authority) vmRecordVersion() int {
+	if a.Live != (liveRecord{}) {
+		return a.Live.Receipt.Plan.recordVersion()
+	}
+	if a.Origin != (liveReceipt{}) {
+		return a.Origin.Plan.recordVersion()
+	}
 	if a.Transfer.ProtectedVM {
 		return vmProtectedVersion
-	}
-	if a.liveVersion() {
-		return vmLiveVersion
 	}
 	return vmVersion
 }
@@ -43,7 +46,7 @@ func (a authority) validRuntime() bool {
 	if a.VMImported && (a.Origin == (liveReceipt{}) || !a.VMAdmitted) {
 		return false
 	}
-	if a.liveVersion() && (a.Version != vmLiveVersion || a.VMBinding == "") {
+	if a.liveVersion() && a.VMBinding == "" {
 		return false
 	}
 	if a.VMExited && !a.VMAdmitted {
@@ -252,7 +255,7 @@ func (v VMGuard) CheckStoppedIntent(g Grant) error {
 	w := v.writer()
 	w.try = true
 	return w.edit(v.id, func(a *authority) error {
-		if a.VMRun == "" && (a.Phase == "owner" && g.Epoch-1 == a.Epoch && g.PreservesProtection(a.Transfer) ||
+		if a.VMRun == "" && (a.Phase == "owner" && g.Epoch-1 == a.Epoch && a.permitsStorage(g) ||
 			(a.Phase == "fencing" || a.Phase == "fenced") && a.Transfer == g) {
 			return nil
 		}
@@ -306,7 +309,7 @@ func (v VMGuard) FenceInactive(g Grant, verify func() error) error {
 		if a.Phase == "fenced" && a.Transfer == g {
 			return verify()
 		}
-		if a.Phase != "owner" || !g.PreservesProtection(a.Transfer) || verify() != nil {
+		if a.Phase != "owner" || !a.permitsStorage(g) || verify() != nil {
 			return ErrAuthority
 		}
 		a.Transfer = g

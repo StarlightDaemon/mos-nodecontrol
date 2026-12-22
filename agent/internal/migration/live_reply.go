@@ -126,7 +126,7 @@ func (v VMGuard) expects(k replyKind, r liveReceipt) bool {
 				if *locked != a || r.Plan.Previous == "" || (LiveRunning{old}).Previous() != r.Plan.Previous ||
 					old.Plan.Source != r.Plan.Destination || old.Plan.Destination != r.Plan.Source ||
 					old.Plan.Transaction == r.Plan.Transaction || old.Plan.Layout != r.Plan.Layout ||
-					old.Plan.Bytes != r.Plan.Bytes || epoch != r.Plan.Epoch-1 {
+					old.Plan.Bytes != r.Plan.Bytes || !r.Plan.reversesStorage(old.Plan) || epoch != r.Plan.Epoch-1 {
 					return ErrAuthority
 				}
 				return nil
@@ -140,7 +140,7 @@ func (v VMGuard) expects(k replyKind, r liveReceipt) bool {
 			return v.liveEdit(func(a *authority) error {
 				old := a.Live.Receipt
 				if a.Phase != liveCancelled || a.Epoch != r.Plan.Epoch || old.Session == r.Session ||
-					old.Plan.Source != r.Plan.Source || old.Plan.Previous != r.Plan.Previous {
+					old.Plan.Source != r.Plan.Source || old.Plan.Previous != r.Plan.Previous || old.Plan.recordVersion() != r.Plan.recordVersion() {
 					return ErrAuthority
 				}
 				return nil

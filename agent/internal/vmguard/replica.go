@@ -25,8 +25,7 @@ func (d LiveDisk) GoString() string { return d.String() }
 // LiveLayout identifies the portable definition without the selected
 // host's disk or bridge names. The actual map needs separate review.
 func (d Definition) LiveLayout(a Approval) ([32]byte, error) {
-	// Live handover must independently bind its storage requirement.
-	if a.Encrypted || d.HostCPU() || !d.approved(a) || d.portable == ([32]byte{}) {
+	if d.HostCPU() || !d.approved(a) || d.portable == ([32]byte{}) {
 		return [32]byte{}, ErrRegistration
 	}
 	return d.portable, nil
@@ -42,7 +41,7 @@ func vacantReplica(f *os.File) bool {
 
 func (d LiveDisk) pinReplica(sys localSystem, plan migration.LivePlan, l migration.Ledger) (*os.File, migration.VMGuard, error) {
 	layout, err := d.Definition.LiveLayout(d.Approval)
-	if err != nil || layout != plan.Layout || d.Approval.Bytes != plan.Bytes {
+	if err != nil || layout != plan.Layout || d.Approval.Bytes != plan.Bytes || !plan.MatchesStorage(false, d.Approval.Encrypted) {
 		return nil, migration.VMGuard{}, ErrRegistration
 	}
 	var file *os.File
@@ -73,7 +72,7 @@ func (d LiveDisk) recheckReplica(sys localSystem, f *os.File) bool {
 func (d LiveDisk) separateFrom(old LiveDisk) bool {
 	a, b := d.Approval, old.Approval
 	return a.Name == b.Name && a.UUID == b.UUID && a.Bridge == b.Bridge && a.Bytes == b.Bytes && a.RuntimeUID == b.RuntimeUID &&
-		a.Pool == b.Pool && a.Protected == b.Protected && a.RelativeDisk != b.RelativeDisk &&
+		a.Pool == b.Pool && a.Encrypted == b.Encrypted && a.Protected == b.Protected && a.RelativeDisk != b.RelativeDisk &&
 		filepath.Dir(a.RelativeDisk) == filepath.Dir(b.RelativeDisk) && d.Registration != old.Registration
 }
 
@@ -91,6 +90,7 @@ func (d LiveDisk) ReserveReplica(ctx context.Context, l migration.Ledger, source
 func (d LiveDisk) reserveReplica(ctx context.Context, sys localSystem, l migration.Ledger, source string, offer migration.LiveOffer, plan migration.LivePlan, native NativeExclusion, old *LiveDisk, previous migration.LiveRunning) (migration.LiveSlot, error) {
 	var zero migration.LiveSlot
 	if ctx.Err() != nil || native == nil || l.Node != plan.Destination || source != plan.Source ||
+		!plan.MatchesStorage(false, d.Approval.Encrypted) ||
 		(old == nil) != (plan.Previous == "") || (old == nil) != (previous == (migration.LiveRunning{})) ||
 		old != nil && (!d.separateFrom(*old) || previous.Previous() != plan.Previous) {
 		return zero, ErrRegistration

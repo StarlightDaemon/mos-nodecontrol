@@ -53,7 +53,8 @@ func (e LiveEndpoint) withSockets(ctx context.Context, source bool, wires vmchan
 	}
 	defer scope.close()
 	guest, guard, err := scope.approved(e.Name)
-	if err != nil || guest.Workload != e.Approval.Plan.Workload || guest.Approval.Bytes != e.Approval.Plan.Bytes {
+	if err != nil || guest.Workload != e.Approval.Plan.Workload || guest.Approval.Bytes != e.Approval.Plan.Bytes ||
+		!e.Approval.Plan.MatchesStorage(source, guest.Approval.Encrypted) {
 		wires.Close()
 		return ErrObservation
 	}

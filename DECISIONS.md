@@ -1393,3 +1393,11 @@ This covers the supported project layout on a single workload pool. It cannot es
 An encrypted source requires a protected VM intent. Verify that choice independently during enrollment, include it in the existing transfer commitment and require active encryption on the receiving server before writing. Preserve the requirement in authority version 8 on restart and direct return. A direct source can use an encrypted destination, whose next outgoing move must use a protected intent. The local storage observation stays private.
 
 These checks cover a single disk and its local authority on the same pool. They do not certify the hypervisor, snapshots, unrelated logs or backups. The live protocol needs a separate reviewed storage requirement. No launch hook or VM transfer provider is installed by this decision.
+
+## D-163 Retain protection through a live handover
+
+**2026-12-22.** The two storage choices are part of the independently reviewed live plan and the existing authenticated memory, disk and decision channels. Direct storage on both servers keeps the previous encoding. A direct source may use an encrypted replica. An encrypted source requires active encryption on both servers. Persist upgrades as authority version 9 and fully protected moves as version 10. A cancelled copy restores the original owner and the prior storage requirement. A retry on the same reservation needs the same storage choices.
+
+Compare the local choice before opening native endpoints, while checking each running process and when reserving the replica. Repeat the catalog and pool check on completion, when the source may already have exited. The original registration and a fresh disk are both required for a direct return. After an upgrade a return to the old unencrypted disk cannot meet the requirement. Preserve the requirement when switching between stopped and live moves.
+
+These checks cover the supported full local replica. A shared writer still needs a qualified independent fence. Native launch interception, the live engine, CPU compatibility, network continuity and failure testing remain release gates.

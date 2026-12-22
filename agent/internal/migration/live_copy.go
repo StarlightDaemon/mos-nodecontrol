@@ -58,7 +58,8 @@ func (v VMGuard) reserveLive(source string, offer LiveOffer, approved LivePlan, 
 			return nil
 		}
 		if a.Epoch != 0 && !(prior != nil && a.Phase == liveSent) && (a.Phase != liveCancelled || a.Live.Receipt.Session == r.Session || a.Epoch != approved.Epoch ||
-			a.Live.Prior != prior.digest() || a.Live.Receipt.Plan.Previous != approved.Previous || a.Live.Receipt.Plan.Source != source) {
+			a.Live.Prior != prior.digest() || a.Live.Receipt.Plan.Previous != approved.Previous || a.Live.Receipt.Plan.Source != source ||
+			a.Live.Receipt.Plan.recordVersion() != approved.recordVersion()) {
 			return ErrAuthority
 		}
 		if isolated() != nil {

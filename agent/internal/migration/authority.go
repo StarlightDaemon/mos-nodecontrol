@@ -49,6 +49,10 @@ func (g Grant) PreservesProtection(prior Grant) bool {
 		(!prior.ProtectedVM || g.ProtectedVM)
 }
 
+func (a authority) permitsStorage(g Grant) bool {
+	return g.PreservesProtection(a.Transfer) && (!a.Origin.Plan.DestinationEncrypted || g.ProtectedVM)
+}
+
 func (g Grant) validMove() bool {
 	if g.ProtectedCompose && (g.KeepStopped || g.ProtectedLXC) || g.ProtectedVM && !g.VM || g.VM && !g.stoppedVM() {
 		return false
@@ -331,7 +335,7 @@ func (l writer) fence(g Grant, r Runtime) error {
 			return nil
 		}
 		if a.Phase != "owner" || a.VMRun != "" || a.Epoch == math.MaxUint64 || g.Epoch != a.Epoch+1 ||
-			!g.PreservesProtection(a.Transfer) {
+			!a.permitsStorage(g) {
 			return ErrAuthority
 		}
 		a.Transfer = g
