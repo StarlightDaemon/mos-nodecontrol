@@ -70,6 +70,19 @@ func (s *Service) confirmLiveVM(ctx context.Context, t liveTicket) (tasks.Task, 
 	if prior, ok, err := s.Jobs.FindLiveVM(ctx, j); err != nil || ok {
 		return prior, err
 	}
+	if t.review.Recheck(ctx, auth.request) != nil {
+		return tasks.Task{}, tasks.ErrLiveVM
+	}
+	held, err := s.Jobs.HoldLiveVM(ctx, j)
+	if err != nil || !held.Fresh || held.State != "confirming" {
+		return tasks.Task{}, tasks.ErrLiveVM
+	}
+	// Never confirm a replacement task. Check the held row on every
+	// authority callback, including the final read after publication.
+	auth, err = s.liveAuthority(ctx, j, s.holdingLiveVM(j, held.Updated))
+	if err != nil || !t.current(s) {
+		return tasks.Task{}, tasks.ErrLiveVM
+	}
 	revision, err := t.review.Confirm(ctx, auth.request)
 	if err != nil {
 		return tasks.Task{}, tasks.ErrLiveVM
@@ -79,20 +92,7 @@ func (s *Service) confirmLiveVM(ctx context.Context, t liveTicket) (tasks.Task, 
 		return tasks.Task{}, tasks.ErrLiveVM
 	}
 	j.Revision = revision
-	queued, err := s.Jobs.EnqueueLiveVM(ctx, j)
-	if err != nil {
-		// A lost response can follow a committed insert. Only withdraw
-		// on a positive absence. Never replace the decision to retry.
-		j.Revision = [32]byte{}
-		if found, ok, lookup := s.Jobs.FindLiveVM(ctx, j); lookup == nil {
-			if ok {
-				return found, nil
-			}
-			_ = t.review.Withdraw(revision)
-		}
-		return tasks.Task{}, tasks.ErrLiveVM
-	}
-	return queued, nil
+	return s.Jobs.EnqueueLiveVM(ctx, j)
 }
 
 // Check the existing request before creating any new local confirmation.

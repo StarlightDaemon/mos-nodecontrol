@@ -56,8 +56,8 @@ ORDER BY t.created,t.id LIMIT 257`)
 		workload, destination, profile, _ := named(payload)
 		linkedSource := false
 		if IsLiveVM(op) {
-			job, err := liveVMInput(payload)
-			if err != nil || job.Task != t.ID || job.Request != request || actor != job.actor() {
+			job, err := decodeLiveVM(payload, t.State == "confirming")
+			if err != nil || t.State == "confirming" && op != MoveLiveVM || job.Task != t.ID || job.Request != request || actor != job.actor() {
 				return nil, errLinkTasks
 			}
 			linkedSource = job.Plan.Source == peer

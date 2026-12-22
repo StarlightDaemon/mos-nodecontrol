@@ -37,6 +37,16 @@ func closeLiveTasks(t *testing.T, s *Service) {
 	s.anchor.Close()
 }
 
+func stageLiveJob(t *testing.T, s *Service, j LiveVM) {
+	t.Helper()
+	j.Revision = [32]byte{}
+	task, err := s.HoldLiveVM(t.Context(), j)
+	vmOK(t, err)
+	if task.State != "confirming" || !task.Fresh || task.ID != j.Task {
+		t.Fatal("missing reservation")
+	}
+}
+
 func TestLiveVMTaskPrivateAndCanonical(t *testing.T) {
 	j := liveJob()
 	raw, err := j.payload()
@@ -106,6 +116,7 @@ func TestLiveVMTaskExactSubmissionAndLinks(t *testing.T) {
 			s := openLiveTasks(t, vmPool(t))
 			defer closeLiveTasks(t, s)
 			ctx := t.Context()
+			stageLiveJob(t, s, j)
 			task, err := s.EnqueueLiveVM(ctx, j)
 			vmOK(t, err)
 			if !task.Fresh || task.ID != j.Task || task.Operation != MoveLiveVM {
@@ -174,6 +185,7 @@ func TestLiveVMTaskInterruptedNeverRedispatches(t *testing.T) {
 	s := openLiveTasks(t, cfg)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
+	stageLiveJob(t, s, j)
 	task, err := s.EnqueueLiveVM(ctx, j)
 	vmOK(t, err)
 	raw, err := j.payload()
@@ -276,6 +288,7 @@ func TestLiveVMTaskLockChangeAndWorkerScope(t *testing.T) {
 	s := openLiveTasks(t, cfg)
 	defer closeLiveTasks(t, s)
 	j := liveJob()
+	stageLiveJob(t, s, j)
 	_, err := s.EnqueueLiveVM(t.Context(), j)
 	vmOK(t, err)
 	wait, stop := context.WithTimeout(t.Context(), 5*time.Second)
@@ -346,6 +359,7 @@ func TestLiveVMTaskRejectsReplacedInput(t *testing.T) {
 	j := liveJob()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
+	stageLiveJob(t, s, j)
 	_, err := s.EnqueueLiveVM(ctx, j)
 	vmOK(t, err)
 	_, err = s.db.db.Exec("UPDATE inputs SET payload=? WHERE task=?", `{"operation":"move-live-vm","private":"test marker"}`, j.Task)
@@ -372,6 +386,7 @@ func TestLiveVMTaskExplicitReconciliation(t *testing.T) {
 	cfg := vmPool(t)
 	s := openLiveTasks(t, cfg)
 	j := liveJob()
+	stageLiveJob(t, s, j)
 	task, err := s.EnqueueLiveVM(t.Context(), j)
 	vmOK(t, err)
 	run := func(expect string, outcome error) Detail {
@@ -459,6 +474,7 @@ func TestLiveVMTaskFirstRefusalSettles(t *testing.T) {
 	s := openLiveTasks(t, vmPool(t))
 	defer closeLiveTasks(t, s)
 	j := liveJob()
+	stageLiveJob(t, s, j)
 	_, err := s.EnqueueLiveVM(t.Context(), j)
 	vmOK(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

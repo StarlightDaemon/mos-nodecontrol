@@ -254,3 +254,31 @@ func (a LiveAgreement) revoke(ctx context.Context, q LiveRequest, revision [32]b
 	_, err = s.store.replace(decision{value, revision}, [32]byte{})
 	return err
 }
+
+// ConfirmHeld recovers a lost confirmation reply only at the explicit
+// request of the local administrator. The task must still be held. Its
+// original placement must remain available on this host. Do not create
+// another decision or accept an order file as proof of approval.
+func (a LiveAgreement) ConfirmHeld(ctx context.Context, q LiveRequest) ([32]byte, error) {
+	var none [32]byte
+	if q.Session == 0 || ctx.Err() != nil {
+		return none, ErrTransfer
+	}
+	store, err := a.storage()
+	if err != nil {
+		return none, ErrTransfer
+	}
+	decision, err := store.store.current()
+	if err != nil || decision.value == none || decision.revision == none {
+		return none, ErrTransfer
+	}
+	order, err := a.loadLive(ctx, q, decision.revision)
+	if err != nil || !a.placed(ctx, order) {
+		return none, ErrTransfer
+	}
+	now, err := a.loadLive(ctx, q, decision.revision)
+	if err != nil || order != now || ctx.Err() != nil {
+		return none, ErrTransfer
+	}
+	return decision.revision, nil
+}

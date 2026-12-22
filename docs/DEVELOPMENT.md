@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Interrupted live VM approval.** D-174 holds the task before recording approval. Test the combined controller and host after a power loss on either side of the queue update. Verify the first authenticated reservation and cancellation while native actions remain disabled under OL-093.
+
 **2026-12-22 · Local live worker checks.** D-173 ties each host's decision to its administrator, task and current permissions. Address interruption between confirmation and queue insertion, then qualify the local host and independent guest observation. Keep native execution disabled under OL-093.
 
 **2026-12-22 · Live VM task recovery.** D-172 keeps a possible dispatch in reconciliation after a worker restart or uncertain result. Connect the worker to local approvals, administrator identity and qualification checks under OL-093. Keep native dispatch disabled.
@@ -1440,3 +1442,7 @@ D-172. Ran all 22 local task tests three times under the race detector. Used tem
 ### 2026-12-22 · Live VM authority and final ownership checks
 
 D-173. Ran 17 selected controller and VM guard tests with their subtests three times under the race detector. Tested source, destination and third-party initiation, maintenance, loss of authority during verification, stale tasks and a refused host lookup. In a separate local simulation the two ledgers tracked offer, reservation, dispatch, exit, paused handover, resume and confirmation. The inspection refused an absent acknowledgement, an unverified guest and an approval withdrawn during the observation. No shipping host provider, native movement or public API was exercised.
+
+### 2026-12-22 · Interrupted live approval and local recovery
+
+D-174. Ran 83 selected tests and subtests three times under the race detector across the controller, queue and VM guard. Reopened a temporary database during confirmation. Tested missing and damaged inputs, a failed update after writing the revision, a lost grant, role checks, a changed worker and a late approval. Five additional runs raced activation against closure 40 times. Exactly one resolution and its matching event committed each time. Native actions and the public command remain disabled.

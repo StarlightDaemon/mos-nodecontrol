@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Interrupted VM approvals in development.** Save a pending task before confirming the move. If confirmation is interrupted, the original administrator can check the decision or close the unstarted request. Only a verified approval can release the task. Native moves remain disabled.
+
 - **Live VM worker in development.** Recheck the local MOS administrator, workload permissions, selected host and current task. An interrupted worker can inspect existing handover records. A successful result also requires independent confirmation of the guest state. Native moves remain disabled.
 
 - **Live VM recovery in development.** After an interrupted transfer the queue keeps the same task and checks ownership. An inconclusive result blocks maintenance and host changes until an administrator requests another check and it succeeds. Native moves remain disabled.
