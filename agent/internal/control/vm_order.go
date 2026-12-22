@@ -94,6 +94,11 @@ func (b *vmOrderBook) save(actor string, m vmOrderMessage, r vmguard.StoppedRevi
 			if v.reference != m.Reference {
 				return "", tasks.ErrVMTask
 			}
+			if !r.SameSession(v.review) {
+				delete(b.approvals, k)
+				count--
+				continue
+			}
 			return k, nil
 		}
 	}

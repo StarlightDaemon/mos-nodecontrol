@@ -25,6 +25,7 @@ func StoppedPlanFor(o vmguard.StoppedOrder) StoppedPlan {
 
 type StoppedConfirmation struct {
 	plan          StoppedPlan
+	session       uint64
 	administrator string
 	links         [2]federation.LinkAccess
 	tickets       [2]string
@@ -91,22 +92,26 @@ func (s *Service) vmCall(ctx context.Context, node string, m vmOrderMessage) (vm
 }
 
 func (s *Service) vmCurrent(ctx context.Context, c StoppedConfirmation) bool {
-	if !time.Now().Before(c.until) {
+	if s.Write == nil || c.session == 0 || c.session != s.Write.AccessRevision() || !time.Now().Before(c.until) {
 		return false
 	}
 	principal, links, err := s.vmDashboard(ctx, c.plan)
-	return err == nil && links == c.links && principal == c.administrator && time.Now().Before(c.until)
+	return err == nil && links == c.links && principal == c.administrator && c.session == s.Write.AccessRevision() && time.Now().Before(c.until)
 }
 
 // ReviewStoppedPlan is local to the initiating dashboard. There is no
 // forwarding between peers. A review may only be confirmed once.
 func (s *Service) ReviewStoppedPlan(ctx context.Context, p StoppedPlan) (StoppedConfirmation, error) {
 	var none StoppedConfirmation
-	principal, links, err := s.vmDashboard(ctx, p)
-	if err != nil {
+	if s.Write == nil {
 		return none, tasks.ErrVMTask
 	}
-	c := StoppedConfirmation{plan: p, administrator: principal, links: links, until: time.Now().Add(reviewLifetime), used: new(atomic.Bool)}
+	session := s.Write.AccessRevision()
+	principal, links, err := s.vmDashboard(ctx, p)
+	if err != nil || session == 0 || s.Write.AccessRevision() != session {
+		return none, tasks.ErrVMTask
+	}
+	c := StoppedConfirmation{plan: p, session: session, administrator: principal, links: links, until: time.Now().Add(reviewLifetime), used: new(atomic.Bool)}
 	for i, node := range []string{p.Destination, p.Source} {
 		r, err := s.vmCall(ctx, node, vmOrderMessage{1, "review", p.Request, p.Reference, ""})
 		if err != nil || !s.vmCurrent(ctx, c) {

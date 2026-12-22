@@ -4,6 +4,10 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Stopped VM proposal relay.** D-142 connects the internal agreement to two signed, bounded downloads and checks the active local approval throughout. Qualify the local approval provider and fencing on each host. Keep the production action disabled pending OL-092.
+
+**2026-12-22 · Agreement before a stopped VM review.** D-141 removes shared order setup from the task and return tests. Connect both proposals to the bounded relay and authenticate the active local administrator. OL-092 still requires supported enrollment, native exclusion, and recovery before and after the initial fence.
+
 **2026-12-22 · Source state at confirmation.** D-140 follows a refusal before preparation on MOS. Verify the updated page on an installed dashboard. Check a new plan after a state change, a source going offline and a changed destination mapping after confirmation. OL-090 remains open.
 
 **2026-12-22 · Move progress.** D-139 adds live sender measurements to current task reads. Check a slow transfer, a resumed range, a completed archive already present at the receiver and permissions on an installed pair. OL-079, OL-087, OL-088 and OL-090 distinguish observed MOS behavior from remaining checks.
@@ -1248,3 +1252,11 @@ D-139 exercised a signed move with three local peers, an isolated journal, a rea
 ### 2026-12-22 · Retire a reviewed move when the source state changes
 
 An installed MOS source rejected a reviewed running project after it stopped. No preparation began. The dashboard had retained the confirmation and then displayed a generic running message. D-140 reproduced that prompt locally and exercised the corrected page with a local and a linked source, both LXC directions, blocked reports, late answers, lost inventory, double clicks, task changes and unavailable history. Post-transfer Compose definitions on the two servers retained the explicit image pull policy. Installed verification of the new page remains open.
+
+### 2026-12-22 · Stopped VM offer and destination agreement
+
+D-141 replaced prearranged order publication in the worker and return tests. Three race-tested runs exercised all three initiating positions with simulated native exclusion, encrypted measurements, local authority checks, lost replies, resumed workers and signed relays. A disk write during agreement, a different portable layout, a replaced vault, an occupied receiving slot and revoked then restored grants all failed closed. Reopening after a one-sided write or a missing final acknowledgement required the same order. This test does not run or migrate a real VM.
+
+### 2026-12-22 · Signed VM measurement and approval checks
+
+D-142 exercised agreement through the signed relays on local Unix sockets with synthetic accounts, local proposal lookups and simulated native exclusion. The integration test checked two streams for agreement, no queued job, then two new streams and verified bytes after separate confirmation. New tests reproduced acceptance of a stale order after withdrawal and a lock followed by the same login during connection. Both cases now stop before a copy. Fresh reviews after a lock and independent worker recovery passed under the race detector.

@@ -157,13 +157,18 @@ func (s *Service) vmDownload(ctx context.Context, peer, ticket string, limit int
 
 func (s *Service) joinVM(parent context.Context, o vmguard.StoppedOrder) (net.Conn, error) {
 	g := o.Offer.Grant
-	self, peer := s.NodeID(), g.Destination
-	if self == g.Destination {
-		peer = g.Source
+	send, receive := vmBudgets(o.Offer.Manifest.Length, s.NodeID() == g.Source)
+	return s.openVMStream(parent, g.Source, g.Destination, o.Reference(), send, receive)
+}
+
+func (s *Service) openVMStream(parent context.Context, source, destination, reference string, send, receive int64) (net.Conn, error) {
+	self, peer := s.NodeID(), destination
+	if self == destination {
+		peer = source
 	}
-	send, receive := vmBudgets(o.Offer.Manifest.Length, self == g.Source)
 	deadline, ok := parent.Deadline()
-	if !ok || parent.Err() != nil || send == 0 || !id(peer) || peer == self || self != g.Source && self != g.Destination {
+	if !ok || parent.Err() != nil || send <= 0 || receive <= 0 || !hexID.MatchString(reference) ||
+		!id(peer) || !id(self) || peer == self || self != source && self != destination {
 		return nil, tasks.ErrVMTask
 	}
 	a, err := s.requireAccess(peer, "workload")
@@ -172,7 +177,7 @@ func (s *Service) joinVM(parent context.Context, o vmguard.StoppedOrder) (net.Co
 	}
 	ctx, cancel := context.WithCancel(parent)
 	out, writer := net.Pipe()
-	p := &vmPort{ctx: ctx, peer: peer, review: a.Review, reference: o.Reference(),
+	p := &vmPort{ctx: ctx, peer: peer, review: a.Review, reference: reference,
 		until: time.Now().Add(vmJoinTime), out: out, limit: send}
 	if deadline.Before(p.until) {
 		p.until = deadline

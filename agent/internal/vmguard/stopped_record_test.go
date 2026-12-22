@@ -24,7 +24,7 @@ func TestStoppedCatalogRecordIntegrity(t *testing.T) {
 			}
 			o, ctx := p.source.Order, t.Context()
 			c := a.open(t)
-			must(t, c.Remember(ctx, o))
+			must(t, c.remember(ctx, o))
 			path := filepath.Join(a.ledger.Dir, orderName(o.Request))
 			other := path + ".saved"
 			data, err := os.ReadFile(path)
@@ -57,7 +57,7 @@ func TestStoppedCatalogRecordIntegrity(t *testing.T) {
 				must(t, os.Rename(path, filepath.Join(a.ledger.Dir, orderName(o.Request))))
 			case "misplaced":
 				o.Initiator = uuid.NewString()
-				if c.Current(ctx, o) == nil || c.Remember(ctx, o) == nil {
+				if c.Current(ctx, o) == nil || c.remember(ctx, o) == nil {
 					t.Fatal("overwrote same request")
 				}
 				if got, err := c.Resolve(ctx, o.Request); err != nil || got != p.source.Order {
@@ -96,7 +96,7 @@ func TestStoppedCatalogRecordIntegrity(t *testing.T) {
 			if got, err := c.Resolve(ctx, o.Request); err != ErrTransfer || got != (StoppedOrder{}) {
 				t.Fatal("unsafe record resolved")
 			}
-			if c.Current(ctx, o) == nil || c.Remember(ctx, o) == nil {
+			if c.Current(ctx, o) == nil || c.remember(ctx, o) == nil {
 				t.Fatal("unsafe record replaced")
 			}
 			if name == "moved vault" || name == "restored vault" {
@@ -124,7 +124,7 @@ func TestStoppedCatalogNoDecisionOrSecrets(t *testing.T) {
 	o, ctx := p.source.Order, t.Context()
 	for _, book := range []localBook{a, b} {
 		c := book.open(t)
-		must(t, c.Remember(ctx, o))
+		must(t, c.remember(ctx, o))
 		path := filepath.Join(book.ledger.Dir, orderName(o.Request))
 		data, err := os.ReadFile(path)
 		must(t, err)
@@ -170,7 +170,7 @@ func TestStoppedCatalogConcurrentRequests(t *testing.T) {
 		if i%2 != 0 {
 			o.Initiator = p.owner.Node
 		}
-		go func() { <-ready; out <- result{o, c.Remember(ctx, o)} }()
+		go func() { <-ready; out <- result{o, c.remember(ctx, o)} }()
 	}
 	close(ready)
 	success, refused := map[StoppedOrder]int{}, map[StoppedOrder]int{}
@@ -190,7 +190,7 @@ func TestStoppedCatalogConcurrentRequests(t *testing.T) {
 	must(t, p.guard.WithFenced(p.intent, func() error { return c.Current(ctx, o) }))
 	canceled, stop := context.WithCancel(ctx)
 	stop()
-	if c.Current(canceled, o) == nil || c.Remember(canceled, o) == nil {
+	if c.Current(canceled, o) == nil || c.remember(canceled, o) == nil {
 		t.Fatal("ignored cancellation")
 	}
 	files, err := filepath.Glob(filepath.Join(a.ledger.Dir, ".vm-*"))

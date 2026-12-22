@@ -110,14 +110,26 @@ type stoppedSelection struct {
 }
 
 func (c *StoppedCatalog) selectLocal(o StoppedOrder) (stoppedSelection, error) {
+	g := o.Offer.Grant
+	g.Digest = ""
+	s, err := c.enrolled(g)
+	if err != nil {
+		return stoppedSelection{}, ErrTransfer
+	}
+	if _, err := s.endpoint.validate(o); err != nil {
+		return stoppedSelection{}, ErrTransfer
+	}
+	return s, nil
+}
+
+func (c *StoppedCatalog) enrolled(g migration.Grant) (stoppedSelection, error) {
 	var s stoppedSelection
 	if c == nil {
 		return s, ErrTransfer
 	}
-	g := o.Offer.Grant
-	g.Digest = ""
 	loc, ok := c.locations[g.Workload]
-	if !ok || !g.ValidVMIntent() || !canonical(g.Transaction) || !canonical(g.Source) || !canonical(g.Destination) {
+	if !ok || !g.ValidVMIntent() || !canonical(g.Transaction) || !canonical(g.Source) || !canonical(g.Destination) ||
+		loc.Receiving && g.Destination != c.ledger.Node || !loc.Receiving && g.Source != c.ledger.Node {
 		return s, ErrTransfer
 	}
 	if loc.Receiving {
@@ -127,9 +139,6 @@ func (c *StoppedCatalog) selectLocal(o StoppedOrder) (stoppedSelection, error) {
 	} else {
 		s.source = StoppedSource{loc.Definition, loc.Approval, loc.Source, c.ledger, g, c.system}
 		s.endpoint = s.source.endpoint()
-	}
-	if _, err := s.endpoint.validate(o); err != nil {
-		return stoppedSelection{}, ErrTransfer
 	}
 	return s, nil
 }

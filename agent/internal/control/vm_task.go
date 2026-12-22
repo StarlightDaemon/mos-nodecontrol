@@ -14,6 +14,12 @@ import (
 // catalog, a real native interlock and a bounded relay. The shipping
 // agent installs none. Never accept an address or disk path from the task.
 type StoppedPlatform struct {
+	catalog *vmguard.StoppedCatalog
+	// Proposal is a local lookup by request and verified MOS account proof.
+	// It must check the administrator's approved intent, native eligibility
+	// and placement without reentering a ledger. The same intent must stay
+	// authorized through confirmation, execution and recovery.
+	Proposal func(context.Context, string, string) (vmguard.StoppedProposal, error)
 	// Resolve is a local lookup of a previously agreed order. Never
 	// construct a placement or accept a disk offered by the network.
 	Resolve func(context.Context, string) (vmguard.StoppedOrder, error)
@@ -35,6 +41,7 @@ func NewStoppedPlatform(c *vmguard.StoppedCatalog, native vmguard.NativeExclusio
 		return nil, tasks.ErrVMTask
 	}
 	return &StoppedPlatform{
+		catalog: c,
 		Resolve: c.Resolve, Native: native, Source: c.Source, Target: c.Target, Relay: true,
 		Current: func(ctx context.Context, o vmguard.StoppedOrder) error {
 			if c.Current(ctx, o) != nil || compatible(ctx, o) != nil || ctx.Err() != nil {
@@ -47,8 +54,8 @@ func NewStoppedPlatform(c *vmguard.StoppedCatalog, native vmguard.NativeExclusio
 
 func (s *Service) vmAuthority(ctx context.Context, j tasks.StoppedVM) error {
 	p := s.StoppedVM
-	if ctx.Err() != nil || p == nil || p.Native == nil || p.Current == nil || s.vmConnector() == nil ||
-		s.Write == nil || s.Jobs == nil || s.NodeID == nil || s.Config == nil || s.ready() != nil || j.Node != s.NodeID() {
+	if ctx.Err() != nil || p == nil || p.Native == nil || p.Current == nil || p.Proposal == nil || s.vmConnector() == nil ||
+		s.Write == nil || !s.currentWrite(ctx) || s.Jobs == nil || s.NodeID == nil || s.Config == nil || s.ready() != nil || j.Node != s.NodeID() {
 		return tasks.ErrVMTask
 	}
 	g := j.Order.Offer.Grant
@@ -82,7 +89,13 @@ func (s *Service) vmAuthority(ctx context.Context, j tasks.StoppedVM) error {
 		return tasks.ErrVMTask
 	}
 	proof, err := s.Write.AdministratorProof(ctx, j.Order.Request)
-	if err != nil || proof != j.Principal || ctx.Err() != nil {
+	if err != nil || proof != j.Principal || !s.currentWrite(ctx) || ctx.Err() != nil {
+		return tasks.ErrVMTask
+	}
+	q, err := p.Proposal(ctx, j.Order.Request, proof)
+	g.Digest = ""
+	if err != nil || q.Intent != g || !g.ValidVMIntent() || q.Request != j.Order.Request || q.Initiator != j.Order.Initiator ||
+		!s.currentWrite(ctx) || ctx.Err() != nil {
 		return tasks.ErrVMTask
 	}
 	return nil
@@ -114,9 +127,12 @@ func (s *Service) vmSubmission(ctx context.Context, o vmguard.StoppedOrder) (tas
 }
 
 func (s *Service) vmRequest(job tasks.StoppedVM, active func(context.Context) bool) vmguard.StoppedRequest {
-	return vmguard.StoppedRequest{StateDir: s.Config.StateDir, Order: job.Order, Principal: job.Principal,
+	adapter := s.Write
+	session := adapter.AccessRevision()
+	return vmguard.StoppedRequest{StateDir: s.Config.StateDir, Order: job.Order, Principal: job.Principal, Session: session,
 		Authorize: func(ctx context.Context, o vmguard.StoppedOrder) error {
-			if o != job.Order || s.vmAuthority(ctx, job) != nil || active != nil && !active(ctx) {
+			if o != job.Order || s.Write != adapter || session == 0 || adapter.AccessRevision() != session ||
+				s.vmAuthority(ctx, job) != nil || active != nil && !active(ctx) || adapter.AccessRevision() != session {
 				return tasks.ErrVMTask
 			}
 			return nil
@@ -176,10 +192,10 @@ func (s *Service) ConfirmStoppedVM(ctx context.Context, o vmguard.StoppedOrder, 
 }
 
 func (s *Service) executeStoppedVM(ctx context.Context, t tasks.Task, raw string, progress func(int, string) error) error {
-	if s.StoppedVM == nil || progress == nil {
+	if s.StoppedVM == nil || s.Write == nil || progress == nil {
 		return tasks.ErrVMTask
 	}
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Hour)
+	ctx, cancel := context.WithTimeout(s.pinWrite(ctx), 4*time.Hour)
 	defer cancel()
 	job, err := s.Jobs.RunningStoppedVM(ctx, t, raw)
 	if err != nil || s.vmAuthority(ctx, job) != nil {

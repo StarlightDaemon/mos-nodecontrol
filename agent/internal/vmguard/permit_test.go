@@ -57,7 +57,7 @@ func (x routeCase) orderFor(t *testing.T, initiator string) permittedMove {
 	b, err := x.target.Placement(x.offer)
 	must(t, err)
 	o := StoppedOrder{uuid.NewString(), initiator, x.offer, a, b}
-	left := StoppedRequest{x.send.StateDir, "private test principal", o, taskCheck(o)}
+	left := StoppedRequest{1, x.send.StateDir, "private test principal", o, taskCheck(o)}
 	right := left
 	right.StateDir = x.receiveReview.StateDir
 	return permittedMove{routeCase: x, source: left, targetRequest: right}

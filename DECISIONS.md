@@ -1209,3 +1209,15 @@ Read these numbers from memory on the usual task refresh. Show them under Worklo
 **2026-12-22.** A Compose workload can remain in the inventory when it stops. An earlier dashboard still offered the running plan and described the task as running even after the agent correctly refused preparation. Compare the exact workload in the selected source inventory with the reviewed running or stopped state on refresh and on a fresh read before prompting. Withdraw ambiguous or changed reviews and preserve blocked diagnostic reports. The source remains responsible for checking the current review and resources, including changes after a dashboard read.
 
 Track the submitted task by source and ID separately from the form. Derive its outcome from the current task records, using a neutral receipt if visibility is lost. Keep failure and recovery visible even when the journal closes the entry at 100 percent. No change to review authority, reuse, transfer or recovery permissions.
+
+## D-141 Derive a stopped VM order from two independent local observations
+
+**2026-12-22.** Accept no preassembled order from the network. Each endpoint needs a locally enrolled guest, a stopped intent, the same request and initiator, a local authorization check, and a current workload grant for each other participant. Compare the portable layout, disk size and intent through a dedicated authenticated connection. The source must already be fenced. Calculate its disk checksum while holding native writer exclusion and the ledger. Release local locks before waiting on a peer. Recheck the image and both placements before recording the order.
+
+Exchange only fixed-size digests inside this connection. Neither endpoint can select a remote path. The two durable acknowledgements precede ordinary transfer review. A lost acknowledgement can leave one or both records present. Repeat only the identical measurement and order on a new connection. A record alone authorizes no copy, start or release. Keep the mechanism internal until native exclusion and recovery are qualified.
+
+## D-142 Keep VM measurement, pending review and approved recovery separate
+
+**2026-12-22.** Each main process looks up the exact approved intent by request and verified local administrator. Only a local worker can initiate agreement. Use a distinct planning reference and a 64 KiB limit per direction on the signed relay. No transfer task is created by a match. The subsequent review checks the local intent again before accepting a task. Continue to check the intent during execution and recovery. A missing provider or withdrawn approval blocks the operation.
+
+The same administrator can sign back in to recover a previously approved task. A pending confirmation or running attempt ends when controls lock. Keep the original unlock revision in memory at each participant and the initiating dashboard. A new review after a lock replaces the old ticket. Keep unlock revisions out of the durable task and peer messages.

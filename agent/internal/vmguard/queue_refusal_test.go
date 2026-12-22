@@ -18,7 +18,7 @@ import (
 )
 
 func TestStoppedVMTaskBlockedBeforeOpeningRelay(t *testing.T) {
-	for _, why := range []string{"withdrawn", "wrong-revision", "regranted", "session-locked", "host-changed", "lost-order", "lock-during-connect", "relay-error"} {
+	for _, why := range []string{"withdrawn", "wrong-revision", "regranted", "session-locked", "host-changed", "lost-order", "lock-during-connect", "reopen-during-connect", "approval-withdrawn", "relay-error"} {
 		t.Run(why, func(t *testing.T) {
 			f := vmguard.NewQueueFixture(t, true)
 			ctx, stop := context.WithCancel(t.Context())
@@ -26,6 +26,11 @@ func TestStoppedVMTaskBlockedBeforeOpeningRelay(t *testing.T) {
 			defer b.Close()
 			defer a.Close()
 			left := queueNode(t, f, true, a)
+			var reopen func() error
+			if why == "reopen-during-connect" {
+				left.Write, reopen = queueLogin(t)
+				left.Jobs.CanExecute = left.Write.Available
+			}
 			o := f.Order
 			var calls atomic.Int32
 			left.StoppedVM.Connect = func(context.Context, vmguard.StoppedOrder) (net.Conn, error) {
@@ -33,6 +38,9 @@ func TestStoppedVMTaskBlockedBeforeOpeningRelay(t *testing.T) {
 				if why == "lock-during-connect" {
 					left.Write.Forget()
 					return a, nil
+				}
+				if why == "reopen-during-connect" {
+					return a, reopen()
 				}
 				return a, errors.New("private transport marker")
 			}
@@ -47,7 +55,7 @@ func TestStoppedVMTaskBlockedBeforeOpeningRelay(t *testing.T) {
 			await(t, func() bool { _, err := left.Jobs.Busy(); return err == nil })
 			proof, err := left.Write.AdministratorProof(ctx, o.Request)
 			require(t, err)
-			q := vmguard.StoppedRequest{StateDir: left.Config.StateDir, Principal: proof, Order: o, Authorize: func(ctx context.Context, _ vmguard.StoppedOrder) error { return ctx.Err() }}
+			q := vmguard.StoppedRequest{Session: left.Write.AccessRevision(), StateDir: left.Config.StateDir, Principal: proof, Order: o, Authorize: func(ctx context.Context, _ vmguard.StoppedOrder) error { return ctx.Err() }}
 			r, err := f.Source.ReviewStopped(ctx, q)
 			require(t, err)
 			revision, err := r.Confirm(ctx, q)
@@ -65,6 +73,8 @@ func TestStoppedVMTaskBlockedBeforeOpeningRelay(t *testing.T) {
 				left.Write.Forget()
 			case "lost-order":
 				f.WithholdOrder(t)
+			case "approval-withdrawn":
+				left.StoppedVM.Proposal = nil
 			}
 			job := tasks.StoppedVM{Node: left.NodeID(), Principal: proof, Order: o, AccessReview: grant.Review, Revision: revision}
 			task, err := left.Jobs.EnqueueStoppedVM(ctx, job)
@@ -108,7 +118,7 @@ func TestStoppedVMTaskBlockedBeforeOpeningRelay(t *testing.T) {
 				}
 			}
 			expected := int32(0)
-			if why == "relay-error" || why == "lock-during-connect" {
+			if why == "relay-error" || why == "lock-during-connect" || why == "reopen-during-connect" {
 				expected = 1
 				if err := b.SetReadDeadline(time.Now().Add(time.Second)); err == nil {
 					t.Fatal("relay left open")

@@ -17,6 +17,7 @@ import (
 // evaluate the same authorized order. They can do so for a single action
 // from a third dashboard without a second interactive login on either.
 type StoppedReview struct {
+	session  uint64
 	endpoint stoppedEndpoint
 	snapshot authoritySnapshot
 	before   decision
@@ -27,10 +28,44 @@ type StoppedReview struct {
 func (StoppedReview) String() string     { return "[pending stopped VM review]" }
 func (r StoppedReview) GoString() string { return r.String() }
 
+// A repeat request in a new unlock interval needs a new ticket.
+func (r StoppedReview) SameSession(other StoppedReview) bool { return r.session == other.session }
+
 type authoritySnapshot struct {
 	store  decisionStore
 	value  [32]byte
 	access federation.LinkAccess
+}
+
+type participants struct {
+	fingerprint      string
+	peer, controller federation.LinkAccess
+}
+
+// Both the preliminary agreement and the later transfer decisions require
+// the original link grants, including a third dashboard's separate grant.
+func (e stoppedEndpoint) participants(dir, peer, actor string) (participants, error) {
+	if dir == "" || !canonical(actor) {
+		return participants{}, ErrTransfer
+	}
+	local, err := (federation.FileKeys{Dir: dir}).Public()
+	if err != nil || local.NodeID != e.ledger.Node {
+		return participants{}, ErrTransfer
+	}
+	access, err := federation.AccessFor(dir, peer)
+	if err != nil || !access.Allow.Workloads || access.Review == "" {
+		return participants{}, ErrTransfer
+	}
+	var controller federation.LinkAccess
+	if actor == peer {
+		controller = access
+	} else if actor != local.NodeID {
+		controller, err = federation.AccessFor(dir, actor)
+		if err != nil || !controller.Allow.Workloads || controller.Review == "" {
+			return participants{}, ErrTransfer
+		}
+	}
+	return participants{local.Fingerprint, access, controller}, nil
 }
 
 // A request ID alone cannot restore permission. Bind both link revisions,
@@ -47,24 +82,9 @@ func (e stoppedEndpoint) snapshot(ctx context.Context, q StoppedRequest) (author
 	if err != nil {
 		return fail, ErrTransfer
 	}
-	local, err := (federation.FileKeys{Dir: q.StateDir}).Public()
-	if err != nil || local.NodeID != e.ledger.Node {
+	links, err := e.participants(q.StateDir, peer, q.Order.Initiator)
+	if err != nil {
 		return fail, ErrTransfer
-	}
-	access, err := federation.AccessFor(q.StateDir, peer)
-	if err != nil || !access.Allow.Workloads || access.Review == "" {
-		return fail, ErrTransfer
-	}
-	var controller federation.LinkAccess
-	if actor := q.Order.Initiator; actor != local.NodeID {
-		if actor == peer {
-			controller = access
-		} else {
-			controller, err = federation.AccessFor(q.StateDir, actor)
-			if err != nil || !controller.Allow.Workloads || controller.Review == "" {
-				return fail, ErrTransfer
-			}
-		}
 	}
 	boot, err := smallProcessFile("/proc/sys/kernel/random/boot_id")
 	boot = strings.TrimSpace(boot)
@@ -83,11 +103,11 @@ func (e stoppedEndpoint) snapshot(ctx context.Context, q StoppedRequest) (author
 		Order                                     [32]byte
 		Peer, Controller                          federation.LinkAccess
 		Directory                                 object
-	}{"nodecontrol/stopped-vm-permission/1", boot, local.NodeID, local.Fingerprint, q.Principal, q.Order.digest(), access, controller, root})
+	}{"nodecontrol/stopped-vm-permission/1", boot, e.ledger.Node, links.fingerprint, q.Principal, q.Order.digest(), links.peer, links.controller, root})
 	if err != nil || ctx.Err() != nil {
 		return fail, ErrTransfer
 	}
-	return authoritySnapshot{store, sha256.Sum256(msg), access}, nil
+	return authoritySnapshot{store, sha256.Sum256(msg), links.peer}, nil
 }
 
 func (s StoppedSource) ReviewStopped(ctx context.Context, q StoppedRequest) (StoppedReview, error) {
@@ -99,6 +119,9 @@ func (t StoppedTarget) ReviewStopped(ctx context.Context, q StoppedRequest) (Sto
 }
 
 func (e stoppedEndpoint) review(ctx context.Context, q StoppedRequest) (StoppedReview, error) {
+	if q.Session == 0 {
+		return StoppedReview{}, ErrTransfer
+	}
 	a, err := e.snapshot(ctx, q)
 	if err != nil || !e.position(q.Order) {
 		return StoppedReview{}, ErrTransfer
@@ -107,13 +130,13 @@ func (e stoppedEndpoint) review(ctx context.Context, q StoppedRequest) (StoppedR
 	if err != nil {
 		return StoppedReview{}, ErrTransfer
 	}
-	return StoppedReview{e, a, old, time.Now().Add(5 * time.Minute), new(atomic.Bool)}, nil
+	return StoppedReview{q.Session, e, a, old, time.Now().Add(5 * time.Minute), new(atomic.Bool)}, nil
 }
 
 // Recheck immediately before the coordinator sends either confirmation.
 // It stores nothing and cannot consume or extend a review.
 func (r StoppedReview) Recheck(ctx context.Context, q StoppedRequest) error {
-	if r.used == nil || r.used.Load() || !time.Now().Before(r.expires) {
+	if r.used == nil || r.used.Load() || q.Session != r.session || !time.Now().Before(r.expires) {
 		return ErrTransfer
 	}
 	fresh, err := r.endpoint.snapshot(ctx, q)
@@ -131,7 +154,7 @@ func (r StoppedReview) Recheck(ctx context.Context, q StoppedRequest) error {
 // revision with the local task. It identifies one generation only and
 // never grants access on its own. Reconfirming supersedes an old revision.
 func (r StoppedReview) Confirm(ctx context.Context, q StoppedRequest) ([32]byte, error) {
-	if r.used == nil || r.used.Swap(true) || !time.Now().Before(r.expires) {
+	if r.used == nil || r.used.Swap(true) || q.Session != r.session || !time.Now().Before(r.expires) {
 		return [32]byte{}, ErrTransfer
 	}
 	fresh, err := r.endpoint.snapshot(ctx, q)

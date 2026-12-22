@@ -40,8 +40,8 @@ func TestStoppedCatalogReopen(t *testing.T) {
 		if _, err := c.Resolve(ctx, o.Request); err == nil {
 			t.Fatal("fabricated order")
 		}
-		must(t, c.Remember(ctx, o))
-		must(t, c.Remember(ctx, o))
+		must(t, c.remember(ctx, o))
+		must(t, c.remember(ctx, o))
 		c = book.open(t)
 		got, err := c.Resolve(ctx, o.Request)
 		if err != nil || got != o {
@@ -61,10 +61,10 @@ func TestStoppedCatalogReopen(t *testing.T) {
 	for _, book := range []localBook{a, b} {
 		c := book.open(t)
 		must(t, c.Current(ctx, o))
-		must(t, c.Remember(ctx, o))
+		must(t, c.remember(ctx, o))
 		next := o
 		next.Request = uuid.NewString()
-		if c.Remember(ctx, next) == nil {
+		if c.remember(ctx, next) == nil {
 			t.Fatal("new order after transfer")
 		}
 	}
@@ -133,7 +133,7 @@ func TestStoppedCatalogRequiresVacancyAndMatchingFence(t *testing.T) {
 	var err error
 	bad.Offer, err = p.src.d.offer(p.src.a, other, o.Offer.Manifest)
 	must(t, err)
-	if c.Remember(ctx, bad) == nil {
+	if c.remember(ctx, bad) == nil {
 		t.Fatal("unfenced transaction")
 	}
 	if _, err := c.Resolve(ctx, bad.Request); err == nil {
@@ -142,13 +142,13 @@ func TestStoppedCatalogRequiresVacancyAndMatchingFence(t *testing.T) {
 	for _, id := range []string{"", "../unknown", o.Request + "/extra", "00000000-0000-0000-0000-000000000000"} {
 		bad = o
 		bad.Request = id
-		if _, err := c.Resolve(ctx, id); err == nil || c.Remember(ctx, bad) == nil {
+		if _, err := c.Resolve(ctx, id); err == nil || c.remember(ctx, bad) == nil {
 			t.Fatal("noncanonical request")
 		}
 	}
 	c = b.open(t)
 	rawFile(t, p.dst.d.disk, p.dst.a)
-	if c.Remember(ctx, o) == nil {
+	if c.remember(ctx, o) == nil {
 		t.Fatal("occupied slot")
 	}
 	if _, err := c.Resolve(ctx, o.Request); err == nil {
