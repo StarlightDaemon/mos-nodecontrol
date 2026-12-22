@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Check the local pool for VM storage.** Administrators can check the selected pool and an existing protected folder under Virtual machine checks. No guest files or host settings change.
+
 - **Check the disk again at VM handover.** Local tests now cover interruption during installation, rejection of changed disks and a stopped return that preserves the original file. The VM controls remain disabled.
 
 - **Harden interrupted transfers.** Reject conflicting response metadata and preserve a partial copy if verification is cancelled. Internal stopped-VM tests now bind a disk copy to the approved guest and transaction. VM migration remains disabled.

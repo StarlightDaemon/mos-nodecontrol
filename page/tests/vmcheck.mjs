@@ -15,8 +15,10 @@ const replies = {
 };
 let list = { host: { kvm: true, socket: false }, known: false, names: null };
 let mismatched = false, wrongModel = false;
+let storage = 'protection-required';
 const host = await openPage({ replies, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'workloads' }, onAdmin: req => {
   if (req.action === 'vm-list') return list;
+  if (req.action === 'vm-storage') return { status: storage };
   if (req.action === 'vm-compare') return {
     cpu_model: wrongModel ? 'OldCPU' : req.vm.cpu_model,
     source: facts, destination: facts, node: mismatched ? 'another' : req.vm.destination,
@@ -76,7 +78,43 @@ try {
   assert.equal(host.sent.at(-1).vm.cpu_model, undefined);
   assert.match(text(panel), /Comparison unavailable/);
   assert.doesNotMatch(text(panel), /bridge br-private/);
+  await click('Check pool ownership');
+  assert.deepEqual(host.sent.at(-1), { action: 'vm-storage', vm_storage: { folder: '' } });
+  assert.match(text(panel), /immutable folder/);
+  const store = find(panel, n => n.class === 'vm-storage');
+  const edit = async value => { find(store, n => n.tagName === 'INPUT').onInput({ target: { value } }); await host.settle(); };
+  const oldCount = host.sent.length;
+  for (const bad of ['../no', 'lxc', 'docker', 'a/b', 'a '.repeat(100)]) {
+    await edit(bad);
+    assert.match(text(store), /without a path/);
+  }
+  assert.equal(host.sent.length, oldCount);
+  await edit('private-storage');
+  storage = 'verified-folder';
+  await click('Check folder protection');
+  assert.deepEqual(host.sent.at(-1), { action: 'vm-storage', vm_storage: { folder: 'private-storage' } });
+  assert.match(text(store), /QEMU traversal verified/);
+  assert.doesNotMatch(textOf(panel), /private-storage|QEMU traversal verified/);
+  await edit('different');
+  assert.doesNotMatch(text(store), /QEMU traversal verified/);
+  storage = 'runtime-unknown';
+  await click('Check folder protection');
+  assert.match(text(store), /Check KVM/);
+  storage = 'unverified-folder';
+  await click('Check folder protection');
+  assert.match(text(store), /immutable flag/);
+  storage = 'private-diagnostic';
+  await click('Check folder protection');
+  assert.match(text(store), /Storage check unavailable/);
+  assert.doesNotMatch(text(panel), /private-diagnostic/);
+  storage = 'verified-folder';
+  await click('Check pool ownership');
+  assert.match(text(store), /Storage check unavailable/);
+  storage = 'root-owned';
+  await click('Check pool ownership');
+  assert.match(text(store), /Root owns this pool/);
+  assert.doesNotMatch(text(store), /Existing protected folder/);
   await click('Clear results');
-  assert.doesNotMatch(text(panel), /private-guest|br-private|SampleCPU/);
+  assert.doesNotMatch(text(panel), /private-guest|br-private|SampleCPU|Root owns this pool/);
   console.log('PASS VM list, verified destination comparison, privacy, stale and missing data');
 } finally { host.close(); }

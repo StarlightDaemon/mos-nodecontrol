@@ -24,10 +24,11 @@ var (
 // Approval must come from independent local configuration. Do not fill in
 // the identity, path or runtime UID from a peer or untrusted domain XML.
 type Approval struct {
-	Name, UUID, Bridge string `json:"-"`
-	Pool, RelativeDisk string `json:"-"`
-	Bytes              uint64 `json:"-"`
-	RuntimeUID         uint32 `json:"-"`
+	Name, UUID, Bridge string        `json:"-"`
+	Pool, RelativeDisk string        `json:"-"`
+	Bytes              uint64        `json:"-"`
+	RuntimeUID         uint32        `json:"-"`
+	Protected          ProtectedRoot `json:"-"`
 }
 
 func (a Approval) String() string   { return "[local VM approval]" }
@@ -60,6 +61,7 @@ func (r Registration) Guard(l migration.Ledger, workload string, current Registr
 type localSystem struct {
 	mountinfo string
 	uid, gid  uint32
+	immutable func(int) bool
 }
 
 func trustedSystem(a Approval) (localSystem, error) {
@@ -85,6 +87,10 @@ func (d Definition) approved(a Approval) bool {
 	}
 	parts := strings.Split(a.RelativeDisk, "/")
 	n := len(parts)
+	if p := a.Protected; p != (ProtectedRoot{}) && (!p.usable(a.RuntimeUID) || p.seal == ([32]byte{}) ||
+		n != 4 || parts[0] != p.name || parts[1] != "guests") {
+		return false
+	}
 	if n < 3 || n > 8 || parts[n-2] != a.Name || !strings.HasSuffix(parts[n-1], ".raw") {
 		return false
 	}
@@ -178,24 +184,18 @@ func (s localSystem) inspectPath(d Definition, a Approval, directoryOnly bool, k
 	if !d.approved(a) || a.RuntimeUID == s.uid {
 		return Registration{}, ErrRegistration
 	}
-	fd, err := unix.Openat2(unix.AT_FDCWD, a.Pool, &unix.OpenHow{
-		Flags:   unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC,
-		Resolve: unix.RESOLVE_NO_SYMLINKS,
-	})
+	root, mount, obj, err := s.openPool(a.Pool)
 	if err != nil {
 		return Registration{}, ErrRegistration
 	}
-	root := os.NewFile(uintptr(fd), "VM pool")
 	defer root.Close()
-	mount, err := mos.PinnedPoolRecord(s.mountinfo, a.Pool, root)
-	if err != nil {
-		return Registration{}, ErrRegistration
-	}
-	obj, err := identify(fd, true, 0)
-	if err != nil {
-		return Registration{}, err
-	}
-	if obj.UID != s.uid || obj.GID != s.gid || !accessOK(fd, obj.Mode, a.RuntimeUID, true, false) {
+	fd := int(root.Fd())
+	protected := a.Protected != (ProtectedRoot{})
+	if protected {
+		if _, err := s.checkRoot(root, mount, obj, a.Protected, a.RuntimeUID); err != nil {
+			return Registration{}, err
+		}
+	} else if obj.UID != s.uid || obj.GID != s.gid || !accessOK(fd, obj.Mode, a.RuntimeUID, true, false) {
 		return Registration{}, ErrPoolAccess
 	}
 	objects := []object{obj}
@@ -211,7 +211,10 @@ func (s localSystem) inspectPath(d Definition, a Approval, directoryOnly bool, k
 		}
 		defer f.Close()
 		fd = int(f.Fd())
-		dedicated := i >= len(parts)-3
+		dedicated := i >= len(parts)-3 || protected
+		if i == 0 && protected && (child != a.Protected.folder || !s.locked(fd)) {
+			return Registration{}, ErrProtection
+		}
 		if child.Mount != obj.Mount || child.UID != s.uid || child.GID != s.gid || !accessOK(fd, child.Mode, a.RuntimeUID, directory, dedicated) {
 			if directory {
 				return Registration{}, ErrParent
@@ -230,13 +233,19 @@ func (s localSystem) inspectPath(d Definition, a Approval, directoryOnly bool, k
 	if err != nil || again != mount {
 		return Registration{}, ErrChanged
 	}
+	if protected {
+		if _, err := s.checkRoot(root, mount, obj, a.Protected, a.RuntimeUID); err != nil {
+			return Registration{}, ErrChanged
+		}
+	}
 	raw, err := json.Marshal(struct {
 		Definition [32]byte
 		Mount      string
 		Objects    []object
 		Runtime    uint32
 		Bytes      uint64
-	}{d.digest, mount, objects, a.RuntimeUID, a.Bytes})
+		Protected  string `json:",omitempty"`
+	}{d.digest, mount, objects, a.RuntimeUID, a.Bytes, a.Protected.binding()})
 	if err != nil {
 		return Registration{}, ErrRegistration
 	}

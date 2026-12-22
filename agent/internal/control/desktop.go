@@ -66,21 +66,22 @@ func (s *Service) Challenge(w http.ResponseWriter, _ *http.Request) {
 
 type sealed struct{ Server, Client, IV, Data string }
 type desktopRequest struct {
-	Return   *returnRequest
-	Storage  *poolApproval
-	Bridge   *bridgeChange
-	VM       *vmRequest
-	Address  string
-	Token    string
-	Action   string
-	Pin      string
-	ID       string
-	Endpoint string
-	Targets  []federation.PairTarget
-	Access   *federation.LinkAccess
-	Invite   string
-	Command  Command
-	Alerts   *alerts.Settings
+	VMStorage *vmStorageQuery `json:"vm_storage,omitempty"`
+	Return    *returnRequest
+	Storage   *poolApproval
+	Bridge    *bridgeChange
+	VM        *vmRequest
+	Address   string
+	Token     string
+	Action    string
+	Pin       string
+	ID        string
+	Endpoint  string
+	Targets   []federation.PairTarget
+	Access    *federation.LinkAccess
+	Invite    string
+	Command   Command
+	Alerts    *alerts.Settings
 	// Minutes is the period of the automatic pairing lock (pair-autolock).
 	Minutes *int
 	// Tell: with remove, also send a removal notice to the other linked
@@ -209,7 +210,7 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 	case "access-list", "access-set", "access-suspend":
 		s.desktopAccess(w, req)
 		return
-	case "vm-list", "vm-compare":
+	case "vm-list", "vm-compare", "vm-storage":
 		s.vmDesktop(w, r, req)
 		return
 	case "pools":

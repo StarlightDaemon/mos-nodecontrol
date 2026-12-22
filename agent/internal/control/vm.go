@@ -85,6 +85,19 @@ func (s *Service) vmDesktop(w http.ResponseWriter, r *http.Request, req desktopR
 	defer s.vmGate.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 7*time.Second)
 	defer cancel()
+	if req.Action == "vm-storage" {
+		if req.VM != nil {
+			write(w, nil, errVMFolder)
+			return
+		}
+		result, err := s.vmStorage(ctx, req.VMStorage)
+		write(w, result, err)
+		return
+	}
+	if req.VMStorage != nil {
+		write(w, nil, errVMFolder)
+		return
+	}
 	if req.Action == "vm-list" {
 		h := s.vm.Host(ctx)
 		names, err := s.vm.Names(ctx)
