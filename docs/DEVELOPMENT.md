@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Docker mount destinations.** D-148 verifies an empty upper directory and no matching entry in any reported lower layer locally. Validate the installed report separately under OL-088. Start exclusion and private execution settings remain open.
+
 **2026-12-22 · Local review sessions.** Recheck renewed and revoked logins in an installed dashboard under OL-089. Local tests distinguish an authentication failure from a disclosure and require the same session at confirmation.
 
 **2026-12-22 · Withdrawal during a stopped VM move.** D-147 verifies fresh decisions on the same boot. Still qualify enrollment, native exclusion and recovery after a reboot under OL-092. Keep the installed operation disabled.
@@ -1294,3 +1296,9 @@ D-147 passed three focused race-tested runs of 17 tests and 73 subtests per run.
 A test replaced its simulated MOS session during approval, then continued with the old login. The synthetic tokens used to match within one second. Separating the assertions reproduced HTTP 403 with no exposed storage identifier. The test now keeps one caller and explicitly exercises a second session. The original test passed 300 consecutive runs.
 
 Independent local checks showed that a new login for the same administrator could confirm a pending LXC storage choice, direct return or link removal. All three now reject a changed login. Host preparation uses the same check. Local tests also revoke a login during inspection and verify that no change or private response follows. Signed peer disconnects retain their separate link checks.
+
+### 2026-12-22 · Check what lies beneath standalone Docker mounts
+
+D-148 uses the local Docker inspector and bounded directory reads to distinguish simple empty bind destinations from unresolved writes. Local fixtures cover reordered additions, protected filesystem metadata, hidden entries, image conflicts, changed directories, unsupported layouts and a blocked start. The trusted marker check uses a private test attribute in the fixture. Deployment and actual transfer remain unverified.
+
+The report separates the last exit from the state of storage. A nonzero exit and an empty mount directory can both be true. Local tests include missing and conflicting process state, a memory kill, incomplete timestamps, a private runtime error, an exit code that changes during inspection and a login revoked during the check.

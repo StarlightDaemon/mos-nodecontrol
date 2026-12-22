@@ -36,6 +36,10 @@ func (r *Report) compare(subject string, ok bool, yes, no string) {
 // made of fixed messages and counts. Never send the source documents,
 // command output or local dependency graph to a peer or a task log.
 func (p Probe) Compare(parent context.Context, name string) (Report, error) {
+	return p.compare(parent, name, overlayStore{root: "/var/lib/docker", marker: "trusted.overlay.uuid"})
+}
+
+func (p Probe) compare(parent context.Context, name string, layers overlayStore) (Report, error) {
 	if !namePattern.MatchString(name) {
 		return Report{}, ErrUnavailable
 	}
@@ -55,8 +59,11 @@ func (p Probe) Compare(parent context.Context, name string) (Report, error) {
 	switch c.Status {
 	case "running":
 		r.State = "running"
-	case "exited", "created":
+	case "exited":
+		r.exit(c)
+	case "created":
 		r.State = "stopped"
+		r.record("Last exit", "unverified", "This container has not run. No previous exit can be verified.")
 	default:
 		r.record("Runtime", "blocked", "Wait for the current Docker operation to finish and verify the container state.")
 	}
@@ -116,10 +123,17 @@ func (p Probe) Compare(parent context.Context, name string) (Report, error) {
 	} else if !others.shared && !others.storage {
 		r.record("Other containers", "observed", "No listed container referenced the same paths or depended on this container's namespaces. Verify mount identity separately.")
 	}
-	if diff, e := p.read(ctx, "container", "diff", c.ID); e != nil {
+	var evidence []layerIdentity
+	diff, e := p.read(ctx, "container", "diff", c.ID)
+	if e != nil {
 		r.record("Writable layer", "unknown", "Could not check changes outside mounted storage.")
 	} else if onlyMountAdditions(diff, c.Mounts) {
-		r.record("Writable layer", "blocked", "Docker reports only additions at mount destinations. Verify the underlying paths are empty and can be recreated before moving.")
+		if defined && *c.Managed && sameBinds(d, c) && c.Status == "exited" && c.Exit != nil && c.Restart == "no" {
+			evidence = layers.emptyMounts(ctx, c, diff)
+		}
+		r.compare("Writable layer", len(evidence) > 0,
+			"Only empty mount directories were present in the stopped container's writable layer. The reported image layers had no entries at those paths.",
+			"Docker reports only additions at mount destinations. Could not confirm empty directories across the recorded layers. Treat the hidden paths as possible application data.")
 	} else {
 		r.compare("Writable layer", diff == "", "Docker reported no writable-layer changes. Check again after stopping.",
 			"Docker reports changes outside mounted storage. Account for these files before a move.")
@@ -127,6 +141,12 @@ func (p Probe) Compare(parent context.Context, name string) (Report, error) {
 	r.record("Execution settings", "unverified", "Verify image defaults, environment and command settings privately before recreating the container.")
 	r.record("Start protection", "blocked", "Standalone Docker moves are disabled. Native starts, MOS recreation and watchdog recovery must be prevented on a retained source.")
 
+	if len(evidence) > 0 {
+		again, err := p.read(ctx, "container", "diff", c.ID)
+		if err != nil || again != diff || !reflect.DeepEqual(evidence, layers.emptyMounts(ctx, c, diff)) {
+			return Report{}, ErrUnavailable
+		}
+	}
 	now, err := p.inspect(ctx, name)
 	current, te := p.localFile(templatePath)
 	latest, be := p.localFile(index)
@@ -134,6 +154,31 @@ func (p Probe) Compare(parent context.Context, name string) (Report, error) {
 		return Report{}, ErrUnavailable
 	}
 	return r, nil
+}
+
+// A stopped process and a successful application run are different facts.
+// Even a zero exit code says nothing about the contents of a bind mount.
+func (r *Report) exit(c running) {
+	x := c.Exit
+	if x == nil {
+		r.record("Runtime", "blocked", "Docker did not confirm an inactive process. Refresh the container state before relying on this check.")
+		return
+	}
+	r.State = "stopped"
+	start, startErr := time.Parse(time.RFC3339Nano, c.Start)
+	end, endErr := time.Parse(time.RFC3339Nano, c.End)
+	switch {
+	case x.OOM != nil && *x.OOM:
+		r.record("Last exit", "blocked", "Docker reports an out-of-memory kill. Check memory limits and application data.")
+	case !x.NoError:
+		r.record("Last exit", "blocked", "Docker could not confirm an error-free stop. Check the local container history.")
+	case x.Code != nil && *x.Code != 0:
+		r.record("Last exit", "blocked", "The last process returned a nonzero exit code. Check the shutdown and application data.")
+	case x.OOM == nil || x.Code == nil || startErr != nil || endErr != nil || start.IsZero() || end.Before(start):
+		r.record("Last exit", "unknown", "Could not verify the last run and exit. Check the local container history.")
+	default:
+		r.record("Last exit", "observed", "Docker reported a zero exit code without a runtime error or out-of-memory kill. Verify application data separately.")
+	}
 }
 
 // The CLI lists changed path names, without telling us the object type

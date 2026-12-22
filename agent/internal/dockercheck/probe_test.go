@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"text/template"
@@ -38,6 +39,21 @@ func format(t *testing.T, pattern, text string) string {
 
 func sample(t *testing.T) *example {
 	t.Helper()
+	return sampleWithLayers(t, false, nil)
+}
+
+func sampleWithLayers(t *testing.T, readonly bool, driver any) *example {
+	t.Helper()
+	return sampleWithState(t, readonly, driver, exitedState())
+}
+
+func exitedState() map[string]any {
+	return map[string]any{"Status": "exited", "StartedAt": "2026-01-01T00:00:00Z", "FinishedAt": "2026-01-01T00:00:01Z",
+		"Running": false, "Paused": false, "Restarting": false, "Dead": false, "Pid": 0, "OOMKilled": false, "Error": "", "ExitCode": 0}
+}
+
+func sampleWithState(t *testing.T, readonly bool, driver any, state map[string]any) *example {
+	t.Helper()
 	c := &example{calls: map[string]int{}, id: strings.Repeat("1", 64), second: strings.Repeat("2", 64)}
 	image := "sha256:" + strings.Repeat("b", 64)
 	digest := "sha256:" + strings.Repeat("c", 64)
@@ -47,11 +63,18 @@ func sample(t *testing.T) *example {
 	c.table = replace.Replace(`[{"name":"sample","repo":"REFERENCE","autostart":false,"local":"DIGEST"}]`)
 	c.ids = c.id + "\n" + c.second + "\n"
 	c.images = format(t, imageFormat, replace.Replace(`{"Id":"IMAGE","RepoDigests":["REFERENCE"]}`))
+	rawDriver, err := json.Marshal(driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawState, err := json.Marshal(state)
+	checked(t, err)
 	c.actual = format(t, inspectFormat, replace.Replace(`{
+ "GraphDriver":`+string(rawDriver)+`,
  "Id":"IDENTITY","Name":"/sample","Image":"IMAGE",
- "State":{"Status":"exited","StartedAt":"before","FinishedAt":"after","Error":"private-marker"},
+ "State":`+string(rawState)+`,
  "Config":{"Labels":{"mos.backend":"docker","mos.no_autoupdate":"true","custom":"private-marker"},"Image":"REFERENCE","Env":["HIDDEN=private-marker"],"Cmd":["private-marker"]},
- "HostConfig":{"Privileged":false,"RestartPolicy":{"Name":"no"},"NetworkMode":"bridge","IpcMode":"private","PortBindings":{"80/tcp":[{"HostIp":"","HostPort":"4000"}]}},
+ "HostConfig":{"ReadonlyRootfs":`+strconv.FormatBool(readonly)+`,"Privileged":false,"RestartPolicy":{"Name":"no"},"NetworkMode":"bridge","IpcMode":"private","PortBindings":{"80/tcp":[{"HostIp":"","HostPort":"4000"}]}},
  "NetworkSettings":{"Networks":{"bridge":{}}},
  "Mounts":[{"Type":"bind","Propagation":"rprivate","Source":"/mnt/example/services/private-marker","Destination":"/data","RW":true}]
  }`))
