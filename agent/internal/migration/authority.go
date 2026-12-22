@@ -37,18 +37,20 @@ type Grant struct {
 	VM               bool   `json:"virtual_machine,omitempty"`
 	ProtectedLXC     bool   `json:"protected_lxc,omitempty"`
 	ProtectedCompose bool   `json:"protected_compose,omitempty"`
+	ProtectedVM      bool   `json:"protected_vm,omitempty"`
 }
 
 // Keep the required workload type in the signed grant. A grant for a
 // protected project must never authorize a container or a VM.
-func (g Grant) Protected() bool { return g.ProtectedLXC || g.ProtectedCompose }
+func (g Grant) Protected() bool { return g.ProtectedLXC || g.ProtectedCompose || g.ProtectedVM }
 
 func (g Grant) PreservesProtection(prior Grant) bool {
-	return (!prior.ProtectedLXC || g.ProtectedLXC) && (!prior.ProtectedCompose || g.ProtectedCompose)
+	return (!prior.ProtectedLXC || g.ProtectedLXC) && (!prior.ProtectedCompose || g.ProtectedCompose) &&
+		(!prior.ProtectedVM || g.ProtectedVM)
 }
 
 func (g Grant) validMove() bool {
-	if g.ProtectedCompose && (g.KeepStopped || g.ProtectedLXC) || g.VM && (!g.KeepStopped || g.Protected()) {
+	if g.ProtectedCompose && (g.KeepStopped || g.ProtectedLXC) || g.ProtectedVM && !g.VM || g.VM && !g.stoppedVM() {
 		return false
 	}
 	return validID(g.Transaction) && validID(g.Workload) && validID(g.Source) && validID(g.Destination) && g.Source != g.Destination && g.Epoch > 1
@@ -257,10 +259,7 @@ func (l writer) edit(id string, fn func(*authority) error) error {
 		if l.vm != "" {
 			a.VMBinding = l.vm
 			a.VMRevision = before.VMRevision + 1
-			a.Version = vmVersion
-			if a.liveVersion() {
-				a.Version = vmLiveVersion
-			}
+			a.Version = a.vmRecordVersion()
 		}
 		if !a.validFor(l.Node, id) || !before.position().precedes(a.position()) {
 			return ErrAuthority

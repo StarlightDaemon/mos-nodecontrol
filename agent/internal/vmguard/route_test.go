@@ -74,11 +74,22 @@ func newRoute(t *testing.T) routeCase {
 
 func routeFixture(t *testing.T, fenced bool) routeCase {
 	t.Helper()
+	return storageRoute(t, fenced, false, false)
+}
+
+func storageRoute(t *testing.T, fenced, fromEncrypted, toEncrypted bool) routeCase {
+	t.Helper()
 	a, first, aid := testMember(t)
 	b, second, bid := testMember(t)
 	left := pairMember(t, first, bid, 2)
 	right := pairMember(t, second, aid, 1)
 	src, dst := newFixture(t), newFixture(t)
+	if fromEncrypted {
+		src.encrypted()
+	}
+	if toEncrypted {
+		dst.encrypted()
+	}
 	a.Dir = filepath.Join(src.a.Pool, "data", "authority")
 	b.Dir = filepath.Join(dst.a.Pool, "data", "authority")
 	must(t, os.Mkdir(a.Dir, 0700))
@@ -171,7 +182,11 @@ func (x routeCase) positions(t *testing.T, source, dest string) {
 }
 
 func TestStoppedRouteMovesAndReturnsOnAuthenticatedStream(t *testing.T) {
-	x := newRoute(t)
+	checkStoppedRoundTrip(t, newRoute(t))
+}
+
+func checkStoppedRoundTrip(t *testing.T, x routeCase) {
+	t.Helper()
 	if size := x.run(t, true); size <= len(x.data) {
 		t.Fatal("disk transfer missing")
 	}
@@ -188,7 +203,7 @@ func TestStoppedRouteMovesAndReturnsOnAuthenticatedStream(t *testing.T) {
 	must(t, dst.FinishRun(run, func(migration.VMRun) error { return nil }))
 
 	p := pair{src: x.dst, dst: x.src, owner: x.receiver, receiver: x.owner, approved: fresh, guard: dst,
-		intent: migration.Grant{VM: true, KeepStopped: true, Epoch: 3, Workload: x.intent.Workload, Source: x.receiver.Node, Destination: x.owner.Node, Transaction: uuid.NewString()}}
+		intent: migration.Grant{VM: true, KeepStopped: true, ProtectedVM: x.dst.a.Encrypted, Epoch: 3, Workload: x.intent.Workload, Source: x.receiver.Node, Destination: x.owner.Node, Transaction: uuid.NewString()}}
 	p.dst.a.RelativeDisk = filepath.Join(filepath.Dir(x.src.a.RelativeDisk), "return.raw")
 	p.dst.d = parsed(t, strings.Replace(layout, "root.raw", "return.raw", 1))
 	p.dst.d.disk = filepath.Join(p.dst.a.Pool, p.dst.a.RelativeDisk)

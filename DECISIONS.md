@@ -1385,3 +1385,11 @@ Keep the template and start permission under private directory descriptors. Chec
 A destination without loopback inventory refused a Compose plan in the evaluator while the display still listed every check as passed. Surface that refusal and fail a plan or recommendation on any additional refusal the current client cannot explain. Do not echo the unfamiliar text.
 
 This covers the supported project layout on a single workload pool. It cannot establish protection for a separate image cache, backups, exported copies or the underlying hypervisor. Verify native encrypted storage, runtime permissions, repeated registration, recovery and mixed versions under OL-089.
+
+## D-162 Verify the storage behind a stopped VM
+
+**2026-12-22.** Each server checks the pool descriptor it already holds for the disk or authority directory. Apply D-159 on that descriptor. Independent local approval selects direct or active LUKS2 storage. Unknown protection blocks registration. Include the result in the disk, staging directory and authority bindings. Boot catalog version 2 requires encrypted backing and cannot be loaded as version 1. The immutable directory check on a pool owned by another account remains a separate requirement.
+
+An encrypted source requires a protected VM intent. Verify that choice independently during enrollment, include it in the existing transfer commitment and require active encryption on the receiving server before writing. Preserve the requirement in authority version 8 on restart and direct return. A direct source can use an encrypted destination, whose next outgoing move must use a protected intent. The local storage observation stays private.
+
+These checks cover a single disk and its local authority on the same pool. They do not certify the hypervisor, snapshots, unrelated logs or backups. The live protocol needs a separate reviewed storage requirement. No launch hook or VM transfer provider is installed by this decision.

@@ -68,7 +68,7 @@ func (h launchHost) stoppedCatalog(l migration.Ledger, gid uint32, entries []Sto
 		}
 		if prior := loc.Prior; prior != nil {
 			old := prior.Approval
-			if old.Pool != a.Pool || old.Protected != a.Protected || old.RuntimeUID != a.RuntimeUID ||
+			if old.Pool != a.Pool || old.Encrypted != a.Encrypted || old.Protected != a.Protected || old.RuntimeUID != a.RuntimeUID ||
 				old.Name != a.Name || old.UUID != a.UUID || old.Bytes != a.Bytes ||
 				filepath.Dir(old.RelativeDisk) != filepath.Dir(a.RelativeDisk) || old.RelativeDisk == a.RelativeDisk ||
 				prior.Definition.portable != d.portable || prior.Grant.Workload != loc.Workload || prior.Grant.Source != l.Node {
@@ -129,6 +129,7 @@ func (c *StoppedCatalog) enrolled(g migration.Grant) (stoppedSelection, error) {
 	}
 	loc, ok := c.locations[g.Workload]
 	if !ok || !g.ValidVMIntent() || !canonical(g.Transaction) || !canonical(g.Source) || !canonical(g.Destination) ||
+		g.ProtectedVM && !loc.Approval.Encrypted || !loc.Receiving && g.ProtectedVM != loc.Approval.Encrypted ||
 		loc.Receiving && g.Destination != c.ledger.Node || !loc.Receiving && g.Source != c.ledger.Node {
 		return s, ErrTransfer
 	}

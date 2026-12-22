@@ -1,6 +1,7 @@
 package vmguard
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 	"github.com/google/uuid"
 	"golang.org/x/sys/unix"
@@ -81,6 +83,7 @@ func newFixture(t *testing.T) fixture {
 	d := parsed(t, layout)
 	a := approved()
 	s := localSystem{mountinfo: filepath.Join(dir, "mountinfo"), uid: uint32(os.Geteuid()), gid: uint32(os.Getegid())}
+	s.protection = func(context.Context, string, string, *os.File) mos.Protection { return mos.DirectDevice }
 	if a.RuntimeUID == s.uid {
 		a.RuntimeUID++
 	}
