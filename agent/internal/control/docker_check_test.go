@@ -32,7 +32,7 @@ func TestDockerCheckRequiresLocalAdministrator(t *testing.T) {
 			}
 			switch args[3] {
 			case "inspect":
-				return `{"id":"` + id + `","name":"/sample","reference":"image","image":"sha256:` + id + `","status":"exited","start":"before","end":"now","managed":true,"compose":false,"attached":false,"mounts":[],"ports":{}}`, nil
+				return `{"id":"` + id + `","name":"/sample","reference":"image","image":"sha256:` + id + `","status":"exited","exit":{"code":1,"oom":false,"noError":true},"start":"before","end":"now","managed":true,"compose":false,"attached":false,"mounts":[],"ports":{}}`, nil
 			case "ls":
 				return id, nil
 			case "diff":
@@ -72,7 +72,7 @@ func TestDockerCheckRequiresLocalAdministrator(t *testing.T) {
 	}
 	events := len(*log)
 	if w = desk(req); w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" ||
-		!strings.Contains(w.Body.String(), `"state":"stopped"`) || strings.Contains(w.Body.String(), id) ||
+		!strings.Contains(w.Body.String(), `"state":"stopped"`) || !strings.Contains(w.Body.String(), `"subject":"Last exit","status":"blocked"`) || strings.Contains(w.Body.String(), id) ||
 		strings.Contains(w.Body.String(), "private-") || strings.Contains(w.Body.String(), "sample") {
 		t.Fatal("missing report or leaked local data", w.Code)
 	}

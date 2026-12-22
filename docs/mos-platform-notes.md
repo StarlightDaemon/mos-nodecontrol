@@ -287,6 +287,8 @@ In mos-rootfs revision `a4f919d2717517fbcfdf533b0fd779751ce09845`, `rootfs_files
 
 [Docker’s OverlayFS documentation](https://docs.docker.com/engine/storage/drivers/overlayfs-driver/) describes the upper and lower layers and warns against changing files in the backing store. D-148 limits inspection to directory metadata and names. The kernel [documents the OverlayFS UUID](https://docs.kernel.org/filesystems/overlayfs.html) on the upper root and [uses a UUID-sized attribute](https://github.com/torvalds/linux/blob/master/fs/overlayfs/util.c). The [attribute list](https://man7.org/linux/man-pages/man2/listxattr.2.html) may omit [trusted attributes](https://man7.org/linux/man-pages/man7/xattr.7.html) when privileges are insufficient. Require that single marker at the root and check its length without retrieving its value. Missing or unexpected metadata blocks the observation.
 
+Docker’s [container state](https://github.com/moby/moby/blob/master/api/types/container/container.go) separates the process flags, memory kills, runtime errors and exit status. Report a stopped process and its [exit outcome](https://docs.docker.com/engine/containers/run/#exit-status) separately. Neither verifies a successful write.
+
 ## Native VM data sockets
 
 [Linux Unix socket credentials](https://man7.org/linux/man-pages/man7/unix.7.html) identify the peer at connection or listener creation. Check them on the accepted or connected descriptor. Linux 6.18 [net/core/sock.c](https://github.com/torvalds/linux/blob/v6.18/net/core/sock.c#L1791-L1841) also provides a kernel process descriptor for the peer. D-137 requires this second check as well as the independently pinned QEMU process. Missing support or a socket created by another service blocks transfer.

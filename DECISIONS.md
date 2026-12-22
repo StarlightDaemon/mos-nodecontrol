@@ -1261,3 +1261,5 @@ Persist the new order before its approval. The approval depends on the old order
 Use the standard local overlay2 store. Require the matching init layer, distinct image layers and the expected root ownership. Inspect directories through pinned descriptors without following links, crossing mounts below the store or opening application files. Check for the single standard OverlayFS filesystem identity marker on the upper root by name and length. Block unfamiliar attributes, missing visibility, unexpected entries or modes, and any lower-layer object at a bind destination.
 
 Repeat the change list, directory checks and source inspection before returning the observation. Discard changed results. Keep backing paths, directory names and identifiers out of the report. This provides no permission to move, recreate or start a container.
+
+Keep process exit and application results independent from this storage observation. A nonzero exit stays visible even if the bind destinations are empty. Conflicting process state prevents the directory check. Never infer that a successful exit verified any files.

@@ -89,6 +89,8 @@ Read **Blockers** first. A stopped container can still depend on another contain
 
 For an exited container with automatic Docker restarts disabled and a read-only root, the check can verify up to eight simple top-level bind destinations on the standard `overlay2` store. The MOS template must match. It checks for empty directories and for entries hidden underneath in the image. A clean result covers just those directories. You still need to verify the bind data, application settings and protection against restarting the source.
 
+Read **Last exit** separately. A stopped container may have run out of memory or returned a nonzero exit code. Resolve the failure and verify the application’s data before planning a move. A zero exit code alone cannot confirm a successful write.
+
 Use **Clear results** after review. The page also clears results when the selection or inventory state changes. Recheck after editing settings. The check never pulls an image, stops a container or transfers data. Standalone moves require protection against the old copy starting again and remain unavailable.
 
 ### Use a separate pool for LXC moves

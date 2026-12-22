@@ -9,7 +9,13 @@ import (
 // Never request environment values, commands, health logs, inspect
 // errors, registry credentials, arbitrary labels or host configuration.
 // The native paths below stay private to this process.
-const inspectFormat = `{"id":{{json .Id}},"name":{{json .Name}},"status":{{json .State.Status}},"start":{{json .State.StartedAt}},"end":{{json .State.FinishedAt}},` +
+// Only report an exit when all process-state flags agree. Reduce runtime
+// errors to a flag inside the CLI. Never return the error text or PID.
+const exitFormat = `{{if eq .State.Status "exited"}}{{with .State}}` +
+	`{{if and (eq (json (index . "Running")) "false") (eq (json (index . "Paused")) "false") (eq (json (index . "Restarting")) "false") (eq (json (index . "Dead")) "false") (eq (json (index . "Pid")) "0")}}` +
+	`"exit":{"code":{{json (index . "ExitCode")}},"oom":{{json (index . "OOMKilled")}},"noError":{{eq (index . "Error") ""}}},{{end}}{{end}}{{end}}`
+
+const inspectFormat = `{"id":{{json .Id}},"name":{{json .Name}},"status":{{json .State.Status}},"start":{{json .State.StartedAt}},"end":{{json .State.FinishedAt}},` + exitFormat +
 	`"image":{{json .Image}},"reference":{{json .Config.Image}},` +
 	`"managed":{{if eq (index .Config.Labels "mos.backend") "docker"}}true{{else}}false{{end}},` +
 	`"compose":{{ $compose := false }}{{range $key, $_ := .Config.Labels}}{{if or (eq $key "com.docker.compose.project") (eq $key "com.docker.compose.service") (eq $key "mos.stack.name")}}{{$compose = true}}{{end}}{{end}}{{json $compose}},` +
@@ -28,12 +34,18 @@ type mount struct {
 	RW                                                   bool
 }
 type binding struct{ HostIP, HostPort string }
+type exitStatus struct {
+	Code    *int
+	OOM     *bool
+	NoError bool
+}
 type running struct {
 	ID, Name, Status, Start, End, Image, Reference, Updates string
 	Restart, Network, IPC                                   string
 	Networks                                                int
 	Managed, Compose, Attached                              *bool
 	Mounts                                                  []mount
+	Exit                                                    *exitStatus
 	Layers                                                  *overlayPaths
 	Ports                                                   map[string][]binding
 }

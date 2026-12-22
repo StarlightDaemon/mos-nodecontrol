@@ -1292,3 +1292,5 @@ D-147 passed three focused race-tested runs of 17 tests and 73 subtests per run.
 ### 2026-12-22 · Check what lies beneath standalone Docker mounts
 
 D-148 uses the local Docker inspector and bounded directory reads to distinguish simple empty bind destinations from unresolved writes. Local fixtures cover reordered additions, protected filesystem metadata, hidden entries, image conflicts, changed directories, unsupported layouts and a blocked start. The trusted marker check uses a private test attribute in the fixture. Deployment and actual transfer remain unverified.
+
+The report separates the last exit from the state of storage. A nonzero exit and an empty mount directory can both be true. Local tests include missing and conflicting process state, a memory kill, incomplete timestamps, a private runtime error, an exit code that changes during inspection and a login revoked during the check.

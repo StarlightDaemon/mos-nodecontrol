@@ -101,7 +101,9 @@ Anyone who can open the MOS WebUI page of one server sees these numbers for all 
 
 ### Standalone Docker comparisons
 
-The local desktop action checks the MOS administrator session before the first read and again before returning a report. There is no peer action. One check can run at a time. The agent uses the local Docker socket with fixed CLI arguments, an empty configuration location, bounded output and a deadline. It reads only the selected MOS template and the local startup list. It refuses linked or oversized files and never follows a path declared inside them.
+The local desktop action checks the MOS administrator session before the first read and again before returning a report. There is no peer action. One check can run at a time. The agent uses the local Docker socket with fixed CLI arguments, an empty configuration location, bounded output and a deadline. The two MOS files it reads are the selected template and the local startup list. It refuses linked or oversized files and never follows a path declared inside them.
+
+When Docker reports added bind destinations, D-148 can also examine directory names and metadata in the standard local `overlay2` store. It never exports the container, opens files in those layers or retrieves the filesystem identifier. It requests exit facts separately and reduces a runtime error to a flag inside the Docker CLI. Process IDs, runtime diagnostic text, attribute values and backing paths stay out of the response.
 
 The template can contain secrets. Comparison happens in memory. The response contains a coarse state, counts and fixed findings. Names, paths, ports, label values, environment values, image identifiers, native errors and changed file names stay out of the report. The page excludes the private selection and results from its text export. This does not hide existing workload inventory or prevent someone with access to the local browser from reading the screen.
 
