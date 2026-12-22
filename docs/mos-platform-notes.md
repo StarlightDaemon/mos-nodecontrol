@@ -258,3 +258,9 @@ The [libvirt hook reference](https://libvirt.org/hooks.html) documents QEMU star
 For libvirt 12.9.0, [qemu_process.c](https://github.com/libvirt/libvirt/blob/v12.9.0/src/qemu/qemu_process.c) L4871–4888 formats the current definition. L5617–5626 assigns a domain ID before preparation. L7835–7839 calls the start hook before the resource labelling at L7954. L8248–8268 can start the CPUs before the started notification. These source checks do not establish the callback payload on every supported MOS release.
 
 D-114 checks the hypervisor's direct executable, [process start time](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html) and [process user IDs](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html). Runtime-only changes in active XML can include aliases, local terminals, a storage index, an empty backing chain marker, a machine partition and dynamic DAC labels. A full active definition cannot substitute for an inactive approval.
+
+## Private VM boot state
+
+D-115 uses the same pinned ext4 mount check as D-109. Verify a root-only authority directory alongside the protected guests directory. The boot catalog contains the kernel boot identity, host and workload identifiers, local account IDs, pool, directory and disk components, disk sizes and registration digests. Store it outside the MOS plugin and away from the pool owner. A new boot cannot reuse this file.
+
+The standalone command is a qualification target only. The repository installs no libvirt integration. Test the exact MOS configuration, mount order and existing hook chain before any deployment decision. A closed guest list is unsuitable for a host with unregistered workloads.

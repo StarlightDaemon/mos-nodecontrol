@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · VM boot catalog.** D-115 adds a standalone qualification target. Local tests open existing private state, compare the actual mount and directory and refuse stale or unavailable state. Both target architectures build. Continue OL-092 with independent stopped evidence and lifecycle protection. Keep the command out of normal builds and packages.
+
 **2026-12-22 · VM launch checks.** D-114 tests two synchronous stages with a synthetic caller. A separate disconnected KVM start and shutdown confirmed generated fields and temporary disk ownership. No native callback has been installed or exercised on MOS. Continue OL-092 with protected catalog storage, boot and lifecycle checks, independent stopped evidence and native exclusion.
 
 **2026-12-22 · Destination setup.** D-113 adds read-only host previews. Local tests use a simulated provider for administrator approval, conflicting operations, rollback and recovery. Keep OL-091 open until native operations have independent protection and verified results on MOS. Ordinary moves cannot request host changes.

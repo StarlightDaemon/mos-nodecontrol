@@ -4,12 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
-	"github.com/google/uuid"
 	"io"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
+	"github.com/google/uuid"
 )
 
 const (
@@ -32,7 +33,6 @@ func callbackXML(start bool) string {
 		"</serial>", `<alias name="serial0"/></serial>`,
 		"</console>", `<alias name="serial0"/></console>`,
 		"</input>", `<alias name="input0"/></input>`,
-		`bus="ps2"/>`, `bus="ps2"/>`,
 		"</memballoon>", `<alias name="balloon0"/></memballoon>`,
 		"</domain>", vmLabels+"</domain>",
 	).Replace(early)

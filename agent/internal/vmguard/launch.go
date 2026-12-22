@@ -69,22 +69,34 @@ func NewLaunchSet(l migration.Ledger, entries []LaunchGuest, uid, gid uint32) (L
 	return LaunchSet{l, guests, gid, Definition.Inspect, callingHypervisor}, nil
 }
 
-// Hook receives argv without the hook executable name. Its input is
-// read-only. It never emits XML, contacts libvirt, performs network I/O or
-// waits for the ownership lock. It returns nil for post-launch and shutdown
-// notifications, even if storage is unavailable. A failed reconnect can
-// kill a running guest and no notification proves an attempt is finished.
-func (s LaunchSet) Hook(args []string, input io.Reader) error {
+// Never consult the catalog or storage for post-launch and shutdown
+// notifications. A failed reconnect can kill a running guest and no
+// notification proves an attempt is finished.
+func notification(args []string, input io.Reader) bool {
 	if len(args) != 4 {
-		return ErrLaunch
+		return false
 	}
-	name, op, sub, detail := args[0], args[1], args[2], args[3]
+	op, sub := args[1], args[2]
 	if (op == "reconnect" || op == "started") && sub == "begin" || (op == "stopped" || op == "release") && sub == "end" {
 		if input != nil {
 			_, _ = io.Copy(io.Discard, io.LimitReader(input, 1<<20))
 		}
+		return true
+	}
+	return false
+}
+
+// Hook receives argv without the hook executable name. Its input is
+// read-only. It never emits XML, contacts libvirt, performs network I/O or
+// waits for the ownership lock.
+func (s LaunchSet) Hook(args []string, input io.Reader) error {
+	if notification(args, input) {
 		return nil
 	}
+	if len(args) != 4 {
+		return ErrLaunch
+	}
+	name, op, sub, detail := args[0], args[1], args[2], args[3]
 	if (op != "prepare" && op != "start") || sub != "begin" || detail != "-" || s.inspect == nil || s.caller == nil || input == nil {
 		return ErrLaunch
 	}

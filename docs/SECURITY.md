@@ -117,6 +117,8 @@ The VM ledger refuses a new launch if a start attempt is outstanding or the loca
 
 D-114 models a dedicated hypervisor with a closed guest list. A trusted launch requires two synchronous checks from the same local root process. Unknown guests, changed disks, saved-state restores, incoming migration and attach are refused. Reconnect and shutdown events confer no authority and cannot clear an outstanding launch. Domain input never supplies the administrator’s local approval. No XML or raw error is returned to the caller.
 
+D-115 adds a standalone qualification binary. It accepts no configuration through command arguments, environment overrides or peers. The private boot list includes guest identifiers, local disk names and sizes. Keep this file private. The checksum detects damage. Its trust depends on the root-only directory, the current boot and the independently pinned authority directory. Loss of either record blocks new execution. There is no automatic catalog regeneration or ownership reset.
+
 The current plugin installs no VM hook. Before enabling transfers, verify every execution path, including native starts, autostart, saved state and restores. The [libvirt hook lifecycle](https://libvirt.org/hooks.html) distinguishes preparation, launch, restore and migration. A hook must avoid calling back into libvirt. Resolve ambiguous launches outside the callback and keep the guest blocked during investigation.
 
 ### Host preparation under development
