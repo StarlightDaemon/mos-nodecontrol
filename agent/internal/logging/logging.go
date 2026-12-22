@@ -7,6 +7,7 @@
 package logging
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -16,6 +17,8 @@ import (
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/privatefile"
+	"golang.org/x/sys/unix"
 )
 
 // DefaultMaxBytes is the size at which the log file is rotated once.
@@ -27,6 +30,7 @@ const DefaultMaxBytes = 1 << 20
 type File struct {
 	mu      sync.Mutex
 	path    string
+	dir     *os.File
 	max     int64
 	f       *os.File
 	size    int64
@@ -35,21 +39,39 @@ type File struct {
 
 // Open opens (creating directories as needed) the log file at path.
 func Open(path string, maxBytes int64) (*File, error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	return openLog(path, dir, false, maxBytes)
+}
+
+func openLog(path, directory string, private bool, maxBytes int64) (*File, error) {
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxBytes
 	}
-	l := &File{path: path, max: maxBytes}
+	dir, err := privatefile.Pin(directory, private)
+	if err != nil {
+		return nil, err
+	}
+	l := &File{path: path, max: maxBytes, dir: dir}
 	if err := l.open(); err != nil {
+		dir.Close()
 		return nil, err
 	}
 	return l, nil
 }
 
 func (l *File) open() error {
-	if err := os.MkdirAll(filepath.Dir(l.path), 0o750); err != nil {
+	name := filepath.Base(l.path)
+	if _, err := privatefile.Inspect(l.dir, name+".1", true); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o640)
+	old, err := privatefile.Inspect(l.dir, name, true)
+	if err != nil {
+		return err
+	}
+	f, err := privatefile.Append(l.dir, name, old)
 	if err != nil {
 		return err
 	}
@@ -91,7 +113,20 @@ func (l *File) Write(p []byte) (int, error) {
 }
 
 func (l *File) rotate() error {
-	if err := os.Rename(l.path, l.path+".1"); err != nil && !os.IsNotExist(err) {
+	name := filepath.Base(l.path)
+	current, err := privatefile.Inspect(l.dir, name, false)
+	if err != nil {
+		return err
+	}
+	opened, err := l.f.Stat()
+	if err != nil || current != nil && !os.SameFile(current, opened) {
+		return privatefile.ErrUnsafe
+	}
+	if _, err := privatefile.Inspect(l.dir, name+".1", false); err != nil {
+		return err
+	}
+	fd := int(l.dir.Fd())
+	if err := unix.Renameat(fd, name, fd, name+".1"); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	l.rotated = true
@@ -112,8 +147,9 @@ func (l *File) Close() error {
 	if l.f == nil {
 		return nil
 	}
-	err := l.f.Close()
+	err := errors.Join(l.f.Close(), l.dir.Close())
 	l.f = nil
+	l.dir = nil
 	return err
 }
 

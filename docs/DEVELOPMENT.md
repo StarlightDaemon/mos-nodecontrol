@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Database and log files.** D-125 checks individual files in addition to their directories. Earlier installations can have owner-only folders containing more readable task files or logs. A local recovery test preserved queued work after a process exit with a committed write-ahead log. Check modes, existing task history, rotation and restart on MOS before qualification.
+
 **2026-12-22 · Stopped VM transport.** D-124 joins the existing disk and ownership checks over one mutually authenticated TLS stream. The tests supply independent approvals, an in-memory connection and simulated native control. The next steps are durable local approval on both nodes, a bounded relay, protected enrollment and native exclusion. Keep the feature unavailable in the shipping plugin.
 
 **2026-12-22 · Pairing storage.** D-123 confirms writes through the main process, keeps permission records out of the network worker's copy and sends fixed pairing notices. On MOS, verify notifications, failure recovery, storage permissions and an upgrade with an existing link. Keep the installation locked outside the test.
@@ -1146,3 +1148,7 @@ The worker receives a filtered registry, validates the pending file and waits fo
 ### 2026-12-22 · Transfer the reviewed disk over a private session
 
 The stopped VM path connects TLS, verified resumable storage and two persistent ownership ledgers. A local round trip preserved writes made on the second owner and left the first disk intact. Lost responses after preparation, release, acceptance and confirmation recovered without another disk copy. Permission withdrawal at native lock acquisition, stale approvals, changed contents, incomplete storage and cancellation have regression tests. The archive and dedicated stream paths now share content verification. The tests caught an error in cancellation reporting and cover the correction.
+
+### 2026-12-22 · Protect SQLite and log files across upgrades
+
+A metadata-only check of an earlier installation showed broader individual file modes within private directories. No disclosure was observed. Local tests reproduced the earlier modes with synthetic data. They covered a committed SQLite write-ahead log after a separate process exited, successive opens, two writers, orphaned recovery files, changed names, special files and log rotation. Verify the next installed candidate without reading private contents. Storage encryption and backup controls still need independent evidence.

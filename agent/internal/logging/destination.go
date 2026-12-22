@@ -50,11 +50,13 @@ func (d *Destination) Select(reopen bool) (path, warning string) {
 	if d.file != nil && d.pool == nil && anchor == nil && !reopen {
 		return d.path, warning
 	}
-	actual := want
+	var next *File
+	var err error
 	if anchor != nil {
-		actual = filepath.Join(anchor.Path(), config.LogFileName)
+		next, err = openLog(want, anchor.Path(), true, d.max)
+	} else {
+		next, err = Open(want, d.max)
 	}
-	next, err := Open(actual, d.max)
 	if err != nil {
 		if anchor != nil {
 			anchor.Close()
