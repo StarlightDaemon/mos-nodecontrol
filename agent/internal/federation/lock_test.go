@@ -155,6 +155,7 @@ func TestLockCoversInvitationsAndRegistryAdds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	window := PairingWindowID(b.dir)
 	if err = SetPairingLock(b.dir, true); err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +169,7 @@ func TestLockCoversInvitationsAndRegistryAdds(t *testing.T) {
 	}
 	reg := FileRegistry{Dir: b.dir}
 	p := Peer{Fingerprint: a.id.Fingerprint, NodeID: a.id.NodeID, Endpoint: a.endpoint}
-	if err = reg.Add(p); !errors.Is(err, errLocked) {
+	if err = reg.Add(p, window); !errors.Is(err, errLocked) {
 		t.Errorf("registry add: %v", err)
 	}
 	if peers, e := Peers(b.dir); e != nil || len(peers) != 0 {

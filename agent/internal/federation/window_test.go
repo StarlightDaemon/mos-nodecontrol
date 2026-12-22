@@ -115,10 +115,11 @@ func TestWindowExpiresWithoutSchedulerAndDoesNotResumeOldRequests(t *testing.T) 
 func TestExpiredWindowPreventsFinalAdd(t *testing.T) {
 	n := newNode(t, 1)
 	other := newNode(t, 2)
+	window := PairingWindowID(n.dir)
 	if err := writePairingLock(n.dir, false, time.Now().Add(-11*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if err := (FileRegistry{Dir: n.dir}).Add(Peer{NodeID: other.id.NodeID, Fingerprint: other.id.Fingerprint, Endpoint: other.endpoint}); !errors.Is(err, errLocked) {
+	if err := (FileRegistry{Dir: n.dir}).Add(Peer{NodeID: other.id.NodeID, Fingerprint: other.id.Fingerprint, Endpoint: other.endpoint}, window); !errors.Is(err, errLocked) {
 		t.Fatal("added after expiry", err)
 	}
 }
@@ -170,7 +171,7 @@ func TestStaleCompletionCannotCloseAnotherWindow(t *testing.T) {
 		}
 	}
 	closeAs(end.UnixNano(), b.id.Fingerprint, false)
-	if err := reg.Add(Peer{NodeID: b.id.NodeID, Fingerprint: b.id.Fingerprint, Endpoint: b.endpoint, Added: time.Now().Unix()}); err != nil {
+	if err := reg.Add(Peer{NodeID: b.id.NodeID, Fingerprint: b.id.Fingerprint, Endpoint: b.endpoint, Added: time.Now().Unix()}, end.UnixNano()); err != nil {
 		t.Fatal(err)
 	}
 	closeAs(end.UnixNano(), b.id.Fingerprint, true)

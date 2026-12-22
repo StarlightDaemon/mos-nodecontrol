@@ -107,12 +107,16 @@ func (p *Pairing) boundExpiry(expires int64, window int64) (int64, error) {
 	return min(expires, limit), nil
 }
 
-func (p *Pairing) window() int64 {
-	if end, open := pairingWindow(p.o.dir, time.Now()); open {
+// PairingWindowID identifies the current timed permission. A closed,
+// absent or invalid permit has no identifier.
+func PairingWindowID(dir string) int64 {
+	if end, open := pairingWindow(dir, time.Now()); open {
 		return end.UnixNano()
 	}
 	return 0
 }
+
+func (p *Pairing) window() int64 { return PairingWindowID(p.o.dir) }
 
 func (p *Pairing) inWindow(window int64) bool {
 	return window != 0 && window == p.window()

@@ -23,7 +23,7 @@ func TestNodeIDCannotComeBackUnderAnotherKey(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, NodeKeysFile)); !os.IsNotExist(err) {
 		t.Fatal("a record before any change")
 	}
-	if err := reg.Add(Peer{NodeID: node, Fingerprint: first, Endpoint: "10.0.0.6:9443"}); err != nil {
+	if err := reg.Add(Peer{NodeID: node, Fingerprint: first, Endpoint: "10.0.0.6:9443"}, PairingWindowID(dir)); err != nil {
 		t.Fatal(err)
 	}
 	if pin, err := NodeKey(dir, node); err != nil || pin != first {
@@ -34,7 +34,7 @@ func TestNodeIDCannotComeBackUnderAnotherKey(t *testing.T) {
 	if err := Revoke(dir, first); err != nil {
 		t.Fatal(err)
 	}
-	if err := reg.Add(Peer{NodeID: node, Fingerprint: first, Endpoint: "10.0.0.6:9443"}); err != nil {
+	if err := reg.Add(Peer{NodeID: node, Fingerprint: first, Endpoint: "10.0.0.6:9443"}, PairingWindowID(dir)); err != nil {
 		t.Fatalf("the same server could not be enrolled again: %v", err)
 	}
 	if err := Revoke(dir, first); err != nil {
@@ -42,12 +42,12 @@ func TestNodeIDCannotComeBackUnderAnotherKey(t *testing.T) {
 	}
 	// The same node ID under another key: refused on every way in.
 	impostor := Peer{NodeID: node, Fingerprint: second, Endpoint: "10.0.0.7:9443"}
-	if err := reg.Add(impostor); err == nil || !strings.Contains(err.Error(), "another key") {
+	if err := reg.Add(impostor, PairingWindowID(dir)); err == nil || !strings.Contains(err.Error(), "another key") {
 		t.Fatalf("enrolled under another key: %v", err)
 	}
 	// An introducer must be enrolled for the introduced way in.
 	introducer := Peer{NodeID: other, Fingerprint: strings.Repeat("ef", 32), Endpoint: "10.0.0.8:9443"}
-	if err := reg.Add(introducer); err != nil {
+	if err := reg.Add(introducer, PairingWindowID(dir)); err != nil {
 		t.Fatal(err)
 	}
 	impostor.IntroducedBy = introducer.Fingerprint
@@ -68,7 +68,7 @@ func TestNodeIDCannotComeBackUnderAnotherKey(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, NodeKeysFile), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := reg.Add(Peer{NodeID: "11111111-2222-4333-8444-555555555555", Fingerprint: strings.Repeat("12", 32), Endpoint: "10.0.0.9:9443"}); err == nil {
+	if err := reg.Add(Peer{NodeID: "11111111-2222-4333-8444-555555555555", Fingerprint: strings.Repeat("12", 32), Endpoint: "10.0.0.9:9443"}, PairingWindowID(dir)); err == nil {
 		t.Fatal("a server was enrolled with a damaged record of node keys")
 	}
 }
@@ -92,7 +92,7 @@ func TestNodeKeysAreTakenFromAnExistingRegistry(t *testing.T) {
 	if err := SetPairingLock(dir, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := (FileRegistry{Dir: dir}).Add(Peer{NodeID: node, Fingerprint: second, Endpoint: "10.0.0.7:9443"}); err == nil {
+	if err := (FileRegistry{Dir: dir}).Add(Peer{NodeID: node, Fingerprint: second, Endpoint: "10.0.0.7:9443"}, PairingWindowID(dir)); err == nil {
 		t.Fatal("the removed server's node ID was enrolled under another key")
 	}
 }

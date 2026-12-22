@@ -304,8 +304,8 @@ type auditedRegistry struct {
 	add func(kind, actor, subject, detail string)
 }
 
-func (r auditedRegistry) Add(peer federation.Peer) error {
-	err := r.FileRegistry.Add(peer)
+func (r auditedRegistry) Add(peer federation.Peer, window int64) error {
+	err := r.FileRegistry.Add(peer, window)
 	if err == nil {
 		r.add(audit.PeerAdded, audit.Server, peer.Fingerprint, "paired")
 	}

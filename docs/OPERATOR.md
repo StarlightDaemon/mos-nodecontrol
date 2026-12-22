@@ -21,6 +21,8 @@ Install the plugin on each server from the MOS Hub or with the one-command insta
 
 To turn announcements off on a server, set `discovery` to `false` in its plugin settings and restart the plugin. **Scan network** and **Pair by address** still work. What the code protects is explained in the [security overview](SECURITY.md); the protocol is described in [PAIRING.md](PAIRING.md).
 
+**If cancellation and approval cross.** Check both servers. A cancelled or expired request may already have been approved on the other server. Remove the one-sided link on that server before trying again. If cancellation says the request has finished, check whether both servers are linked. Remove unwanted links on each end. Compare fresh codes for a new request.
+
 ## Access after pairing
 
 Open **Manage → Linked servers → Review permissions** on the host that receives requests. Each row describes what the named server may do here. Compare its full key fingerprint with the other host before saving a change. Use **Edit access** to select only what it needs. Every link starts with identity and health, including links from an earlier release. Re-pairing never restores old permissions.

@@ -1062,6 +1062,12 @@ The version-four authority record and its lock retain the reviewed layout, byte 
 
 The first protocol covers a full local replica. Native exclusion, disk consistency, isolated authenticated transport, XML remapping and client continuity require independent proof. The test harness supplies simulated native observations. No command, hook or peer endpoint starts a live migration. Shared storage still requires an independently verified writer fence.
 
+## D-119 Pairing approval belongs to one waiting request
+
+**2026-12-22.** An administrator may withdraw a request while the other server is already replying. Serialize local enrollment with cancellation and replacement. After validating the approval, require the exact request still waiting and check its lifetime. Carry the original local window deadline over the private helper channel and compare it under the registry lock when either end adds a direct peer. Keep the wire exchange unchanged.
+
+An approval already recorded at the other end remains that administrator's decision. Show how to remove a one-sided link. When either side reports expiry, explain the same recovery. Never infer that the other administrator made no change.
+
 ## D-120 Compare standalone Docker sources without exporting their settings
 
 **2026-12-22.** A MOS template can survive an unsuccessful deployment. Use the runtime, saved template and boot list as separate observations. Check the image identity, restart and update policies, port bindings, network mode, declared paths, host dependencies and changes outside mounted storage. Look for dependencies in stopped containers as well as running ones. Treat a changed target, template or boot record as a stale comparison.
