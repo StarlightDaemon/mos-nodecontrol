@@ -287,7 +287,7 @@ func TestLiveOnlyReviewedOfferAndExactPause(t *testing.T) {
 		func(r *liveReceipt) { r.Image = liveDigest(sourceProcess) }, func(r *liveReceipt) { r.Slot = uuid.NewString() }, func(r *liveReceipt) { r.Decision = "" },
 	} {
 		bad := g
-		edit(&bad.r)
+		edit(&bad.granted)
 		denied(t, x.d.AcceptLive(x.plan.Source, bad, receiverProcess, diskOK))
 	}
 	denied(t, x.d.AcceptLive(x.plan.Destination, g, receiverProcess, diskOK))
@@ -297,7 +297,7 @@ func TestLiveOnlyReviewedOfferAndExactPause(t *testing.T) {
 	b, err := json.Marshal(a)
 	must(t, err)
 	out := fmt.Sprintf("%s %v %#v", b, a, a)
-	if strings.Contains(out, x.plan.Source) || strings.Contains(out, x.plan.Workload) || strings.Contains(out, g.r.Decision) {
+	if strings.Contains(out, x.plan.Source) || strings.Contains(out, x.plan.Workload) || strings.Contains(out, g.granted.Decision) {
 		t.Fatal("private receipt exposed")
 	}
 }

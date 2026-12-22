@@ -79,14 +79,32 @@ func (x LiveInspection) Read(ctx context.Context) (migration.LiveRecovery, error
 // evidence of the corresponding native state and the same local result
 // after that observation. A lost acknowledgement remains unresolved.
 func (x LiveInspection) Verified(ctx context.Context, observe func(context.Context, migration.LiveRecovery) error) error {
+	return x.verify(ctx, migration.LiveCancellation{}, observe)
+}
+
+// VerifiedCancellation requires the exact local receipt and an independent
+// observation of the original running source or the isolated destination.
+// It never proves completion on the other node or authorizes native work.
+func (x LiveInspection) VerifiedCancellation(ctx context.Context, ack migration.LiveCancellation, observe func(context.Context, migration.LiveRecovery) error) error {
+	if ack == (migration.LiveCancellation{}) {
+		return ErrTransfer
+	}
+	return x.verify(ctx, ack, observe)
+}
+
+func (x LiveInspection) verify(ctx context.Context, ack migration.LiveCancellation, observe func(context.Context, migration.LiveRecovery) error) error {
 	if observe == nil {
 		return ErrTransfer
 	}
 	before, err := x.Read(ctx)
-	if err != nil {
+	if err != nil || before.Cancellation != ack {
 		return ErrTransfer
 	}
-	if x.source {
+	if ack != (migration.LiveCancellation{}) {
+		if before.SourceExited || before.SourceKept != x.source || before.DispatchRecorded {
+			return ErrTransfer
+		}
+	} else if x.source {
 		if !before.Confirmed || before.Grant == (migration.LiveGrant{}) {
 			return ErrTransfer
 		}

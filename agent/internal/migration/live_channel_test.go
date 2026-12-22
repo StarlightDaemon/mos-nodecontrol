@@ -124,7 +124,7 @@ func deliver[T durableReply](t *testing.T, p *participants, success bool) T {
 			t.Fatal("unsafe delivery", kindOf[T](), err, writeErr)
 		}
 	}
-	for _, private := range []string{p.plan.Workload, p.plan.Transaction, p.left.Request, p.left.Peer.Review, p.offer.r.Session, p.slot.r.Slot, p.grant.r.Decision} {
+	for _, private := range []string{p.plan.Workload, p.plan.Transaction, p.left.Request, p.left.Peer.Review, p.offer.offered.Session, p.slot.r.Slot, p.grant.granted.Decision} {
 		if private != "" && bytes.Contains(wire.data.Bytes(), []byte(private)) {
 			t.Fatal("handover details in relay")
 		}

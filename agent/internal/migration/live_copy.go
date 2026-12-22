@@ -59,11 +59,18 @@ func (a authority) canReserve(plan LivePlan, prior *priorLive) bool {
 }
 
 func (v VMGuard) reserveLive(source string, offer LiveOffer, approved LivePlan, prior *priorLive, review func(*authority) bool, isolated func() error) (LiveSlot, error) {
-	r := offer.r
-	if isolated == nil || !r.validOffer() || r != r.offer() || approved != r.Plan || source != approved.Source ||
+	r, err := v.decideReplica(source, offer, approved, prior, review, isolated, liveIncoming)
+	return LiveSlot{r}, err
+}
+
+// A decline creates only a durable cancellation. The generated reply ID
+// is never published as a slot and the guest cannot enter liveIncoming.
+func (v VMGuard) decideReplica(source string, offer LiveOffer, approved LivePlan, prior *priorLive, review func(*authority) bool, isolated func() error, phase string) (liveReceipt, error) {
+	r := offer.offered
+	if (phase != liveIncoming && (phase != liveCancelled || review == nil)) || isolated == nil || !r.validOffer() || r != r.offer() || approved != r.Plan || source != approved.Source ||
 		(approved.Previous == "") != (prior == nil) ||
 		v.ledger.Node != approved.Destination || v.id != approved.Workload {
-		return LiveSlot{}, ErrAuthority
+		return liveReceipt{}, ErrAuthority
 	}
 	w := v.replicaWriter(prior)
 	var slot liveReceipt
@@ -89,14 +96,14 @@ func (v VMGuard) reserveLive(source string, offer LiveOffer, approved LivePlan, 
 		slot = r
 		slot.Slot = id
 		a.Epoch = approved.Epoch
-		a.Phase = liveIncoming
+		a.Phase = phase
 		a.Live = liveRecord{Receipt: slot, Prior: prior.digest()}
 		return nil
 	})
 	if err != nil {
-		return LiveSlot{}, ErrAuthority
+		return liveReceipt{}, ErrAuthority
 	}
-	return LiveSlot{slot}, nil
+	return slot, nil
 }
 
 // StartLiveCopy consumes the source's one dispatch before invoking the
@@ -203,16 +210,27 @@ func (v VMGuard) cancelIncoming(slot LiveSlot, native [32]byte, exited, gone fun
 // CancelSending retains the original process. No start, resume or cold
 // fallback is performed. An exited or unverified source remains blocked.
 func (v VMGuard) CancelSending(destination string, ack LiveCancellation, originalRunning func() error) error {
-	r := ack.r
+	if originalRunning == nil {
+		return ErrAuthority
+	}
+	return v.cancelSending(destination, ack, false, func(*authority) error { return originalRunning() })
+}
+
+func (v VMGuard) cancelSending(destination string, ack LiveCancellation, reviewed bool, originalRunning func(*authority) error) error {
+	r := ack.cancelled
 	if originalRunning == nil || !r.validSlot() || r != r.slot() || destination != r.Plan.Destination {
 		return ErrAuthority
 	}
 	return v.liveEdit(func(a *authority) error {
-		if a.Phase != liveSending || a.VMExited || (a.Live.Receipt != r && a.Live.Receipt != r.offer()) || originalRunning() != nil {
+		if a.Phase != liveSending || a.VMExited || (a.Live.Receipt != r && a.Live.Receipt != r.offer()) || originalRunning(a) != nil {
 			return ErrAuthority
 		}
 		a.Phase = "owner"
-		a.Live = liveRecord{}
+		if reviewed {
+			a.Live = liveRecord{Watch: a.Live.Watch, Receipt: r, Declined: true}
+		} else {
+			a.Live = liveRecord{}
+		}
 		return nil
 	})
 }

@@ -8,10 +8,10 @@ import (
 // Name the prior decision without putting local disk identity or a
 // previous authority record in a source request.
 func (r LiveRunning) Previous() string {
-	if !r.r.validGrant() {
+	if !r.active.validGrant() {
 		return ""
 	}
-	raw, _ := json.Marshal(r.r)
+	raw, _ := json.Marshal(r.active)
 	return liveDigest(sha256.Sum256(raw))
 }
 
@@ -60,12 +60,12 @@ func (v VMGuard) previousLive(old VMGuard, previous LiveRunning, approved LivePl
 	if approved.Previous == "" && old == (VMGuard{}) && previous == (LiveRunning{}) {
 		return nil, nil
 	}
-	last := previous.r.Plan
+	last := previous.active.Plan
 	if v.ledger != old.ledger || v.id != old.id || !validVMBinding(old.binding) || old.binding == v.binding ||
-		!previous.r.validGrant() || last.Workload != v.id || last.Source != v.ledger.Node || last.Destination != approved.Source ||
+		!previous.active.validGrant() || last.Workload != v.id || last.Source != v.ledger.Node || last.Destination != approved.Source ||
 		last.Transaction == approved.Transaction || last.Epoch != approved.Epoch-1 || approved.Previous != previous.Previous() ||
 		last.Layout != approved.Layout || last.Bytes != approved.Bytes || !approved.reversesStorage(last) {
 		return nil, ErrAuthority
 	}
-	return &priorLive{old.binding, previous.r}, nil
+	return &priorLive{old.binding, previous.active}, nil
 }
