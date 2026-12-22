@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sync"
 	"syscall"
 	"time"
 
@@ -128,9 +129,28 @@ type registry struct {
 	Access   map[string]LinkAccess `json:"access"`
 }
 
+// The agent has one local registry. Do not let a burst of our own saves
+// exhaust every checked read attempt. Protect only the file read and the
+// final rename, never a callback, network request, decode or fsync.
+// The file lock still serializes writers across processes. Keep checking
+// the descriptor on every read because other processes can replace files.
+var registryPublication sync.RWMutex
+
+func registryBytes(dir string) ([]byte, error) {
+	registryPublication.RLock()
+	defer registryPublication.RUnlock()
+	return readPrivateFile(dir, RegistryFile, 1<<20)
+}
+
+func publishRegistry(dir, temporary string) error {
+	registryPublication.Lock()
+	defer registryPublication.Unlock()
+	return os.Rename(temporary, filepath.Join(dir, RegistryFile))
+}
+
 func read(dir string) (registry, error) {
 	r := registry{Version: registryVersion, Peers: map[string]Peer{}, Consumed: map[string]int64{}, Access: map[string]LinkAccess{}}
-	b, err := readPrivateFile(dir, RegistryFile, 1<<20)
+	b, err := registryBytes(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return r, nil
 	}
@@ -244,7 +264,7 @@ func editLocked(dir string, fn func(registry) error) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if err := os.Rename(tmp.Name(), filepath.Join(dir, "peers.json")); err != nil {
+	if err := publishRegistry(dir, tmp.Name()); err != nil {
 		return err
 	}
 	d, err := os.Open(dir)
