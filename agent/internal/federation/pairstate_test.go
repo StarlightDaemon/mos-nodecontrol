@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,6 +13,55 @@ import (
 )
 
 func failedSave(string, []byte) error { return errors.New("private-storage-detail") }
+
+// Rapid local publications must not turn a readable record into either an
+// empty registry or a failed permission check. Use short, distinct complete
+// records and the real publication path. External replacements are tested
+// separately below, without any cooperation from the writer.
+func TestRegistryDuringLocalPublication(t *testing.T) {
+	dir := testutil.RunDir(t)
+	tmp := filepath.Join(dir, ".ready")
+	write := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(tmp, []byte(s), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := publishRegistry(dir, tmp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const first, second = "first record", "the complete second record"
+	write(first)
+	var readers, ready sync.WaitGroup
+	done := make(chan struct{})
+	defer readers.Wait()
+	defer close(done)
+	for range 3 {
+		readers.Add(1)
+		ready.Add(1)
+		go func() {
+			defer readers.Done()
+			ready.Done()
+			for {
+				select {
+				case <-done:
+					return
+				default:
+				}
+				b, err := registryBytes(dir)
+				if err != nil || string(b) != first && string(b) != second {
+					t.Error("lost a complete registry during local publication")
+					return
+				}
+			}
+		}()
+	}
+	ready.Wait()
+	for range 128 {
+		write(second)
+		write(first)
+	}
+}
 
 func TestPrivateSnapshotDuringAtomicReplacement(t *testing.T) {
 	for _, kind := range []string{"normal", "missing", "public", "linked", "repeat"} {

@@ -180,6 +180,8 @@ A paired server whose LAN address changes does not need to be removed and paired
 
 ## Registry
 
+Readers can inspect the saved registry concurrently. The agent waits for these reads before the final rename of a new registry. This prevents rapid local saves from exhausting the bounded checks for a replaced file. A missing replacement, a file with additional links or one accessible to other accounts still fails verification.
+
 `peers.json` version 3 stores local inbound permissions separately from each wire peer. Each peer may carry `introduced_by` (the introducer's fingerprint) and `added` (Unix time). Versions 1 and 2 open with summary access only. The first review or registry change assigns fresh review IDs and saves version 3. Earlier binaries refuse that format. Finish every move before upgrading.
 
 The main process assigns a fresh review ID on direct or introduced enrollment, every grant change and suspension. A local administrator must submit the matching node ID, fingerprint and current review ID together. The registry lock serializes this with pairing and revocation. Removing the link also removes its permissions. A retried introduction, address change or another peer cannot grant access. See [access after pairing](OPERATOR.md#access-after-pairing).
