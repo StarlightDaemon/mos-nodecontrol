@@ -412,6 +412,16 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 		return errResumeChanged
 	}
 	g := migration.Grant{Transaction: txn, Workload: workload, Source: s.NodeID(), Destination: dest, Epoch: epoch + 1}
+	if batch := expected.batch; batch != nil {
+		if phase != "owner" || expected.resume != "" || expected.review != nil {
+			return errBatchChanged
+		}
+		if batch.grant.KeepStopped {
+			expected.state = "stopped"
+		} else {
+			expected.state = "running"
+		}
+	}
 	if phase == "owner" {
 		// A new move: the placement rule is checked before anything is
 		// recorded or fenced (D-067). A move already under way is finished
@@ -428,6 +438,9 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 			return migration.ErrAuthority
 		}
 		g = prior
+	}
+	if expected.batch != nil && expected.batch.grant != g {
+		return errBatchChanged
 	}
 	if err := recordMoveIntent(a.dir.Path(), txn, g); err != nil {
 		return err
@@ -467,10 +480,13 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 				return e
 			}
 		}
-		if e := s.rpc(ctx, dest, "preflight", o, &ok); e != nil {
+		if expected.batch != nil {
+			if err := s.confirmEvacuation(ctx, a.p, o, expected.batch); err != nil {
+				return err
+			}
+		} else if e := s.rpc(ctx, dest, "preflight", o, &ok); e != nil {
 			return e
-		}
-		if !ok {
+		} else if !ok {
 			return errors.New("destination did not approve placement")
 		}
 	}
@@ -478,8 +494,11 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 	// Compare the approved list before locking, then check active
 	// operations under exclusion. Never delay an interrupted handover
 	// waiting for an advisory list.
-	if phase == "owner" && a.p.Kind == "lxc" && expected.review != nil && s.Write.LXCBackups(ctx, a.p.Name) != expected.review.backups {
-		return errBackupsChanged
+	if phase == "owner" && a.p.Kind == "lxc" && (expected.review != nil || expected.batch != nil) {
+		backups := s.Write.LXCBackups(ctx, a.p.Name)
+		if expected.review != nil && backups != expected.review.backups || expected.batch != nil && backups != expected.batch.backups {
+			return errBackupsChanged
+		}
 	}
 	s.runtimeMu.Lock()
 	if phase == "owner" {
@@ -501,6 +520,9 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 	}
 	if e == nil && expected.review != nil && phase == "owner" && a.p.Segment != nil && expected.review.source != s.mappingRevision("lxc", a.p.Guest.Network) {
 		e = errMappingChanged
+	}
+	if e == nil && expected.batch != nil {
+		e = s.checkEvacuationSource(ctx, a, o, expected.batch.source)
 	}
 	if e == nil {
 		// Only now: a refusal above must not read as starts being denied.
@@ -718,6 +740,10 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		write(w, nil, e)
 		return
 	}
+	var revision string
+	if path == "plan-placement" {
+		revision = s.evacuationDestination(r.Context(), a.p, o, phase, epoch)
+	}
 	localGuest, e := s.resolveOffer(a.p, o)
 	if e != nil {
 		write(w, nil, e)
@@ -775,7 +801,16 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 				if address == "" {
 					address = o.Guest.MAC
 				}
-				write(w, migration.PlacementCapacity{Name: a.p.Name, MAC: address, Memory: target.Memory, Space: target.Space}, nil)
+				capacity := migration.PlacementCapacity{Name: a.p.Name, MAC: address, Memory: target.Memory, Space: target.Space}
+				if revision != s.evacuationDestination(r.Context(), a.p, o, phase, epoch) {
+					write(w, nil, errBatchChanged)
+					return
+				}
+				if e = s.writeAuthority(r.Context(), actor); e != nil {
+					write(w, nil, e)
+					return
+				}
+				write(w, evacuationCapacity{PlacementCapacity: capacity, Revision: revision}, nil)
 				return
 			}
 		}
@@ -967,11 +1002,18 @@ func (s *Service) validateProfiles(ps []Profile) error {
 }
 
 func (s *Service) preview(ctx context.Context, q Command, txn string, reserved *migration.Reservations) (string, error) {
+	return s.previewPlacement(ctx, q, txn, reserved, nil)
+}
+
+func (s *Service) previewPlacement(ctx context.Context, q Command, txn string, reserved *migration.Reservations, batch *evacuationCheck) (string, error) {
 	a, e := s.openAdapter(ctx, q.Workload, q.Destination, true)
 	if e != nil {
 		return "", e
 	}
 	defer a.close()
+	if batch != nil && (reserved == nil || batch.profile != "" && batch.profile != approvalProof(a.p)) {
+		return "", errBatchChanged
+	}
 	phase, epoch, _, e := s.ledger().Inspect(q.Workload)
 	if e != nil {
 		return "", e
@@ -1003,11 +1045,35 @@ func (s *Service) preview(ctx context.Context, q Command, txn string, reserved *
 		}
 	}
 	if reserved != nil {
-		var available migration.PlacementCapacity
+		var checked evacuationCheck
+		if batch != nil {
+			checked.grant = g
+			checked.profile = approvalProof(a.p)
+			checked.source, e = s.evacuationSource(ctx, a.p, o)
+			if e != nil {
+				return "", e
+			}
+		}
+		var available evacuationCapacity
 		if err := s.rpc(ctx, q.Destination, "plan-placement", o, &available); err != nil {
 			return "", err
 		}
-		if err := reserved.Reserve(guest, available); err != nil {
+		if batch != nil {
+			checked.destination, e = available.placement()
+			if e != nil {
+				return "", e
+			}
+			if err := s.checkEvacuationSource(ctx, a, o, checked.source); err != nil {
+				return "", err
+			}
+			if a.p.Kind == "lxc" {
+				state, err := s.currentLXC(ctx, a.p.Name)
+				if err != nil || (state == "stopped") != g.KeepStopped {
+					return "", errRunStateChanged
+				}
+			}
+		}
+		if err := reserved.Reserve(guest, available.PlacementCapacity); err != nil {
 			return "", err
 		}
 		result := fmt.Sprintf("%s planned as %s on the destination", guest.Name, available.Name)
@@ -1015,7 +1081,11 @@ func (s *Service) preview(ctx context.Context, q Command, txn string, reserved *
 			result += " (stays stopped)"
 		}
 		if a.p.Kind == "lxc" {
-			result += ". " + backupAdvice(s.Write.LXCBackups(ctx, a.p.Name))
+			checked.backups = s.Write.LXCBackups(ctx, a.p.Name)
+			result += ". " + backupAdvice(checked.backups)
+		}
+		if batch != nil {
+			*batch = checked
 		}
 		return result, nil
 	}

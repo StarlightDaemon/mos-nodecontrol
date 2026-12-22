@@ -56,6 +56,7 @@ Versions are plain `X.Y.Z`.
 
 - **Keep live handover decisions separate.** Local tests cover a paused arrival, interruption, a single resume and a return that retains the old disk. No live migration command is enabled.
 
+- **Recheck each workload during evacuation.** If a later workload changes state, its backup list changes or either server changes the approved placement, the batch stops before denying starts for that workload. Completed moves stay in place. Update both agents for the new batch check.
 - **Check VM capacity on the destination.** Compare configured memory and a full local copy of the virtual disks with the available memory and selected pool on a linked server. The comparison flags shortages and incomplete measurements. A stopped guest stays stopped.
 
 - **See what blocks a live VM move.** The comparison lists blockers first and checks for other VM jobs, disk activity, errors and local migration options. The checks leave running guests alone. VM moves remain disabled.

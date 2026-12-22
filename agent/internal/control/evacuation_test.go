@@ -15,12 +15,18 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/tasks"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 	"github.com/google/uuid"
 )
 
-// Exercise the GUI task executor with a real authenticated peer transport and
-// durable ledgers. The native engines and their capacity readings are simulated.
-func TestEvacuationPlansBeforeCutoverAndRecovers(t *testing.T) {
+func evacuationNetwork(t *testing.T, n testPeer) {
+	t.Helper()
+	n.s.plan.net = testutil.TempDir(t)
+	testutil.WriteFile(t, filepath.Join(n.s.plan.net, "guestnet", "address"), "02:00:00:00:00:05\n")
+}
+
+func evacuationPair(t *testing.T) (testPeer, testPeer, string, string, map[string]int) {
+	t.Helper()
 	a, b := newPeer(t, 1), newPeer(t, 2)
 	pair(t, a, b)
 	pair(t, b, a)
@@ -37,6 +43,7 @@ func TestEvacuationPlansBeforeCutoverAndRecovers(t *testing.T) {
 	}
 	for _, nodes := range [][2]testPeer{{a, b}, {b, a}} {
 		n := nodes[0]
+		evacuationNetwork(t, n)
 		fixture(t, n, nodes[1], first)
 		ps, err := n.s.profiles()
 		must(t, err)
@@ -84,6 +91,13 @@ func TestEvacuationPlansBeforeCutoverAndRecovers(t *testing.T) {
 		}
 		return nil
 	}
+	return a, b, first, second, fences
+}
+
+// Exercise the GUI task executor with a real authenticated peer transport and
+// durable ledgers. The native engines and their capacity readings are simulated.
+func TestEvacuationPlansBeforeCutoverAndRecovers(t *testing.T) {
+	a, b, first, second, fences := evacuationPair(t)
 	// Each profile asks for 100 bytes of memory and 8192 bytes of disk.
 	var memory, space uint64 = 150, 16384
 	failActivation := true

@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Evacuation.** D-151 compares each new move with its placement earlier in the same execution. Check an installed two-workload interruption and a mixed-version pair under OL-090.
+
 **2026-12-22 · VM capacity.** D-150 compares destination estimates without sending guest details. Verify installed comparisons and actual placement separately in OL-092 and OL-093.
 
 **2026-12-22 · Existing MOS storage.** D-149 checks whether the requested ext4 pool already has a verified mount and enough space. A successful measurement gives no approval. Follow OL-091 for installed checks and qualification of each native operation.
@@ -1322,3 +1324,9 @@ D-150 adds two capacity observations to a source-side comparison. Estimate memor
 Local tests cover signed inventory replies, older peers, zero versus unknown space, complete disk totals, read-only capacity checks, a missing mount and revocation. Installed acceptance and migration remain open.
 
 The metrics export integration test could count a temporary file during the next atomic replacement. Check the exact file set while export is suspended and again after shutdown. Continue checking inode replacement across successive writes, directory permissions and recovery. The exporter is unchanged.
+
+### 2026-12-22 · Recheck evacuation assignments
+
+D-151 binds each new transfer to the assignment checked during the same batch. A signed reply carries an opaque destination revision. The source compares it with a fresh placement and checks local state again before denying starts. Earlier confirmed transfers stay complete when the next one is refused.
+
+Local simulations exercise changes between two moves and during peer checks. They use signed requests, durable ownership records and simulated workload engines. Installed acceptance, host preparation, standalone Docker and VM moves remain open.

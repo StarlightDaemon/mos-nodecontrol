@@ -14,6 +14,7 @@ var lxcAutoStart = regexp.MustCompile(`(?m)^[ \t]*lxc\.start\.auto[ \t]*=[ \t]*1
 
 type moveExpectation struct {
 	review *planProof
+	batch  *evacuationCheck
 	resume string
 	state  string
 }

@@ -258,7 +258,7 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 		return errOldPlanner
 	}
 	if path == "plan-placement" && resp.StatusCode == http.StatusNotFound {
-		return errors.New("update the destination to MOS NodeControl 0.9.3 or later for evacuation planning")
+		return errors.New("update the destination before planning an evacuation")
 	}
 	if (newerRequest[path] || strings.HasPrefix(path, "network-")) && resp.StatusCode != 200 {
 		// 0.9.20 and older pass a request they do not know to the move
@@ -283,6 +283,9 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 	}
 	if path == "vm-host" {
 		return decodeVMHost(answer, out)
+	}
+	if placement, ok := out.(*evacuationCapacity); ok {
+		return decodeEvacuationCapacity(answer, placement)
 	}
 	return json.NewDecoder(bytes.NewReader(answer)).Decode(out)
 }
