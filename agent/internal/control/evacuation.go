@@ -155,6 +155,9 @@ func (s *Service) evacuate(ctx context.Context, q Command, taskID string, progre
 	kept := owners[:0:0]
 	for _, p := range owners {
 		if err := s.checkRule(ctx, p.Kind+"/"+p.Name, q.Destination); err != nil {
+			if errors.Is(err, errPlacementRules) {
+				return err
+			}
 			left = append(left, p.Name+" ("+err.Error()+")")
 			if err := progress(25, p.Name+" not moved: "+err.Error()); err != nil {
 				return err

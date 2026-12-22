@@ -14,6 +14,26 @@ import (
 
 var ErrUnsafe = errors.New("the plugin storage path, ownership or permissions could not be verified")
 
+// PinState requires a private directory without links in any component.
+func PinState(path string) (*os.File, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || path == "/" {
+		return nil, ErrUnsafe
+	}
+	fd, err := unix.Openat2(unix.AT_FDCWD, path, &unix.OpenHow{
+		Flags:   unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC | unix.O_NONBLOCK,
+		Resolve: unix.RESOLVE_NO_SYMLINKS,
+	})
+	if err != nil {
+		return nil, ErrUnsafe
+	}
+	f := os.NewFile(uintptr(fd), path)
+	if !trustedDir(f, true) {
+		f.Close()
+		return nil, ErrUnsafe
+	}
+	return f, nil
+}
+
 // Pin keeps a trusted directory open. A fallback log directory may be
 // searchable by others, but must never be writable by them.
 func Pin(path string, private bool) (*os.File, error) {

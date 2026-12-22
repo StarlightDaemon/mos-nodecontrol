@@ -62,7 +62,7 @@ func CleanTags(in []string) ([]string, error) {
 			continue
 		}
 		if !tagPattern.MatchString(t) {
-			return nil, fmt.Errorf("%q is not a tag: use lower-case letters, digits and -, at most 24 characters", t)
+			return nil, errors.New("invalid placement tag. Use lower-case letters, digits and hyphens, at most 24 characters")
 		}
 		if !slices.Contains(out, t) {
 			out = append(out, t)
@@ -75,13 +75,17 @@ func CleanTags(in []string) ([]string, error) {
 	return out, nil
 }
 
-// cleanReceived keeps the valid tags of a list from another server.
+// An incomplete list cannot prove that a forbidden tag is absent.
 func cleanReceived(in []string) []string {
+	if in == nil || len(in) > MaxTags {
+		return nil
+	}
 	out := []string{}
 	for _, t := range in {
-		if tagPattern.MatchString(t) && !slices.Contains(out, t) && len(out) < MaxTags {
-			out = append(out, t)
+		if !tagPattern.MatchString(t) || slices.Contains(out, t) {
+			return nil
 		}
+		out = append(out, t)
 	}
 	sort.Strings(out)
 	return out
@@ -118,11 +122,14 @@ func writeJSON(dir, name string, v any) error {
 	return os.Rename(f.Name(), filepath.Join(dir, name))
 }
 
-// ReadTags returns this server's tags; none when the file is missing or
-// damaged.
+// ReadTags returns an empty list on first use and nil for unverifiable
+// storage. A nil result never satisfies a destination requirement.
 func ReadTags(dir string) []string {
 	var f tagsFile
-	if dir == "" || readJSON(filepath.Join(dir, TagsFile), 8<<10, &f) != nil {
+	if placementRecord(dir, &f, nil) != nil {
+		return nil
+	}
+	if f.Version == 0 {
 		return []string{}
 	}
 	return cleanReceived(f.Tags)
@@ -135,21 +142,23 @@ func (s *Service) saveTags(tags []string) ([]string, error) {
 	}
 	tagsMu.Lock()
 	defer tagsMu.Unlock()
-	return clean, writeJSON(s.Config.StateDir, TagsFile, tagsFile{Version: 1, Tags: clean})
+	var f tagsFile
+	err = placementRecord(s.Config.StateDir, &f, func() error {
+		f = tagsFile{Version: 1, Tags: clean}
+		return nil
+	})
+	return clean, err
 }
 
-func (s *Service) rules() map[string]Rule {
+func (s *Service) rules() (map[string]Rule, error) {
 	var f rulesFile
-	out := map[string]Rule{}
-	if readJSON(filepath.Join(s.Config.StateDir, RulesFile), 256<<10, &f) != nil {
-		return out
+	if err := placementRecord(s.Config.StateDir, &f, nil); err != nil {
+		return nil, err
 	}
-	for ref, r := range f.Rules {
-		if workloadRef(ref) && len(out) < maxRules {
-			out[ref] = Rule{Needs: cleanReceived(r.Needs), Avoid: cleanReceived(r.Avoid)}
-		}
+	if f.Version == 0 {
+		return map[string]Rule{}, nil
 	}
-	return out
+	return f.Rules, nil
 }
 
 var refPattern = regexp.MustCompile(`^(lxc|compose)/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
@@ -171,21 +180,27 @@ func (s *Service) saveRule(ref string, needs, avoid []string) (Rule, error) {
 	}
 	for _, t := range n {
 		if slices.Contains(a, t) {
-			return Rule{}, fmt.Errorf("%q cannot be both needed and avoided", t)
+			return Rule{}, errors.New("the same placement tag cannot be both needed and avoided")
 		}
 	}
 	tagsMu.Lock()
 	defer tagsMu.Unlock()
-	all := s.rules()
-	if len(n) == 0 && len(a) == 0 {
-		delete(all, ref)
-	} else {
-		if _, ok := all[ref]; !ok && len(all) >= maxRules {
-			return Rule{}, fmt.Errorf("at most %d workloads can have rules", maxRules)
+	var f rulesFile
+	rule := Rule{Needs: n, Avoid: a}
+	err = placementRecord(s.Config.StateDir, &f, func() error {
+		if f.Version == 0 {
+			f = rulesFile{Version: 1, Rules: map[string]Rule{}}
 		}
-		all[ref] = Rule{Needs: n, Avoid: a}
-	}
-	return Rule{Needs: n, Avoid: a}, writeJSON(s.Config.StateDir, RulesFile, rulesFile{Version: 1, Rules: all})
+		if len(n) == 0 && len(a) == 0 {
+			delete(f.Rules, ref)
+		} else if _, ok := f.Rules[ref]; !ok && len(f.Rules) >= maxRules {
+			return fmt.Errorf("at most %d workloads can have rules", maxRules)
+		} else {
+			f.Rules[ref] = rule
+		}
+		return nil
+	})
+	return rule, err
 }
 
 // ruleWords describes a rule for the activity record: fixed words, tags.
@@ -243,7 +258,12 @@ func (s *Service) answerTags(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST required", http.StatusMethodNotAllowed)
 		return
 	}
-	write(w, tagsAnswer{Tags: ReadTags(s.Config.StateDir)}, nil)
+	tags := ReadTags(s.Config.StateDir)
+	if tags == nil {
+		write(w, nil, errPlacementTags)
+		return
+	}
+	write(w, tagsAnswer{Tags: tags}, nil)
 }
 
 // destinationTags asks a destination for its tags; nil when it cannot say.
@@ -258,7 +278,11 @@ func (s *Service) destinationTags(ctx context.Context, dest string) []string {
 // checkRule refuses a move whose workload has a rule the destination does
 // not meet. Workloads without a rule are not asked about.
 func (s *Service) checkRule(ctx context.Context, ref, dest string) error {
-	r, ok := s.rules()[ref]
+	rules, err := s.rules()
+	if err != nil {
+		return err
+	}
+	r, ok := rules[ref]
 	if !ok {
 		return nil
 	}
@@ -300,7 +324,16 @@ type PlacementView struct {
 func (s *Service) ServePlacement(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-	out := PlacementView{Tags: ReadTags(s.Config.StateDir), Rules: s.rules()}
+	rules, err := s.rules()
+	if err != nil {
+		write(w, nil, err)
+		return
+	}
+	out := PlacementView{Tags: ReadTags(s.Config.StateDir), Rules: rules}
+	if out.Tags == nil {
+		write(w, nil, errPlacementTags)
+		return
+	}
 	peers, err := federation.Peers(s.Config.StateDir)
 	if err != nil {
 		write(w, nil, err)
