@@ -24,6 +24,8 @@ type QueueFixture struct {
 	WithholdOrder           func(*testing.T)
 	Verify                  func(*testing.T, bool)
 	Fenced                  func(*testing.T)
+	Positions               func(*testing.T, string, string)
+	Phase                   func(bool) string
 	Unfenced                func(*testing.T)
 	Partial                 func() int64
 	Enroll                  func(bool, func())
@@ -131,7 +133,19 @@ func newQueueFixture(t *testing.T, x routeCase, role string, agreed bool) QueueF
 		Source: p.stopped(), Target: p.target, Order: p.source.Order,
 		Left: cfg(p.src, p.source.StateDir), Right: cfg(p.dst, p.targetRequest.StateDir),
 		Controller: controller, Send: p.sending, Receive: p.receiving, Verify: verify,
-		Fenced:   func(t *testing.T) { p.positions(t, "fenced", "") },
+		Fenced:    func(t *testing.T) { p.positions(t, "fenced", "") },
+		Positions: p.positions,
+		Phase: func(source bool) string {
+			l := p.receiver
+			if source {
+				l = p.owner
+			}
+			phase, _, err := l.Observation(p.intent.Workload)
+			if err != nil {
+				return ""
+			}
+			return phase
+		},
 		Unfenced: p.unfenced,
 		Partial: func() int64 {
 			if st, err := os.Stat(p.path()); err == nil {

@@ -454,3 +454,66 @@ func TestVMGuardFenceInactive(t *testing.T) {
 	}
 	refuseVMStart(t, old)
 }
+
+func TestVMGuardRecoveryRequiresExactPosition(t *testing.T) {
+	src, dst, g := vmMove(t)
+	reject := func(v VMGuard, offer Grant) {
+		t.Helper()
+		if v.CheckStoppedRecovery(offer) == nil {
+			t.Fatal("unverified recovery position")
+		}
+	}
+	reject(src, g)
+	reject(dst, g)
+	must(t, src.Adopt())
+	reject(src, g)
+	if src.Fence(g, &fakeRuntime{fail: true}) == nil {
+		t.Fatal("expected interrupted quarantine")
+	}
+	reject(src, g)
+	must(t, src.Fence(g, &fakeRuntime{}))
+	must(t, src.CheckStoppedRecovery(g))
+	reject(dst, g)
+	must(t, dst.Prepare(g, &fakeRuntime{}))
+	must(t, dst.CheckStoppedRecovery(g))
+	for _, change := range []func(*Grant){
+		func(g *Grant) { g.Transaction = uuid.NewString() },
+		func(g *Grant) { g.VM = false },
+		func(g *Grant) { g.KeepStopped = false },
+		func(g *Grant) { g.Digest = "" },
+		func(g *Grant) { g.Epoch++ },
+		func(g *Grant) { g.Destination = uuid.NewString() },
+	} {
+		altered := g
+		change(&altered)
+		reject(src, altered)
+		reject(dst, altered)
+	}
+	for _, v := range []VMGuard{src, dst} {
+		reject(testVM(t, v.ledger, v.id, 9), g)
+		refuseVMStart(t, v)
+	}
+	_, err := src.Relinquish(g.Destination, g, diskOK)
+	must(t, err)
+	must(t, src.CheckStoppedRecovery(g))
+	must(t, dst.Accept(g.Source, g, diskOK))
+	must(t, dst.CheckStoppedRecovery(g))
+	must(t, src.ConfirmActivation(g))
+	other := g
+	other.Digest = strings.Repeat("cd", 32)
+	for _, v := range []VMGuard{src, dst} {
+		before, err := v.ledger.readRecord(v.id)
+		must(t, err)
+		reject(v, other)
+		must(t, v.CheckStoppedRecovery(g))
+		after, err := v.ledger.readRecord(v.id)
+		must(t, err)
+		if before != after {
+			t.Fatal("recovery check changed the ledger")
+		}
+	}
+	run := startVM(t, dst)
+	reject(dst, g)
+	must(t, dst.Recheck(run))
+	refuseVMStart(t, src)
+}

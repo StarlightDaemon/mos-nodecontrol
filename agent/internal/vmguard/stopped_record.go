@@ -127,13 +127,15 @@ func (c *StoppedCatalog) remember(ctx context.Context, o StoppedOrder) error {
 	default:
 		return ErrTransfer
 	}
-	return selection.beforeTransfer(v, func() error {
-		record := recordedOrder{o.Request, o.Initiator, o.Offer, hex.EncodeToString(o.From[:]), hex.EncodeToString(o.To[:])}
-		if ctx.Err() != nil || c.publishRecord(ctx, v.dir, orderName(o.Request), orderProtocol, record, false) != nil {
-			return ErrTransfer
-		}
-		return c.Current(ctx, o)
-	})
+	return selection.beforeTransfer(v, func() error { return c.publishOrder(ctx, v, o) })
+}
+
+func (c *StoppedCatalog) publishOrder(ctx context.Context, v vault, o StoppedOrder) error {
+	record := recordedOrder{o.Request, o.Initiator, o.Offer, hex.EncodeToString(o.From[:]), hex.EncodeToString(o.To[:])}
+	if ctx.Err() != nil || c.publishRecord(ctx, v.dir, orderName(o.Request), orderProtocol, record, false) != nil {
+		return ErrTransfer
+	}
+	return c.Current(ctx, o)
 }
 
 // Agreement is allowed only before preparation. Resume requires a different

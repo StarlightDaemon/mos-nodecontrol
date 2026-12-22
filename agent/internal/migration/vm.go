@@ -242,6 +242,34 @@ func (v VMGuard) CheckStoppedIntent(g Grant) error {
 	})
 }
 
+// CheckStoppedRecovery confirms an existing binding for a measured move.
+// A received VM may already be the owner when its acknowledgement was
+// lost. Never use that fact to release an outstanding start reservation.
+func (v VMGuard) CheckStoppedRecovery(g Grant) error {
+	if !v.accepts(g) || !g.valid() {
+		return ErrAuthority
+	}
+	w := v.writer()
+	w.try = true
+	return w.edit(v.id, func(a *authority) error {
+		if a.VMRun != "" {
+			return ErrAuthority
+		}
+		switch v.ledger.Node {
+		case g.Source:
+			if a.Phase == "fenced" && a.Transfer == g.intent() ||
+				a.Phase == "relinquished" && a.Transfer == g && !a.RetainedRemoved {
+				return nil
+			}
+		case g.Destination:
+			if (a.Phase == "prepared" || a.Phase == "owner") && a.Transfer == g {
+				return nil
+			}
+		}
+		return ErrAuthority
+	})
+}
+
 // FenceInactive applies only to an already stopped, registered guest.
 // The caller holds native writer exclusion and ensures every future launch
 // passes this ledger. There is no external side effect or shutdown to

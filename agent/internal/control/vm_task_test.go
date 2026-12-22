@@ -54,6 +54,9 @@ func TestStoppedVMControlRequiresAuthenticatedInitiator(t *testing.T) {
 	if _, _, err := a.s.localVMAdministrator(local, o.Request); err != nil {
 		t.Fatal("local administrator unavailable")
 	}
+	if plan, err := a.s.RecoverStoppedProposal(remote, StoppedPlanFor(o), uuid.NewString()); err != tasks.ErrVMTask || plan != (StoppedPlan{}) {
+		t.Fatal("peer reapproved local work")
+	}
 	if _, _, err := a.s.localVMAdministrator(remote, o.Request); err != tasks.ErrVMTask ||
 		a.s.RecordStoppedProposal(remote, vmguard.StoppedProposal{Request: o.Request, Initiator: o.Initiator, Intent: grant}) != tasks.ErrVMTask ||
 		a.s.WithdrawStoppedProposal(remote, o.Request) != tasks.ErrVMTask {
