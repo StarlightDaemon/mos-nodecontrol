@@ -18,6 +18,8 @@ type QueueFixture struct {
 	Order                   StoppedOrder
 	Left, Right, Controller *config.Config
 	Send, Receive           NativeExclusion
+	Reopen                  func(*testing.T, bool) *StoppedCatalog
+	WithholdOrder           func(*testing.T)
 	Verify                  func(*testing.T, bool)
 	Fenced                  func(*testing.T)
 	Partial                 func() int64
@@ -54,6 +56,9 @@ func newQueueFixture(t *testing.T, third, receiving bool) QueueFixture {
 		testutil.WriteFile(t, controller.MOSReleasePath, `{"version":"0.6.3","channel":"stable"}`)
 	}
 	p := x.orderFor(t, origin)
+	leftBook, rightBook := p.localBooks(t)
+	must(t, leftBook.open(t).Remember(t.Context(), p.source.Order))
+	must(t, rightBook.open(t).Remember(t.Context(), p.source.Order))
 	cfg := func(f fixture, dir string) *config.Config {
 		c := config.Defaults()
 		c.StateDir = dir
@@ -80,6 +85,16 @@ func newQueueFixture(t *testing.T, third, receiving bool) QueueFixture {
 		}
 	}
 	return QueueFixture{
+		WithholdOrder: func(t *testing.T) {
+			path := filepath.Join(p.owner.Dir, orderName(p.source.Order.Request))
+			must(t, os.Rename(path, path+".withheld"))
+		},
+		Reopen: func(t *testing.T, left bool) *StoppedCatalog {
+			if left {
+				return leftBook.open(t)
+			}
+			return rightBook.open(t)
+		},
 		Source: p.stopped(), Target: p.target, Order: p.source.Order,
 		Left: cfg(p.src, p.source.StateDir), Right: cfg(p.dst, p.targetRequest.StateDir),
 		Controller: controller, Send: p.sending, Receive: p.receiving, Verify: verify,

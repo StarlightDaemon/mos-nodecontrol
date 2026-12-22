@@ -71,7 +71,12 @@ func newRoute(t *testing.T) routeCase {
 	b, second, bid := testMember(t)
 	left := pairMember(t, first, bid, 2)
 	right := pairMember(t, second, aid, 1)
-	p := pairWithLedgers(t, newFixture(t), newFixture(t), a, b)
+	src, dst := newFixture(t), newFixture(t)
+	a.Dir = filepath.Join(src.a.Pool, "data", "authority")
+	b.Dir = filepath.Join(dst.a.Pool, "data", "authority")
+	must(t, os.Mkdir(a.Dir, 0700))
+	must(t, os.Mkdir(b.Dir, 0700))
+	p := pairWithLedgers(t, src, dst, a, b)
 	offer, data := p.seal(t)
 	x := staging{p, p.vacantSlot(t), offer, data}
 	return routeCase{x, stoppedChannel{first, left, offer, approvedOffer(offer), [32]byte{1}}, stoppedChannel{second, right, offer, approvedOffer(offer), [32]byte{1}},
@@ -178,6 +183,24 @@ func TestStoppedRouteMovesAndReturnsOnAuthenticatedStream(t *testing.T) {
 	}
 	back := routeCase{y, left, right, StoppedTarget{y.slot, y.receiver, y.intent, &prior}, exclusive{a: y.src.a}, exclusive{a: y.dst.a}}
 	reviewed := back.orderFor(t, back.receiver.Node)
+	sendBook, receiveBook := reviewed.localBooks(t)
+	must(t, sendBook.open(t).Remember(t.Context(), reviewed.source.Order))
+	book := receiveBook.open(t)
+	must(t, book.Remember(t.Context(), reviewed.source.Order))
+	// Altering either an input or a returned prior must not retarget a
+	// reviewed destination.
+	originalPrior := prior
+	prior.Grant.Transaction = uuid.NewString()
+	resolved, err := book.Target(t.Context(), reviewed.source.Order)
+	must(t, err)
+	if resolved.Prior == nil || *resolved.Prior != originalPrior {
+		t.Fatal("followed caller mutation")
+	}
+	resolved.Prior.Grant.Transaction = uuid.NewString()
+	prior = originalPrior
+	must(t, book.Current(t.Context(), reviewed.source.Order))
+	reviewed.target, err = receiveBook.open(t).Target(t.Context(), reviewed.source.Order)
+	must(t, err)
 	reviewed.confirm(t)
 	changed := reviewed
 	changed.target.Prior = nil
@@ -188,10 +211,14 @@ func TestStoppedRouteMovesAndReturnsOnAuthenticatedStream(t *testing.T) {
 	changed.transfer(t, false, 0)
 	must(t, os.Rename(x.src.d.disk, x.src.d.disk+".saved"))
 	rawFile(t, x.src.d.disk, x.src.a)
+	if book.Current(t.Context(), reviewed.source.Order) == nil {
+		t.Fatal("retained substitution")
+	}
 	reviewed.transfer(t, false, 0)
 	must(t, os.Rename(x.src.d.disk, x.src.d.disk+".replacement"))
 	must(t, os.Rename(x.src.d.disk+".saved", x.src.d.disk))
 	reviewed.transfer(t, true, 0)
+	must(t, receiveBook.open(t).Current(t.Context(), reviewed.source.Order))
 	back.positions(t, "transferred", "owner")
 	original, err := os.ReadFile(x.src.d.disk)
 	must(t, err)

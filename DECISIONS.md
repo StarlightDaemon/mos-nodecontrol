@@ -1159,3 +1159,9 @@ Keep activity, names, identifiers and free-form errors out of the fixed report f
 **2026-12-22.** Only accept a private, single-link file through a pinned transfer directory. Open a pre-existing file through its inspected descriptor. Only the receiver can create a missing prefix, with exclusive creation and a nonblocking lock. Do not repair, overwrite or discard an unsafe entry. The verified descriptor goes to native preparation.
 
 Keep the current unlock revision in memory for running control tasks and incoming transfer requests. A lock or change of account cancels that authority even when the same session returns. The original transaction and its signed manifest still govern an explicit resume. Check for link, storage and source ownership changes while reading. Rate-limit repeated checks against MOS. A partial stream cannot serve as a receipt.
+
+## D-133 Resolve stopped VM orders from a private local record
+
+**2026-12-22.** Keep one immutable order per request on the approved local pool. An endpoint accepts a new order only against a matching local placement and an already fenced source or vacant destination. Preserve the old disk separately on return. No peer can select a filename or supply a local definition through the lookup.
+
+Reconstruct the catalog from independent local enrollment on worker restart. Check the record and live disk or directory again inside the transfer locks without reacquiring the ownership ledger. A retry must match the original request, endpoints, offer, placements, boot and authority directory. The record neither signs a request nor replaces confirmation. Never restore authority from a copied order or a surviving task. Keep VM execution disabled pending native integration and managed recovery.

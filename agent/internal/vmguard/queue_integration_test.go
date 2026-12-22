@@ -82,31 +82,47 @@ func queueNode(t *testing.T, f vmguard.QueueFixture, left bool, wire net.Conn) *
 		dir, native, node = f.Right, f.Receive, g.Destination
 	}
 	adapter := queueAccount(t)
-	platform := &control.StoppedPlatform{Native: native,
-		Resolve: func(ctx context.Context, request string) (vmguard.StoppedOrder, error) {
-			if request != f.Order.Request {
-				return vmguard.StoppedOrder{}, tasks.ErrVMTask
-			}
-			return f.Order, ctx.Err()
-		},
-		Current: func(ctx context.Context, o vmguard.StoppedOrder) error {
-			if o != f.Order {
-				return tasks.ErrVMTask
-			}
-			return ctx.Err()
-		},
-		Source:  func(context.Context, vmguard.StoppedOrder) (vmguard.StoppedSource, error) { return f.Source, nil },
-		Target:  func(context.Context, vmguard.StoppedOrder) (vmguard.StoppedTarget, error) { return f.Target, nil },
-		Connect: func(context.Context, vmguard.StoppedOrder) (net.Conn, error) { return wire, nil },
-	}
+	platform, err := control.NewStoppedPlatform(f.Reopen(t, left), native, func(ctx context.Context, _ vmguard.StoppedOrder) error { return ctx.Err() })
+	require(t, err)
+	platform.Relay = false
+	platform.Connect = func(context.Context, vmguard.StoppedOrder) (net.Conn, error) { return wire, nil }
 	s := &control.Service{Config: dir, Write: adapter, Jobs: tasks.NewService(dir, nil), NodeID: func() string { return node }, StoppedVM: platform}
 	s.Jobs.CanExecute = adapter.Available
 	s.Jobs.Execute = s.Execute
 	return s
 }
 
-// Only native exclusion, the node-local MOS server and the byte relay
-// are simulated. The coordinator signs and verifies real peer requests.
+func TestStoppedPlatformRequiresLocalChecks(t *testing.T) {
+	f := vmguard.NewQueueFixture(t, false)
+	c := f.Reopen(t, true)
+	calls := 0
+	reject := func(context.Context, vmguard.StoppedOrder) error {
+		calls++
+		return fmt.Errorf("private runtime diagnostic")
+	}
+	if _, err := control.NewStoppedPlatform(nil, f.Send, reject); err == nil {
+		t.Fatal("missing catalog")
+	}
+	if _, err := control.NewStoppedPlatform(c, nil, reject); err == nil {
+		t.Fatal("missing native interlock")
+	}
+	if _, err := control.NewStoppedPlatform(c, f.Send, nil); err == nil {
+		t.Fatal("missing compatibility check")
+	}
+	p, err := control.NewStoppedPlatform(c, f.Send, reject)
+	require(t, err)
+	if !p.Relay || p.Connect != nil || p.Current(t.Context(), f.Order) != tasks.ErrVMTask || calls != 1 {
+		t.Fatal("runtime refusal lost")
+	}
+	f.WithholdOrder(t)
+	if p.Current(t.Context(), f.Order) != tasks.ErrVMTask || calls != 1 {
+		t.Fatal("runtime called without local order")
+	}
+}
+
+// Local enrollment, native exclusion, compatibility, the MOS server and
+// byte relay are simulated. Each worker rebuilds a local catalog and
+// reads the protected order. The coordinator signs real peer requests.
 func TestStoppedVMTaskAcrossWorkerRestart(t *testing.T) {
 	for _, third := range []bool{false, true} {
 		t.Run(fmt.Sprint("third=", third), func(t *testing.T) {
