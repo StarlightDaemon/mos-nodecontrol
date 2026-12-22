@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Stopped VM tasks in development.** The internal worker can reopen an interrupted task after the same administrator signs in again. It checks the stored decision on each server before connecting. This work adds no user-facing VM move command.
+
 - **Stopped VM approval in development.** The internal transfer now requires a local decision on each endpoint. A permission change on the initiating server’s link, a different disk or a changed destination invalidates that review. VM moves remain unavailable in the plugin.
 
 - **Keep task data and logs private.** The agent now creates its SQLite database and operational logs with owner-only access. It tightens older files at open, checks SQLite recovery files and refuses unexpected links or unsafe ownership.

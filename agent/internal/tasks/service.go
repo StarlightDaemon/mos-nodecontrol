@@ -106,6 +106,11 @@ func (s *Service) work(ctx context.Context, store *Store, anchor *mos.PoolDir) {
 		if err != nil {
 			return
 		}
+		// A query issued while unlocked can see a job that arrived after
+		// the controls were locked. Keep it queued for the next unlock.
+		if operation == MoveStoppedVM && s.CanExecute != nil && !s.CanExecute() {
+			continue
+		}
 		if err := store.change(id, "queued", "running", 10, "worker started"); err != nil {
 			if errors.Is(err, ErrConflict) {
 				continue
@@ -123,12 +128,22 @@ func (s *Service) work(ctx context.Context, store *Store, anchor *mos.PoolDir) {
 				t, err = scan(store.db.QueryRow("SELECT "+columns+" FROM tasks WHERE id=?", id))
 			}
 			if err == nil && s.Execute != nil {
-				err = s.Execute(ctx, t, payload, func(percent int, detail string) error {
+				progress := func(percent int, detail string) error {
 					if !anchor.Mounted() {
 						return errors.New("task pool disconnected")
 					}
 					return store.change(id, "running", "running", percent, detail)
-				})
+				}
+				if operation == MoveStoppedVM {
+					worker, stop := vmContext(ctx, store, t.ID)
+					err = s.Execute(worker, t, payload, progress)
+					stop()
+					if err != nil {
+						err = ErrVMTask
+					}
+				} else {
+					err = s.Execute(ctx, t, payload, progress)
+				}
 			} else if err == nil {
 				err = errors.New("operation unavailable")
 			}
@@ -198,6 +213,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) Enqueue(actor, request, operation, payload string) (Task, error) {
+	if operation == MoveStoppedVM {
+		return Task{}, ErrVMTask
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.db == nil || !s.anchor.Mounted() {

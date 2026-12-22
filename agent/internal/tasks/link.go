@@ -54,12 +54,20 @@ ORDER BY t.created,t.id LIMIT 257`)
 			return nil, errLinkTasks
 		}
 		workload, destination, profile, _ := named(payload)
-		if actor != peer && destination != peer {
+		linkedSource := false
+		if op == MoveStoppedVM {
+			job, err := stoppedInput(payload)
+			if err != nil || actor != job.actor() {
+				return nil, errLinkTasks
+			}
+			linkedSource = job.Order.Offer.Grant.Source == peer
+		}
+		if actor != peer && destination != peer && !linkedSource {
 			continue
 		}
 		t.Workload, t.Profile = workload, profile
 		switch op {
-		case "move", "auto-move", "resume-move", "evacuate":
+		case "move", "auto-move", "resume-move", "evacuate", MoveStoppedVM:
 			t.Move = true
 		}
 		linked = append(linked, t)

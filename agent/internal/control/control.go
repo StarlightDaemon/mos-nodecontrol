@@ -64,6 +64,7 @@ type Service struct {
 	disconnects localReviews
 	vm          vmcheck.Probe
 	vmGate      sync.Mutex
+	StoppedVM   *StoppedPlatform
 	dockerCheck dockercheck.Probe
 	dockerGate  sync.Mutex
 	reviews     moveReviews
@@ -656,6 +657,9 @@ func (s *Service) writeAuthority(ctx context.Context, participant string) error 
 }
 
 func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, progress func(int, string) error) error {
+	if t.Operation == tasks.MoveStoppedVM {
+		return s.executeStoppedVM(ctx, t, payload, progress)
+	}
 	var queued queuedCommand
 	if err := decode(strings.NewReader(payload), &queued); err != nil {
 		return err
