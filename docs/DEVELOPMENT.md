@@ -1445,4 +1445,6 @@ D-173. Ran 17 selected controller and VM guard tests with their subtests three t
 
 ### 2026-12-22 · Interrupted live approval and local recovery
 
+In a later repeated run, three of 96 test submissions reached a simulated peer while its task database was still opening. Each refused the request. The test now waits for a successful queue read before its only submission. All 96 attempts passed under the race detector. Production startup and refusal behavior are unchanged.
+
 D-174. Ran 83 selected tests and subtests three times under the race detector across the controller, queue and VM guard. Reopened a temporary database during confirmation. Tested missing and damaged inputs, a failed update after writing the revision, a lost grant, role checks, a changed worker and a late approval. Five additional runs raced activation against closure 40 times. Exactly one resolution and its matching event committed each time. Native actions and the public command remain disabled.
