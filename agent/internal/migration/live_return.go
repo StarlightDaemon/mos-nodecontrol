@@ -16,11 +16,15 @@ func (r LiveRunning) Previous() string {
 }
 
 func (a authority) returnPlan(p LivePlan) bool {
+	if a.Transfer.ProtectedVM && !p.SourceEncrypted ||
+		a.Origin != (liveReceipt{}) && !p.MatchesStorage(true, a.Origin.Plan.DestinationEncrypted) {
+		return false
+	}
 	if a.Origin.Plan.Source != p.Destination {
 		return p.Previous == ""
 	}
 	return p.Previous != "" && p.Previous == (LiveRunning{a.Origin}).Previous() && p.Transaction != a.Origin.Plan.Transaction &&
-		p.Layout == a.Origin.Plan.Layout && p.Bytes == a.Origin.Plan.Bytes
+		p.Layout == a.Origin.Plan.Layout && p.Bytes == a.Origin.Plan.Bytes && p.reversesStorage(a.Origin.Plan)
 }
 
 type priorLive struct {
@@ -49,7 +53,7 @@ func (v VMGuard) ReserveLiveReturn(old VMGuard, previous LiveRunning, source str
 	if v.ledger != old.ledger || v.id != old.id || !validVMBinding(old.binding) || old.binding == v.binding ||
 		!previous.r.validGrant() || last.Workload != v.id || last.Source != v.ledger.Node || last.Destination != source ||
 		last.Transaction == approved.Transaction || last.Epoch != approved.Epoch-1 || approved.Previous != previous.Previous() ||
-		last.Layout != approved.Layout || last.Bytes != approved.Bytes {
+		last.Layout != approved.Layout || last.Bytes != approved.Bytes || !approved.reversesStorage(last) {
 		return LiveSlot{}, ErrAuthority
 	}
 	return v.reserveLive(source, offer, approved, &priorLive{old.binding, previous.r}, isolated)

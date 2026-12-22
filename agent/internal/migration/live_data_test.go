@@ -45,7 +45,17 @@ func nativeDataPair(t *testing.T) (*net.UnixConn, *net.UnixConn) {
 
 func prepareData(t *testing.T, who string) *dataMove {
 	t.Helper()
+	return prepareStorageData(t, who, false)
+}
+
+func prepareStorageData(t *testing.T, who string, protected bool) *dataMove {
+	t.Helper()
 	x := &dataMove{participants: liveParticipants(t, who), isolated: diskOK}
+	x.plan.SourceEncrypted, x.plan.DestinationEncrypted = protected, protected
+	for _, a := range []*LiveApproval{&x.left, &x.right} {
+		a.Plan = x.plan
+		a.Current = acceptLive(*a)
+	}
 	x.prepare(t)
 	must(t, x.s.StartLiveCopy(x.plan.Destination, x.slot, diskOK, func(s LiveStream) error {
 		x.stream = s
@@ -106,9 +116,13 @@ func TestLiveDataCopiedDispatchCannotRetry(t *testing.T) {
 }
 
 func TestLiveDataFullReplica(t *testing.T) {
-	for _, who := range []string{"source", "destination", "third"} {
+	for _, who := range []string{"source", "destination", "third", "protected"} {
 		t.Run(who, func(t *testing.T) {
-			x := prepareData(t, who)
+			actor := who
+			if who == "protected" {
+				actor = "third"
+			}
+			x := prepareStorageData(t, actor, who == "protected")
 			ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
 			defer cancel()
 			results := x.start(ctx)

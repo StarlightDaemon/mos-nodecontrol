@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Live VM storage in development.** A reviewed live move binds the disk protection on both servers. Simulated moves now check the full replica, cancellation, interrupted replies and a later move of the same VM. Native live transfer remains disabled.
+
 - **Stopped VM storage in development.** Keep approved encrypted disks on verified encrypted pools. Recheck the pool when recovering a partial copy and before granting ownership. These tests run separately from installed VM controls.
 
 - **Check Compose storage before moving.** Keep encrypted Compose data on verified pools, including after a retry or direct return. Check the location of each named volume before preparing a project. Refuse unsafe template and permission files. A destination reporting an unrecognized refusal stays out of the ready list.

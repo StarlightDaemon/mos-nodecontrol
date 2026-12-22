@@ -1376,3 +1376,7 @@ All 23 focused tests and 19 subtests passed three times under the race detector.
 ### 2026-12-22 · Verify stopped VM storage before copying
 
 Nine focused tests and eight subtests passed three times under the race detector. The tests use local temporary disks, real file descriptors and synthetic device status. They cover a protected round trip with guest writes, an upgrade, a refused downgrade before fetch, loss of protection during export, interrupted receive, loss before installation, restart and older authority records. The transfer uses a connected in-memory stream. Native encrypted pools, key recovery and real VM migration still need qualification.
+
+### 2026-12-22 · Check storage for live VM transfers
+
+Eight focused tests and 22 subtests passed three times under the race detector. They exercised temporary files, a child process, separate state and disk streams, old receipts, cancellation, changed storage, mismatched approvals and transitions between live and stopped ownership. Device status, hypervisor state and guest operations were simulated. A cancelled attempt required a fresh process watch before the new offer.

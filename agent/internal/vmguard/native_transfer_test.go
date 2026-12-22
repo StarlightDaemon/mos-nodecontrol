@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/vmchannel"
 	"github.com/google/uuid"
@@ -89,6 +90,7 @@ func TestNativePeerMatchesBootAndPlan(t *testing.T) {
 			func(p *migration.LivePlan) { p.Source = uuid.NewString() },
 			func(p *migration.LivePlan) { p.Layout[0]++ },
 			func(p *migration.LivePlan) { p.Bytes += 512 },
+			func(p *migration.LivePlan) { p.SourceEncrypted, p.DestinationEncrypted = true, true },
 		} {
 			altered := plan
 			change(&altered)
@@ -189,9 +191,11 @@ func TestNativePeerRechecksDuringOpen(t *testing.T) {
 }
 
 func TestNativePeerTransferRequiresCurrentLocalApproval(t *testing.T) {
-	for _, what := range []string{"source", "incoming", "locked", "bad request", "scope", "wrong placement", "missing socket"} {
+	for _, what := range []string{"source", "incoming", "locked", "bad request", "scope", "wrong placement", "missing socket", "storage mismatch", "storage lost"} {
 		t.Run(what, func(t *testing.T) {
 			x := newObservation(t)
+			backing := mos.DirectDevice
+			x.h.host.system.protection = func(context.Context, string, string, *os.File) mos.Protection { return backing }
 			ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 			defer cancel()
 			plan := observationPlan(t, x)
@@ -225,6 +229,8 @@ func TestNativePeerTransferRequiresCurrentLocalApproval(t *testing.T) {
 				approved.Request = "../x"
 			case "wrong placement":
 				approved.Plan.Workload = uuid.NewString()
+			case "storage mismatch":
+				approved.Plan.SourceEncrypted, approved.Plan.DestinationEncrypted = true, true
 			case "missing socket":
 				paths.State.Open = nil
 			}
@@ -240,10 +246,13 @@ func TestNativePeerTransferRequiresCurrentLocalApproval(t *testing.T) {
 				if a.Current(ctx, a.Request, a.Initiator, a.Plan) == nil {
 					t.Fatal("vacated local process permitted")
 				}
+				if what == "storage lost" {
+					backing = mos.UnknownProtection
+				}
 				return nil
 			})
 			want := what == "source" || what == "incoming"
-			if (err == nil) != want || called != want {
+			if (err == nil) != want || called != (want || what == "storage lost") {
 				t.Fatal("unexpected transfer permission", err)
 			}
 			if left.SetDeadline(time.Now()) == nil || right.SetDeadline(time.Now()) == nil {

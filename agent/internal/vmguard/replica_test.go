@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 	"github.com/google/uuid"
 	"golang.org/x/sys/unix"
 )
@@ -22,12 +23,25 @@ func fixtureDisk(t *testing.T, f fixture) LiveDisk {
 
 func liveFixtures(t *testing.T) (pair, LiveDisk, migration.LivePlan, migration.LiveOffer, migration.VMWatch) {
 	t.Helper()
-	x := newPair(t)
+	return liveStorageFixtures(t, false, false)
+}
+
+func liveStorageFixtures(t *testing.T, source, destination bool) (pair, LiveDisk, migration.LivePlan, migration.LiveOffer, migration.VMWatch) {
+	t.Helper()
+	left, right := newFixture(t), newFixture(t)
+	if source {
+		left.encrypted()
+	}
+	if destination {
+		right.encrypted()
+	}
+	x := pairOn(t, left, right)
 	rawFile(t, x.dst.d.disk, x.dst.a)
 	dst := fixtureDisk(t, x.dst)
 	shape, err := x.src.d.LiveLayout(x.src.a)
 	must(t, err)
 	plan := migration.LivePlan{Transaction: x.intent.Transaction, Workload: x.intent.Workload, Source: x.owner.Node, Destination: x.receiver.Node, Epoch: 2, Layout: shape, Bytes: x.src.a.Bytes, Review: [32]byte{7}}
+	plan.SourceEncrypted, plan.DestinationEncrypted = source, destination
 	native := [32]byte{11}
 	must(t, x.guard.PrepareNative(native, verifiedReplica))
 	must(t, x.guard.AdmitNative(native, verifiedReplica))
@@ -98,7 +112,12 @@ func TestLiveReplicaRefusesExistingDataAndFileSubstitution(t *testing.T) {
 }
 
 func TestLiveReturnPinsFreshAndRetainedFiles(t *testing.T) {
-	x, d, p, offer, watch := liveFixtures(t)
+	checkLiveReturn(t, false)
+}
+
+func checkLiveReturn(t *testing.T, encrypted bool) {
+	t.Helper()
+	x, d, p, offer, watch := liveStorageFixtures(t, encrypted, encrypted)
 	ctx := t.Context()
 	target, err := d.Registration.Guard(x.receiver, p.Workload, x.dst.read(t))
 	must(t, err)
@@ -125,6 +144,7 @@ func TestLiveReturnPinsFreshAndRetainedFiles(t *testing.T) {
 	must(t, err)
 	old := fixtureDisk(t, x.src)
 	back := migration.LivePlan{Source: p.Destination, Destination: p.Source, Transaction: uuid.NewString(), Workload: p.Workload, Epoch: 3, Review: [32]byte{17}, Layout: p.Layout, Bytes: p.Bytes, Previous: active.Previous()}
+	back.SourceEncrypted, back.DestinationEncrypted = encrypted, encrypted
 	w, err := target.WatchNative(native)
 	must(t, err)
 	returnOffer, err := w.OfferLive(back, verifiedReplica)
@@ -162,5 +182,51 @@ func TestLiveReturnPinsFreshAndRetainedFiles(t *testing.T) {
 	must(t, err)
 	if !bytes.Equal(before, after) {
 		t.Fatal("retained data changed")
+	}
+}
+
+func TestProtectedLiveReplicaReturn(t *testing.T) {
+	checkLiveReturn(t, true)
+}
+
+func TestProtectedLiveStorage(t *testing.T) {
+	for _, tc := range []string{"upgrade", "protected", "direct-destination", "unknown", "approval", "changed"} {
+		t.Run(tc, func(t *testing.T) {
+			x, d, p, o, _ := liveStorageFixtures(t, tc != "upgrade", true)
+			sys := x.dst.s
+			switch tc {
+			case "direct-destination":
+				d.Approval.Encrypted = false
+				sys.protection = simulatedBacking(mos.DirectDevice)
+			case "unknown":
+				sys.protection = simulatedBacking(mos.UnknownProtection)
+			case "approval":
+				p.SourceEncrypted = false
+			case "changed":
+				calls := 0
+				sys.protection = func(context.Context, string, string, *os.File) mos.Protection {
+					calls++
+					if calls > 1 {
+						return mos.DirectDevice
+					}
+					return mos.ActiveLUKS2
+				}
+			}
+			slot, err := d.reserveReplica(t.Context(), sys, x.receiver, x.owner.Node, o, p, exclusive{a: d.Approval}, nil, migration.LiveRunning{})
+			ok := tc == "protected" || tc == "upgrade"
+			if (err == nil) != ok || (slot != (migration.LiveSlot{})) != ok {
+				t.Fatal("unexpected permission", err)
+			}
+			phase, _, _, e := x.receiver.Inspect(x.intent.Workload)
+			if e != nil || !ok && phase != "" {
+				t.Fatal("unapproved receiver")
+			}
+			if ok {
+				sys.protection = simulatedBacking(mos.UnknownProtection)
+				if _, err = d.reserveReplica(t.Context(), sys, x.receiver, x.owner.Node, o, p, exclusive{a: d.Approval}, nil, migration.LiveRunning{}); err == nil {
+					t.Fatal("stale reservation reused")
+				}
+			}
+		})
 	}
 }
