@@ -1,0 +1,193 @@
+package migration
+
+import (
+	"encoding/hex"
+
+	"github.com/google/uuid"
+)
+
+// A live handover has no stopped archive. Its separate record version
+// prevents an older binary from interpreting an in-flight process as an
+// idle owner. The lock floor covers both current and preceding decisions.
+const (
+	vmLiveVersion = 4
+	liveSending   = "live-sending"
+	liveIncoming  = "live-incoming"
+	liveReceiving = "live-receiving"
+	liveCancelled = "live-cancelled"
+	livePaused    = "live-paused"
+	liveSent      = "live-sent"
+	liveAccepted  = "live-accepted"
+	liveResuming  = "live-resuming"
+)
+
+// LivePlan names the exact, independently reviewed migration. Review
+// must cover both definitions, the mapped storage, CPU and transport.
+// This protocol is only for a full replica on independent local storage.
+// Shared writers need a separately qualified storage fence.
+type LivePlan struct {
+	Transaction, Workload, Source, Destination string
+	Epoch                                      uint64
+	Review                                     [32]byte
+	Layout                                     [32]byte
+	Bytes                                      uint64
+	Previous                                   string // digest required for a direct return
+}
+
+func (p LivePlan) valid() bool {
+	return validID(p.Transaction) && validID(p.Workload) && validID(p.Source) && validID(p.Destination) &&
+		p.Source != p.Destination && p.Epoch > 1 && p.Review != ([32]byte{}) &&
+		p.Layout != ([32]byte{}) && p.Bytes >= 512 && p.Bytes < 1<<53 && p.Bytes%512 == 0 &&
+		(p.Previous == "" || p.Epoch > 2 && validVMBinding(p.Previous))
+}
+
+type liveReceipt struct {
+	Plan     LivePlan
+	Session  string // fresh source attempt, even for the same plan
+	Slot     string // durable destination reservation
+	Image    string // verified paused state and final disk checkpoint
+	Decision string // issued only with a durable source relinquishment
+}
+
+func (r liveReceipt) offer() liveReceipt  { return liveReceipt{Plan: r.Plan, Session: r.Session} }
+func (r liveReceipt) slot() liveReceipt   { r.Image = ""; r.Decision = ""; return r }
+func (r liveReceipt) paused() liveReceipt { r.Decision = ""; return r }
+func (r liveReceipt) validOffer() bool    { return r.Plan.valid() && validID(r.Session) }
+func (r liveReceipt) validSlot() bool     { return r.validOffer() && validID(r.Slot) }
+func (r liveReceipt) validPause() bool    { return r.validSlot() && validVMBinding(r.Image) }
+func (r liveReceipt) validGrant() bool    { return r.validPause() && validID(r.Decision) }
+
+type liveRecord struct {
+	Receipt   liveReceipt
+	Watch     uint64 // initial running revision on the source
+	Native    string // exact paused invocation on the destination
+	Confirmed bool   // running acknowledgement received by the old owner
+	Prior     string // previous receipt and retained local registration
+}
+
+func (a authority) liveVersion() bool {
+	return a.Live != (liveRecord{}) || a.Origin != (liveReceipt{})
+}
+
+// The previous ownership decision survives a cancelled pre-copy. A
+// live arrival never masquerades as a stopped transfer on a later move.
+func (a authority) verifiedOwner() bool {
+	if a.Epoch == 1 {
+		return a.Transfer == (Grant{}) && a.Origin == (liveReceipt{})
+	}
+	if a.Origin != (liveReceipt{}) {
+		p := a.Origin.Plan
+		return a.Transfer == (Grant{}) && a.Origin.validGrant() && p.Workload == a.Workload && p.Epoch == a.Epoch && p.Destination == a.Node
+	}
+	g := a.Transfer
+	return g.VM && g.KeepStopped && g.valid() && g.Workload == a.Workload && g.Epoch == a.Epoch && g.Destination == a.Node
+}
+
+func (a authority) validLive() bool {
+	if a.ActivationConfirmed || a.RetainedRemoved || a.VMReturn != "" {
+		return false
+	}
+	if a.Phase == "owner" {
+		return a.Live == (liveRecord{}) && a.verifiedOwner()
+	}
+	l := a.Live
+	r := l.Receipt
+	p := r.Plan
+	if !r.validOffer() || p.Workload != a.Workload {
+		return false
+	}
+	if a.Phase == liveSending {
+		// The offer, dispatch and exit each advance the revision once.
+		// Losing the slot must never make a submitted copy look unsent.
+		steps := uint64(1)
+		if r.Slot != "" {
+			steps++
+		}
+		if a.VMExited {
+			steps++
+		}
+		return p.Source == a.Node && p.Epoch-1 == a.Epoch && a.verifiedOwner() &&
+			l.Prior == "" && a.returnPlan(p) &&
+			a.VMAdmitted && l.Watch > 0 && l.Watch < a.VMRevision && a.VMRevision-l.Watch == steps &&
+			!l.Confirmed && l.Native == "" &&
+			(r.Slot == "" || r.validSlot()) && r == r.slot()
+	}
+	if a.VMRun != "" || l.Watch != 0 || a.Origin != (liveReceipt{}) || a.Transfer != (Grant{}) || !r.validSlot() || a.Epoch != p.Epoch {
+		return false
+	}
+	if a.Phase == liveSent {
+		return p.Source == a.Node && l.Native == "" && l.Prior == "" && r.validGrant()
+	}
+	if p.Destination != a.Node || l.Confirmed || (p.Previous == "") != (l.Prior == "") ||
+		(l.Prior != "" && !validVMBinding(l.Prior)) {
+		return false
+	}
+	switch a.Phase {
+	case liveIncoming, liveCancelled:
+		return l.Native == "" && r == r.slot()
+	case liveReceiving:
+		return validVMBinding(l.Native) && r == r.slot()
+	case livePaused:
+		return validVMBinding(l.Native) && r.validPause() && r.Decision == ""
+	case liveAccepted, liveResuming:
+		return validVMBinding(l.Native) && r.validGrant()
+	}
+	return false
+}
+
+func (a authority) matchesWatch(run VMRun) bool {
+	if (a.Phase != "owner" && a.Phase != liveSending) || run.Revision == 0 || run.Revision > a.VMRevision {
+		return false
+	}
+	// The original process can outlive multiple cancelled copies. Only
+	// exit evidence can survive these revisions, never start permission.
+	// The exact local attempt, boot binding and epoch must still match.
+	run.Revision = a.VMRevision
+	return a.run() == run
+}
+
+// Each message is a different local type. No wire codec or generic
+// start/stop Grant is accepted here. A future transport has to authenticate
+// each sender again and carry only the matching phase of the transfer.
+type LiveOffer struct{ r liveReceipt }
+type LiveSlot struct{ r liveReceipt }
+type LiveStream struct{ r liveReceipt }
+type LivePause struct{ r liveReceipt }
+type LiveGrant struct{ r liveReceipt }
+type LiveRunning struct{ r liveReceipt }
+type LiveCancellation struct{ r liveReceipt }
+
+func (v VMGuard) liveEdit(fn func(*authority) error) error {
+	w := v.writer()
+	w.try = true
+	return w.edit(v.id, fn)
+}
+
+func nextLiveID() (string, error) {
+	x, err := uuid.NewRandom()
+	if err != nil {
+		return "", ErrAuthority
+	}
+	return x.String(), nil
+}
+
+func liveDigest(d [32]byte) string { return hex.EncodeToString(d[:]) }
+
+// These values are local protocol state. Keep identifiers and disk
+// commitments out of diagnostics, even in verbose formatting.
+func (LivePlan) String() string             { return "[private VM handover]" }
+func (x LivePlan) GoString() string         { return x.String() }
+func (LiveOffer) String() string            { return "[private VM handover]" }
+func (x LiveOffer) GoString() string        { return x.String() }
+func (LiveSlot) String() string             { return "[private VM handover]" }
+func (x LiveSlot) GoString() string         { return x.String() }
+func (LiveStream) String() string           { return "[private VM handover]" }
+func (x LiveStream) GoString() string       { return x.String() }
+func (LivePause) String() string            { return "[private VM handover]" }
+func (x LivePause) GoString() string        { return x.String() }
+func (LiveGrant) String() string            { return "[private VM handover]" }
+func (x LiveGrant) GoString() string        { return x.String() }
+func (LiveRunning) String() string          { return "[private VM handover]" }
+func (x LiveRunning) GoString() string      { return x.String() }
+func (LiveCancellation) String() string     { return "[private VM handover]" }
+func (x LiveCancellation) GoString() string { return x.String() }

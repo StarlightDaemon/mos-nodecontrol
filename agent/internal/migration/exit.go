@@ -45,7 +45,7 @@ func (v VMGuard) WatchNative(binding [32]byte) (VMWatch, error) {
 	w := v.writer()
 	w.try = true
 	err := w.edit(v.id, func(a *authority) error {
-		if a.Phase != "owner" || a.VMNative != key || !a.VMAdmitted || a.VMExited {
+		if a.Phase != "owner" && a.Phase != liveSending || a.VMNative != key || !a.VMAdmitted || a.VMExited {
 			return ErrAuthority
 		}
 		run = a.run()
@@ -67,7 +67,7 @@ func (watch VMWatch) RecordExit(exited func() error) error {
 	w := watch.guard.writer()
 	w.try = true
 	return w.edit(watch.guard.id, func(a *authority) error {
-		if a.Phase != "owner" || a.run() != watch.run || a.VMNative != watch.binding ||
+		if !a.matchesWatch(watch.run) || a.VMNative != watch.binding ||
 			!a.VMAdmitted || a.VMExited || exited() != nil {
 			return ErrAuthority
 		}

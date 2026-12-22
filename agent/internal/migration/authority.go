@@ -46,21 +46,24 @@ func (g Grant) valid() bool {
 func (g Grant) intent() Grant { g.Digest = ""; return g }
 
 type authority struct {
-	Version             int    `json:"version"`
-	Node                string `json:"node"`
-	Workload            string `json:"workload"`
-	Epoch               uint64 `json:"epoch"`
-	Phase               string `json:"phase"`
-	Transfer            Grant  `json:"transfer"`
-	ActivationConfirmed bool   `json:"activation_confirmed,omitempty"`
-	RetainedRemoved     bool   `json:"retained_removed,omitempty"`
-	VMBinding           string `json:"vm_binding,omitempty"`
-	VMRevision          uint64 `json:"vm_revision,omitempty"`
-	VMRun               string `json:"vm_run,omitempty"`
-	VMReturn            string `json:"vm_return,omitempty"`
-	VMNative            string `json:"vm_native,omitempty"`
-	VMAdmitted          bool   `json:"vm_admitted,omitempty"`
-	VMExited            bool   `json:"vm_exited,omitempty"`
+	Version             int         `json:"version"`
+	Node                string      `json:"node"`
+	Workload            string      `json:"workload"`
+	Epoch               uint64      `json:"epoch"`
+	Phase               string      `json:"phase"`
+	Transfer            Grant       `json:"transfer"`
+	ActivationConfirmed bool        `json:"activation_confirmed,omitempty"`
+	RetainedRemoved     bool        `json:"retained_removed,omitempty"`
+	VMBinding           string      `json:"vm_binding,omitempty"`
+	VMRevision          uint64      `json:"vm_revision,omitempty"`
+	VMRun               string      `json:"vm_run,omitempty"`
+	VMReturn            string      `json:"vm_return,omitempty"`
+	VMNative            string      `json:"vm_native,omitempty"`
+	VMAdmitted          bool        `json:"vm_admitted,omitempty"`
+	VMExited            bool        `json:"vm_exited,omitempty"`
+	VMImported          bool        `json:"vm_imported,omitempty"`
+	Live                liveRecord  `json:"vm_live,omitzero"`
+	Origin              liveReceipt `json:"vm_origin,omitzero"`
 }
 
 // Apply the same invariants before displaying, resuming or starting. The
@@ -70,6 +73,9 @@ func (a authority) validFor(node, id string) bool {
 	if !a.validRuntime() || a.Node != node || a.Workload != id || a.Epoch == 0 ||
 		(a.ActivationConfirmed && a.Phase != "relinquished") || (a.RetainedRemoved && !a.ActivationConfirmed) {
 		return false
+	}
+	if a.liveVersion() {
+		return a.validLive()
 	}
 	g := a.Transfer
 	if a.Phase == "owner" && a.Epoch == 1 {
@@ -160,10 +166,11 @@ func (l Ledger) edit(id string, fn func(*authority) error) error {
 // always requires its own local binding, including during retries.
 type writer struct {
 	Ledger
-	vm        string
-	try       bool
-	enroll    bool
-	returning *previousVM
+	vm         string
+	try        bool
+	enroll     bool
+	returning  *previousVM
+	liveReturn *priorLive
 }
 
 func (l writer) edit(id string, fn func(*authority) error) error {
@@ -221,6 +228,9 @@ func (l writer) edit(id string, fn func(*authority) error) error {
 			a.VMBinding = l.vm
 			a.VMRevision = before.VMRevision + 1
 			a.Version = vmVersion
+			if a.liveVersion() {
+				a.Version = vmLiveVersion
+			}
 		}
 		if !a.validFor(l.Node, id) || !before.position().precedes(a.position()) {
 			return ErrAuthority
@@ -295,6 +305,7 @@ func (l writer) fence(g Grant, r Runtime) error {
 			return ErrAuthority
 		}
 		a.Transfer = g
+		a.Origin = liveReceipt{}
 		a.Phase = "fencing"
 		return nil
 	}); err != nil {
