@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Live VM control messages.** D-135 authenticates each recorded reply against the local plan, role and ledger. Continue OL-093 with a separate single-use data connection and native admission checks. Keep live moves disabled.
+
 **2026-12-22 · External LXC backups.** D-134 adds a count and rechecks the selected listing. Verify a real plan and compare it with MOS on the installed candidate. Older backups can still bypass a start check when restored outside the plugin.
 
 **2026-12-22 · Local stopped VM order lookup.** D-133 reopens the exact request in a private pool directory at either endpoint. The worker fixture supplies local enrollment and a simulated compatibility check. Build independent enrollment and agreement, qualify real native exclusion and design expiry with managed recovery before enabling this in the agent.
@@ -1210,3 +1212,7 @@ D-133 exercises both worker restarts with independently reconstructed catalogs, 
 ### 2026-12-22 · Check external LXC backups at review
 
 D-134 adds a bounded source listing and distinguishes unavailable data from a returned empty list. Simulations changed an entry without changing the count and changed a size during the destination preflight. Both invalidated the review before cutover. Tests also exercised session changes, redaction, evacuation preview and recovery. The production page build and all page tests passed locally.
+
+### 2026-12-22 · Authenticate live VM replies
+
+D-135 exercises both directions with independent records and paired test identities. The cancellation tests caught a stale slot after a permission check and a refused new attempt at the same epoch. Both cases now pass. A dropped acknowledgement preserves the original grant. A return requires the earlier receipt to be confirmed and a different destination disk. The tests simulate native state and use no VM data.

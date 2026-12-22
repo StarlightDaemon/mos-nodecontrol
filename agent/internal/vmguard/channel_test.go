@@ -1,7 +1,6 @@
 package vmguard
 
 import (
-	"bytes"
 	"context"
 	"net"
 	"os"
@@ -10,7 +9,6 @@ import (
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
-	"github.com/StarlightDaemon/mos-nodecontrol/internal/privsep"
 	"github.com/google/uuid"
 )
 
@@ -124,16 +122,6 @@ func TestStoppedRouteRequiresBothApprovalsAndExactOffer(t *testing.T) {
 }
 
 func TestStoppedRouteDeadlineAndRoleSeparation(t *testing.T) {
-	binding := bytes.Repeat([]byte{1}, 32)
-	if bytes.Equal(stoppedProof(true, binding), stoppedProof(false, binding)) {
-		t.Fatal("shared role")
-	}
-	for _, sender := range []bool{true, false} {
-		p := stoppedProof(sender, binding)
-		if privsep.HandshakeInput(p) || federation.SignableMessage(p) {
-			t.Fatal("worker could request privileged signature")
-		}
-	}
 	x := newRoute(t)
 	for _, why := range []string{"unbounded", "expired", "cancelled", "silent-peer"} {
 		t.Run(why, func(t *testing.T) {

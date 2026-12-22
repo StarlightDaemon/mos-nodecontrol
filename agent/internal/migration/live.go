@@ -146,9 +146,9 @@ func (a authority) matchesWatch(run VMRun) bool {
 	return a.run() == run
 }
 
-// Each message is a different local type. No wire codec or generic
-// start/stop Grant is accepted here. A future transport has to authenticate
-// each sender again and carry only the matching phase of the transfer.
+// Each message is a different local type. The authenticated reply channel
+// recovers durable messages only. LiveStream stays with the native job.
+// No generic start/stop Grant is accepted here.
 type LiveOffer struct{ r liveReceipt }
 type LiveSlot struct{ r liveReceipt }
 type LiveStream struct{ r liveReceipt }

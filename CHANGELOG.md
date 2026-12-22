@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Live VM handover in development.** Two workers can exchange the recorded decisions for a test move after checking both servers and their current permissions. The installed plugin still cannot move a VM.
+
 - **LXC backup warning.** The move plan shows the number of external backups MOS lists. Automatic moves stop for a fresh review if the listing changes before preparation or the source start check. Restoring a backup made before preparation can still create a second runnable copy.
 
 - **Stopped VM recovery in development.** A restarted worker can look up an agreed move on the same boot and recheck its local storage. A missing or changed record blocks the copy. VM moves remain disabled in the installed plugin.
