@@ -31,6 +31,18 @@ type LiveAgreement struct {
 func (LiveAgreement) String() string     { return "[private live VM agreement]" }
 func (a LiveAgreement) GoString() string { return a.String() }
 
+// Local checks the role and identity selected on this host. It does not
+// replace the current grant and qualification checks performed at use.
+func (a LiveAgreement) Local(dir, node string, p migration.LiveProposal) bool {
+	if a.proposal != p || dir == "" || a.binding.StateDir != dir || (a.sender == nil) == (a.receiver == nil) {
+		return false
+	}
+	if a.sender != nil {
+		return node == p.Intent.Source && a.links.peer.NodeID == p.Intent.Destination
+	}
+	return node == p.Intent.Destination && a.links.peer.NodeID == p.Intent.Source
+}
+
 func (s LiveSender) PlanLive(ctx context.Context, stateDir string, p migration.LiveProposal) (LiveAgreement, error) {
 	a, q, err := planLive(ctx, stateDir, p, true, s.qualify)
 	if err != nil || !vmName.MatchString(s.name) || s.host.reader == nil {

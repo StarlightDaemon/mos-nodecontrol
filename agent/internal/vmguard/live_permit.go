@@ -2,6 +2,7 @@ package vmguard
 
 import (
 	"context"
+	"os"
 	"sync/atomic"
 	"time"
 
@@ -159,6 +160,12 @@ func (r LiveReview) Withdraw(revision [32]byte) error {
 }
 
 func (a LiveAgreement) loadLive(ctx context.Context, q LiveRequest, revision [32]byte) (migration.LiveOrder, error) {
+	return a.withLiveDecision(ctx, q, revision, nil)
+}
+
+// An inspection uses the same held authority directory as the decision.
+// Never follow a new path from the job or a replacement directory.
+func (a LiveAgreement) withLiveDecision(ctx context.Context, q LiveRequest, revision [32]byte, inspect func(catalog, *os.File, migration.LiveOrder) error) (migration.LiveOrder, error) {
 	var none migration.LiveOrder
 	if ctx.Err() != nil || revision == ([32]byte{}) {
 		return none, ErrTransfer
@@ -182,6 +189,9 @@ func (a LiveAgreement) loadLive(ctx context.Context, q LiveRequest, revision [32
 	}
 	got, err := s.store.current()
 	if err != nil || got != (decision{value, revision}) || ctx.Err() != nil {
+		return none, ErrTransfer
+	}
+	if inspect != nil && inspect(s.records.layout, dir, order) != nil {
 		return none, ErrTransfer
 	}
 	return order, nil

@@ -72,6 +72,7 @@ type Service struct {
 	vm          vmcheck.Probe
 	vmGate      sync.Mutex
 	StoppedVM   *StoppedPlatform
+	liveVM      *livePlatform
 	vmOrders    vmOrderBook
 	vmWire      vmRelay
 	dockerCheck dockercheck.Probe
@@ -715,9 +716,7 @@ func (s *Service) writeAuthority(ctx context.Context, participant string) error 
 
 func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, progress func(int, string) error) error {
 	if tasks.IsLiveVM(t.Operation) {
-		// Reserved for a separately qualified live worker. Never pass a live
-		// task to a stopped transfer or the container command decoder.
-		return tasks.ErrLiveVMNotStarted
+		return s.executeLiveVM(ctx, t, payload, progress)
 	}
 	if t.Operation == tasks.MoveStoppedVM {
 		return s.executeStoppedVM(ctx, t, payload, progress)
