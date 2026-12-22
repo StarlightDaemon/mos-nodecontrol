@@ -1401,3 +1401,9 @@ These checks cover a single disk and its local authority on the same pool. They 
 Compare the local choice before opening native endpoints, while checking each running process and when reserving the replica. Repeat the catalog and pool check on completion, when the source may already have exited. The original registration and a fresh disk are both required for a direct return. After an upgrade a return to the old unencrypted disk cannot meet the requirement. Preserve the requirement when switching between stopped and live moves.
 
 These checks cover the supported full local replica. A shared writer still needs a qualified independent fence. Native launch interception, the live engine, CPU compatibility, network continuity and failure testing remain release gates.
+
+## D-164 Recognize MOS XML editor metadata without importing extensions
+
+**2026-12-22.** The MOS editor marks a saved definition with a namespaced configuration element, an edit flag and a UTC timestamp. Recognize only that exact structure under one top-level metadata element. Reject unexpected attributes, extensions and invalid times. Apply the same check to inventory, inactive registration, launch callbacks and active observations. Keep the timestamp private. Include it in the local registration, compare it against the running definition and omit its value from the portable comparison. The marker itself must agree.
+
+Use the same named CPU check in registration, inventory and read-only comparison. A host alias in a custom CPU element cannot establish a portable model. A matching model name alone cannot qualify an actual running CPU. These checks neither change a domain nor permit a VM transfer.

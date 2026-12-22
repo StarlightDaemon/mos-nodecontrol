@@ -2,8 +2,9 @@ package vmcheck
 
 import (
 	"context"
-	"strings"
 	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/vmguard"
 )
 
 const maxCPUFeatures = 1024
@@ -28,11 +29,7 @@ func (fit ModelFit) Valid() bool {
 }
 
 func CPUModel(name string) bool {
-	switch strings.ToLower(name) {
-	case "host", "host-model", "host-passthrough", "max", "unknown", "default", "native":
-		return false
-	}
-	return identifier.MatchString(name)
+	return vmguard.NamedCPU(name)
 }
 
 // CheckModel passes only a restricted model name as XML character data.

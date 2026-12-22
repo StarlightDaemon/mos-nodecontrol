@@ -1380,3 +1380,7 @@ Nine focused tests and eight subtests passed three times under the race detector
 ### 2026-12-22 · Check storage for live VM transfers
 
 Eight focused tests and 22 subtests passed three times under the race detector. They exercised temporary files, a child process, separate state and disk streams, old receipts, cancellation, changed storage, mismatched approvals and transitions between live and stopped ownership. Device status, hypervisor state and guest operations were simulated. A cancelled attempt required a fresh process watch before the new offer.
+
+### 2026-12-22 · Recognize the MOS editor marker
+
+Ten focused tests and 11 subtests passed three times under the race detector. Saved, active and launch fixtures matched. Altered timestamps changed local registration, left the portable comparison independent of time and produced a drift finding when the running and saved copies differed. Unknown namespaces and invalid CPU aliases failed closed. Qualify a native editor save, a fixed model and the realized active CPU separately.
