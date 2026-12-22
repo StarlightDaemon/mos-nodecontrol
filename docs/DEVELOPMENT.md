@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Local stopped VM order lookup.** D-133 reopens the exact request in a private pool directory at either endpoint. The worker fixture supplies local enrollment and a simulated compatibility check. Build independent enrollment and agreement, qualify real native exclusion and design expiry with managed recovery before enabling this in the agent.
+
 **2026-12-22 · Private transfer files and active permissions.** D-132 checks both ends of a container archive and tracks the original unlock during execution. Exercise the installed transfer on supported storage, including lock, reconnection and a separate resume. Keep OL-090 open.
 
 **2026-12-22 · Support report during recovery.** D-131 keeps the redacted report available when local status fails. Verify the corrected preview and saved file during a failure and after recovery on an installed page. OL-086 stays open.
@@ -1198,3 +1200,7 @@ Loss of local status hid the report and left the old preview to reappear on reco
 ### 2026-12-22 · Retain custody of LXC and Compose archives
 
 Synthetic signed downloads reproduced unsafe export and prefix handling. An immediate lock and reconnect could also let an old check reach source quarantine. D-132 keeps one descriptor for the inspected file, limits source reads to its checked length, verifies the approved mount and active access while streaming and rejects a stale unlock. A fresh signed request resumed the unchanged prefix. A changed destination, alias, file mode, mount or access revision blocked the affected copy. Three focused race runs passed, including ordinary LXC and Compose moves, return, receipt cleanup, interrupted recovery and refusal before the fence. Check real pool behavior and installed upgrades separately.
+
+### 2026-12-22 · Reopen stopped VM orders from local storage
+
+D-133 exercises both worker restarts with independently reconstructed catalogs, previously registered sources and a checked receiving directory. Tests reject conflicting publication, a changed authority directory, a replaced disk, a different boot and a lost order after confirmation. A direct return still binds the retained disk. Local race tests use temporary storage, synthetic identities and simulated native controls. This does not qualify the VM mover on a host.

@@ -27,6 +27,24 @@ type StoppedPlatform struct {
 	Connect func(context.Context, vmguard.StoppedOrder) (net.Conn, error)
 }
 
+// NewStoppedPlatform binds the authenticated relay to protected local
+// order resolution. The host must independently recheck runtime and
+// compatibility under exclusion. No network request can enroll a guest.
+func NewStoppedPlatform(c *vmguard.StoppedCatalog, native vmguard.NativeExclusion, compatible func(context.Context, vmguard.StoppedOrder) error) (*StoppedPlatform, error) {
+	if c == nil || native == nil || compatible == nil {
+		return nil, tasks.ErrVMTask
+	}
+	return &StoppedPlatform{
+		Resolve: c.Resolve, Native: native, Source: c.Source, Target: c.Target, Relay: true,
+		Current: func(ctx context.Context, o vmguard.StoppedOrder) error {
+			if c.Current(ctx, o) != nil || compatible(ctx, o) != nil || ctx.Err() != nil {
+				return tasks.ErrVMTask
+			}
+			return nil
+		},
+	}, nil
+}
+
 func (s *Service) vmAuthority(ctx context.Context, j tasks.StoppedVM) error {
 	p := s.StoppedVM
 	if ctx.Err() != nil || p == nil || p.Native == nil || p.Current == nil || s.vmConnector() == nil ||

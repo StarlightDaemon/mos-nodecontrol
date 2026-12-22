@@ -117,8 +117,14 @@ func decodeCatalog(raw []byte, boot string) (catalog, error) {
 }
 
 func (s LaunchSet) catalogFor(boot string) (catalog, error) {
-	c := catalog{Version: 1, Boot: boot, Node: s.ledger.Node, RuntimeGID: s.gid}
-	for _, g := range s.guests {
+	return layoutAt(boot, "/mnt", s.ledger, s.gid, s.guests)
+}
+
+// layoutAt is also used for stopped move locations. A destination
+// directory binding is never a disk registration for the launch hook.
+func layoutAt(boot, base string, ledger migration.Ledger, gid uint32, guests map[string]LaunchGuest) (catalog, error) {
+	c := catalog{Version: 1, Boot: boot, Node: ledger.Node, RuntimeGID: gid}
+	for _, g := range guests {
 		a := g.Approval
 		parts := strings.Split(a.RelativeDisk, "/")
 		if len(parts) != 4 || parts[1] != "guests" || parts[2] != a.Name {
@@ -129,8 +135,9 @@ func (s LaunchSet) catalogFor(boot string) (catalog, error) {
 			c.RuntimeUID, c.PoolUID, c.PoolGID = a.RuntimeUID, a.Protected.uid, a.Protected.gid
 			c.Protection = a.Protected.binding()
 		}
-		pool, dir := c.location()
-		if a.Pool != pool || parts[0] != c.Anchor || s.ledger.Dir != dir || a.RuntimeUID != c.RuntimeUID || a.Protected.binding() != c.Protection ||
+		pool := filepath.Join(base, c.Pool)
+		dir := filepath.Join(pool, c.Anchor, "authority")
+		if a.Pool != pool || parts[0] != c.Anchor || ledger.Dir != dir || a.RuntimeUID != c.RuntimeUID || a.Protected.binding() != c.Protection ||
 			a.Protected.uid != c.PoolUID || a.Protected.gid != c.PoolGID || a.Bridge != "" || c.Protection != "" && a.Protected.name != c.Anchor {
 			return catalog{}, ErrLaunch
 		}

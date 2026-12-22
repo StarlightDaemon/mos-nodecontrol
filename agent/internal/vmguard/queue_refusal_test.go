@@ -18,7 +18,7 @@ import (
 )
 
 func TestStoppedVMTaskBlockedBeforeOpeningRelay(t *testing.T) {
-	for _, why := range []string{"withdrawn", "wrong-revision", "regranted", "session-locked", "host-changed", "lock-during-connect", "relay-error"} {
+	for _, why := range []string{"withdrawn", "wrong-revision", "regranted", "session-locked", "host-changed", "lost-order", "lock-during-connect", "relay-error"} {
 		t.Run(why, func(t *testing.T) {
 			f := vmguard.NewQueueFixture(t, true)
 			ctx, stop := context.WithCancel(t.Context())
@@ -63,6 +63,8 @@ func TestStoppedVMTaskBlockedBeforeOpeningRelay(t *testing.T) {
 				require(t, federation.SetAccess(left.Config.StateDir, grant))
 			case "session-locked":
 				left.Write.Forget()
+			case "lost-order":
+				f.WithholdOrder(t)
 			}
 			job := tasks.StoppedVM{Node: left.NodeID(), Principal: proof, Order: o, AccessReview: grant.Review, Revision: revision}
 			task, err := left.Jobs.EnqueueStoppedVM(ctx, job)
@@ -115,6 +117,7 @@ func TestStoppedVMTaskBlockedBeforeOpeningRelay(t *testing.T) {
 			if calls.Load() != expected {
 				t.Fatal("unexpected relay operation", calls.Load())
 			}
+			f.Fenced(t)
 		})
 	}
 }

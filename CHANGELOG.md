@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Stopped VM recovery in development.** A restarted worker can look up an agreed move on the same boot and recheck its local storage. A missing or changed record blocks the copy. VM moves remain disabled in the installed plugin.
+
 - **LXC and Compose transfer safety.** Both servers check the private archive file and active access during a copy. Locking and reconnecting cannot revive a running download. Review an interrupted move before resuming it.
 
 - **Support reports during an outage.** You can preview and save the redacted report when this server stops answering. Missing readings appear as null. An open preview updates after each refresh, and Save waits for the refresh to finish.
