@@ -13,6 +13,52 @@ import (
 
 func failedSave(string, []byte) error { return errors.New("private-storage-detail") }
 
+func TestPrivateSnapshotDuringAtomicReplacement(t *testing.T) {
+	for _, kind := range []string{"normal", "missing", "public", "linked", "repeat"} {
+		t.Run(kind, func(t *testing.T) {
+			path := filepath.Join(testutil.TempDir(t), RegistryFile)
+			write := func(name, text string) {
+				t.Helper()
+				if err := os.WriteFile(name, []byte(text), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(path, "old")
+			attempts := 0
+			result, err := privateSnapshot(func() (*os.File, error) {
+				attempts++
+				f, err := os.Open(path)
+				if err != nil || attempts > 1 && kind != "repeat" {
+					return f, err
+				}
+				write(path+".next", "current")
+				if err := os.Rename(path+".next", path); err != nil {
+					t.Fatal(err)
+				}
+				switch kind {
+				case "missing":
+					err = os.Remove(path)
+				case "public":
+					err = os.Chmod(path, 0644)
+				case "linked":
+					err = os.Link(path, path+".other")
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				return f, nil
+			}, 256)
+			if kind == "normal" {
+				if err != nil || string(result) != "current" || attempts != 2 {
+					t.Fatal("lost current replacement")
+				}
+			} else if !errors.Is(err, errUnsafeState) || len(result) != 0 || attempts > 4 {
+				t.Fatal("accepted unsafe or missing replacement")
+			}
+		})
+	}
+}
+
 func TestPairingWriteFailureCannotResurrectRequest(t *testing.T) {
 	for _, act := range []string{"cancel", "decline", "approve"} {
 		t.Run(act, func(t *testing.T) {
