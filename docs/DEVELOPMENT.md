@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Interrupted transfers.** The failed and interrupted task indications were verified with a stopped LXC on MOS. The new page checks the last observed connection and session status before offering Resume. Exercise that additional guidance on MOS after a destination restart and reconnect (OL-085).
+
 **2026-12-21 · Local VM storage.** D-112 checks a protected directory on a MOS-owned pool. The admin page can read the protection state without changing a host. Verify actual filesystem behavior, protection through remount and native launch interception before using this for guest transfers. Keep OL-092 open.
 
 **2026-12-21 · Stopped VM disk handover.** D-111 covers no-replacement installation, recovery, verification and a direct return under simulated native exclusion. Continue OL-092 with local approval and native enforcement before exposing any VM mutation. Keep the independent live gate OL-093 open.

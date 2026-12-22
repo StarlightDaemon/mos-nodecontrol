@@ -589,13 +589,16 @@
         <template v-if="controls">
           <p v-for="state in serverStates(controls, nodeLabel(currentID))" :key="state.key" :class="'nc-state nc-state-' + state.key"><strong>{{ state.title }}</strong> · <small>{{ state.note }}</small></p>
           <p v-if="message && messageWhere === 'moves'" class="nc-outcome" :role="messageRefused ? 'alert' : 'status'">{{ message }}</p>
-          <template v-if="movesToResume.length">
+          <template v-if="resumeRows.length">
             <h4 class="mt-3">Moves to resume</h4>
-            <div v-for="item in movesToResume" :key="'transfer-'+item.id" class="mt-2">
+            <p v-if="controls.session === false && controls.workload_access !== false" role="status">Open MOS NodeControl as an administrator on {{ nodeLabel(currentID) }} to reconnect the source. Check workload controls and refresh before resuming.</p>
+            <div v-for="{ item, problem } in resumeRows" :key="'transfer-'+item.id" class="mt-2">
               <strong>{{ item.name }}</strong> · {{ movePhase(item.phase,item.kept_stopped) }} · to {{ nodeLabel(item.destination) }}
               <p v-if="!item.transaction" role="alert">The original transfer ID is unavailable. Update and refresh the source before resuming.</p>
-              <v-btn v-else-if="controls.unlocked && !httpsLink" :disabled="busy || !destinations.includes(item.destination) || resuming(item)"
-                     @click="submit({operation:'resume-move',workload:item.id,destination:item.destination,transaction:item.transaction},item.name,true)">Resume interrupted move</v-btn>
+              <template v-else-if="controls.unlocked && controls.session !== false && !httpsLink">
+                <p v-if="problem" role="status" class="nc-resume-help">{{ problem }}</p>
+                <v-btn :disabled="busy || !!problem" @click="resumeTransfer(item)">Resume interrupted move</v-btn>
+              </template>
             </div>
           </template>
           <template v-if="movesRetained.length">
@@ -1619,9 +1622,37 @@ const destinations = computed(() => [report.value.node_id, ...peers.value.filter
 // Moves of workloads away from the chosen server, apart by what is left to do:
 // resume an interrupted one; permanently delete what a finished one left behind.
 const moveRecords = computed(() => (controls.value?.profiles || []).filter(p => p.destination && !p.owner));
-const movesToResume = computed(() => toResume(controls.value?.profiles));
 const resuming = item => tasks.value.some(t => ['queued', 'running'].includes(t.state) &&
   (t.id === item.transaction || (t.operation === 'resume-move' && t.transaction === item.transaction && t.workload_id === item.id)));
+// A reachable peer may have lost its MOS session during a restart. Use the
+// dashboard's current observation. A restricted view says nothing about a
+// different pair of servers' permissions. They check the grant themselves.
+const resumeProblem = item => {
+  if (resuming(item)) return 'This transfer already has a task in progress. Check Tasks on the source.';
+  if (!destinations.value.includes(item.destination)) return 'The destination is unreachable from this dashboard. Check the connection and refresh before resuming.';
+  const target = item.destination;
+  const name = nodeLabel(target);
+  const snapshot = inventories.value.find(row => row.live && row.id === target);
+  const local = target === report.value.node_id ? report.value.workload_controls : null;
+  if (snapshot?.data?.status === 'locked' || local?.session === false) {
+    return `Open MOS NodeControl as an administrator on ${name} to reconnect its MOS session. Check workload controls there, then refresh this page before resuming.`;
+  }
+  if (local?.unlocked === false) return `Workload controls are locked on ${name}. Check Manage → This server there, then refresh this page before resuming.`;
+  return '';
+};
+const resumeRows = computed(() => toResume(controls.value?.profiles).map(item => ({ item, problem: resumeProblem(item) })));
+const resumeTransfer = item => {
+  const row = resumeRows.value.find(({ item: m }) => m.id === item.id && m.transaction === item.transaction &&
+    m.destination === item.destination && m.name === item.name && m.kind === item.kind);
+  if (!row || !row.item.transaction || row.problem || !controls.value?.unlocked || controls.value.session === false || httpsLink) {
+    messageWhere.value = 'moves';
+    messageRefused.value = true;
+    message.value = 'Resume was not sent. The transfer or access changed. Check Moves on the source again.';
+    return;
+  }
+  const current = row.item;
+  return submit({operation:'resume-move',workload:current.id,destination:current.destination,transaction:current.transaction},current.name,true);
+};
 // Failed or interrupted move tasks that wait for Resume (OL-085, D-092): read from the
 // same server's moves to resume and task list; no request of its own.
 const resumeMarked = computed(() => resumeMarks(tasks.value, controls.value?.profiles));

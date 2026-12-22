@@ -1,6 +1,6 @@
 // OL-085 (D-092): a move that stopped after the source fenced or handed over
 // the workload ends its task as "failed", but it only waits for Resume
-// interrupted move. The Tasks list and the task's detail say "Stopped – needs
+// interrupted move. The Tasks list and the task's detail say "Move interrupted – needs
 // Resume" and where to press it, while the server still lists that move to
 // resume; a real failure, and the same task after the move was finished,
 // read "Failed". The mark is worked out from the server's own lists; the page
@@ -117,6 +117,109 @@ const row = (root, word) => findAll(root, n => n.type === 'tr').find(r => text(r
     // Nothing was sent for the mark.
     assert.deepEqual(host.sent, []);
     assert.ok(host.queries.every(q => /^control \S+ (status|history|detail)/.test(q) || !q.startsWith('control')), host.queries.join('\n'));
+  } finally { host.close(); }
+}
+// A restart can leave the receiver connected to its peers with no MOS
+// session. A stale handler must not send the original click after a refresh.
+{
+  const state = { tasks: [task('t1')], profiles: [waiting({ transaction: 't1', phase: 'relinquished', kept_stopped: true })] };
+  const replies = world(state);
+  const receiver = { peer: { node_id: DEST, fingerprint: pin('b') }, reachable: true,
+    node: { node_id: DEST, hostname: 'nas-b', status: 'ok', resources: {}, workloads: { status: 'ok', items: [] } } };
+  replies.peers = [receiver];
+  const host = await openPage({ replies, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'controls' } });
+  try {
+    const card = () => find(host.root, n => n.id === 'nc-controls');
+    const button = () => find(card(), n => n.type === 'button' && text(n).trim() === 'Resume interrupted move');
+    const hint = () => find(card(), n => n.class === 'nc-resume-help');
+    assert.equal(!!button().disabled, false);
+    const before = button().onClick;
+    receiver.node.workloads.status = 'locked';
+    await host.refresh();
+    assert.ok(button().disabled);
+    assert.match(text(hint()), /administrator on nas-b to reconnect its MOS session/);
+    assert.match(text(card()), /installed stopped/);
+    await before();
+    await host.settle();
+    assert.match(text(card()), /Resume was not sent/);
+    assert.deepEqual(host.confirms, []);
+    receiver.reachable = false;
+    await host.refresh();
+    assert.ok(button().disabled);
+    assert.match(text(hint()), /unreachable/);
+    receiver.reachable = true;
+    receiver.node.workloads.status = 'ok';
+    await host.refresh();
+    assert.equal(!!button().disabled, false);
+    assert.ok(!hint());
+    host.confirm = false;
+    await button().onClick();
+    assert.equal(host.confirms.length, 1);
+    assert.match(host.confirms[0], /Resume the interrupted move of web from nas-a to nas-b/);
+    state.tasks.unshift(task('t2', { state: 'queued', operation: 'resume-move', transaction: 't1' }));
+    await host.refresh();
+    assert.ok(button().disabled);
+    assert.match(text(hint()), /already has a task/);
+    await before();
+    state.tasks.shift();
+    state.profiles = [waiting({ transaction: 't3' })];
+    await host.refresh();
+    await before();
+    await host.settle();
+    assert.match(text(card()), /transfer or access changed/);
+    assert.equal(host.confirms.length, 1);
+    assert.deepEqual(host.sent, []);
+  } finally { host.close(); }
+}
+// From a third dashboard, access to a summary is not the state of another
+// server's session. Also cover a remote source sending to this dashboard.
+{
+  const state = { tasks: [task('t1')], profiles: [waiting({ transaction: 't1' })] };
+  const replies = world(state);
+  const peer = (id, name, status) => ({ peer: { node_id: id, fingerprint: pin(name.at(-1)) }, reachable: true,
+    node: { node_id: id, hostname: name, status: 'ok', resources: {}, workloads: { status, items: [] } } });
+  replies.peers = [peer(OTHER, 'nas-c', 'ok'), peer(DEST, 'nas-b', 'restricted')];
+  const host = await openPage({ replies, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'controls' } });
+  try {
+    host.confirm = false;
+    const card = () => find(host.root, n => n.id === 'nc-controls');
+    const button = () => find(card(), n => n.type === 'button' && text(n).trim() === 'Resume interrupted move');
+    const hint = () => find(card(), n => n.class === 'nc-resume-help');
+    find(card(), n => n.type === 'select').onChange({ target: { value: OTHER } });
+    await host.settle();
+    assert.equal(!!button().disabled, false);
+    assert.ok(!hint());
+    await button().onClick();
+    assert.match(host.confirms[0], /web from nas-c to nas-b/);
+    replies.peers[1].node.workloads.status = 'locked';
+    await host.refresh();
+    assert.ok(button().disabled);
+    assert.match(text(hint()), /on nas-b to reconnect/);
+    state.profiles = [waiting({ transaction: 't4', destination: 'local-node' })];
+    replies.status.workload_controls = { session: true, unlocked: false, wanted: false };
+    await host.refresh();
+    assert.ok(button().disabled);
+    assert.match(text(hint()), /locked on nas-a/);
+    replies.status.workload_controls.unlocked = true;
+    await host.refresh();
+    assert.ok(!button().disabled);
+    assert.ok(!hint());
+    await button().onClick();
+    assert.match(host.confirms[1], /web from nas-c to nas-a/);
+    const prior = button().onClick;
+    const control = replies.control;
+    replies.control = args => args[2] === 'status' ? { ...control(args), session: false, unlocked: false } : control(args);
+    await host.refresh();
+    assert.ok(!button());
+    assert.match(text(card()), /administrator on nas-c to reconnect the source/);
+    await prior();
+    assert.equal(host.confirms.length, 2);
+    replies.control = args => args[2] === 'status'
+      ? { ...control(args), session: false, unlocked: false, workload_access: false } : control(args);
+    await host.refresh();
+    assert.doesNotMatch(text(card()), /reconnect the source/);
+    assert.match(text(card()), /Read-only access/);
+    assert.deepEqual(host.sent, []);
   } finally { host.close(); }
 }
 console.log('needsresume: ok');
