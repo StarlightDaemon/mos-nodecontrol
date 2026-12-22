@@ -22,6 +22,9 @@ func validVMBinding(binding string) bool {
 }
 
 func (a authority) validRuntime() bool {
+	if a.VMExited && !a.VMAdmitted {
+		return false
+	}
 	if a.VMNative != "" {
 		if !validVMBinding(a.VMNative) || a.VMRun == "" || a.VMBinding == "" {
 			return false
@@ -181,17 +184,21 @@ func (v VMGuard) Outstanding() (VMRun, error) {
 // must prove the exact guest is stopped and no launch can still complete.
 // Timeouts, a dropped connection and a stale release notification are not
 // proof. A failed verification keeps the reservation, including after reboot.
+// Before admission, cancelling a verified stopped attempt invalidates any
+// later start callback under this same lock. After admission, require the
+// independent exit observation in addition to the stopped proof.
 func (v VMGuard) FinishRun(run VMRun, stopped func(VMRun) error) error {
 	if run == (VMRun{}) || stopped == nil {
 		return ErrAuthority
 	}
 	return v.writer().edit(v.id, func(a *authority) error {
-		if a.Phase != "owner" || a.run() != run || stopped(run) != nil {
+		if a.Phase != "owner" || a.run() != run || a.VMAdmitted && !a.VMExited || stopped(run) != nil {
 			return ErrAuthority
 		}
 		a.VMRun = ""
 		a.VMNative = ""
 		a.VMAdmitted = false
+		a.VMExited = false
 		return nil
 	})
 }

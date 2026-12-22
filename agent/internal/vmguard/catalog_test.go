@@ -109,6 +109,11 @@ func TestBootCatalogAcrossFreshLaunchHelpers(t *testing.T) {
 		if r == (migration.VMRun{}) {
 			t.Fatal("no persistent reservation")
 		}
+		watch, err := b.guard.WatchNative(b.process.binding("7", 61002))
+		must(t, err)
+		must(t, watch.RecordExit(func() error { return nil }))
+		r, err = b.guard.Outstanding()
+		must(t, err)
 		must(t, b.guard.FinishRun(r, func(migration.VMRun) error { return nil }))
 		must(t, b.call("prepare"))
 	}

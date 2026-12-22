@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Verify that a VM has stopped before clearing a launch.** Development tests now follow the exact process through shutdown and recheck the guest and disk. A missing process file or a cancelled check keeps the launch blocked. No VM controls are enabled.
+
 - **Verify the VM guest list for this boot.** A separate development target checks local registrations and rejects a missing or replaced ownership directory. It is excluded from the installed package.
 
 - **Check a VM launch against ownership twice.** Local tests cover startup, competing attempts, changed devices and recovery. The plugin does not install a VM hook or enable VM transfers.

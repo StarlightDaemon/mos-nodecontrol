@@ -15,6 +15,10 @@ func parseLaunch(raw string, start bool, uid, gid uint32) (Definition, string, e
 	if err != nil || root.Tag != "domain" || !root.attrs("type=kvm", "id") || !number(root.Attr["id"], 1, 1<<31-1) {
 		return Definition{}, "", ErrDefinition
 	}
+	return parseInvocation(root, start, uid, gid)
+}
+
+func parseInvocation(root *element, start bool, uid, gid uint32) (Definition, string, error) {
 	id := root.Attr["id"]
 	delete(root.Attr, "id")
 	if start && !stripRuntime(root, uid, gid) {

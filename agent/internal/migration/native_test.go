@@ -37,7 +37,15 @@ func TestNativeStartTwoDurableCheckpoints(t *testing.T) {
 		if v.FinishRun(before, finish) == nil || v.FinishRun(after, nil) == nil {
 			t.Fatal("stale or missing exit proof")
 		}
-		must(t, v.FinishRun(after, finish))
+		if v.FinishRun(after, finish) == nil {
+			t.Fatal("no exit evidence")
+		}
+		watch, err := v.WatchNative(binding)
+		must(t, err)
+		must(t, watch.RecordExit(ok))
+		exited, err := v.Outstanding()
+		must(t, err)
+		must(t, v.FinishRun(exited, finish))
 	}
 	run := startVM(t, v)
 	if v.AdmitNative(binding, ok) == nil {

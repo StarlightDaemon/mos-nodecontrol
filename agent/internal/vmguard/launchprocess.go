@@ -12,6 +12,14 @@ import (
 // use PATH, argv[0], process names or environment variables as identity.
 func callingHypervisor() (launchProcess, error) {
 	pid := os.Getppid()
+	p, err := inspectDaemon(pid)
+	if err != nil || pid != os.Getppid() {
+		return launchProcess{}, ErrLaunch
+	}
+	return p, nil
+}
+
+func inspectDaemon(pid int) (launchProcess, error) {
 	if os.Geteuid() != 0 || pid <= 1 {
 		return launchProcess{}, ErrLaunch
 	}
@@ -42,7 +50,7 @@ func callingHypervisor() (launchProcess, error) {
 		return launchProcess{}, ErrLaunch
 	}
 	status, err := smallProcessFile(proc + "/status")
-	if err != nil || !rootIDs(status) || pid != os.Getppid() {
+	if err != nil || !rootIDs(status) {
 		return launchProcess{}, ErrLaunch
 	}
 	return p, nil

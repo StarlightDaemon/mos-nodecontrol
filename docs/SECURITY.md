@@ -119,6 +119,8 @@ D-114 models a dedicated hypervisor with a closed guest list. A trusted launch r
 
 D-115 adds a standalone qualification binary. It accepts no configuration through command arguments, environment overrides or peers. The private boot list includes guest identifiers, local disk names and sizes. Keep this file private. The checksum detects damage. Its trust depends on the root-only directory, the current boot and the independently pinned authority directory. Loss of either record blocks new execution. There is no automatic catalog regeneration or ownership reset.
 
+D-116 records the exit of one identified process through a [kernel process handle](https://man7.org/linux/man-pages/man2/pidfd_open.2.html). A PID, domain name, missing file or shutdown notification cannot establish exit. The observer verifies the same executable, runtime account, domain ID, service invocation and open file against local authority. Successful observation records exit while retaining the launch reservation. Releasing it requires a separate stopped check against the same reviewed revision, repeated under exclusion. If the process exited before observation, preserve the reservation for investigation. No peer can invoke recovery.
+
 The current plugin installs no VM hook. Before enabling transfers, verify every execution path, including native starts, autostart, saved state and restores. The [libvirt hook lifecycle](https://libvirt.org/hooks.html) distinguishes preparation, launch, restore and migration. A hook must avoid calling back into libvirt. Resolve ambiguous launches outside the callback and keep the guest blocked during investigation.
 
 ### Host preparation under development

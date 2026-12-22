@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Confirm VM shutdown.** D-116 records a process exit separately from the final stopped check. Read-only observations on MOS matched a disconnected guest before, during and after execution and rejected a substituted disk supplied in memory. No VM guard was installed. Continue OL-092 with protected enrollment, lifecycle and recovery after a missed process exit. Live moves also need native exclusion for resume and incoming migration (OL-093).
+
 **2026-12-22 · VM boot catalog.** D-115 adds a standalone qualification target. Local tests open existing private state, compare the actual mount and directory and refuse stale or unavailable state. Both target architectures build. Continue OL-092 with independent stopped evidence and lifecycle protection. Keep the command out of normal builds and packages.
 
 **2026-12-22 · VM launch checks.** D-114 tests two synchronous stages with a synthetic caller. A separate disconnected KVM start and shutdown confirmed generated fields and temporary disk ownership. No native callback has been installed or exercised on MOS. Continue OL-092 with protected catalog storage, boot and lifecycle checks, independent stopped evidence and native exclusion.
@@ -1090,3 +1092,7 @@ Local tests use real private files and simulated native exclusion. The receiving
 ### 2026-12-21 · Check local VM storage requirements
 
 Read the selected plugin pool and the local MOS owner. A separate optional check matches the KVM runtime identity with libvirt and verifies the exact protected directory. No check derives a path from a guest or writes an approval. The page clears results when a folder changes, omits them from copied summaries and never sends the folder to a peer. Tests use real access lists and temporary files, with the positive immutable bit simulated. The local ledger and stage also reject protection loss before disk installation or either handover decision.
+
+### 2026-12-22 · Verify launch and shutdown separately
+
+D-114 and D-115 check the two launch stages against a private boot catalog. D-116 adds the local observer. Pin the exact service and running guest, compare the disk and retain a kernel process handle through shutdown. Record exit once, then independently compare stopped state, identity and restored permissions at review and under the ownership lock. A real process handle and a simulated hypervisor exercise the local protocol. On MOS a read-only probe observed the open disk, process exit and restored disk owner. A separate run verified the definition reader. Neither run exercised ownership changes, transfer or the launch hook.
