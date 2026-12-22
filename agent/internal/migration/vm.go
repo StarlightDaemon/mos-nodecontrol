@@ -228,6 +228,11 @@ func (v VMGuard) FinishRun(run VMRun, stopped func(VMRun) error) error {
 		a.VMAdmitted = false
 		a.VMExited = false
 		a.VMImported = false
+		// An independently verified stop ends the original attempt.
+		// Its cancellation cannot serve as evidence for a later run.
+		if a.Live.Declined {
+			a.Live = liveRecord{}
+		}
 		return nil
 	})
 }

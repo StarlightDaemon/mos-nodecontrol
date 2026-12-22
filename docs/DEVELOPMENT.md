@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Declining a live VM offer.** D-175 protects a cancellation before dispatch at both ends. Connect verified cancellation to the task result, test reply loss with the worker and qualify the actual host. Dispatched jobs still require separate recovery. Native execution stays disabled under OL-093.
+
 **2026-12-22 · Interrupted live VM approval.** D-174 holds the task before recording approval. Test the combined controller and host after a power loss on either side of the queue update. Verify the first authenticated reservation and cancellation while native actions remain disabled under OL-093.
 
 **2026-12-22 · Local live worker checks.** D-173 ties each host's decision to its administrator, task and current permissions. Address interruption between confirmation and queue insertion, then qualify the local host and independent guest observation. Keep native execution disabled under OL-093.
@@ -1446,3 +1448,9 @@ D-173. Ran 17 selected controller and VM guard tests with their subtests three t
 ### 2026-12-22 · Interrupted live approval and local recovery
 
 D-174. Ran 83 selected tests and subtests three times under the race detector across the controller, queue and VM guard. Reopened a temporary database during confirmation. Tested missing and damaged inputs, a failed update after writing the revision, a lost grant, role checks, a changed worker and a late approval. Five additional runs raced activation against closure 40 times. Exactly one resolution and its matching event committed each time. Native actions and the public command remain disabled.
+
+### 2026-12-22 · Cancel an offer before dispatch and inspect it after restart
+
+D-175. Direct refusal and reservation compete for one measured revision. The source checks the authenticated cancellation, the same guest and the original measurement, then keeps both the prior ownership decision and the new reply. Inspection requires the correct local role and a separate observation. Exit, withdrawal and changed state invalidate a running result. Distinct message field names prevent an explicit Go conversion from changing the meaning of a reply.
+
+The reply conversion test failed on the earlier types. The corrected live protocol and protected host tests passed three times under the race detector. A further five runs covered reuse, storage choices, late replies, forty competing decisions, interrupted copies and direct return. These tests use simulated native work. The worker still needs a distinct verified cancellation result. No native move or public action is enabled.

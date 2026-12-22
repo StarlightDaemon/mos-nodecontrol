@@ -6,6 +6,7 @@ package migration
 type LiveRecovery struct {
 	Phase                                     string
 	SourceExited, DispatchRecorded, Confirmed bool
+	SourceKept                                bool
 	Offer                                     LiveOffer        `json:"-"`
 	Slot                                      LiveSlot         `json:"-"`
 	Pause                                     LivePause        `json:"-"`
@@ -24,6 +25,12 @@ func (v VMGuard) RecoverLive(approved LivePlan) (LiveRecovery, error) {
 	var s LiveRecovery
 	err := v.liveEdit(func(a *authority) error {
 		s.Phase = a.Phase
+		if a.Phase == "owner" && a.Live.Declined && a.Live.Receipt.Plan == approved {
+			s.Cancellation = LiveCancellation{a.Live.Receipt}
+			s.SourceExited = a.VMExited
+			s.SourceKept = !a.VMExited
+			return nil
+		}
 		if a.Phase == "owner" && a.Origin.Plan == approved && a.VMImported && !a.VMExited {
 			s.Running = LiveRunning{a.Origin}
 			return nil

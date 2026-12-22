@@ -35,7 +35,7 @@ func (v VMGuard) CommitPause(slot LiveSlot, native, checkpoint [32]byte, check f
 // match the authenticated destination checkpoint. A lost response can
 // recover exactly the same durable grant without reissuing a copy.
 func (v VMGuard) RelinquishLive(destination string, paused LivePause, checkpoint [32]byte, check func() error) (LiveGrant, error) {
-	r := paused.r
+	r := paused.paused
 	if check == nil || !r.validPause() || r != r.paused() || destination != r.Plan.Destination || r.Image != liveDigest(checkpoint) {
 		return LiveGrant{}, ErrAuthority
 	}
@@ -74,7 +74,7 @@ func (v VMGuard) RelinquishLive(destination string, paused LivePause, checkpoint
 // confers no ordinary start permission. A grant from another source,
 // slot, plan, disk generation or paused invocation cannot be reused.
 func (v VMGuard) AcceptLive(source string, grant LiveGrant, native [32]byte, check func() error) error {
-	r := grant.r
+	r := grant.granted
 	if check == nil || !r.validGrant() || source != r.Plan.Source || native == ([32]byte{}) {
 		return ErrAuthority
 	}
@@ -102,7 +102,7 @@ func (v VMGuard) ResumeLive(grant LiveGrant, native [32]byte, stillPaused, resum
 	if stillPaused == nil || resume == nil || native == ([32]byte{}) {
 		return ErrAuthority
 	}
-	matches := func(a *authority) bool { return a.Live.Receipt == grant.r && a.Live.Native == liveDigest(native) }
+	matches := func(a *authority) bool { return a.Live.Receipt == grant.granted && a.Live.Native == liveDigest(native) }
 	if err := v.liveEdit(func(a *authority) error {
 		if a.Phase != liveAccepted || !matches(a) || stillPaused() != nil {
 			return ErrAuthority
@@ -125,7 +125,7 @@ func (v VMGuard) ResumeLive(grant LiveGrant, native [32]byte, stillPaused, resum
 // carries the expected guest state. Retain an admitted reservation so
 // the normal kernel-exit and stopped checks also apply after a move.
 func (v VMGuard) VerifyLiveRunning(grant LiveGrant, native [32]byte, running func() error) (LiveRunning, error) {
-	r := grant.r
+	r := grant.granted
 	if running == nil || !r.validGrant() || native == ([32]byte{}) {
 		return LiveRunning{}, ErrAuthority
 	}
@@ -162,11 +162,11 @@ func (v VMGuard) VerifyLiveRunning(grant LiveGrant, native [32]byte, running fun
 // ConfirmLive records the authenticated arrival on the retained source.
 // The old guest and disk remain fenced, including after acknowledgement.
 func (v VMGuard) ConfirmLive(destination string, running LiveRunning) error {
-	if running.r.Plan.Destination != destination {
+	if running.active.Plan.Destination != destination {
 		return ErrAuthority
 	}
 	return v.liveEdit(func(a *authority) error {
-		if a.Phase != liveSent || a.Live.Receipt != running.r {
+		if a.Phase != liveSent || a.Live.Receipt != running.active {
 			return ErrAuthority
 		}
 		a.Live.Confirmed = true

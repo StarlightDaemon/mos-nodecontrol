@@ -69,22 +69,24 @@ func (v VMGuard) outbox(plan LivePlan, k replyKind) (liveReceipt, error) {
 	switch k {
 	case replyOffer:
 		if !m.DispatchRecorded && !m.SourceExited {
-			r = m.Offer.r
+			r = m.Offer.offered
 		}
 	case replySlot:
 		if m.Phase == liveIncoming {
 			r = m.Slot.r
 		}
 	case replyPause:
-		r = m.Pause.r
+		r = m.Pause.paused
 	case replyGrant:
 		if m.Phase == liveSent && !m.Confirmed {
-			r = m.Grant.r
+			r = m.Grant.granted
 		}
 	case replyRunning:
-		r = m.Running.r
+		r = m.Running.active
 	case replyCancelled:
-		r = m.Cancellation.r
+		if m.Phase == liveCancelled {
+			r = m.Cancellation.cancelled
+		}
 	}
 	if !k.valid(r) || r.Plan != plan {
 		return liveReceipt{}, ErrAuthority

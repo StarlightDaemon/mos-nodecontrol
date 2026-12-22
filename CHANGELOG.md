@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Cancelling a live VM offer in development.** A destination can decline an approved offer before reserving a slot. The source must verify the reply and the original running guest. Both hosts remember the decision after a restart. Native moves remain disabled.
+
 - **Interrupted VM approvals in development.** Save a pending task before confirming the move. If confirmation is interrupted, the original administrator can check the decision or close the unstarted request. Only a verified approval can release the task. Native moves remain disabled.
 
 - **Live VM worker in development.** Recheck the local MOS administrator, workload permissions, selected host and current task. An interrupted worker can inspect existing handover records. A successful result also requires independent confirmation of the guest state. Native moves remain disabled.

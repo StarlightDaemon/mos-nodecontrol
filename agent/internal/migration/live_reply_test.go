@@ -125,8 +125,8 @@ func TestLiveReplyCanonicalEncoding(t *testing.T) {
 	p.pauseTarget(t)
 	p.commit(t)
 	for k, r := range map[replyKind]liveReceipt{
-		replyOffer: p.offer.r, replySlot: p.slot.r, replyPause: p.pause.r,
-		replyGrant: p.grant.r, replyCancelled: p.slot.r, replyRunning: p.grant.r,
+		replyOffer: p.offer.offered, replySlot: p.slot.r, replyPause: p.pause.paused,
+		replyGrant: p.grant.granted, replyCancelled: p.slot.r, replyRunning: p.grant.granted,
 	} {
 		data, err := k.encode(r)
 		must(t, err)
@@ -151,7 +151,7 @@ func TestLiveReplyCanonicalEncoding(t *testing.T) {
 			}
 		}
 		if k != replyGrant && k != replyRunning {
-			if _, err := k.encode(p.grant.r); err == nil {
+			if _, err := k.encode(p.grant.granted); err == nil {
 				t.Fatal("sent extra field")
 			}
 		}

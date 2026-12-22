@@ -135,15 +135,55 @@ func (v VMGuard) MeasureLiveReplica(p LiveProposal, host [32]byte, old VMGuard, 
 // is reconciled by RecoverLive, never by replaying the original review.
 func (v VMGuard) ReserveReviewed(source string, offer LiveOffer, o LiveOrder, approved LivePlan, host [32]byte,
 	old VMGuard, previous LiveRunning, check func() error) (LiveSlot, error) {
+	r, err := v.decideReviewed(source, offer, o, approved, host, old, previous, check, liveIncoming)
+	return LiveSlot{r}, err
+}
+
+// DeclineReviewed consumes the reviewed replica revision directly into
+// cancellation. An existing reservation or incoming job must instead be
+// reconciled under its original receipt and exit requirements.
+func (v VMGuard) DeclineReviewed(source string, offer LiveOffer, o LiveOrder, approved LivePlan, host [32]byte,
+	old VMGuard, previous LiveRunning, check func() error) (LiveCancellation, error) {
+	r, err := v.decideReviewed(source, offer, o, approved, host, old, previous, check, liveCancelled)
+	return LiveCancellation{r}, err
+}
+
+func (v VMGuard) decideReviewed(source string, offer LiveOffer, o LiveOrder, approved LivePlan, host [32]byte,
+	old VMGuard, previous LiveRunning, check func() error, phase string) (liveReceipt, error) {
 	plan, err := o.Plan()
 	if err != nil || plan != approved || host == ([32]byte{}) {
-		return LiveSlot{}, ErrAuthority
+		return liveReceipt{}, ErrAuthority
 	}
 	prior, err := v.previousLive(old, previous, plan)
 	if err != nil {
-		return LiveSlot{}, ErrAuthority
+		return liveReceipt{}, ErrAuthority
 	}
-	return v.reserveLive(source, offer, plan, prior, func(a *authority) bool {
+	return v.decideReplica(source, offer, plan, prior, func(a *authority) bool {
 		return o.To == v.measurement(o.Proposal, host, prior, a)
-	}, check)
+	}, check, phase)
+}
+
+// CancelReviewed requires a fresh observation of the same running source
+// and a durable cancellation received from the approved destination. It
+// applies only before dispatch. No guest is started, resumed or stopped.
+func (watch VMWatch) CancelReviewed(destination string, ack LiveCancellation, o LiveOrder, approved LivePlan, host [32]byte, check func() error) error {
+	plan, err := o.Plan()
+	if err != nil || plan != approved || ack.cancelled.Plan != plan || host == ([32]byte{}) || check == nil ||
+		plan.Source != watch.guard.ledger.Node || plan.Workload != watch.guard.id || watch.run == (VMRun{}) {
+		return ErrAuthority
+	}
+	return watch.guard.cancelSending(destination, ack, true, func(a *authority) error {
+		if a.Live.Receipt.Slot != "" || !a.VMAdmitted || a.VMNative != watch.binding || a.run() != watch.run ||
+			a.Live.Watch == 0 || a.Live.Watch+1 != watch.run.Revision {
+			return ErrAuthority
+		}
+		// Compare the pre-offer revision without relaxing the live check
+		// above. No other ledger change is allowed between these views.
+		before := watch
+		before.run.Revision = a.Live.Watch
+		if o.From != before.measurement(o.Proposal, host) {
+			return ErrAuthority
+		}
+		return check()
+	})
 }

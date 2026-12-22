@@ -91,3 +91,35 @@ func (o LiveOperation) Reserve(ctx context.Context, source string, offer migrati
 	}
 	return o.receiver.reserve(ctx, source, offer, o.order, o.channel.Plan)
 }
+
+// Decline consumes this destination's measured placement without ever
+// creating an admissible slot. It requires the authenticated offer and
+// the same local exclusion checks as a reservation. A lost reply must
+// be read from the protected ledger, never regenerated from the offer.
+func (o LiveOperation) Decline(ctx context.Context, source string, offer migration.LiveOffer) (migration.LiveCancellation, error) {
+	r := o.receiver
+	if r == nil || source != o.channel.Plan.Source {
+		return migration.LiveCancellation{}, ErrTransfer
+	}
+	var reply migration.LiveCancellation
+	err := r.observe(ctx, o.order.Proposal, func(target, old migration.VMGuard, host [32]byte, check func() error) error {
+		var err error
+		reply, err = target.DeclineReviewed(source, offer, o.order, o.channel.Plan, host, old, r.previous, check)
+		return err
+	})
+	if err != nil {
+		return migration.LiveCancellation{}, ErrTransfer
+	}
+	return reply, nil
+}
+
+// CancelOffer only keeps a verified, already running source. This path
+// cannot settle a dispatched job, start another guest or perform a resume.
+func (o LiveOperation) CancelOffer(ctx context.Context, destination string, declined migration.LiveCancellation) error {
+	if o.sender == nil || destination != o.channel.Plan.Destination {
+		return ErrTransfer
+	}
+	return o.sender.observe(ctx, o.order.Proposal, func(w migration.VMWatch, host [32]byte, check func() error) error {
+		return w.CancelReviewed(destination, declined, o.order, o.channel.Plan, host, check)
+	})
+}

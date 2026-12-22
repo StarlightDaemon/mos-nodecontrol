@@ -101,6 +101,7 @@ type liveRecord struct {
 	Native    string // exact paused invocation on the destination
 	Confirmed bool   // running acknowledgement received by the old owner
 	Prior     string // previous receipt and retained local registration
+	Declined  bool   `json:",omitempty"` // verified destination reply before dispatch
 }
 
 func (a authority) liveVersion() bool {
@@ -125,12 +126,24 @@ func (a authority) validLive() bool {
 	if a.ActivationConfirmed || a.RetainedRemoved || a.VMReturn != "" {
 		return false
 	}
-	if a.Phase == "owner" {
-		return a.Live == (liveRecord{}) && a.verifiedOwner()
-	}
 	l := a.Live
 	r := l.Receipt
 	p := r.Plan
+	if l.Declined {
+		// The offer and cancellation each advance one revision. An exit
+		// can follow. A dispatch cannot be hidden in this sequence.
+		steps := uint64(2)
+		if a.VMExited {
+			steps++
+		}
+		return a.Phase == "owner" && a.verifiedOwner() && a.VMAdmitted && !l.Confirmed && l.Native == "" && l.Prior == "" &&
+			l.Watch > 0 && l.Watch < a.VMRevision && a.VMRevision-l.Watch == steps &&
+			r.validSlot() && r == r.slot() && p.Source == a.Node && p.Workload == a.Workload &&
+			p.Epoch-1 == a.Epoch && a.returnPlan(p)
+	}
+	if a.Phase == "owner" {
+		return a.Live == (liveRecord{}) && a.verifiedOwner()
+	}
 	if !r.validOffer() || p.Workload != a.Workload {
 		return false
 	}
@@ -184,10 +197,13 @@ func (a authority) matchesWatch(run VMRun) bool {
 	return a.run() == run
 }
 
+// Keep the field names distinct too. Identical underlying structs would
+// allow an explicit conversion between cancellation and reservation or
+// between an ownership grant and evidence of a running VM.
 // Each message is a different local type. The authenticated reply channel
 // recovers durable messages only. LiveStream stays with the native job.
 // No generic start/stop Grant is accepted here.
-type LiveOffer struct{ r liveReceipt }
+type LiveOffer struct{ offered liveReceipt }
 type LiveSlot struct{ r liveReceipt }
 type LiveStream struct {
 	r    liveReceipt
@@ -208,10 +224,10 @@ func (s LiveStream) Discard() {
 	}
 }
 
-type LivePause struct{ r liveReceipt }
-type LiveGrant struct{ r liveReceipt }
-type LiveRunning struct{ r liveReceipt }
-type LiveCancellation struct{ r liveReceipt }
+type LivePause struct{ paused liveReceipt }
+type LiveGrant struct{ granted liveReceipt }
+type LiveRunning struct{ active liveReceipt }
+type LiveCancellation struct{ cancelled liveReceipt }
 
 func (v VMGuard) liveEdit(fn func(*authority) error) error {
 	w := v.writer()
