@@ -15,11 +15,11 @@ import (
 // agent installs none. Never accept an address or disk path from the task.
 type StoppedPlatform struct {
 	catalog *vmguard.StoppedCatalog
-	// Proposal is a local lookup by request and verified MOS account proof.
+	// proposal is a local lookup by request and verified MOS account proof.
 	// It must check the administrator's approved intent, native eligibility
 	// and placement without reentering a ledger. The same intent must stay
 	// authorized through confirmation, execution and recovery.
-	Proposal func(context.Context, string, string) (vmguard.StoppedProposal, error)
+	proposal func(context.Context, string, string, string) (vmguard.StoppedProposal, error)
 	// Resolve is a local lookup of a previously agreed order. Never
 	// construct a placement or accept a disk offered by the network.
 	Resolve func(context.Context, string) (vmguard.StoppedOrder, error)
@@ -41,7 +41,7 @@ func NewStoppedPlatform(c *vmguard.StoppedCatalog, native vmguard.NativeExclusio
 		return nil, tasks.ErrVMTask
 	}
 	return &StoppedPlatform{
-		catalog: c,
+		catalog: c, proposal: c.ApprovedProposal,
 		Resolve: c.Resolve, Native: native, Source: c.Source, Target: c.Target, Relay: true,
 		Current: func(ctx context.Context, o vmguard.StoppedOrder) error {
 			if c.Current(ctx, o) != nil || compatible(ctx, o) != nil || ctx.Err() != nil {
@@ -54,7 +54,7 @@ func NewStoppedPlatform(c *vmguard.StoppedCatalog, native vmguard.NativeExclusio
 
 func (s *Service) vmAuthority(ctx context.Context, j tasks.StoppedVM) error {
 	p := s.StoppedVM
-	if ctx.Err() != nil || p == nil || p.Native == nil || p.Current == nil || p.Proposal == nil || s.vmConnector() == nil ||
+	if ctx.Err() != nil || p == nil || p.Native == nil || p.Current == nil || p.proposal == nil || s.vmConnector() == nil ||
 		s.Write == nil || !s.currentWrite(ctx) || s.Jobs == nil || s.NodeID == nil || s.Config == nil || s.ready() != nil || j.Node != s.NodeID() {
 		return tasks.ErrVMTask
 	}
@@ -92,7 +92,7 @@ func (s *Service) vmAuthority(ctx context.Context, j tasks.StoppedVM) error {
 	if err != nil || proof != j.Principal || !s.currentWrite(ctx) || ctx.Err() != nil {
 		return tasks.ErrVMTask
 	}
-	q, err := p.Proposal(ctx, j.Order.Request, proof)
+	q, err := p.proposal(ctx, s.Config.StateDir, j.Order.Request, proof)
 	g.Digest = ""
 	if err != nil || q.Intent != g || !g.ValidVMIntent() || q.Request != j.Order.Request || q.Initiator != j.Order.Initiator ||
 		!s.currentWrite(ctx) || ctx.Err() != nil {

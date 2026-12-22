@@ -4,7 +4,7 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
-- **Stopped VM planning in development.** Local tests now compare a measured source disk with a separately selected destination. Both servers have to record the same move before review. A changed disk or a lost reply leaves the guest stopped. Planning uses a dedicated exchange through both network workers. Locking workload controls withdraws pending reviews, including when the same administrator signs back in. The plugin still cannot move VMs.
+- **Stopped VM planning in development.** Local tests now compare a measured source disk with a separately selected destination. Both servers have to record the same move before review. A changed disk or a lost reply leaves the guest stopped. Planning uses a dedicated exchange through both network workers. Locking workload controls withdraws pending reviews, including when the same administrator signs back in. Each server can reopen its own approval during the same boot. A withdrawn request stays withdrawn. The plugin still cannot move VMs.
 
 - **Review changes before a move.** The dashboard checks the selected workload again before asking for confirmation. A different or uncertain source state requires a fresh plan. Workloads follows the task result, including a refusal before preparation. Failed or interrupted tasks no longer display 100% completion.
 

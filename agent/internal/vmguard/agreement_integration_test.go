@@ -3,7 +3,6 @@ package vmguard_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -21,17 +20,13 @@ import (
 
 func localProposal(t *testing.T, s *control.Service, o vmguard.StoppedOrder) {
 	t.Helper()
-	want, err := s.Write.AdministratorProof(t.Context(), o.Request)
-	require(t, err)
+	require(t, s.RecordStoppedProposal(t.Context(), proposalFor(o)))
+}
+
+func proposalFor(o vmguard.StoppedOrder) vmguard.StoppedProposal {
 	intent := o.Offer.Grant
 	intent.Digest = ""
-	q := vmguard.StoppedProposal{Request: o.Request, Initiator: o.Initiator, Intent: intent}
-	s.StoppedVM.Proposal = func(ctx context.Context, request, principal string) (vmguard.StoppedProposal, error) {
-		if request != q.Request || principal != want {
-			return vmguard.StoppedProposal{}, errors.New("private policy refusal")
-		}
-		return q, ctx.Err()
-	}
+	return vmguard.StoppedProposal{Request: o.Request, Initiator: o.Initiator, Intent: intent}
 }
 
 func relayAgreement(t *testing.T, src, dst *control.Service, o vmguard.StoppedOrder, success bool) control.StoppedPlan {
@@ -163,20 +158,19 @@ func TestVMProposalLocalCheckBeforeJoining(t *testing.T) {
 			request := q.Request
 			switch what {
 			case "no approval":
-				dst.StoppedVM.Proposal = nil
 			case "not enrolled":
 				q.Offer.Grant.Workload = uuid.NewString()
 			case "locked":
 				localProposal(t, dst, q)
 				dst.Write.Forget()
 			case "maintenance":
+				localProposal(t, dst, q)
 				require(t, os.WriteFile(filepath.Join(dst.Config.StateDir, "maintenance"), nil, 0600))
 			case "missing relay":
 				dst.StoppedVM.Relay = false
 			case "other account":
-				dst.StoppedVM.Proposal = func(context.Context, string, string) (vmguard.StoppedProposal, error) {
-					return vmguard.StoppedProposal{}, errors.New("local refusal details")
-				}
+				localProposal(t, dst, q)
+				dst.Write, _ = queueLoginFor(t, "different")
 			case "stale request":
 				request = uuid.NewString()
 			case "unknown host":
@@ -186,7 +180,12 @@ func TestVMProposalLocalCheckBeforeJoining(t *testing.T) {
 			case "empty":
 				request = ""
 			}
-			if what != "no approval" && what != "locked" && what != "other account" {
+			switch what {
+			case "not enrolled", "unknown host", "live", "maintenance", "locked":
+				if dst.RecordStoppedProposal(t.Context(), proposalFor(q)) != tasks.ErrVMTask {
+					t.Fatal("recorded an unauthorized local proposal")
+				}
+			case "stale request", "empty", "missing relay":
 				localProposal(t, dst, q)
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -205,18 +204,23 @@ func TestVMProposalWithdrawalBeforeReview(t *testing.T) {
 		t.Run(at, func(t *testing.T) {
 			f := vmguard.NewProposalFixture(t, "third")
 			dashboard, src, dst := relayNodes(t, f, nil)
+			localProposal(t, src, f.Order)
+			localProposal(t, dst, f.Order)
 			ctx, stop := context.WithCancel(t.Context())
 			_, done := relayWorkers(t, ctx, stop, src, dst)
 			plan := relayAgreement(t, src, dst, f.Order, true)
 			switch at {
 			case "source":
-				src.StoppedVM.Proposal = nil
+				require(t, src.WithdrawStoppedProposal(ctx, f.Order.Request))
 			case "destination":
-				dst.StoppedVM.Proposal = nil
+				require(t, dst.WithdrawStoppedProposal(ctx, f.Order.Request))
 			case "new intent":
+				require(t, dst.WithdrawStoppedProposal(ctx, f.Order.Request))
 				other := f.Order
 				other.Offer.Grant.Transaction = uuid.NewString()
-				localProposal(t, dst, other)
+				if dst.RecordStoppedProposal(ctx, proposalFor(other)) == nil {
+					t.Fatal("replaced withdrawn request")
+				}
 			}
 			if _, err := dashboard.ReviewStoppedPlan(t.Context(), plan); err == nil {
 				t.Fatal("an old order bypassed withdrawal")
@@ -280,6 +284,8 @@ func TestVMProposalRelayLockDuringJoin(t *testing.T) {
 			} else {
 				dst.Write = adapter
 			}
+			localProposal(t, src, f.Order)
+			localProposal(t, dst, f.Order)
 			relayAgreement(t, src, dst, f.Order, false)
 			if !changed.Load() {
 				t.Fatal("did not reach the signed join")
@@ -291,6 +297,45 @@ func TestVMProposalRelayLockDuringJoin(t *testing.T) {
 			}
 			f.Fenced(t)
 			relayAgreement(t, src, dst, f.Order, true)
+		})
+	}
+}
+
+func TestVMProposalWithdrawDuringRelayJoin(t *testing.T) {
+	for _, role := range []string{"source", "destination"} {
+		t.Run(role, func(t *testing.T) {
+			f := vmguard.NewProposalFixture(t, "third")
+			var local atomic.Pointer[control.Service]
+			var changed atomic.Bool
+			_, src, dst := relayNodes(t, f, func(_, actor string, w http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
+				s := local.Load()
+				if s != nil && actor == s.NodeID() && r.URL.Path == "/v1/control/vm-ready" && !changed.Swap(true) {
+					if err := s.WithdrawStoppedProposal(t.Context(), f.Order.Request); err != nil {
+						t.Error("withdrawal blocked by active join", err)
+					}
+				}
+				next(w, r)
+			})
+			if role == "source" {
+				local.Store(src)
+			} else {
+				local.Store(dst)
+			}
+			localProposal(t, src, f.Order)
+			localProposal(t, dst, f.Order)
+			relayAgreement(t, src, dst, f.Order, false)
+			if !changed.Load() {
+				t.Fatal("did not reach the signed join")
+			}
+			for _, s := range []*control.Service{src, dst} {
+				if _, err := s.StoppedVM.Resolve(t.Context(), f.Order.Request); err == nil {
+					t.Fatal("published after withdrawal")
+				}
+			}
+			if local.Load().RecordStoppedProposal(t.Context(), proposalFor(f.Order)) != tasks.ErrVMTask {
+				t.Fatal("withdrawn proposal reactivated")
+			}
+			f.Fenced(t)
 		})
 	}
 }

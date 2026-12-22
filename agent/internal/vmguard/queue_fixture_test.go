@@ -3,6 +3,7 @@ package vmguard
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
@@ -23,6 +24,7 @@ type QueueFixture struct {
 	Verify                  func(*testing.T, bool)
 	Fenced                  func(*testing.T)
 	Partial                 func() int64
+	Enroll                  func(bool, func())
 }
 
 func NewQueueFixture(t *testing.T, third bool) QueueFixture {
@@ -93,7 +95,18 @@ func newQueueFixture(t *testing.T, third, receiving, agreed bool) QueueFixture {
 			t.Fatal("destination disk mismatch", err)
 		}
 	}
+	var sourceApproval, receiverApproval sync.Once
 	return QueueFixture{
+		Enroll: func(source bool, store func()) {
+			if !agreed {
+				return
+			}
+			if source {
+				sourceApproval.Do(store)
+			} else {
+				receiverApproval.Do(store)
+			}
+		},
 		WithholdOrder: func(t *testing.T) {
 			path := filepath.Join(p.owner.Dir, orderName(p.source.Order.Request))
 			must(t, os.Rename(path, path+".withheld"))

@@ -73,7 +73,12 @@ func queueAccount(t *testing.T) *inventory.Adapter {
 
 func queueLogin(t *testing.T) (*inventory.Adapter, func() error) {
 	t.Helper()
-	claims, _ := json.Marshal(map[string]any{"role": "admin", "id": "example", "exp": time.Now().Add(time.Hour).Unix(), "nonce": time.Now().UnixNano()})
+	return queueLoginFor(t, "example")
+}
+
+func queueLoginFor(t *testing.T, account string) (*inventory.Adapter, func() error) {
+	t.Helper()
+	claims, _ := json.Marshal(map[string]any{"role": "admin", "id": account, "exp": time.Now().Add(time.Hour).Unix(), "nonce": time.Now().UnixNano()})
 	session := "fixture." + base64.RawURLEncoding.EncodeToString(claims) + ".test"
 	adapter := inventory.WithTransport("http://127.0.0.1/api/v1", mockMOS(session))
 	require(t, adapter.UseSession(session))
@@ -98,7 +103,7 @@ func queueNode(t *testing.T, f vmguard.QueueFixture, left bool, wire net.Conn) *
 	s := &control.Service{Config: dir, Write: adapter, Jobs: tasks.NewService(dir, nil), NodeID: func() string { return node }, StoppedVM: platform}
 	s.Jobs.CanExecute = adapter.Available
 	s.Jobs.Execute = s.Execute
-	localProposal(t, s, f.Order)
+	f.Enroll(left, func() { localProposal(t, s, f.Order) })
 	return s
 }
 

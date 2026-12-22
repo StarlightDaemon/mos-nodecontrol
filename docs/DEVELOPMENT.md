@@ -4,7 +4,7 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
-**2026-12-22 · Stopped VM proposal relay.** D-142 connects the internal agreement to two signed, bounded downloads and checks the active local approval throughout. Qualify the local approval provider and fencing on each host. Keep the production action disabled pending OL-092.
+**2026-12-22 · Local approval for a stopped VM.** D-143 records and withdraws exact local requests. Confirm readiness on both servers before denying a start at the source. Keep the production action disabled pending OL-092.
 
 **2026-12-22 · Agreement before a stopped VM review.** D-141 removes shared order setup from the task and return tests. Connect both proposals to the bounded relay and authenticate the active local administrator. OL-092 still requires supported enrollment, native exclusion, and recovery before and after the initial fence.
 
@@ -1260,3 +1260,7 @@ D-141 replaced prearranged order publication in the worker and return tests. Thr
 ### 2026-12-22 · Signed VM measurement and approval checks
 
 D-142 exercised agreement through the signed relays on local Unix sockets with synthetic accounts, local proposal lookups and simulated native exclusion. The integration test checked two streams for agreement, no queued job, then two new streams and verified bytes after separate confirmation. New tests reproduced acceptance of a stale order after withdrawal and a lock followed by the same login during connection. Both cases now stop before a copy. Fresh reviews after a lock and independent worker recovery passed under the race detector.
+
+### 2026-12-22 · Independent local VM approvals
+
+D-143 exercised stored local proposals and withdrawal in the worker, relay and recovery tests with simulated host exclusion. Three race-tested runs covered pending starts, changed transactions, signed joins interrupted by withdrawal on either server and delayed approval retries racing a withdrawal. Reopening under a different account or on a changed boot failed. Public and peer handlers cannot request local approval.

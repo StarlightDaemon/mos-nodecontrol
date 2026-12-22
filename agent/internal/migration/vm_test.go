@@ -360,3 +360,53 @@ func TestVMGuardStartAndFenceRace(t *testing.T) {
 		refuseVMStart(t, src)
 	}
 }
+
+func TestVMGuardCheckStoppedIntent(t *testing.T) {
+	src, dst, g := vmMove(t)
+	g.Digest = ""
+	if src.CheckStoppedIntent(g) == nil || dst.CheckStoppedIntent(g) == nil {
+		t.Fatal("accepted an unregistered owner")
+	}
+	must(t, src.Adopt())
+	wrong := testVM(t, src.ledger, src.id, 3)
+	if wrong.CheckStoppedIntent(g) == nil {
+		t.Fatal("changed binding")
+	}
+	for _, change := range []func(*Grant){
+		func(g *Grant) { g.Epoch-- }, func(g *Grant) { g.Epoch++ },
+		func(g *Grant) { g.VM = false }, func(g *Grant) { g.KeepStopped = false },
+		func(g *Grant) { g.Digest = strings.Repeat("11", 32) },
+		func(g *Grant) { g.Source = uuid.NewString() },
+		func(g *Grant) { g.Workload = uuid.NewString() },
+	} {
+		q := g
+		change(&q)
+		if src.CheckStoppedIntent(q) == nil {
+			t.Fatal("accepted a changed intent")
+		}
+	}
+	must(t, src.CheckStoppedIntent(g))
+	phase, epoch, receipt, err := src.ledger.Inspect(src.id)
+	must(t, err)
+	if phase != "owner" || epoch != 1 || receipt != (Grant{}) {
+		t.Fatal("preflight changed ownership")
+	}
+	run := startVM(t, src)
+	if src.CheckStoppedIntent(g) == nil {
+		t.Fatal("accepted a pending start")
+	}
+	must(t, src.Recheck(run))
+	must(t, src.FinishRun(run, func(VMRun) error { return nil }))
+	for _, fail := range []bool{true, false} {
+		if err := src.Fence(g, &fakeRuntime{fail: fail}); (err != nil) != fail {
+			t.Fatal("unexpected quarantine result")
+		}
+		must(t, src.CheckStoppedIntent(g))
+		other := g
+		other.Transaction = uuid.NewString()
+		if src.CheckStoppedIntent(other) == nil {
+			t.Fatal("changed transaction while fenced")
+		}
+		refuseVMStart(t, src)
+	}
+}

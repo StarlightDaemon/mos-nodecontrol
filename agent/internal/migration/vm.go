@@ -224,6 +224,24 @@ func (v VMGuard) Fence(g Grant, r Runtime) error {
 	return v.writer().fence(g, r)
 }
 
+// CheckStoppedIntent is a read-only precondition under the registered
+// binding. It never adopts a missing owner or releases a reservation. A
+// partially completed fence may only continue its exact original intent.
+func (v VMGuard) CheckStoppedIntent(g Grant) error {
+	if !v.accepts(g) || !g.ValidVMIntent() || g.Source != v.ledger.Node {
+		return ErrAuthority
+	}
+	w := v.writer()
+	w.try = true
+	return w.edit(v.id, func(a *authority) error {
+		if a.VMRun == "" && (a.Phase == "owner" && g.Epoch-1 == a.Epoch ||
+			(a.Phase == "fencing" || a.Phase == "fenced") && a.Transfer == g) {
+			return nil
+		}
+		return ErrAuthority
+	})
+}
+
 // ValidVMIntent is the digest-free intent recorded before producing a
 // stopped VM artifact. A container or a request to start is never eligible.
 func (g Grant) ValidVMIntent() bool {

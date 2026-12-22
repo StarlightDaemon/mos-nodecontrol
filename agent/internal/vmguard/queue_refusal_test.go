@@ -74,7 +74,7 @@ func TestStoppedVMTaskBlockedBeforeOpeningRelay(t *testing.T) {
 			case "lost-order":
 				f.WithholdOrder(t)
 			case "approval-withdrawn":
-				left.StoppedVM.Proposal = nil
+				require(t, left.WithdrawStoppedProposal(ctx, o.Request))
 			}
 			job := tasks.StoppedVM{Node: left.NodeID(), Principal: proof, Order: o, AccessReview: grant.Review, Revision: revision}
 			task, err := left.Jobs.EnqueueStoppedVM(ctx, job)

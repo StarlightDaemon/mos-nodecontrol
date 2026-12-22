@@ -38,7 +38,7 @@ func (s *Service) AgreeStoppedVM(ctx context.Context, request string) (StoppedPl
 	p := s.StoppedVM
 	if !id(request) || ctx.Err() != nil || ctx.Value(callerAccessKey{}) != nil || s.Config == nil || s.NodeID == nil ||
 		s.Write == nil || s.Jobs == nil || s.ready() != nil || p == nil || p.catalog == nil || p.Native == nil || p.Current == nil ||
-		p.Proposal == nil || !p.Relay || s.vmConnector() == nil {
+		p.proposal == nil || !p.Relay || s.vmConnector() == nil {
 		return empty, tasks.ErrVMTask
 	}
 	ctx, cancel := context.WithTimeout(s.pinWrite(ctx), 4*time.Hour)
@@ -50,7 +50,7 @@ func (s *Service) AgreeStoppedVM(ctx context.Context, request string) (StoppedPl
 	if err != nil || principal == "" || !s.currentWrite(ctx) {
 		return empty, tasks.ErrVMTask
 	}
-	q, err := p.Proposal(ctx, request, principal)
+	q, err := p.proposal(ctx, state, request, principal)
 	g := q.Intent
 	if err != nil || q.Request != request || !id(q.Initiator) || !g.ValidVMIntent() || node != g.Source && node != g.Destination {
 		return empty, tasks.ErrVMTask
@@ -65,7 +65,7 @@ func (s *Service) AgreeStoppedVM(ctx context.Context, request string) (StoppedPl
 				return tasks.ErrVMTask
 			}
 		}
-		got, err := p.Proposal(ctx, request, principal)
+		got, err := p.proposal(ctx, state, request, principal)
 		if err != nil || got != q || !s.currentWrite(ctx) {
 			return tasks.ErrVMTask
 		}
