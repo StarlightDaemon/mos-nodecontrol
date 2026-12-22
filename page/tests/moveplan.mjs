@@ -174,7 +174,7 @@ async function flow(planned, check, change = () => {}) {
   const w = world(planned);
   change(w);
   let n = 0;
-  const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'controls' }, onAdmin: request => {
+  const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'workloads' }, onAdmin: request => {
     if (request.action !== 'command') return true;
     const c = request.command;
     const id = 'task-' + (++n);
@@ -186,6 +186,116 @@ async function flow(planned, check, change = () => {}) {
   } });
   try { await check(host, host.root, w); } finally { host.close(); }
 }
+
+async function review(host, root, key = 'lxc/guest', remote = false) {
+  if (remote) {
+    select(root, 'Source server').onChange({ target: { value: 'id-nas-c' } });
+    await host.settle();
+  }
+  select(root, 'Workload').onChange({ target: { value: key } });
+  await host.settle();
+  select(root, 'Destination').onChange({ target: { value: 'id-nas-b' } });
+  await host.settle();
+  await button(root, 'Plan the move').onClick();
+  await host.settle();
+  return button(root, 'Move ' + key.split('/')[1]);
+}
+
+// A previously accepted source state must survive both the refresh and the
+// last read before the confirmation. A later recovery cannot revive consent.
+for (const remote of [false, true]) for (const refresh of [false, true]) {
+  const inventory = state => ({ status: 'ok', items: [{ kind: 'compose', name: 'app', state }] });
+  const update = (w, state) => {
+    if (!remote) w.workloads = inventory(state);
+    else {
+      const c = peer('nas-c', 7, true);
+      c.node.workloads = inventory(state);
+      w.peers = [w.peers[0], c];
+    }
+  };
+  await flow(compose, async (host, root, w) => {
+    const move = await review(host, root, 'compose/app', remote);
+    assert.equal(move?.disabled, false);
+    update(w, 'stopped');
+    if (refresh) await host.refresh();
+    await move.onClick();
+    await host.settle();
+    assert.equal(host.confirms.length, 0, 'a stopped project cannot confirm a running review');
+    assert.ok(!button(root, 'Move app'));
+    assert.match(text(root), /source state changed or could not be verified.*Plan the move again/);
+    update(w, 'running');
+    await host.refresh();
+    assert.ok(!button(root, 'Move app'), 'return to running requires a new review');
+    assert.deepEqual(host.sent.filter(r => r.action === 'command').map(r => r.command.operation), ['plan']);
+  }, w => update(w, 'running'));
+}
+console.log('PASS moveplan: a stopped Compose project retires its running review on local and linked dashboards');
+
+await flow(stopped, async (host, root, w) => {
+  const move = await review(host, root);
+  assert.equal(move.disabled, false);
+  w.workloads = { status: 'ok', items: [{ kind: 'lxc', name: 'guest', state: 'RUNNING' }] };
+  await host.refresh();
+  assert.ok(!button(root, 'Move guest'));
+  await move.onClick();
+  assert.equal(host.confirms.length, 0);
+}, w => { w.workloads.items[0].state = 'STOPPED'; });
+
+for (const change of ['duplicate', 'unknown', 'unavailable', 'partial', 'edited', 'advanced', 'twice']) {
+  await flow(plan(), async (host, root, w) => {
+    const move = await review(host, root);
+    const { items } = w.workloads;
+    if (change === 'duplicate') w.workloads = { status: 'ok', items: [...items, items[0]] };
+    if (change === 'unknown') w.workloads = { status: 'ok', items: [{ ...items[0], state: 'frozen' }] };
+    if (change === 'unavailable') w.workloads = undefined;
+    if (change === 'partial') w.workloads = { status: 'partial', items };
+    const click = move.onClick();
+    if (change === 'edited') select(root, 'Workload').onChange({ target: { value: '' } });
+    if (change === 'advanced') button(root, 'Advanced').onClick();
+    if (change === 'twice') await move.onClick();
+    await click;
+    await host.settle();
+    assert.equal(host.confirms.length, change === 'twice' ? 1 : 0, change);
+    assert.equal(host.sent.filter(r => r.action === 'command').length, change === 'twice' ? 2 : 1, change);
+    if (change !== 'twice') assert.ok(!button(root, 'Move guest'), change);
+  });
+}
+
+await flow(plan(), async (host, root, w) => {
+  w.workloads = { status: 'ok', items: [{ kind: 'lxc', name: 'guest', state: 'stopped' }] };
+  await host.refresh();
+  assert.ok(!await review(host, root), 'a late plan cannot replace a refreshed source state');
+  assert.match(text(root), /source state changed or could not be verified/);
+});
+console.log('PASS moveplan: reviewed LXC state, delayed answers, incomplete reads and concurrent clicks');
+
+await flow(plan(), async (host, root, w) => {
+  const move = await review(host, root);
+  w.testTaskState = 'queued';
+  await move.onClick();
+  await host.settle();
+  const job = w.history[0];
+  assert.match(text(root), /Move guest from nas-a to nas-b · Queued/);
+  const update = async (state, detail) => {
+    w.tasks[job.id] = w.history[0] = { ...job, state, events: [{ detail }], progress: 100 };
+    await host.refresh();
+  };
+  await update('running', 'request accepted');
+  assert.match(text(root), /Move guest from nas-a to nas-b · Running/);
+  await update('failed', 'the workload, mapping or available resources changed. No preparation started. Choose Plan the move again');
+  assert.match(text(root), /Move guest from nas-a to nas-b · Failed.*No preparation started.*Plan the move again/);
+  assert.doesNotMatch(text(root), /Move guest from nas-a to nas-b · Running/);
+  await move.onClick();
+  assert.equal(host.confirms.length, 1, 'failure never permits replay');
+  w.history = [];
+  delete w.tasks[job.id];
+  await host.refresh();
+  assert.match(text(root), /Move guest from nas-a to nas-b · Task recorded.*current status/);
+  select(root, 'Source server').onChange({ target: { value: 'id-nas-b' } });
+  await host.settle();
+  assert.doesNotMatch(text(root), /Move guest from nas-a to nas-b/);
+});
+console.log('PASS moveplan: recorded, running and failed tasks are distinguished on the correct source');
 
 // A refresh can invalidate a plan even when nobody edited the form.
 for (const reason of ['offline', 'missing', 'locked', 'unavailable']) {
@@ -315,7 +425,8 @@ await flow(plan({ listed_backups: 2 }), async (host, root) => {
   assert.match(host.confirms[1], /^Move guest \(LXC container\) from nas-a to nas-b\?\n\nIt stops on nas-a while/);
   const move = host.sent.filter(r => r.action === 'command').at(-1).command;
   assert.equal(button(root, 'Move guest').disabled, true, 'one automatic move per plan');
-  assert.match(text(root), /The move is running as one task/);
+  assert.match(text(root), /Move guest from nas-a to nas-b.*Succeeded/);
+  assert.doesNotMatch(text(root), /The move is running as one task/);
   assert.deepEqual({ ...move, request_id: undefined }, { operation: 'auto-move', review_id, kind: 'lxc', name: 'guest', destination: 'id-nas-b', memory_mib: 256, archive_mib: 264, expanded_mib: 264, node: 'local-node', request_id: undefined });
 
   // Advanced starts from the plan's values.

@@ -538,6 +538,7 @@
             </template></tbody>
           </v-table>
         </div>
+        <p v-if="submittedStatus" class="nc-outcome" role="status">{{ submittedStatus }}</p>
         <div v-if="controls?.unlocked && !httpsLink && moveTargets.length" class="mt-4 nc-move">
           <strong>Move a workload from {{ nodeLabel(currentID) }}</strong>
           <div role="group" aria-label="Move mode" class="mt-1">
@@ -551,7 +552,7 @@
             <label>Destination <select :value="moveDestination" @change="chooseMove(moveKey, $event.target.value)"><option value="" disabled>Select destination</option>
               <option v-for="choice in moveChoices" :key="choice.id" :value="choice.id" :disabled="choice.disabled">{{ choice.label }}</option></select></label>
             <label v-if="moveItem?.kind==='compose'">Bind data folder, relative to {{ nodeLabel(currentID) }}'s pool <input v-model.trim="moveBind" placeholder="Leave empty to detect one folder" /></label>
-            <v-btn :disabled="busy || !canPlan" @click="planMove">Plan the move</v-btn>
+            <v-btn :disabled="busy || checkingMove || !canPlan" @click="planMove">Plan the move</v-btn>
             <p v-if="message && messageWhere === 'auto'" class="nc-outcome" :role="messageRefused ? 'alert' : 'status'">{{ message }}</p>
             <v-btn v-if="destinationState[moveDestination]?.unlocked === false" :disabled="busy || !moveItem" @click="retryPlan">Recheck destination controls</v-btn>
             <p v-if="planWaiting" role="status">{{ planWaiting }}</p>
@@ -593,8 +594,8 @@
                 <p v-else-if="movePlan.review_id" role="status">This review expired. Choose Plan the move again.</p>
                 <p v-else-if="movePlan.ready" role="status">This plan cannot be confirmed. Check that both servers are updated and their pools and networks are available, then choose Plan the move again.</p>
               </template>
-              <v-btn :disabled="busy || moveStarted===planTask || !canPlan || !canMove(movePlan, memoryAnswer, reviewNow)" @click="autoMove">Move {{ movePlan.name }}</v-btn>
-              <p v-if="moveStarted===planTask" role="status">The move is running as one task on {{ nodeLabel(currentID) }}; its steps are in Tasks on {{ nodeLabel(currentID) }}. Plan again to move another workload.</p>
+              <v-btn :disabled="busy || checkingMove || moveStarted===planTask || !canPlan || !canMove(movePlan, memoryAnswer, reviewNow)" @click="autoMove">Move {{ movePlan.name }}</v-btn>
+              <p v-if="checkingMove" role="status">Checking the source state before confirmation…</p>
               <v-btn variant="text" :disabled="busy" @click="useInAdvanced">Use these values in Advanced</v-btn>
             </div>
           </template>
@@ -750,7 +751,7 @@
         <p v-else-if="!tasks.length">{{ $t('plugin_nodecontrol.empty_tasks', { server: nodeLabel(currentID) }) }}</p>
         <v-table v-else density="compact" class="nc-stack">
           <thead><tr><th>{{ $t('plugin_nodecontrol.operation') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>{{ $t('plugin_nodecontrol.progress') }}</th><th>{{ $t('plugin_nodecontrol.last_updated') }}</th></tr></thead>
-          <tbody><tr v-for="job in tasks" :key="job.id"><td :data-label="$t('plugin_nodecontrol.operation')"><v-btn variant="text" @click="inspectTask(job.id)">{{ taskWords(job, idName) }}</v-btn></td><td :data-label="$t('plugin_nodecontrol.status')" :class="{ 'nc-needs-resume': resumeMarked.has(job.id) }">{{ taskState(job, resumeMarked) }}</td><td :data-label="$t('plugin_nodecontrol.progress')"><template v-if="liveCopy?.id === job.id">{{ liveCopy.title }}</template><template v-else>{{ job.progress }}%</template></td><td :data-label="$t('plugin_nodecontrol.last_updated')">{{ new Date(job.updated_at).toLocaleString() }}</td></tr></tbody>
+          <tbody><tr v-for="job in tasks" :key="job.id"><td :data-label="$t('plugin_nodecontrol.operation')"><v-btn variant="text" @click="inspectTask(job.id)">{{ taskWords(job, idName) }}</v-btn></td><td :data-label="$t('plugin_nodecontrol.status')" :class="{ 'nc-needs-resume': resumeMarked.has(job.id) }">{{ taskState(job, resumeMarked) }}</td><td :data-label="$t('plugin_nodecontrol.progress')"><template v-if="liveCopy?.id === job.id">{{ liveCopy.title }}</template><template v-else-if="['queued','running','succeeded'].includes(job.state) && Number.isFinite(job.progress)">{{ job.progress }}%</template><template v-else>{{ dash }}</template></td><td :data-label="$t('plugin_nodecontrol.last_updated')">{{ new Date(job.updated_at).toLocaleString() }}</td></tr></tbody>
         </v-table>
         <p v-if="detailError" role="status">Could not read the task detail on {{ nodeLabel(currentID) }}: {{ detailError }}</p>
         <div v-if="detail">
@@ -769,7 +770,7 @@
 <script setup>
 import { administer, taskSubmitter } from './operator.js';
 import { archiveProgress } from './transfer.js';
-import { advancedDefaults, autoFields, backupWarning, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, namedParts, namedText, NEEDS_RESUME, operationWord, planFrom, refWord, resumeMarks, resumeNote, serverStates, startFailure, summary, taskState, taskWords, toResume } from './moveplan.js';
+import { advancedDefaults, autoFields, backupWarning, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, moveOutcome, namedParts, namedText, NEEDS_RESUME, operationWord, planFrom, refWord, resumeMarks, resumeNote, serverStates, sourceChanged, startFailure, summary, taskState, taskWords, toResume } from './moveplan.js';
 import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import ActivityView from './ActivityView.vue';
 import AlertsCard from './AlertsCard.vue';
@@ -1637,7 +1638,11 @@ const moveChoices = computed(() => {
 const moveChoice = computed(() => moveChoices.value.find(choice => choice.id === moveDestination.value));
 // The plan stays on screen after the task detail moves on to the move itself.
 const movePlan = ref(null);
-const moveStarted = ref('');
+const checkingMove = ref(false);
+const sendingMove = ref(false);
+const submittedMove = ref(null);
+const moveStarted = computed(() => submittedMove.value?.plan || '');
+watch(currentID, () => { submittedMove.value = null; }, { flush: 'sync' });
 const acceptPlan = value => {
   if (!planTask.value || value?.id !== planTask.value) return;
   const plan = planFrom(value);
@@ -1684,6 +1689,17 @@ const chooseMove = (key, dest) => {
 // A refresh can withdraw a workload, a destination or the source's controls
 // during planning. Keep a refusal visible when it disables its own destination.
 const canPlan = computed(() => !!controls.value?.unlocked && !!moveItem.value && moveChoice.value?.disabled === false);
+const withdrawReview = () => {
+  invalidatePlan();
+  messageWhere.value = 'auto';
+  messageRefused.value = true;
+  message.value = 'The source state changed or could not be verified. Check the workload and choose Plan the move again.';
+};
+watch(() => {
+  if (sendingMove.value || moveStarted.value === planTask.value) return false;
+  const source = inventories.value.find(row => row.id === currentID.value && row.live);
+  return sourceChanged(movePlan.value, source?.data);
+}, changed => { if (changed) withdrawReview(); }, { flush: 'sync' });
 watch(canPlan, available => {
   if (!available && !movePlan.value?.blocked) invalidatePlan();
 }, { flush: 'sync' });
@@ -1734,6 +1750,14 @@ const resumeTransfer = item => {
 // Failed or interrupted move tasks that wait for Resume (OL-085, D-092): read from the
 // same server's moves to resume and task list; no request of its own.
 const resumeMarked = computed(() => resumeMarks(tasks.value, controls.value?.profiles));
+const submittedStatus = computed(() => {
+  const receipt = submittedMove.value;
+  if (!receipt || receipt.source !== currentID.value || controls.value?.workload_access === false) return '';
+  const outcome = controlError.value || taskError.value
+    ? 'Task recorded. Check Tasks for its current status.'
+    : moveOutcome(receipt, tasks.value, detail.value, resumeMarked.value);
+  return `Move ${receipt.name} from ${nodeLabel(receipt.source)} to ${nodeLabel(receipt.destination)} · ${outcome}`;
+});
 const liveCopy = computed(() => !showTasks.value || controlError.value || taskError.value || controls.value?.workload_access === false
   ? null : archiveProgress(tasks.value));
 const showCopyTask = () => {
@@ -1935,13 +1959,37 @@ const retryPlan = () => {
 const autoMove = async () => {
   reviewNow.value = Date.now();
   const plan = movePlan.value;
-  const fields = autoFields(plan, memoryAnswer.value);
-  if (!canPlan.value || !fields || !canMove(plan, memoryAnswer.value) || busy.value || moveStarted.value === planTask.value) return;
-  if (!globalThis.confirm(confirmText(plan, fields, nodeLabel, nodeLabel(currentID.value)))) return;
+  const source = currentID.value;
+  const task = planTask.value;
+  const revision = planRevision;
+  const memory = memoryAnswer.value;
+  const fields = autoFields(plan, memory);
+  const current = () => planRevision === revision && plan === movePlan.value && memory === memoryAnswer.value &&
+    view.value === 'manage' && sub.value === 'workloads' && moveMode.value === 'automatic' && !hidden() &&
+    canPlan.value && !busy.value && moveStarted.value !== task && canMove(plan, memory, reviewNow.value);
+  if (!fields || checkingMove.value || sendingMove.value || !current()) return;
+  // A cached remote snapshot can still lag. The source agent always repeats
+  // the checks against MOS, the native runtime and the reviewed resources.
+  checkingMove.value = true;
+  let snapshot;
+  try {
+    snapshot = selected.value === 'local' ? await query('workloads')
+      : (await query('peers')).find(p => p.reachable && p.peer.node_id === source)?.node.workloads;
+  } catch { /* A failed read cannot authorize confirmation. */ }
+  finally { checkingMove.value = false; }
   reviewNow.value = Date.now();
-  if (plan !== movePlan.value || !canMove(plan, memoryAnswer.value, reviewNow.value)) return;
-  const job = await submit(fields, plan.name);
-  if (job?.id) moveStarted.value = planTask.value;
+  if (!current()) return;
+  if (sourceChanged(plan, snapshot)) { withdrawReview(); return; }
+  if (!globalThis.confirm(confirmText(plan, fields, nodeLabel, nodeLabel(source)))) return;
+  reviewNow.value = Date.now();
+  if (!current()) return;
+  sendingMove.value = true;
+  try {
+    const job = await submit(fields, plan.name);
+    if (job?.id && source === currentID.value) {
+      submittedMove.value = { id: job.id, plan: task, source, name: plan.name, destination: plan.destination };
+    }
+  } finally { sendingMove.value = false; }
 };
 const useInAdvanced = () => {
   const plan = movePlan.value;
@@ -2071,6 +2119,7 @@ onMounted(() => {
 });
 const onShown = () => { if (!hidden()) { reviewNow.value = Date.now(); refresh(); } };
 onBeforeUnmount(() => {
+  invalidatePlan();
   clearInterval(timer); clearTimeout(networkTimer); poller.stop(); activityPoller.stop();
   globalThis.document?.removeEventListener?.('visibilitychange', onShown);
 });

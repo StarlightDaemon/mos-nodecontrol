@@ -60,7 +60,7 @@ const button = (root, label) => findAll(root, n => n.tagName === 'BUTTON' && tex
 async function planned(p, check) {
   const w = world(p);
   let n = 0;
-  const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'controls' }, onAdmin: request => {
+  const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage', 'nodecontrol.manage': 'workloads' }, onAdmin: request => {
     if (request.action !== 'command') return true;
     const c = request.command;
     const id = 'task-' + (++n);

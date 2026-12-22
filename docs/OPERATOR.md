@@ -142,6 +142,10 @@ A change of workload clears the bind folder. If the workload disappears, the des
 
 ### Follow an active move
 
+The page checks the source inventory again before showing the confirmation. If the workload changed state or the check fails, inspect it on the source and choose **Plan the move** again. A linked server can report an older sample. The source checks the review again before it prepares anything.
+
+**Task recorded** means the source received the request. Look for the task result. If the source reports that no preparation started, check the new state and plan again. If it reports **Move interrupted – needs Resume**, inspect both servers and follow the recovery instructions under **Moves** on the source. Never start another copy to finish a transfer.
+
 Select the source server under **Manage → Tasks**. Workloads and Moves also show the active transfer for that server. To follow from another dashboard, the source must grant that server workload access. Closing the page leaves the task running.
 
 During an LXC or Compose copy, the archive position includes any prefix the destination requested to skip. The speed and estimate use only bytes sent in this attempt. After ten seconds without new bytes the estimate clears. Small copies may finish between refreshes. Verification, handover and startup can take longer. An evacuation reports one archive at a time.

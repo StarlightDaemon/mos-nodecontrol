@@ -95,6 +95,8 @@ const row = (root, word) => findAll(root, n => n.type === 'tr').find(r => text(r
     const move = row(host.root, 'Move');
     assert.ok(move, 'the move task is listed');
     assert.match(text(move), /Move interrupted – needs Resume/);
+    assert.doesNotMatch(text(move), /100%/, 'a closed journal entry can still need Resume');
+    assert.doesNotMatch(text(row(host.root, 'Start')), /100%/, 'failed tasks do not present completion');
     assert.ok(!/Failed/.test(text(move)));
     assert.match(text(row(host.root, 'Start')), /Failed/, 'a real failure still reads Failed');
     // The detail says where to press Resume.

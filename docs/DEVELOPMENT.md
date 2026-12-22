@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Source state at confirmation.** D-140 follows a refusal before preparation on MOS. Verify the updated page on an installed dashboard. Check a new plan after a state change, a source going offline and a changed destination mapping after confirmation. OL-090 remains open.
+
 **2026-12-22 · Move progress.** D-139 adds live sender measurements to current task reads. Check a slow transfer, a resumed range, a completed archive already present at the receiver and permissions on an installed pair. OL-079, OL-087, OL-088 and OL-090 distinguish observed MOS behavior from remaining checks.
 
 **2026-12-22 · Temporary VM sockets.** D-138 adds the local socket lifecycle. OL-093 still needs independent exclusion of other clients and starts, persistent local decisions, a native driver and actual guest continuity tests. Keep VM moves disabled.
@@ -1242,3 +1244,7 @@ The first directory names exceeded the Unix path limit at the documented 72-byte
 ### 2026-12-22 · Follow an archive through handover
 
 D-139 exercised a signed move with three local peers, an isolated journal, a real archive and simulated native actions. Checked the source view through two peers during preparation, removed one grant, verified the measurements disappeared on that link and confirmed the final owner. Additional tests cover old network writes completing after a task changes, resumed ranges and stalled estimates. All 43 page checks and production page build passed. OL-090 still needs measurements from an installed transfer.
+
+### 2026-12-22 · Retire a reviewed move when the source state changes
+
+An installed MOS source rejected a reviewed running project after it stopped. No preparation began. The dashboard had retained the confirmation and then displayed a generic running message. D-140 reproduced that prompt locally and exercised the corrected page with a local and a linked source, both LXC directions, blocked reports, late answers, lost inventory, double clicks, task changes and unavailable history. Post-transfer Compose definitions on the two servers retained the explicit image pull policy. Installed verification of the new page remains open.

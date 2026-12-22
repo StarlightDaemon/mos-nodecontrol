@@ -1203,3 +1203,9 @@ Cancel access on the pinned directory even during a delayed approval or native s
 **2026-12-22.** A source worker associates one active LXC or Compose archive with the current task and exact ownership grant. A resumed move gets its own task. Evacuation replaces the observation for each workload. Measure only successful writes of a matching full or resumed HTTP response, keep the receiver's requested prefix separate and clear estimates on a pause. A source write can be buffered. Only the existing destination protocol can confirm preparation and handover.
 
 Read these numbers from memory on the usual task refresh. Show them under Workloads, Moves and Tasks on the selected server or through a signed workload-authorized link. Do not include paths, digests, new identifiers or archive data. Store no samples on disk. Drop the observation on every exit. Stale writers cannot advance a later task. Older agents continue to report the existing stage percentage.
+
+## D-140 Recheck the reviewed state before confirmation and follow the accepted task
+
+**2026-12-22.** A Compose workload can remain in the inventory when it stops. An earlier dashboard still offered the running plan and described the task as running even after the agent correctly refused preparation. Compare the exact workload in the selected source inventory with the reviewed running or stopped state on refresh and on a fresh read before prompting. Withdraw ambiguous or changed reviews and preserve blocked diagnostic reports. The source remains responsible for checking the current review and resources, including changes after a dashboard read.
+
+Track the submitted task by source and ID separately from the form. Derive its outcome from the current task records, using a neutral receipt if visibility is lost. Keep failure and recovery visible even when the journal closes the entry at 100 percent. No change to review authority, reuse, transfer or recovery permissions.
