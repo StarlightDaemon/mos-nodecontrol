@@ -22,6 +22,13 @@ func validVMBinding(binding string) bool {
 }
 
 func (a authority) validRuntime() bool {
+	if a.VMNative != "" {
+		if !validVMBinding(a.VMNative) || a.VMRun == "" || a.VMBinding == "" {
+			return false
+		}
+	} else if a.VMAdmitted {
+		return false
+	}
 	if a.VMReturn != "" && (a.Phase != "prepared" || a.VMBinding == "" || !validVMBinding(a.VMReturn)) {
 		return false
 	}
@@ -78,6 +85,10 @@ func (a authority) run() VMRun {
 // The same file lock protects the initial fencing transition. Never wait on
 // a lock in a native callback, as its holder may be checking native state.
 func (v VMGuard) ReserveStart() (VMRun, error) {
+	return v.reserveStart("", nil)
+}
+
+func (v VMGuard) reserveStart(native string, verify func() error) (VMRun, error) {
 	attempt, err := uuid.NewRandom()
 	if err != nil {
 		return VMRun{}, ErrAuthority
@@ -86,10 +97,11 @@ func (v VMGuard) ReserveStart() (VMRun, error) {
 	w.try = true
 	var run VMRun
 	err = w.edit(v.id, func(a *authority) error {
-		if a.Phase != "owner" || a.VMRun != "" {
+		if a.Phase != "owner" || a.VMRun != "" || verify != nil && verify() != nil {
 			return ErrAuthority
 		}
 		a.VMRun = attempt.String()
+		a.VMNative = native
 		run = a.run()
 		run.Revision++ // the successful edit advances the durable revision
 		return nil
@@ -98,6 +110,36 @@ func (v VMGuard) ReserveStart() (VMRun, error) {
 		return VMRun{}, ErrAuthority
 	}
 	return run, nil
+}
+
+// PrepareNative is the first, synchronous native start checkpoint. Binding
+// covers this boot, hypervisor process and active domain ID. Verify checks
+// the registration again under the lock, without calling the hypervisor.
+func (v VMGuard) PrepareNative(binding [32]byte, verify func() error) error {
+	if binding == ([32]byte{}) || verify == nil {
+		return ErrAuthority
+	}
+	_, err := v.reserveStart(hex.EncodeToString(binding[:]), verify)
+	return err
+}
+
+// AdmitNative must follow a successful PrepareNative for this exact
+// invocation. Consume the admission before QEMU can be launched. No
+// callback, including an error or release, clears the outstanding run.
+func (v VMGuard) AdmitNative(binding [32]byte, verify func() error) error {
+	if binding == ([32]byte{}) || verify == nil {
+		return ErrAuthority
+	}
+	w := v.writer()
+	w.try = true
+	return w.edit(v.id, func(a *authority) error {
+		if a.Phase != "owner" || a.VMRun == "" || a.VMAdmitted ||
+			a.VMNative != hex.EncodeToString(binding[:]) || verify() != nil {
+			return ErrAuthority
+		}
+		a.VMAdmitted = true
+		return nil
+	})
 }
 
 // Recheck is for later stages of that same launch, never a new launch.
@@ -148,6 +190,8 @@ func (v VMGuard) FinishRun(run VMRun, stopped func(VMRun) error) error {
 			return ErrAuthority
 		}
 		a.VMRun = ""
+		a.VMNative = ""
+		a.VMAdmitted = false
 		return nil
 	})
 }

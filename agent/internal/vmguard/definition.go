@@ -209,7 +209,14 @@ func safePath(path string) bool {
 // Parse accepts the inactive XML only. It never opens a path in the XML.
 func Parse(raw string) (Definition, error) {
 	root, err := decode(raw)
-	if err != nil || root.Tag != "domain" || !root.attrs("type=kvm") ||
+	if err != nil {
+		return Definition{}, ErrDefinition
+	}
+	return parseDefinition(root)
+}
+
+func parseDefinition(root *element) (Definition, error) {
+	if root.Tag != "domain" || !root.attrs("type=kvm") ||
 		!root.family("name uuid memory currentMemory vcpu os features cpu clock on_poweroff on_reboot on_crash devices", "", "") {
 		return Definition{}, ErrDefinition
 	}

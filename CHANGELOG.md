@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Check a VM launch against ownership twice.** Local tests cover startup, competing attempts, changed devices and recovery. The plugin does not install a VM hook or enable VM transfers.
+
 - **Preview destination setup.** A blocked LXC plan can identify a missing network label or a storage requirement. Local administrators can inspect a proposed tagged bridge, ext4 mount or new pool on the destination. This build only previews host changes.
 
 - **Check the local pool for VM storage.** Administrators can check the selected pool and an existing protected folder under Virtual machine checks. No guest files or host settings change.
