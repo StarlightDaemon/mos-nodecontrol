@@ -102,12 +102,15 @@ func (s *Service) removalDesktop(w http.ResponseWriter, r *http.Request, actor s
 		write(w, nil, err)
 		return
 	}
+	if !s.reviewCurrent(w, r, actor, req) {
+		return
+	}
 	if req.Action == "removal-review" && req.RemovalReview == "" {
-		v.Review, err = s.approvals.issue(actor, reviewRemoval, proof, time.Now())
+		v.Review, err = s.approvals.issue(actor, req.Token, reviewRemoval, proof, time.Now())
 		write(w, v, err)
 		return
 	}
-	if req.Action != "remove" || s.approvals.take(actor, reviewRemoval, req.RemovalReview, proof, time.Now()) != nil {
+	if req.Action != "remove" || s.approvals.take(actor, req.Token, reviewRemoval, req.RemovalReview, proof, time.Now()) != nil {
 		write(w, nil, errApprovalStale)
 		return
 	}

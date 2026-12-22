@@ -16,6 +16,7 @@ import (
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
+	"github.com/google/uuid"
 )
 
 // Link hints and removal suggestions (OL-027, D-066): they inform, and
@@ -49,7 +50,9 @@ func link(t *testing.T, a, b testPeer) {
 // administrator session, and the record the service writes.
 func adminDesk(t *testing.T, n testPeer) (func(desktopRequest) *httptest.ResponseRecorder, *[]string) {
 	claims, _ := json.Marshal(map[string]any{"id": "test-admin", "role": "admin", "exp": time.Now().Add(time.Hour).Unix()})
-	session := "fixture." + wire.EncodeToString(claims) + ".valid"
+	// Installing a new login replaces the previous test transport. Give
+	// each session a distinct value even inside the same wall-clock second.
+	session := "fixture." + wire.EncodeToString(claims) + "." + uuid.NewString()
 	n.s.Federation.Inventory = inventory.WithTransport("http://127.0.0.1/api/v1", browserMOS(func(req *http.Request) (*http.Response, error) {
 		code := 403
 		if req.Header.Get("Authorization") == "Bearer "+session {

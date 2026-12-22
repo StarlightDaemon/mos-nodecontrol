@@ -1,16 +1,18 @@
 package control
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 )
 
-// The sealed local command must name a fresh preview. A ticket from one
-// administrator or action cannot authorize another. No ticket is persisted.
+// Each ticket belongs to one actor and action. No ticket is persisted.
+// Signed peer disconnects have their own set, bound to the reviewed link.
 type localReviews struct {
 	mu      sync.Mutex
 	pending map[string]localReview
@@ -32,6 +34,54 @@ func approvalProof(parts ...any) string {
 		return ""
 	}
 	return definitionHash(raw)
+}
+
+// Recheck after slow native or peer reads, before disclosing the result
+// or acting on it. A login that expired while waiting cannot confirm.
+func (s *Service) reviewCurrent(w http.ResponseWriter, r *http.Request, actor string, req desktopRequest) bool {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	current, err := s.Federation.Inventory.VerifyAdministrator(ctx, req.Token)
+	if err != nil || actor == "" || current != actor || ctx.Err() != nil {
+		// A failed confirmation must not become reusable if MOS starts
+		// answering again. An empty proof can only invalidate a ticket.
+		var action, key string
+		switch {
+		case req.Action == chooseStorage && req.Storage != nil:
+			action, key = chooseStorage, req.Storage.Review
+		case req.Action == approveReturn && req.Return != nil:
+			action, key = approveReturn, req.Return.Review
+		case req.Action == "remove":
+			action, key = reviewRemoval, req.RemovalReview
+		}
+		if key != "" {
+			_ = s.approvals.take(actor, req.Token, action, key, "", time.Now())
+		}
+		http.Error(w, "refresh the MOS administrator session", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+// Keep the session itself and any standalone session identifier out
+// of the pending map. Bind only this action's local evidence.
+func loginProof(session, proof string) string {
+	if session == "" || proof == "" {
+		return ""
+	}
+	return approvalProof(definitionHash([]byte(session)), proof)
+}
+
+// A local administrator must also present the same MOS login for the
+// review and confirmation, even when the account has not changed.
+type adminReviews struct{ localReviews }
+
+func (b *adminReviews) issue(actor, session, action, proof string, now time.Time) (*approvalReview, error) {
+	return b.localReviews.issue(actor, action, loginProof(session, proof), now)
+}
+
+func (b *adminReviews) take(actor, session, action, key, proof string, now time.Time) error {
+	return b.localReviews.take(actor, action, key, loginProof(session, proof), now)
 }
 
 func (b *localReviews) issue(actor, action, proof string, now time.Time) (*approvalReview, error) {

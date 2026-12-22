@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,6 +65,12 @@ func (f *poolFixture) host(t *testing.T, n testPeer, owner bool) {
 func approvePool(t *testing.T, n testPeer, name string) {
 	t.Helper()
 	desk, records := adminDesk(t, n)
+	approvePoolAs(t, desk, records, name)
+}
+
+func approvePoolAs(t *testing.T, desk func(desktopRequest) *httptest.ResponseRecorder, records *[]string, name string) {
+	t.Helper()
+	before := len(recorded(records))
 	read := desk(desktopRequest{Action: "lxc-pool-check"})
 	var v poolView
 	if read.Code != 200 || json.Unmarshal(read.Body.Bytes(), &v) != nil || v.Review == nil || v.Candidate != name || v.Plugin != "pool" {
@@ -76,7 +83,8 @@ func approvePool(t *testing.T, n testPeer, name string) {
 	if w := desk(r); w.Code != 409 {
 		t.Fatal("approval replayed")
 	}
-	if len(*records) != 1 || !strings.Contains((*records)[0], "storage-mapping") || strings.Contains((*records)[0], name) {
+	after := recorded(records)
+	if len(after) != before+1 || !strings.Contains(after[before], "storage-mapping") || strings.Contains(after[before], name) {
 		t.Fatal("storage approval audit")
 	}
 }
@@ -85,7 +93,7 @@ func TestPoolApprovalChecksCurrentAdministratorAndStorage(t *testing.T) {
 	n := newPeer(t, 1)
 	f := secondPool(t, n, "containers-a")
 	f.host(t, n, true)
-	desk, _ := adminDesk(t, n)
+	desk, records := adminDesk(t, n)
 	if w := callDesk(t, n.s, encryptRequest(t, n.s, desktopRequest{Action: "lxc-pool-check"})); w.Code != 403 {
 		t.Fatal("unauthenticated storage inventory")
 	}
@@ -93,8 +101,11 @@ func TestPoolApprovalChecksCurrentAdministratorAndStorage(t *testing.T) {
 		t.Helper()
 		w := desk(desktopRequest{Action: "lxc-pool-check"})
 		var v poolView
-		if w.Code != 200 || (f.volume != "" && strings.Contains(w.Body.String(), f.volume)) || strings.Contains(w.Body.String(), f.root) {
+		if (f.volume != "" && strings.Contains(w.Body.String(), f.volume)) || strings.Contains(w.Body.String(), f.root) {
 			t.Fatal("storage identity leaked")
+		}
+		if w.Code != 200 {
+			t.Fatalf("expected a local pool report, got HTTP %d", w.Code)
 		}
 		must(t, json.Unmarshal(w.Body.Bytes(), &v))
 		return v
@@ -128,7 +139,7 @@ func TestPoolApprovalChecksCurrentAdministratorAndStorage(t *testing.T) {
 		t.Fatal("missing identity approved")
 	}
 	f.volume = uuid.NewString()
-	approvePool(t, n, "containers-a")
+	approvePoolAs(t, desk, records, "containers-a")
 	if n.s.Config.LogPool != "pool" {
 		t.Fatal("plugin pool changed")
 	}
@@ -258,21 +269,46 @@ func TestPoolChangeInvalidatesMoveBeforePreparation(t *testing.T) {
 }
 
 func TestLocalReviewCannotCrossActorActionOrLifetime(t *testing.T) {
-	var reviews localReviews
+	var reviews adminReviews
 	now := time.Now()
-	v, err := reviews.issue("person", "pool", "a", now)
+	v, err := reviews.issue("person", "first", "pool", "a", now)
 	must(t, err)
-	if reviews.take("guest", "pool", v.ID, "a", now) == nil || reviews.take("person", "other", v.ID, "a", now) == nil {
+	if reviews.take("guest", "first", "pool", v.ID, "a", now) == nil || reviews.take("person", "first", "other", v.ID, "a", now) == nil {
 		t.Fatal("authority crossed")
 	}
-	if reviews.take("person", "pool", v.ID, "a", now.Add(reviewLifetime)) == nil {
+	if reviews.take("person", "first", "pool", v.ID, "a", now.Add(reviewLifetime)) == nil {
 		t.Fatal("stale review accepted")
 	}
-	v, err = reviews.issue("person", "pool", "a", now)
+	v, err = reviews.issue("person", "first", "pool", "a", now)
 	must(t, err)
-	other, err := reviews.issue("person", "pool", "b", now)
+	other, err := reviews.issue("person", "first", "pool", "b", now)
 	must(t, err)
-	if reviews.take("person", "pool", v.ID, "a", now) == nil || reviews.take("person", "pool", other.ID, "a", now) == nil || reviews.take("person", "pool", other.ID, "b", now) == nil {
+	if reviews.take("person", "first", "pool", v.ID, "a", now) == nil || reviews.take("person", "first", "pool", other.ID, "a", now) == nil || reviews.take("person", "first", "pool", other.ID, "b", now) == nil {
 		t.Fatal("stale or changed facts accepted")
 	}
+}
+
+func TestPoolApprovalCannotMoveToNewLogin(t *testing.T) {
+	n := newPeer(t, 1)
+	f := secondPool(t, n, "containers-a")
+	f.host(t, n, true)
+	first, _ := adminDesk(t, n)
+	check := desktopRequest{Action: "lxc-pool-check"}
+	w := first(check)
+	var v poolView
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Review == nil {
+		t.Fatal("missing initial review")
+	}
+	apply := desktopRequest{Action: chooseStorage, Storage: &poolApproval{Name: v.Candidate, Review: v.Review.ID, Confirm: true}}
+	second, records := adminDesk(t, n)
+	if w := first(apply); w.Code != 403 {
+		t.Fatalf("superseded login returned HTTP %d", w.Code)
+	}
+	if w := second(apply); w.Code != 409 {
+		t.Fatalf("new login reused the old review, HTTP %d", w.Code)
+	}
+	if pin, err := n.s.localPin("lxc"); err != nil || pin != nil || len(recorded(records)) != 0 {
+		t.Fatal("unreviewed effect")
+	}
+	approvePoolAs(t, second, records, v.Candidate)
 }

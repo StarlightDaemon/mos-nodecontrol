@@ -222,3 +222,19 @@ func TestDisconnectNeedsFreshSignedApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRemovalCannotMoveToNewLogin(t *testing.T) {
+	a, b, c := threePaired(t)
+	waitFor(t, func() bool { _, err := a.s.Jobs.Busy(); return err == nil })
+	routeAll(a, b, c)
+	first, _ := adminDesk(t, a)
+	apply := reviewedRemoval(t, first, b, false)
+	second, records := adminDesk(t, a)
+	if w := second(apply); w.Code != 409 {
+		t.Fatalf("new login reused the old removal review, HTTP %d", w.Code)
+	}
+	if len(recorded(records)) != 0 {
+		t.Fatal("unreviewed removal")
+	}
+	reviewedRemoval(t, second, b, false)
+}
