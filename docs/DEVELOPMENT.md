@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Local live worker checks.** D-173 ties each host's decision to its administrator, task and current permissions. Address interruption between confirmation and queue insertion, then qualify the local host and independent guest observation. Keep native execution disabled under OL-093.
+
 **2026-12-22 · Live VM task recovery.** D-172 keeps a possible dispatch in reconciliation after a worker restart or uncertain result. Connect the worker to local approvals, administrator identity and qualification checks under OL-093. Keep native dispatch disabled.
 
 **2026-12-22 · Protected live VM decisions.** D-171 checks both endpoint records after a worker restart. Bind them to the durable task queue, administrator session and recovery worker. Keep live dispatch disabled until the native requirements in OL-093 are verified.
@@ -1434,3 +1436,7 @@ D-171. Twenty-two focused tests passed three times under the race detector with 
 ### 2026-12-22 · Live VM queue and explicit reconciliation
 
 D-172. Ran all 22 local task tests three times under the race detector. Used temporary SQLite databases and simulated worker results. Repeated recovery retained the original task and never repeated dispatch. Uncertain replies and lock loss kept maintenance and host changes blocked. Stale retries, a changed initiating member, input replacement and ordinary cancellation of recovery were rejected. A fresh inspection could settle the task. Checked redaction in task history and peer previews. No native transfer or remote endpoint is installed.
+
+### 2026-12-22 · Live VM authority and final ownership checks
+
+D-173. Ran 17 selected controller and VM guard tests with their subtests three times under the race detector. Tested source, destination and third-party initiation, maintenance, loss of authority during verification, stale tasks and a refused host lookup. In a separate local simulation the two ledgers tracked offer, reservation, dispatch, exit, paused handover, resume and confirmation. The inspection refused an absent acknowledgement, an unverified guest and an approval withdrawn during the observation. No shipping host provider, native movement or public API was exercised.

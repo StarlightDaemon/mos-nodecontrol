@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Live VM worker in development.** Recheck the local MOS administrator, workload permissions, selected host and current task. An interrupted worker can inspect existing handover records. A successful result also requires independent confirmation of the guest state. Native moves remain disabled.
+
 - **Live VM recovery in development.** After an interrupted transfer the queue keeps the same task and checks ownership. An inconclusive result blocks maintenance and host changes until an administrator requests another check and it succeeds. Native moves remain disabled.
 
 - **Live VM decisions in development.** Recheck the local administrator, task and stored decision after a worker restart. A host can withdraw its approval after losing peer access. A withdrawn request needs a new review under a new request ID. Native transfers remain disabled.
