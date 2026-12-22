@@ -42,6 +42,9 @@ func (o StoppedOrder) digest() [32]byte {
 // must not take a ledger lock or start a guest. It runs again inside the
 // native and ledger locks before ownership can change.
 type StoppedRequest struct {
+	// Session is the current local unlock revision. It limits a pending
+	// review only. A durable job can recover under the same verified account.
+	Session             uint64                                    `json:"-"`
 	StateDir, Principal string                                    `json:"-"`
 	Order               StoppedOrder                              `json:"-"`
 	Authorize           func(context.Context, StoppedOrder) error `json:"-"`

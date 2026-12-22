@@ -39,6 +39,9 @@ func TestStoppedVMControlRequiresAuthenticatedInitiator(t *testing.T) {
 	}
 	calls := 0
 	a.s.StoppedVM = &StoppedPlatform{Native: refuseVM{}, Current: func(context.Context, vmguard.StoppedOrder) error { return nil },
+		Proposal: func(context.Context, string, string) (vmguard.StoppedProposal, error) {
+			return vmguard.StoppedProposal{Request: o.Request, Initiator: o.Initiator, Intent: grant}, nil
+		},
 		Target: func(context.Context, vmguard.StoppedOrder) (vmguard.StoppedTarget, error) {
 			calls++
 			return vmguard.StoppedTarget{}, errors.New("private native observation")

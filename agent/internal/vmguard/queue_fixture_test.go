@@ -26,14 +26,20 @@ type QueueFixture struct {
 }
 
 func NewQueueFixture(t *testing.T, third bool) QueueFixture {
-	return newQueueFixture(t, third, false)
+	return newQueueFixture(t, third, false, true)
 }
 
 func NewReceivingFixture(t *testing.T) QueueFixture {
-	return newQueueFixture(t, false, true)
+	return newQueueFixture(t, false, true, true)
 }
 
-func newQueueFixture(t *testing.T, third, receiving bool) QueueFixture {
+// The test keeps the expected order for comparison. Neither host has
+// a published order when the workers begin their own agreement.
+func NewProposalFixture(t *testing.T, role string) QueueFixture {
+	return newQueueFixture(t, role == "third", role == "destination", false)
+}
+
+func newQueueFixture(t *testing.T, third, receiving, agreed bool) QueueFixture {
 	t.Helper()
 	x := newRoute(t)
 	origin := x.owner.Node
@@ -57,8 +63,11 @@ func newQueueFixture(t *testing.T, third, receiving bool) QueueFixture {
 	}
 	p := permittedMove{routeCase: x, source: StoppedRequest{StateDir: x.send.StateDir}, targetRequest: StoppedRequest{StateDir: x.receiveReview.StateDir}}
 	leftBook, rightBook := p.localBooks(t)
-	p.source.Order = p.agreeOrder(t, leftBook, rightBook, origin)
-	p.targetRequest.Order = p.source.Order
+	if agreed {
+		p.source.Order = p.agreeOrder(t, leftBook, rightBook, origin)
+	} else {
+		p.source.Order = x.orderFor(t, origin).source.Order
+	}
 	cfg := func(f fixture, dir string) *config.Config {
 		c := config.Defaults()
 		c.StateDir = dir

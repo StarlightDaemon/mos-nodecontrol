@@ -17,6 +17,7 @@ import (
 // evaluate the same authorized order. They can do so for a single action
 // from a third dashboard without a second interactive login on either.
 type StoppedReview struct {
+	session  uint64
 	endpoint stoppedEndpoint
 	snapshot authoritySnapshot
 	before   decision
@@ -26,6 +27,9 @@ type StoppedReview struct {
 
 func (StoppedReview) String() string     { return "[pending stopped VM review]" }
 func (r StoppedReview) GoString() string { return r.String() }
+
+// A repeat request in a new unlock interval needs a new ticket.
+func (r StoppedReview) SameSession(other StoppedReview) bool { return r.session == other.session }
 
 type authoritySnapshot struct {
 	store  decisionStore
@@ -115,6 +119,9 @@ func (t StoppedTarget) ReviewStopped(ctx context.Context, q StoppedRequest) (Sto
 }
 
 func (e stoppedEndpoint) review(ctx context.Context, q StoppedRequest) (StoppedReview, error) {
+	if q.Session == 0 {
+		return StoppedReview{}, ErrTransfer
+	}
 	a, err := e.snapshot(ctx, q)
 	if err != nil || !e.position(q.Order) {
 		return StoppedReview{}, ErrTransfer
@@ -123,13 +130,13 @@ func (e stoppedEndpoint) review(ctx context.Context, q StoppedRequest) (StoppedR
 	if err != nil {
 		return StoppedReview{}, ErrTransfer
 	}
-	return StoppedReview{e, a, old, time.Now().Add(5 * time.Minute), new(atomic.Bool)}, nil
+	return StoppedReview{q.Session, e, a, old, time.Now().Add(5 * time.Minute), new(atomic.Bool)}, nil
 }
 
 // Recheck immediately before the coordinator sends either confirmation.
 // It stores nothing and cannot consume or extend a review.
 func (r StoppedReview) Recheck(ctx context.Context, q StoppedRequest) error {
-	if r.used == nil || r.used.Load() || !time.Now().Before(r.expires) {
+	if r.used == nil || r.used.Load() || q.Session != r.session || !time.Now().Before(r.expires) {
 		return ErrTransfer
 	}
 	fresh, err := r.endpoint.snapshot(ctx, q)
@@ -147,7 +154,7 @@ func (r StoppedReview) Recheck(ctx context.Context, q StoppedRequest) error {
 // revision with the local task. It identifies one generation only and
 // never grants access on its own. Reconfirming supersedes an old revision.
 func (r StoppedReview) Confirm(ctx context.Context, q StoppedRequest) ([32]byte, error) {
-	if r.used == nil || r.used.Swap(true) || !time.Now().Before(r.expires) {
+	if r.used == nil || r.used.Swap(true) || q.Session != r.session || !time.Now().Before(r.expires) {
 		return [32]byte{}, ErrTransfer
 	}
 	fresh, err := r.endpoint.snapshot(ctx, q)
