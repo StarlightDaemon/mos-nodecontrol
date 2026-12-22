@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Live VM disk checks in development.** Detect writers on an empty replica and on a retained disk before accepting a live reservation. Check the observed source process, boot catalog and local approval again when creating the offer.
+
 - **Live VM review in development.** A reviewed copy now identifies the specific running attempt and the receiving disk. Replacing the disk, restarting the guest or cancelling the copy requires another review. Live transfers remain disabled.
 
 - **Placement settings.** A damaged rule file blocks new moves and evacuation. An incomplete destination tag list leaves rule checks unsatisfied, including rules that avoid a tag. Saving settings preserves an unreadable record.

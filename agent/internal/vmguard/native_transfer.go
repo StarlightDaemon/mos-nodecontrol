@@ -117,14 +117,18 @@ func (h recoveryHost) runTransfer(ctx context.Context, name string, source bool,
 	return nil
 }
 
-func (p processProof) match(plan migration.LivePlan, source bool) error {
+func (p processProof) matchesPlacement(plan migration.LivePlan, source bool) bool {
 	node := plan.Destination
 	if source {
 		node = plan.Source
 	}
 	layout, err := p.definition.LiveLayout(p.guest.Approval)
-	if err != nil || layout != plan.Layout || p.guest.Approval.Bytes != plan.Bytes || !plan.MatchesStorage(source, p.guest.Approval.Encrypted) ||
-		p.guest.Workload != plan.Workload || p.scope.set.ledger.Node != node {
+	return err == nil && layout == plan.Layout && p.guest.Approval.Bytes == plan.Bytes && plan.MatchesStorage(source, p.guest.Approval.Encrypted) &&
+		p.guest.Workload == plan.Workload && p.scope.set.ledger.Node == node
+}
+
+func (p processProof) match(plan migration.LivePlan, source bool) error {
+	if !p.matchesPlacement(plan, source) {
 		return ErrObservation
 	}
 	if source {

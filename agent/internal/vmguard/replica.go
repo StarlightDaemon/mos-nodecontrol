@@ -76,29 +76,22 @@ func (d LiveDisk) separateFrom(old LiveDisk) bool {
 		filepath.Dir(a.RelativeDisk) == filepath.Dir(b.RelativeDisk) && d.Registration != old.Registration
 }
 
-// ReserveReplica never opens a source disk or writes guest data. Native
-// exclusion covers all writers for this local guest, including a retained
-// disk. The advisory lock is only additional coordination with our tools.
-func (d LiveDisk) ReserveReplica(ctx context.Context, l migration.Ledger, source string, offer migration.LiveOffer, plan migration.LivePlan, native NativeExclusion, old *LiveDisk, previous migration.LiveRunning) (migration.LiveSlot, error) {
-	sys, err := trustedSystem(d.Approval)
-	if err != nil {
-		return migration.LiveSlot{}, ErrRegistration
-	}
-	return d.reserveReplica(ctx, sys, l, source, offer, plan, native, old, previous)
-}
+// Hold independent exclusion, both file locks and read leases only during
+// the local check. Never wait for a peer or dispatch a writer here.
+type replicaStep func(target, prior migration.VMGuard, check func() error) error
 
-func (d LiveDisk) reserveReplica(ctx context.Context, sys localSystem, l migration.Ledger, source string, offer migration.LiveOffer, plan migration.LivePlan, native NativeExclusion, old *LiveDisk, previous migration.LiveRunning) (migration.LiveSlot, error) {
-	var zero migration.LiveSlot
-	if ctx.Err() != nil || native == nil || l.Node != plan.Destination || source != plan.Source ||
+func (d LiveDisk) withReplica(ctx context.Context, sys localSystem, l migration.Ledger, plan migration.LivePlan,
+	native NativeExclusion, old *LiveDisk, previous migration.LiveRunning, step replicaStep) error {
+	if ctx.Err() != nil || native == nil || step == nil || l.Node != plan.Destination ||
 		!plan.MatchesStorage(false, d.Approval.Encrypted) ||
 		(old == nil) != (plan.Previous == "") || (old == nil) != (previous == (migration.LiveRunning{})) ||
 		old != nil && (!d.separateFrom(*old) || previous.Previous() != plan.Previous) {
-		return zero, ErrRegistration
+		return ErrRegistration
 	}
-	var slot migration.LiveSlot
-	called := false
+	called, done := false, false
 	err := native.WithStopped(ctx, d.Approval, func() error {
 		if called || ctx.Err() != nil {
+			done = false
 			return ErrRegistration
 		}
 		called = true
@@ -106,37 +99,50 @@ func (d LiveDisk) reserveReplica(ctx context.Context, sys localSystem, l migrati
 		if e != nil {
 			return ErrRegistration
 		}
-		defer file.Close()
-		var retained *os.File
+		lease, e := leaseDisk(ctx, file, int64(plan.Bytes))
+		if e != nil {
+			file.Close()
+			return ErrRegistration
+		}
+		defer lease.close()
+		var retained *diskLease
 		var prior migration.VMGuard
 		if old != nil {
-			retained, prior, e = old.pinReplica(sys, plan, l)
+			var original *os.File
+			original, prior, e = old.pinReplica(sys, plan, l)
 			if e != nil {
 				return ErrRegistration
 			}
-			defer retained.Close()
+			retained, e = leaseDisk(ctx, original, int64(plan.Bytes))
+			if e != nil {
+				original.Close()
+				return ErrRegistration
+			}
+			defer retained.close()
 			a, ea := file.Stat()
-			b, eb := retained.Stat()
+			b, eb := original.Stat()
 			if ea != nil || eb != nil || os.SameFile(a, b) {
 				return ErrRegistration
 			}
 		}
+		current := func() bool {
+			return lease.current() && (retained == nil || retained.current())
+		}
 		check := func() error {
-			if ctx.Err() != nil || !vacantReplica(file) || !d.recheckReplica(sys, file) ||
-				old != nil && !old.recheckReplica(sys, retained) || !vacantReplica(file) || ctx.Err() != nil {
+			if !current() || !vacantReplica(file) || !d.recheckReplica(sys, file) ||
+				old != nil && !old.recheckReplica(sys, retained.file) || !vacantReplica(file) || !current() {
 				return ErrRegistration
 			}
 			return nil
 		}
-		if old == nil {
-			slot, e = target.ReserveLive(source, offer, plan, check)
-		} else {
-			slot, e = target.ReserveLiveReturn(prior, previous, source, offer, plan, check)
+		if check() != nil || step(target, prior, check) != nil || check() != nil {
+			return ErrRegistration
 		}
-		return e
+		done = true
+		return nil
 	})
-	if err != nil || !called || slot == zero || ctx.Err() != nil {
-		return zero, ErrRegistration
+	if err != nil || !done || ctx.Err() != nil {
+		return ErrRegistration
 	}
-	return slot, nil
+	return nil
 }
