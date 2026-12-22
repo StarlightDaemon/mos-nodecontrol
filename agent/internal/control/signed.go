@@ -492,13 +492,17 @@ func (a *signedAnswer) finish() {
 // signingTransport signs a request that is not sent through rpc: the
 // destination's fetch of the archive.
 type signingTransport struct {
-	base http.RoundTripper
-	s    *Service
-	node string
-	path string
+	base  http.RoundTripper
+	s     *Service
+	node  string
+	path  string
+	guard func(io.Reader) io.Reader
 }
 
 func (t signingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if t.guard == nil {
+		return nil, errArchiveFile
+	}
 	out := r.Clone(r.Context())
 	if _, err := t.s.signRequest(out, t.node, t.path, nil); err != nil {
 		return nil, err
@@ -507,5 +511,12 @@ func (t signingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	return base.RoundTrip(out)
+	resp, err := base.RoundTrip(out)
+	if err == nil && resp != nil && resp.Body != nil {
+		resp.Body = struct {
+			io.Reader
+			io.Closer
+		}{t.guard(resp.Body), resp.Body}
+	}
+	return resp, err
 }

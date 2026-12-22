@@ -31,12 +31,13 @@ type Snapshot struct {
 	Unavailable []string   `json:"unavailable,omitempty"`
 }
 type Adapter struct {
-	mu      sync.RWMutex
-	base    string
-	token   string
-	session bool
-	expires time.Time
-	client  *http.Client
+	mu       sync.RWMutex
+	revision uint64
+	base     string
+	token    string
+	session  bool
+	expires  time.Time
+	client   *http.Client
 }
 
 func New(base string) *Adapter { return WithTransport(base, &http.Transport{DisableKeepAlives: true}) }
@@ -70,6 +71,9 @@ func (a *Adapter) Unlock(token string) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.session || a.token != token {
+		a.revision++
+	}
 	a.session = false
 	a.expires = time.Time{}
 	a.token = token
@@ -89,6 +93,9 @@ func (a *Adapter) UseSession(token string) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if !a.session || a.token != token {
+		a.revision++
+	}
 	a.token = token
 	a.session = true
 	a.expires = time.Unix(c.Exp, 0)
@@ -96,7 +103,7 @@ func (a *Adapter) UseSession(token string) error {
 }
 func (a *Adapter) Authorized(ctx context.Context) bool {
 	a.mu.RLock()
-	token, interactive := a.token, a.session
+	token, interactive, revision := a.token, a.session, a.revision
 	a.mu.RUnlock()
 	if !interactive {
 		return token != ""
@@ -108,7 +115,7 @@ func (a *Adapter) Authorized(ctx context.Context) bool {
 	// takes effect before this operation is authorized.
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.session && a.token == token && time.Now().Before(a.expires)
+	return a.session && revision == a.revision && a.token == token && time.Now().Before(a.expires)
 }
 
 // AdministratorProof validates the current interactive MOS administrator
@@ -118,7 +125,7 @@ func (a *Adapter) Authorized(ctx context.Context) bool {
 func (a *Adapter) AdministratorProof(ctx context.Context, request string) (string, error) {
 	denied := errors.New("a current MOS administrator session is required for this request")
 	a.mu.RLock()
-	token, interactive := a.token, a.session
+	token, interactive, revision := a.token, a.session, a.revision
 	a.mu.RUnlock()
 	if !interactive || request == "" || ctx.Err() != nil {
 		return "", denied
@@ -143,13 +150,18 @@ func (a *Adapter) AdministratorProof(ctx context.Context, request string) (strin
 	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	if !a.session || token != a.token || !time.Now().Before(a.expires) || ctx.Err() != nil {
+	if !a.session || revision != a.revision || token != a.token || !time.Now().Before(a.expires) || ctx.Err() != nil {
 		return "", denied
 	}
 	return fmt.Sprintf("%x", sha256.Sum256(raw)), nil
 }
 
-func (a *Adapter) Forget() { a.mu.Lock(); defer a.mu.Unlock(); a.token = "" }
+func (a *Adapter) Forget() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.revision++
+	a.token = ""
+}
 func (a *Adapter) Read(ctx context.Context) Snapshot {
 	a.mu.RLock()
 	token := a.token
@@ -276,9 +288,19 @@ func ValidAction(kind, name, verb string) bool {
 	return workloadName.MatchString(name) && (kind == "compose" || kind == "lxc" || kind == "docker") && (verb == "start" || verb == "stop" || verb == "restart")
 }
 func (a *Adapter) Available() bool {
+	return a.AccessRevision() != 0
+}
+
+// AccessRevision detects a lock or replacement during an operation, even
+// when the original credential has since been restored. Local to this
+// adapter only. Never use it in place of MOS administrator verification.
+func (a *Adapter) AccessRevision() uint64 {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.token != "" && (!a.session || time.Now().Before(a.expires))
+	if a.token == "" || (a.session && !time.Now().Before(a.expires)) {
+		return 0
+	}
+	return a.revision
 }
 func (a *Adapter) Action(ctx context.Context, kind, name, verb string) error {
 	if !ValidAction(kind, name, verb) {

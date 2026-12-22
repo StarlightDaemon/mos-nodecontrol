@@ -104,6 +104,10 @@ func TestReceivedArchiveDeletedAfterReceipt(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(stage, k('c')+".prepared"), []byte("digest"), 0o600))
 	must(t, os.WriteFile(filepath.Join(stage, k('d')+".incoming"), []byte("receipt is a link"), 0o600))
 	must(t, os.Symlink(outside, filepath.Join(stage, k('d')+".prepared")))
+	must(t, os.Link(outside, filepath.Join(stage, k('e')+".incoming")))
+	must(t, os.WriteFile(filepath.Join(stage, k('e')+".prepared"), []byte("digest"), 0o600))
+	must(t, os.WriteFile(filepath.Join(stage, k('f')+".incoming"), []byte("keep"), 0o600))
+	must(t, os.Link(outside, filepath.Join(stage, k('f')+".prepared")))
 	must(t, os.WriteFile(filepath.Join(stage, "other.incoming"), []byte("x"), 0o600))
 	must(t, os.WriteFile(filepath.Join(stage, "other.prepared"), []byte("x"), 0o600))
 
@@ -118,7 +122,7 @@ func TestReceivedArchiveDeletedAfterReceipt(t *testing.T) {
 	if exists(filepath.Join(stage, k('a')+".incoming")) {
 		t.Fatal("an older received archive with its receipt was kept")
 	}
-	for _, kept := range []string{k('b') + ".incoming", k('c') + ".incoming", k('d') + ".incoming", "other.incoming", k('a') + ".prepared"} {
+	for _, kept := range []string{k('b') + ".incoming", k('c') + ".incoming", k('d') + ".incoming", k('e') + ".incoming", k('f') + ".incoming", "other.incoming", k('a') + ".prepared"} {
 		if !exists(filepath.Join(stage, kept)) {
 			t.Fatalf("%s was deleted", kept)
 		}

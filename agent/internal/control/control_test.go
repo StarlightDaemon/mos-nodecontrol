@@ -616,7 +616,7 @@ func TestStorageLimitsAndPeerAuthorization(t *testing.T) {
 // The requester can be a third enrolled node. Recheck its identity and the
 // source delegation after placement succeeds and before denying source starts.
 func TestMoveAuthorizationAtFence(t *testing.T) {
-	for _, reason := range []string{"lock source", "remove requesting peer", "suspend remote", "revoke workload permission", "change permission twice"} {
+	for _, reason := range []string{"lock source", "unlock source again", "remove requesting peer", "suspend remote", "revoke workload permission", "change permission twice"} {
 		t.Run(reason, func(t *testing.T) {
 			a, b, caller := newPeer(t, 1), newPeer(t, 2), newPeer(t, 3)
 			pair(t, a, caller)
@@ -649,8 +649,11 @@ func TestMoveAuthorizationAtFence(t *testing.T) {
 				if percent == 25 {
 					changed = true
 					switch reason {
-					case "lock source":
+					case "lock source", "unlock source again":
 						a.s.Write.Forget()
+						if reason == "unlock source again" {
+							must(t, a.s.Write.Unlock("fixture"))
+						}
 					case "suspend remote":
 						return federation.SuspendRemote(a.s.Config.StateDir)
 					case "revoke workload permission", "change permission twice":

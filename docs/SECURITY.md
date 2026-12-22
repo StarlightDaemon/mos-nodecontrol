@@ -179,6 +179,14 @@ Built after 0.9.14, in 0.9.15; not yet run on a MOS server. The agent runs as tw
 
 Keep the original identity directory private. The agent checks ownership, link count, file type, size and permissions before using the files. Startup may remove other users’ read access from a matching key. Peer operations cannot perform that repair. If the record and key disagree, or a usable key remains without its record, keep the directory intact and investigate before restarting. A restored copy of a complete identity can impersonate the original server. Protect backup access and never run two installations with the same identity.
 
+## Private LXC and Compose transfers
+
+An export or incoming prefix must be a private regular file with a single link, owned by the agent and on the approved mount. The agent pins the file before data access, refuses shared or redirected files, and checks the same object again before native preparation. A source archive has a bounded length and a stable modification and change time. Cleanup skips unsafe files and receipts.
+
+During streaming both ends check local lock and session continuity on each read. They check the link permission revision, file and mount at the first read and after 4 MiB or one second of active reading, whichever comes first. The source also checks the exact ownership transaction. Active sessions are checked against MOS again at 15-second intervals during reads. A permission change can leave bytes already buffered or sent within the interval. The destination checks the signed manifest and current authority before preparing a workload.
+
+These controls do not encrypt the on-disk archive, protect a compromised administrator account or recall data already delivered to a peer. Protect the pool, backups and accounts separately.
+
 ## Local task history and logs
 
 The task database holds queued inputs, operational history, recovery information and audit records. MOS NodeControl opens it inside the private task directory. It requires owner-only access (0600) on the database, the write-ahead log, the shared-memory file and any rollback journal. It verifies existing entries before SQLite handles recovery and checks the files again after initialization. The current and previous operational logs use the same file mode, including when logging to the temporary fallback directory.
