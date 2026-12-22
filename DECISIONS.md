@@ -1233,3 +1233,15 @@ Withdrawal can proceed during a signed exchange and without a working peer or di
 **2026-12-22.** Fencing is a separate administrator action. A proposal, a read-only comparison and a move approval each have different effects. Require a local decision for the exact stopped intent at each end, current administrator and link checks, host compatibility and native writer exclusion. Authenticate the two decisions over a dedicated bounded channel tied to the request, initiator, transaction, source, destination, workload, epoch, layout and size. The destination checks its own empty slot, previous transfer and free space before responding. A readiness reply never reserves capacity. Recheck during staging.
 
 Only a source that already owns the stopped VM may deny new starts. Serialize that decision with withdrawal and launch. A pending launch, mismatched fence or unfinished external quarantine blocks the operation. This path performs no shutdown, native mutation, job submission or disk copy. The ledger changes once while native exclusion holds. No network call holds either lock. A late failure can leave the source fenced. Recheck both hosts for the same intent on a fresh connection. Never grant ownership or reverse a fence based on a timeout. A withdrawal after fencing requires managed recovery. Keep the internal entry point unreachable from clients until independent host protection and recovery pass.
+
+## D-145 Limit pairing codes to current comparisons
+
+**2026-12-22.** Show a comparison while the local request is waiting inside its original enrollment window. Keep incomplete-link warnings after approval without the old code. The agent reports a relative deadline to avoid relying on matching browser and server clocks. The page accounts for query time, clears failed or hidden readings and rejects superseded answers. Recheck the exact request before approval. The agent still independently enforces the request and original window.
+
+Use a dedicated server list for the read-only HTTP page. It assembles discovery rows without consulting the pairing request store. Never fall back to full pairing data when the list is unavailable. This does not secure an HTTP session. Use HTTPS for MOS.
+
+## D-146 Guide pairing through separate comparisons and local link checks
+
+**2026-12-22.** Put pending comparisons above discovery and keep each code beside its own server. Show what new links share before asking for approval. Leaving the comparison invalidates an approval waiting for a fresh reading, even if the user returns immediately.
+
+Track at most the current visit's 32 outgoing and eight incoming identities. Keep names, addresses, full fingerprints and the registry reading number in memory. Exclude comparison codes from this history. When a request disappears, require a later successful local registry reading and compare the full peer fingerprint. Distinguish a missing local link, an unavailable registry and a local link with unconfirmed reachability. Rechecking the results sends no pairing action. One-sided decisions retain their specific recovery instructions.

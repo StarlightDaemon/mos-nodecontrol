@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Pairing comparisons.** D-145 clears stale codes and separates the server list from local pairing data. D-146 adds separate link results for the current visit. Verify current request checks on installed pages before closing OL-089.
+
 **2026-12-22 · Readiness before a stopped VM move.** D-144 tests the source start guard and destination readiness through both relays. Qualify independent host checks and recovery from a failed or withdrawn move. Keep the production action disabled pending OL-092.
 
 **2026-12-22 · Local approval for a stopped VM.** D-143 records and withdraws exact local requests. Keep the production action disabled pending OL-092.
@@ -1270,3 +1272,11 @@ D-143 exercised stored local proposals and withdrawal in the worker, relay and r
 ### 2026-12-22 · Two-host readiness before a stopped VM move
 
 D-144 exercised the independent local start decision over signed relays with simulated host interlocks and compatibility checks. Three race-tested runs confirmed early and late compatibility refusals, changed bindings, lost approvals, an occupied or undersized destination, a pending start, loss of the final reply, recovery of the exact fence and separation from the measurement protocol. Each of the three initiating positions completed readiness, measurement, separate confirmation and a verified disk copy on Unix sockets. The installed plugin cannot move a VM.
+
+### 2026-12-22 · Current pairing comparisons and the server list
+
+D-145 reproduced stale comparison data after approval, expiration, window replacement and storage failure. Three focused runs passed after correction, plus the federation and process-isolation race suites. Three split-agent runs verified the server-only response in both directions while a real synthetic request waited. The 43 page checks passed, including failed refresh, late poll, changed identity, tab visibility, one-sided warnings and older code lengths. Verify against an installed MOS page under OL-089.
+
+### 2026-12-22 · Pairing steps and local link results
+
+D-146 reproduced a delayed approval after navigating away and back. The corrected page requires another click. All 43 page checks passed with mixed link results, a replacement key at the same address and a read-only follow-up check. Inspected simulated phone, tablet and desktop layouts in both color schemes with six- and ten-digit comparisons. The installed MOS frame remains to be verified.

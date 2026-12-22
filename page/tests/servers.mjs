@@ -116,8 +116,13 @@ const cellsOf = (root, hostname) => findAll(table(root), n => n.type === 'tr' &&
 
 // --- hidden where the other action buttons are hidden: the plain-HTTP page ---
 {
-  const host = await openPage({ replies: replies(), stored: { 'nodecontrol.view': 'manage' }, http: true });
+  const w = replies();
+  w.discovered.requests = [{ id:'incoming', state:'pending', code:'908 567', seconds_left:60 }];
+  w.discovered.events = [{ message:'private pairing event' }];
+  const host = await openPage({ replies: w, stored: { 'nodecontrol.view': 'manage' }, http: true });
   try {
+    assert.deepEqual(host.queries.filter(q => q.startsWith('discovered')), ['discovered servers']);
+    assert.doesNotMatch(text(host.root), /908 567|private pairing event|Pairing is unlocked/);
     assert.ok(text(host.root).includes('Open over HTTPS'));
     assert.ok(text(table(host.root)).includes('Not linked'), 'the list itself is still shown');
     assert.ok(text(linked(host.root)).includes('nas-b'), 'and so are the links');
