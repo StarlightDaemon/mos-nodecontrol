@@ -28,6 +28,11 @@ type bootFixture struct {
 
 func newBoot(t *testing.T, protected bool) *bootFixture {
 	t.Helper()
+	return bootOn(t, protected, uuid.NewString())
+}
+
+func bootOn(t *testing.T, protected bool, node string) *bootFixture {
+	t.Helper()
 	f := newFixture(t)
 	if protected {
 		f = protectFixture(t, f)
@@ -35,7 +40,7 @@ func newBoot(t *testing.T, protected bool) *bootFixture {
 	file := f.d.disk
 	f.d = parsed(t, strings.Replace(layout, "/tank/guests/", "/tank/data/guests/", 1))
 	f.d.disk = file
-	l := migration.Ledger{Dir: filepath.Join(f.a.Pool, "data", "authority"), Node: uuid.NewString()}
+	l := migration.Ledger{Dir: filepath.Join(f.a.Pool, "data", "authority"), Node: node}
 	must(t, os.Mkdir(l.Dir, 0700))
 	a := f.a
 	a.Pool = "/mnt/tank"

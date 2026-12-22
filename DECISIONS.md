@@ -1441,3 +1441,11 @@ Derive a common reference from the proposal and both measurements. Compare it wi
 Bind the receiving disk and any retained disk to one local boot, runtime group and pinned ownership directory. Check for writers with a Linux read lease on each disk during measurement and reservation, including while the ledger is locked. Require separate native exclusion throughout these operations. Release the leases before a native writer could begin. An error after persistence suppresses the reply and leaves the original record available for reconciliation.
 
 Use the reviewed reservation for the live receiver. Keep prearranged reservations in lower-level tests. Neither the local qualification callback nor native exclusion has a production provider. Independent, continuous protection and native host qualification remain prerequisites for enabling the feature.
+
+## D-170 Authenticate a live review separately from a handover
+
+**2026-12-22.** Give the proposal its own application protocol, TLS exporter context and role-specific signature inputs. Authenticate the complete common intent before exchanging measurements. Resolve the local identity and both permission revisions independently, including a distinct initiating dashboard where applicable. Include those revisions in each local observation. Revoking and restoring access requires another review.
+
+Exchange only fixed-length measurements and references. Check the local placement before and after the peer's response and recheck permissions on completion. Consume the connection once, including a failed attempt. Release local locks, process handles and leases before waiting for another host. A missing acknowledgement may leave an inert reference at one end.
+
+The trusted worker must separately supply an approved plan and a current authorization check for the exact order. Recheck that decision under the local transition lock and on the authenticated reply and data channels. Neither a review nor an offer dispatches a live job. Durable task integration, recovery and native qualification remain open.

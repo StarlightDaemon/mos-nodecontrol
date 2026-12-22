@@ -135,9 +135,9 @@ func (r LiveReceiver) Measure(ctx context.Context, p migration.LiveProposal) ([3
 	return value, nil
 }
 
-// Reserve rechecks the same local selection under native exclusion. An
+// Recheck the same local selection under native exclusion. An
 // uncertain result leaves the original ledger in charge of reconciliation.
-func (r LiveReceiver) Reserve(ctx context.Context, source string, offer migration.LiveOffer, order migration.LiveOrder,
+func (r LiveReceiver) reserve(ctx context.Context, source string, offer migration.LiveOffer, order migration.LiveOrder,
 	approved migration.LivePlan) (migration.LiveSlot, error) {
 	var slot migration.LiveSlot
 	err := r.observe(ctx, order.Proposal, func(target, old migration.VMGuard, host [32]byte, check func() error) error {

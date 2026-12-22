@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Live VM permissions in development.** Both hosts must agree on the same review and retain the original workload permissions. Changing a peer or dashboard grant invalidates that review. Native moves remain disabled.
+
 - **Live VM disk checks in development.** Detect writers on an empty replica and on a retained disk before accepting a live reservation. Check the observed source process, boot catalog and local approval again when creating the offer.
 
 - **Live VM review in development.** A reviewed copy now identifies the specific running attempt and the receiving disk. Replacing the disk, restarting the guest or cancelling the copy requires another review. Live transfers remain disabled.

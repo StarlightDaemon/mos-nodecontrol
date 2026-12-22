@@ -60,7 +60,11 @@ type observationCase struct {
 
 func newObservation(t *testing.T) *observationCase {
 	t.Helper()
-	b := newBoot(t, false)
+	return observeBoot(t, newBoot(t, false))
+}
+
+func observeBoot(t *testing.T, b *bootFixture) *observationCase {
+	t.Helper()
 	must(t, b.host.publish(b.set))
 	must(t, b.call("prepare"))
 	must(t, b.call("start"))

@@ -45,11 +45,15 @@ type participants struct {
 // Both the preliminary agreement and the later transfer decisions require
 // the original link grants, including a third dashboard's separate grant.
 func (e stoppedEndpoint) participants(dir, peer, actor string) (participants, error) {
-	if dir == "" || !canonical(actor) {
+	return vmParticipants(dir, e.ledger.Node, peer, actor)
+}
+
+func vmParticipants(dir, node, peer, actor string) (participants, error) {
+	if dir == "" || !canonical(actor) || !canonical(node) || !canonical(peer) || peer == node {
 		return participants{}, ErrTransfer
 	}
 	local, err := (federation.FileKeys{Dir: dir}).Public()
-	if err != nil || local.NodeID != e.ledger.Node {
+	if err != nil || local.NodeID != node {
 		return participants{}, ErrTransfer
 	}
 	access, err := federation.AccessFor(dir, peer)

@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Live VM channel.** D-170 joins local observations through a dedicated live review session. Next bind the independent administrator decisions to protected task storage, revocation and reconciliation after a worker restart. Live actions remain disabled under OL-093.
+
 **2026-12-22 · Live VM observations.** D-169 checks a protected running registration, process identity and separate receiving files. Use these observations in the two-party agreement under OL-093. Keep native execution disabled until independent protection, host qualification and recovery are proven.
 
 **2026-12-22 · Live VM review.** D-168 binds local measurements to the admitted attempt and selected replica. Connect both measurements to independent host checks and an authenticated exchange. Verify protection and recovery on native systems before enabling OL-093.
@@ -1416,3 +1418,7 @@ D-168. Three race-detector passes covered the live and protected live cases. Sim
 ### 2026-12-22 · Process and replica checks during live review
 
 D-169. Local race-detector cases exercised the running source, authority replacement, changed host qualification, interrupted replies and a confirmed direct return using isolated files and local children. Already-open writers and conflicting opens during the check prevented a reservation on empty and retained disks. A late error left the exact offer or slot available for recovery. The stale launch catalog refused the retained disk. The native observations and host decisions remain simulated.
+
+### 2026-12-22 · Two-party live VM review and authorization
+
+D-170. Eighteen focused tests passed three times under the race detector. Participants used independent temporary identity stores, local child processes and in-memory TLS connections. Requests from both endpoints and an independent dashboard produced the same order at the two peers. Local decisions enabled an authenticated offer and reservation. Tests rejected mismatched requests, lost authority during the second disk observation, a restored permission with a different revision, cancelled connections, cross-protocol traffic and replay after withdrawal. No native launch or host-to-host transfer was attempted.
