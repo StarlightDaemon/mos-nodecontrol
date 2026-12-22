@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Standalone Docker storage.** D-165 checks the bind folders and flags differences from image startup defaults. Verify the installed checks and changes during inspection. Continue OL-088 with matching private configuration, destination checks and control over every independent way of starting the old copy.
+
 **2026-12-22 · Compose storage protection.** D-161 verifies the selected pool and state before moving a protected project. Test native encrypted pools, Docker aliases, locked storage, recovery, retained data and return under OL-089. A missing loopback interface and unrecognized refusals block a recommendation.
 
 **2026-12-22 · LXC storage protection.** D-160 binds an active LUKS2 source to protected storage through move and recovery. Verify with actual encrypted mounts, a split state pool, a locked destination, interrupted transfers and a return. OL-089 remains open for other data paths.
@@ -1384,3 +1386,11 @@ Eight focused tests and 22 subtests passed three times under the race detector. 
 ### 2026-12-22 · Recognize the MOS editor marker
 
 Ten focused tests and 11 subtests passed three times under the race detector. Saved, active and launch fixtures matched. Altered timestamps changed local registration, left the portable comparison independent of time and produced a drift finding when the running and saved copies differed. Unknown namespaces and invalid CPU aliases failed closed. Qualify a native editor save, a fixed model and the realized active CPU separately.
+
+### 2026-12-22 · Review standalone Docker bind folders and startup defaults
+
+D-165. Local tests covered changed directory identity, symlinks, same-device aliases, nested filesystems, simulated encrypted storage, unsupported storage, missing execution fields and image overrides. A nonbreaking space in the filesystem root had shifted mount columns and hidden a nested filesystem in a fixture. The regression tests now distinguish it from an unrelated sibling in both storage checks and pool metrics. Synthetic private execution values stayed out of the Docker CLI output. Across the four affected packages 116 tests passed three times under the race detector. The separate opt-in soak test was skipped.
+
+The Docker overlay regression tests reproduced a transient parent change during a change listing and a separate late change after it. Six overlay tests passed twelve times under the race detector after the correction. The checks still reject a remaining merged directory, a changed link count, permissions, lower or upper data changes and a change during final inspection.
+
+A two-parent regression also advanced the matching initialization parent during the same operation. The previous check refused this case. All 21 Docker tests passed twelve times under the race detector after recognizing the matching pair. Ordinary image parent changes, a remaining merged directory and late initialization parent changes still invalidated the result.

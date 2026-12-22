@@ -8,7 +8,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 	"golang.org/x/sys/unix"
@@ -122,7 +121,7 @@ func poolCapacity(mounts, path, device, volume string) (uint64, error) {
 }
 
 func measuredCapacity(record, device string, dev uint64, fs unix.Statfs_t) (uint64, error) {
-	fields := strings.Fields(record)
+	fields := mos.MountInfoFields(record)
 	if !validDevice(device) || len(fields) < 6 || fields[2] != device || fmt.Sprintf("%d:%d", unix.Major(dev), unix.Minor(dev)) != device ||
 		fs.Type != unix.EXT4_SUPER_MAGIC || fs.Flags&unix.ST_RDONLY != 0 || fs.Bsize <= 0 ||
 		fs.Blocks == 0 || fs.Bavail > fs.Bfree || fs.Bfree > fs.Blocks || fs.Blocks > math.MaxUint64/uint64(fs.Bsize) {

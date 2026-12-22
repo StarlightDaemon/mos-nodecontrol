@@ -58,6 +58,29 @@ type layerIdentity struct {
 	mount, inode     uint64
 	created, changed unix.StatxTimestamp
 	mode             uint16
+	links            uint32
+	diffParent       bool
+}
+
+// Docker can create and remove the merged directory while listing
+// changes. Only the upper and its matching init parent can change
+// their ctime across that call.
+// Require the same object, permissions, link count and absence of a
+// merged directory on either side. Recheck all timestamps afterward.
+func sameAcrossDiff(before, after []layerIdentity) bool {
+	if len(before) == 0 || len(before) != len(after) {
+		return false
+	}
+	for i, a := range before {
+		b := after[i]
+		if a.diffParent && b.diffParent {
+			a.changed = b.changed
+		}
+		if a != b {
+			return false
+		}
+	}
+	return true
 }
 
 func (s overlayStore) directory(parent int, name string) (*os.File, layerIdentity) {
@@ -73,13 +96,16 @@ func (s overlayStore) directory(parent int, name string) (*os.File, layerIdentit
 		return nil, layerIdentity{}
 	}
 	var st unix.Statx_t
-	const fields = unix.STATX_MNT_ID | unix.STATX_INO | unix.STATX_CTIME | unix.STATX_BTIME | unix.STATX_MODE | unix.STATX_UID | unix.STATX_GID
+	const fields = unix.STATX_MNT_ID | unix.STATX_INO | unix.STATX_CTIME | unix.STATX_BTIME | unix.STATX_MODE | unix.STATX_UID | unix.STATX_GID | unix.STATX_NLINK
 	if unix.Statx(fd, "", unix.AT_EMPTY_PATH, fields, &st) != nil || st.Mask&fields != fields || st.Mnt_id == 0 || st.Ino == 0 ||
-		st.Btime.Sec <= 0 || st.Uid != s.uid || st.Gid != s.gid || st.Mode&0022 != 0 {
+		st.Btime.Sec <= 0 || st.Nlink == 0 || st.Uid != s.uid || st.Gid != s.gid || st.Mode&0022 != 0 {
 		unix.Close(fd)
 		return nil, layerIdentity{}
 	}
-	return os.NewFile(uintptr(fd), "Docker layer directory"), layerIdentity{st.Mnt_id, st.Ino, st.Btime, st.Ctime, st.Mode & 07777}
+	return os.NewFile(uintptr(fd), "Docker layer directory"), layerIdentity{
+		mount: st.Mnt_id, inode: st.Ino, created: st.Btime, changed: st.Ctime,
+		mode: st.Mode & 07777, links: st.Nlink,
+	}
 }
 
 // Require positive evidence that trusted attributes are visible. An
@@ -139,7 +165,7 @@ func (s overlayStore) emptyMounts(ctx context.Context, c running, diff string) [
 		if ctx.Err() != nil {
 			return nil
 		}
-		entries := s.checkLayer(store, name, c.Mounts, i == 0)
+		entries := s.checkLayer(store, name, c.Mounts, i)
 		if len(entries) == 0 {
 			return nil
 		}
@@ -148,12 +174,22 @@ func (s overlayStore) emptyMounts(ctx context.Context, c running, diff string) [
 	return evidence
 }
 
-func (s overlayStore) checkLayer(store *os.File, name string, mounts []mount, upper bool) []layerIdentity {
+func (s overlayStore) checkLayer(store *os.File, name string, mounts []mount, position int) []layerIdentity {
+	upper := position == 0
 	layer, id := s.directory(int(store.Fd()), name)
 	if layer == nil {
 		return nil
 	}
 	defer layer.Close()
+	// layerNames requires the upper directory followed by the init
+	// layer with the same ID. No image parent gets this exception.
+	if upper || position == 1 {
+		var st unix.Stat_t
+		if unix.Fstatat(int(layer.Fd()), "merged", &st, unix.AT_SYMLINK_NOFOLLOW|unix.AT_NO_AUTOMOUNT) != unix.ENOENT {
+			return nil
+		}
+		id.diffParent = true
+	}
 	diff, root := s.directory(int(layer.Fd()), "diff")
 	if diff == nil {
 		return nil

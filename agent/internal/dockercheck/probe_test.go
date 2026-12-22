@@ -10,6 +10,8 @@ import (
 	"testing"
 	"text/template"
 	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 )
 
 type example struct {
@@ -80,6 +82,7 @@ func sampleWithState(t *testing.T, readonly bool, driver any, state map[string]a
  }`))
 	c.other = format(t, dependencyFormat, `{"Id":"`+c.second+`","HostConfig":{"NetworkMode":"none"},"Mounts":[{"Source":"/mnt/example/services/different"}]}`)
 	c.p = Probe{
+		binds: func(context.Context, string, []string) mos.BindStorage { return mos.BindStorage{} },
 		Run: func(ctx context.Context, args ...string) (string, error) {
 			if _, ok := ctx.Deadline(); !ok || len(args) < 4 || !slices.Equal(args[:2], []string{"--config=/nonexistent", "--host=unix:///run/docker.sock"}) {
 				t.Fatal("unbounded command or wrong socket")

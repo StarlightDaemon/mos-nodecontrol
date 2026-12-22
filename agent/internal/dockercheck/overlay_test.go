@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 	"golang.org/x/sys/unix"
@@ -215,6 +216,62 @@ func TestDockerOverlayRequiresFreshEvidence(t *testing.T) {
 			got, err := c.p.compare(t.Context(), "sample", x.store)
 			if err != ErrUnavailable || !reflect.DeepEqual(got, Report{}) {
 				t.Fatal("retained stale evidence", err)
+			}
+		})
+	}
+}
+
+func TestDockerOverlayChangeListing(t *testing.T) {
+	for _, kind := range []string{"transient merge", "transient pair", "active merge", "active init", "link", "permissions", "upper", "lower", "mount", "image parent", "after listing", "late init"} {
+		t.Run(kind, func(t *testing.T) {
+			x := newLayers(t)
+			c := x.sample(t, true, "overlay2")
+			run := c.p.Run
+			parent := filepath.Dir(x.upper)
+			transient := func(folder string) {
+				dir := filepath.Join(folder, "merged")
+				checked(t, os.Mkdir(dir, 0700))
+				checked(t, os.Remove(dir))
+			}
+			c.p.Run = func(ctx context.Context, args ...string) (string, error) {
+				if args[3] == "diff" && c.calls["diff"] == 1 {
+					time.Sleep(10 * time.Millisecond) // advance the filesystem clock tick
+					switch kind {
+					case "transient merge":
+						transient(parent)
+					case "transient pair":
+						transient(parent)
+						transient(filepath.Dir(x.init))
+					case "image parent":
+						transient(filepath.Dir(x.base))
+					case "active init":
+						checked(t, os.Mkdir(filepath.Join(filepath.Dir(x.init), "merged"), 0700))
+					case "active merge":
+						checked(t, os.Mkdir(filepath.Join(parent, "merged"), 0700))
+					case "link":
+						checked(t, os.Mkdir(filepath.Join(parent, "unexpected"), 0700))
+					case "permissions":
+						checked(t, os.Chmod(parent, 0710))
+					case "upper", "lower", "mount":
+						dir := map[string]string{"upper": x.upper, "lower": x.init, "mount": x.point}[kind]
+						checked(t, os.Chmod(dir, 0700))
+						checked(t, os.Chmod(dir, 0755))
+					}
+				}
+				if (kind == "after listing" || kind == "late init") && args[len(args)-1] == "sample" && c.calls["target"] == 1 {
+					time.Sleep(10 * time.Millisecond)
+					if kind == "late init" {
+						transient(filepath.Dir(x.init))
+					} else {
+						transient(parent)
+					}
+				}
+				return run(ctx, args...)
+			}
+			if kind == "transient merge" || kind == "transient pair" {
+				x.check(t, c, "observed")
+			} else if got, err := c.p.compare(t.Context(), "sample", x.store); err != ErrUnavailable || !reflect.DeepEqual(got, Report{}) {
+				t.Fatal("unexpected change accepted")
 			}
 		})
 	}

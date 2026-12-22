@@ -14,6 +14,10 @@ import (
 // device, map its visible mount points to their roots in that filesystem.
 // Use this only for local comparisons. Never send the paths to a peer.
 func DeviceMounts(path string, devices ...string) (map[string]map[string]string, error) {
+	return deviceMounts(path, nil, devices...)
+}
+
+func deviceMounts(path string, reject func(string) bool, devices ...string) (map[string]map[string]string, error) {
 	const limit = 4 << 20
 	errTable := errors.New("cannot verify the local device mount list")
 	if len(devices) == 0 || len(devices) > 2 {
@@ -41,8 +45,8 @@ func DeviceMounts(path string, devices ...string) (map[string]map[string]string,
 	root := false
 	for _, line := range strings.Split(string(raw[:len(raw)-1]), "\n") {
 		left, right, ok := strings.Cut(line, " - ")
-		fields := strings.Fields(left)
-		if !ok || len(fields) < 6 || len(strings.Fields(right)) < 3 || ids[fields[0]] || !mountDevice(fields[2]) {
+		fields := MountInfoFields(left)
+		if !ok || len(fields) < 6 || len(MountInfoFields(right)) < 3 || ids[fields[0]] || !mountDevice(fields[2]) {
 			return nil, errTable
 		}
 		if id, err := strconv.ParseUint(fields[0], 10, 64); err != nil || id == 0 || strconv.FormatUint(id, 10) != fields[0] {
@@ -53,6 +57,9 @@ func DeviceMounts(path string, devices ...string) (map[string]map[string]string,
 			root = true
 		}
 		target := unescape(fields[4])
+		if reject != nil && reject(target) {
+			return nil, errTable
+		}
 		targets[target]++
 		paths := out[fields[2]]
 		if paths == nil {
