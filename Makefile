@@ -126,6 +126,7 @@ test-page:
 	cd page && node tests/network-labels.mjs
 	cd page && node tests/lxc-storage.mjs
 	cd page && node tests/return-route.mjs
+	cd page && node tests/host-preparation.mjs
 
 .PHONY: test-runtime
 test-runtime: check-test-tmp

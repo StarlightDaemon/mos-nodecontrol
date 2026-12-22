@@ -67,6 +67,7 @@ type Check struct {
 // MovePlan is what the plan task records. Sizes are MiB; a nil memory means
 // it could not be read, and the page asks the operator.
 type MovePlan struct {
+	HostNeeds       *hostNeeds    `json:"host_needs,omitempty"`
 	Network         *networkRoute `json:"network_mapping,omitempty"`
 	ReviewID        string        `json:"review_id,omitempty"`
 	ReviewUntil     string        `json:"review_until,omitempty"`
@@ -161,6 +162,7 @@ type planAsk struct {
 // PlacementCapacity, it keeps its native details (interfaces, addresses,
 // other workloads, listening ports) to itself.
 type planFacts struct {
+	NeedsSegment    bool          `json:"needs_segment,omitempty"`
 	ReturnRevision  string        `json:"return_revision,omitempty"`
 	StorageIssue    bool          `json:"storage_issue,omitempty"`
 	NetworkConflict bool          `json:"network_conflict,omitempty"`
@@ -733,6 +735,11 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 	}
 	if q.Kind == "lxc" {
 		local, err := s.destinationNetwork(q.Guest.Network, q.Segment)
+		if errors.Is(err, errSegmentMissing) && q.Segment != nil && q.Segment.valid() && bridgeName.MatchString(q.Guest.Network) {
+			// A signed refusal with no local hardware details. Older
+			// senders still require a matching route and revision.
+			return planFacts{NeedsSegment: true, Reasons: []string{"network mapping unavailable"}}, nil
+		}
 		if err != nil {
 			return f, err
 		}
@@ -1151,12 +1158,16 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 		return p, nil
 	}
 	if err = networkAnswer(ask, facts); err != nil {
+		if errors.Is(err, errSegmentMissing) && ask.Segment != nil && ask.Segment.valid() {
+			p.HostNeeds = &hostNeeds{Network: true, Segment: ask.Segment}
+		}
 		p.Blocked = err.Error()
 		return p, nil
 	}
 	p.Network = facts.Network
 	p.DestinationPool = facts.Pool
 	p.Checks = planChecks(facts.Reasons, facts, p)
+	p.HostNeeds = destinationNeeds(p, facts)
 	rule, hasRule := s.rules()[q.Kind+"/"+q.Name]
 	if hasRule {
 		var tags []string
@@ -1184,7 +1195,7 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 				"free the port on the destination, or change the project's port; a move made before that can stop at the start on the destination, and the project is then not complete on any server until the port is free and Resume interrupted move is chosen", false})
 		}
 	}
-	p.Ready = p.Blocked == "" && p.MemoryMiB != nil && p.ArchiveMiB != nil
+	p.Ready = p.HostNeeds == nil && p.Blocked == "" && p.MemoryMiB != nil && p.ArchiveMiB != nil
 	for _, t := range p.Ties {
 		p.Ready = p.Ready && !t.Refused
 	}

@@ -113,6 +113,13 @@ CREATE TABLE IF NOT EXISTS audit (
  seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, kind TEXT NOT NULL,
  actor TEXT NOT NULL, subject TEXT NOT NULL, detail TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS host_changes (
+ seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, node TEXT NOT NULL, actor TEXT NOT NULL,
+ operation TEXT NOT NULL, proof TEXT NOT NULL, target TEXT NOT NULL, required_mib INTEGER NOT NULL,
+ state TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_host_change ON host_changes((1))
+ WHERE state NOT IN ('verified','cancelled','restored');
 PRAGMA user_version=2;
 `
 const columns = "id,request_id,actor,operation,state,progress,created,updated"
@@ -217,6 +224,9 @@ func (s *Store) submit(actor, request, operation, payload string) (Task, error) 
 		return old, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
+		return Task{}, err
+	}
+	if err := allowDuringHostChange(tx, operation); err != nil {
 		return Task{}, err
 	}
 	now := utc()

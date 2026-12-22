@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Preview destination setup.** A blocked LXC plan can identify a missing network label or a storage requirement. Local administrators can inspect a proposed tagged bridge, ext4 mount or new pool on the destination. This build only previews host changes.
+
 - **Check the local pool for VM storage.** Administrators can check the selected pool and an existing protected folder under Virtual machine checks. No guest files or host settings change.
 
 - **Check the disk again at VM handover.** Local tests now cover interruption during installation, rejection of changed disks and a stopped return that preserves the original file. The VM controls remain disabled.
