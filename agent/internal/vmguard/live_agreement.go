@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net"
@@ -119,6 +120,31 @@ func planLive(ctx context.Context, dir string, p migration.LiveProposal, source 
 	return LiveAgreement{proposal: p, binding: b, links: links, qualification: initial, used: new(atomic.Bool), agreed: new(atomic.Pointer[migration.LiveOrder])}, current, nil
 }
 
+// JoinLive selects only the initial review for the approved proposal.
+// The relay gets a purpose-specific reference. It cannot supply a plan.
+func (a LiveAgreement) JoinLive(ctx context.Context, connect LiveConnector) (migration.LiveOrder, error) {
+	var none migration.LiveOrder
+	intent, err := a.proposal.Digest()
+	if _, ok := ctx.Deadline(); !ok || err != nil || connect == nil || a.used == nil || a.used.Swap(true) ||
+		a.agreed == nil || (a.sender == nil) == (a.receiver == nil) || ctx.Err() != nil ||
+		a.binding.Check(ctx, a.binding.Access.NodeID) != nil {
+		return none, ErrTransfer
+	}
+	raw, _ := json.Marshal(struct {
+		Protocol string
+		Intent   [32]byte
+	}{"nodecontrol/live-vm-review-reference/1", intent})
+	ref := sha256.Sum256(raw)
+	wire, err := connect(ctx, hex.EncodeToString(ref[:]))
+	if err != nil || wire == nil || ctx.Err() != nil {
+		if wire != nil {
+			_ = wire.Close()
+		}
+		return none, ErrTransfer
+	}
+	return a.exchange(ctx, wire, intent)
+}
+
 // Agree returns the common review only after independent observations at
 // both ends. A lost acknowledgement can leave a single inert reference.
 // No native lock or process handle spans a network operation.
@@ -131,15 +157,19 @@ func (a LiveAgreement) Agree(ctx context.Context, wire net.Conn) (migration.Live
 		}
 		return none, ErrTransfer
 	}
+	return a.exchange(ctx, wire, intent)
+}
+
+func (a LiveAgreement) exchange(ctx context.Context, wire net.Conn, intent [32]byte) (migration.LiveOrder, error) {
 	order := migration.LiveOrder{Proposal: a.proposal}
-	err = a.binding.ProposeLive(ctx, wire, a.sender != nil, intent, func(conn *tls.Conn) error {
+	err := a.binding.ProposeLive(ctx, wire, a.sender != nil, intent, func(conn *tls.Conn) error {
 		if a.sender != nil {
 			return a.sender.proposeLive(ctx, conn, &order)
 		}
 		return a.receiver.proposeLive(ctx, conn, &order)
 	})
 	if err != nil || a.binding.Check(ctx, a.binding.Access.NodeID) != nil {
-		return none, ErrTransfer
+		return migration.LiveOrder{}, ErrTransfer
 	}
 	a.agreed.Store(&order)
 	return order, nil

@@ -36,12 +36,30 @@ func localLive(ctx context.Context) bool {
 // A third dashboard can be the initiator only through an independently
 // approved proposal and a current workload grant on this host.
 func (s *Service) localLiveJob(ctx context.Context, request, initiator string, plan migration.LivePlan) (tasks.LiveVM, error) {
+	if plan.Review == ([32]byte{}) {
+		return tasks.LiveVM{}, tasks.ErrLiveVM
+	}
+	j, err := s.liveParticipant(ctx, request, initiator, plan)
+	if err != nil {
+		return tasks.LiveVM{}, tasks.ErrLiveVM
+	}
+	ctx = s.pinWrite(ctx)
+	j.Principal, err = s.Write.AdministratorProof(ctx, request)
+	if err != nil || j.Principal == "" || !s.currentWrite(ctx) {
+		return tasks.LiveVM{}, tasks.ErrLiveVM
+	}
+	return j, nil
+}
+
+// An initial participant has no review or task yet. This local identity
+// alone cannot confirm a request, resume an operation or own a guest.
+func (s *Service) liveParticipant(ctx context.Context, request, initiator string, plan migration.LivePlan) (tasks.LiveVM, error) {
 	var none tasks.LiveVM
 	if s == nil || !localLive(ctx) || s.liveVM == nil || s.NodeID == nil || s.Config == nil || s.Jobs == nil || s.Write == nil || s.ready() != nil {
 		return none, tasks.ErrLiveVM
 	}
 	j := tasks.LiveVM{Node: s.NodeID(), Request: request, Initiator: initiator, Plan: plan}
-	if _, err := j.Proposal().Digest(); err != nil || plan.Review == ([32]byte{}) || j.Node != plan.Source && j.Node != plan.Destination {
+	if _, err := j.Proposal().Digest(); err != nil || j.Node != plan.Source && j.Node != plan.Destination {
 		return none, tasks.ErrLiveVM
 	}
 	if j.Initiator != j.Node {
@@ -51,23 +69,21 @@ func (s *Service) localLiveJob(ctx context.Context, request, initiator string, p
 		}
 		j.AccessReview = member.Review
 	}
-	ctx = s.pinWrite(ctx)
-	var err error
-	j.Principal, err = s.Write.AdministratorProof(ctx, request)
-	if err != nil || j.Principal == "" || !s.currentWrite(ctx) {
-		return none, tasks.ErrLiveVM
-	}
 	return j, nil
 }
 
-// Bind the entire operation to this unlock interval, account, placement,
+type liveChecks struct {
+	current func(context.Context) error
+	session uint64
+}
+
+// Bind the entire exchange to this unlock interval, account, placement,
 // participant permissions, task service and local host. A fresh worker
 // obtains a new session but must still match the original account proof.
-func (s *Service) liveAuthority(ctx context.Context, j tasks.LiveVM, active func(context.Context) bool) (liveAuthority, error) {
-	var none liveAuthority
+func (s *Service) checkLiveParticipant(ctx context.Context, j tasks.LiveVM, active func(context.Context) bool) (liveChecks, error) {
+	var none liveChecks
 	if s == nil || !localLive(ctx) || s.Config == nil || s.NodeID == nil || s.Write == nil || s.Jobs == nil ||
-		!s.currentWrite(ctx) || j.Node != s.NodeID() || !id(j.Task) || j.Task == j.Request || j.Principal == "" ||
-		j.Plan.Review == ([32]byte{}) || (j.Initiator == j.Node) != (j.AccessReview == "") {
+		!s.currentWrite(ctx) || j.Node != s.NodeID() || j.Principal == "" || (j.Initiator == j.Node) != (j.AccessReview == "") {
 		return none, tasks.ErrLiveVM
 	}
 	p, adapter, jobs, dir := s.liveVM, s.Write, s.Jobs, s.Config.StateDir
@@ -128,13 +144,24 @@ func (s *Service) liveAuthority(ctx context.Context, j tasks.LiveVM, active func
 	if check(ctx) != nil {
 		return none, tasks.ErrLiveVM
 	}
-	q := vmguard.LiveRequest{Task: j.Task, Principal: j.Principal, Session: session, Review: j.Plan.Review,
+	return liveChecks{check, session}, nil
+}
+
+func (s *Service) liveAuthority(ctx context.Context, j tasks.LiveVM, active func(context.Context) bool) (liveAuthority, error) {
+	if !id(j.Task) || j.Task == j.Request || j.Plan.Review == ([32]byte{}) {
+		return liveAuthority{}, tasks.ErrLiveVM
+	}
+	check, err := s.checkLiveParticipant(ctx, j, active)
+	if err != nil {
+		return liveAuthority{}, tasks.ErrLiveVM
+	}
+	q := vmguard.LiveRequest{Task: j.Task, Principal: j.Principal, Session: check.session, Review: j.Plan.Review,
 		Active: func(now context.Context, task, principal string, o migration.LiveOrder) error {
 			plan, err := o.Plan()
-			if err != nil || task != j.Task || principal != j.Principal || o.Proposal != proposal || plan != j.Plan {
+			if err != nil || task != j.Task || principal != j.Principal || o.Proposal != j.Proposal() || plan != j.Plan {
 				return tasks.ErrLiveVM
 			}
-			return check(now)
+			return check.current(now)
 		}}
-	return liveAuthority{check, q}, nil
+	return liveAuthority{check.current, q}, nil
 }

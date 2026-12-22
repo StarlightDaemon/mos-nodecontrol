@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Initial live VM review.** D-179 ties the local request to an authenticated exchange and an expiring review. Next test both controllers with their task stores and the two relay proxies under OL-093. Native moves remain disabled.
+
 **2026-12-22 · Separate VM relay modes.** D-178 sends live offers and reservations between two simulated peers using the signed relay. Connect the initial agreement to the same authority checks, then exercise the combined workers under OL-093. Keep native moves disabled.
 
 **2026-12-22 · Live VM reply exchange.** D-177 joins the authenticated reply stream to the exact guest selected on each host. Check passage through signed inter-server downloads, interrupted replies and authorization loss under OL-093. Keep native moves disabled.
@@ -1476,3 +1478,7 @@ The live VM and protected storage suite passed 254 tests and subtests three time
 ### 2026-12-22 · Separate signed VM connections
 
 D-178. Two simulated peers exchanged an offer and a reservation over signed downloads and authenticated inner streams on private Unix sockets. An incompatible lookup could arrive just after the other peer closed and wait until timeout in five of five attempts. After recording the last closed mode, all 27 relay cases passed twelve times with the race detector. The checks included stopped transfers, simultaneous support for both modes, changed permission, cancellation, disabled peers, malformed answers and a fresh worker after refusal. These tests did not move a guest or enable a native provider.
+
+### 2026-12-22 · Initial live VM review
+
+D-179. The controller now accepts the ID of a local request, checks both grants and consumes the initial exchange before requesting a ticket. A stored hold prevents another conversation for that request. A proposal without a local decision cannot enter the queue. The 72 initial cases and a wider set of 184 cases each passed three times under the race detector. The tests covered source, destination and dashboard initiators, lock and unlock, maintenance direction, duplicate joins and a connector that returns both a stream and an error. The controller refusal checks and successful agreement tests use separate fixtures. Both controllers still need a combined test.
