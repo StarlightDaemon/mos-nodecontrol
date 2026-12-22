@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Mounted storage.** D-152 compares mount lists for the whole disk and its selected partition. Check the installed warning for disks already in use and keep native host changes disabled under OL-091.
+
 **2026-12-22 · Evacuation.** D-151 compares each new move with its placement earlier in the same execution. Check an installed two-workload interruption and a mixed-version pair under OL-090.
 
 **2026-12-22 · VM capacity.** D-150 compares destination estimates without sending guest details. Verify installed comparisons and actual placement separately in OL-092 and OL-093.
@@ -1330,3 +1332,9 @@ The metrics export integration test could count a temporary file during the next
 D-151 binds each new transfer to the assignment checked during the same batch. A signed reply carries an opaque destination revision. The source compares it with a fresh placement and checks local state again before denying starts. Earlier confirmed transfers stay complete when the next one is refused.
 
 Local simulations exercise changes between two moves and during peer checks. They use signed requests, durable ownership records and simulated workload engines. Installed acceptance, host preparation, standalone Docker and VM moves remain open.
+
+### 2026-12-22 · Mounted storage and additional mount points
+
+D-152 recognizes both empty array forms in disk listings and compares them with the kernel. A mounted filesystem with additional users or missing disk identity gives an explanation without revealing paths or enabling a storage operation.
+
+Local tests use separate block listings and mount tables. They include disagreement on either device, hidden mounts, escaped paths, an interrupted observation, read-only warnings and a sole registered mount. Native changes and installed acceptance remain open.

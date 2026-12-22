@@ -62,6 +62,16 @@ func registeredStorage(t *testing.T, partition bool) *storageFixture {
 	return x
 }
 
+func (x *storageFixture) mounted(t *testing.T, partition bool) {
+	t.Helper()
+	device := "253:32"
+	if partition {
+		device = "253:33"
+	}
+	x.mountTable(t, "2 1 "+device+" / /mnt/guest-data rw - ext4 volume rw\n")
+	x.disks = strings.Replace(x.disks, `"mountpoints":[null]`, `"mountpoints":["/mnt/guest-data"]`, 1)
+}
+
 func (x *storageFixture) observe(t *testing.T) *Disk {
 	t.Helper()
 	f, err := x.Observe(t.Context(), x.req)
@@ -111,7 +121,7 @@ func TestRegisteredExt4Preview(t *testing.T) {
 		if !validDigest(expected) || Target(x.req, d.WWN) != "" {
 			t.Fatal("incomplete durable binding")
 		}
-		x.disks = strings.Replace(x.disks, `"mountpoints":[null]`, `"mountpoints":["/mnt/guest-data"]`, 1)
+		x.mounted(t, partition)
 		after := x.observe(t)
 		if x.mounts != 1 || after.Mounted == nil || after.Mounted.target != expected || after.Mounted.FreeMiB() != x.free {
 			t.Fatal("held mount was not matched")
@@ -215,7 +225,7 @@ func TestRegisteredMountNeedsIndependentProof(t *testing.T) {
 	if err != ErrUncertain || r.State != Inspect || h.calls != 1 || r.Target != before {
 		t.Fatal("ambiguous effect was accepted")
 	}
-	x.disks = strings.Replace(x.disks, `"mountpoints":[null]`, `"mountpoints":["/mnt/guest-data"]`, 1)
+	x.mounted(t, true)
 	measured := x.observe(t).Mounted
 	if measured == nil {
 		t.Fatal("missing measurement")
@@ -236,7 +246,7 @@ func TestRegisteredPoolRequiresStableSnapshots(t *testing.T) {
 	for _, kind := range []string{"changed registry", "lost registry", "changed block tree", "lost mount", "cancelled"} {
 		t.Run(kind, func(t *testing.T) {
 			x := registeredStorage(t, true)
-			x.disks = strings.Replace(x.disks, `"mountpoints":[null]`, `"mountpoints":["/mnt/guest-data"]`, 1)
+			x.mounted(t, true)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			available := true

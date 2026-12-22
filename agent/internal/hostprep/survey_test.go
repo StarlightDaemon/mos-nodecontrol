@@ -35,6 +35,8 @@ func newSurvey(t *testing.T) *observations {
 	}
 	s := &observations{wire: `[{"ifname":"enp4s0","address":"02:00:00:00:00:34","ifindex":5,"addr_info":[]}]`, v4: "[]", v6: "[]", disks: `{"blockdevices":[` + diskRow + `]}`}
 	s.sys = root
+	s.mountInfo = filepath.Join(root, "mountinfo")
+	s.mountTable(t, "")
 	s.run = func(ctx context.Context, args ...string) ([]byte, error) {
 		switch strings.Join(args, " ") {
 		case "/sbin/ip -j address show":
@@ -51,6 +53,11 @@ func newSurvey(t *testing.T) *observations {
 		return nil, ErrSurvey
 	}
 	return s
+}
+
+func (s *observations) mountTable(t *testing.T, entries string) {
+	t.Helper()
+	testutil.WriteFile(t, s.mountInfo, "1 0 0:1 / / rw - rootfs rootfs rw\n"+entries)
 }
 
 func TestLocalSurveyCannotAuthorize(t *testing.T) {
@@ -106,11 +113,13 @@ func TestLocalSurveyDoesNotAssumeEmpty(t *testing.T) {
 		}
 		s.disks = old
 	}
-	s.disks = strings.Replace(s.disks, "[null]", `["private-mount"]`, 1)
+	s.disks = strings.Replace(s.disks, "[null]", `["/private-mount"]`, 1)
+	s.mountTable(t, "2 1 253:32 / /private-mount rw - ext4 volume rw\n")
 	f, err := s.Observe(t.Context(), r)
 	if err != nil || f.Disk.Unmounted {
 		t.Fatal("mounted disk")
 	}
+	s.mountTable(t, "")
 	s.disks = `{"blockdevices":[` + diskRow + "," + strings.Replace(diskRow, "vdc", "vdd", 1) + "]}"
 	f, err = s.Observe(t.Context(), r)
 	if err != nil || f.Disk.Unique {

@@ -1291,3 +1291,11 @@ The source administrator sees estimates, including how much more memory or space
 The destination includes a revision in its signed placement answer. It covers the offer, its own profile and mapping, the incoming link approval and the ownership record. The source binds the destination name and MAC, its own mapping and approval, the LXC backup observation or the running Compose definition and layout. Reject a missing or ambiguous revision on the new batch path. Earlier sources can still read the capacity fields. Upgrade both nodes for these checks.
 
 Repeat placement before fencing each new workload. Recheck local state after the reply. Available memory and storage are measurements, so require enough room at each step and allow the values to fluctuate. No capacity reservation is held on a peer. A refusal leaves completed transfers in place. The interrupted transfer path continues using the original durable handover record. This adds no automatic takeover or recovery from a reverted ownership ledger.
+
+## D-152 Reconcile mount reports before classifying a disk
+
+**2026-12-22.** An unused parent of a mounted partition can have an empty list of mount points. Support both `[]` and `[null]` only after confirming the kernel reports no mount for that device. Missing, null, mixed and conflicting arrays stay unverified. Compare the selected disk and its sole eligible partition independently.
+
+Use the complete [lsblk mount-point list](https://man7.org/linux/man-pages/man8/lsblk.8.html) and the local [kernel mount table](https://man7.org/linux/man-pages/man5/proc_pid_mountinfo.5.html). Compare device numbers and every reported target. Require a filesystem root at the selected pool and reject stacked targets. Keep paths private. A matching registration with additional mounts or missing hardware identity can explain why the existing filesystem needs inspection. Neither case yields a verified mount receipt or permission to initialize a disk.
+
+These observations cover the current mount namespace. Independent checks of host assignments, storage exclusivity, physical identity and recovery remain necessary before any host change.

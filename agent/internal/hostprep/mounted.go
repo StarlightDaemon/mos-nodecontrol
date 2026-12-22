@@ -29,7 +29,7 @@ func (m *MountedPool) FreeMiB() uint64 { return m.free }
 // included in the preflight proof but may change across a reboot.
 func MountTarget(r Request, d *Disk) string {
 	if !r.Valid() || r.Operation != Mount || d == nil || r.Pool.Disk != d.Name || !d.registered(*r.Pool) || !d.validVolume() ||
-		!d.Whole || !d.Fixed || !d.Writable || !d.Unique || !d.NoHolders || !validWWN(d.WWN) {
+		!d.Whole || !d.Fixed || !d.Writable || !d.Unique || !d.NoHolders || !validWWN(d.WWN) || d.poolMounts > 1 {
 		return ""
 	}
 	var table, part string
