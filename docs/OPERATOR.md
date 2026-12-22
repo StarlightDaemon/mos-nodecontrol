@@ -109,6 +109,7 @@ When a move plan reports a missing network segment or a storage requirement, che
 
 1. On the destination, open **Manage → This server → Prepare this host** as a MOS administrator over HTTPS. Choose **Check local devices**.
 2. Choose the proposed change and enter the requirements from the move plan. Choose **Preview host change**. Compare the local device, impact and recovery information. Keep hardware identifiers private.
+   For an existing pool, select its parent disk and enter the pool name and required free space. The preview supports a saved single-device ext4 filesystem on a whole disk or its only GPT partition. **No host change needed** means the registered pool is already mounted read-write with enough available space at the time of the check. It reserves no space. If space is short, choose another suitable pool or resolve the shortage before you plan a move.
 3. **This build only previews changes.** It cannot initialize disks, mount pools or restart networking. An empty filesystem field cannot establish that a disk is safe to erase. Stop if the device or its contents are uncertain.
 4. Choose **Clear host review** when done. Once the destination has suitable resources, check its local mappings and request a new move plan. The host preview grants no permission to move a workload.
 

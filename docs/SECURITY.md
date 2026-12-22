@@ -169,6 +169,10 @@ The current plugin installs no VM hook. Before enabling transfers, verify every 
 
 D-113 limits local hardware previews to a verified MOS administrator over the sealed desktop channel. The page displays device identities locally and excludes the review from copied reports. Read-only queries use bounded output and fixed arguments. They cannot establish exclusive ownership or safe recovery. No native change provider is enabled.
 
+D-149 checks the saved pool index through a pinned regular file with bounded reads and rejects ambiguous registrations. The administrator sees the selected disk identity and capacity locally. Filesystem and partition identifiers, registration fields, mount paths and native output stay out of previews, receipts and reports. An already mounted pool grants no approval. Disk exclusivity and workload placement still need independent evidence.
+
+The host controller checks the original MOS login again after reservation and before submission or network confirmation. A mixed pool and network result must stay under inspection. Keep rollback armed until the network change alone has been verified.
+
 Tests exercise single-use reviews bound to the administrator, session, node, boot, hardware, proposed effect and preceding operation. Initialization requires a separate review and exact disk identity. A local record survives service restart. Its digests and state are separate from the workload queue. An unknown outcome blocks further changes until the original operation is inspected. No worker retries a host change. An interrupted network operation can only be verified after the confirmation step was recorded.
 
 ## Lock pairing when you are done

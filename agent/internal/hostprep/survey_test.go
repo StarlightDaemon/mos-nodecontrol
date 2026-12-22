@@ -43,7 +43,7 @@ func newSurvey(t *testing.T) *observations {
 			return []byte(s.v4), nil
 		case "/sbin/ip -j -6 route show table all":
 			return []byte(s.v6), nil
-		case "/usr/bin/lsblk --json --tree --bytes --output NAME,TYPE,MAJ:MIN,SIZE,WWN,RO,RM,FSTYPE,UUID,PTTYPE,MOUNTPOINTS":
+		case "/usr/bin/lsblk --json --tree --bytes --output NAME,TYPE,MAJ:MIN,SIZE,WWN,RO,RM,FSTYPE,UUID,PTTYPE,MOUNTPOINTS,PKNAME,PTUUID,PARTUUID":
 			return []byte(s.disks), nil
 		default:
 			t.Fatalf("unexpected command %v", args)

@@ -21,6 +21,10 @@ let bad = false, lost = false;
 const proposal = (request, second = false) => {
   const v = { request, before: 'Current device', after: 'Proposed local settings', impact: 'Possible interruption',
     recovery: 'Check the registered result.', irreversible: request.operation === 'new-pool', identity: request.network ? mac : wwn };
+  if (request.operation === 'mount-pool') {
+    if (request.pool.required_mib > 2048) return { ...v, blocked: 'The mounted pool has less free space than requested.' };
+    return { ...v, no_change: true, ...(bad ? { review: { review_id: key(5), review_until: '2099-01-02T00:00:00Z' } } : {}) };
+  }
   if (bad) v.request = { ...request, operation: 'unknown' };
   if (!options.can_change) return { ...v, blocked: 'Unverified local assignments.' };
   return { ...v, initialization: second, review: { review_id: key(second ? 2 : 1), review_until: '2099-01-02T00:00:00Z' } };
@@ -132,6 +136,24 @@ try {
   assert.equal(findAll(panel,n => n.tagName === 'SELECT').length,0);
   await button('Inspect recorded operation');
   assert.deepEqual(calls().at(-1).host,{node,record:key(4)});
+  const priorChanges = calls().filter(r => r.action === 'host-approve').length;
+  await select(0,'mount-pool'); await select(1,'vdb');
+  assert.match(text(panel),/single GPT partition/);
+  await input('name','pool-private'); await input('required_mib','528');
+  bad = true;
+  await button('Preview host change');
+  assert.match(text(panel),/Could not verify/);
+  assert.doesNotMatch(text(panel),/No host change needed|Approve host change/);
+  bad = false;
+  await button('Preview host change');
+  assert.match(text(panel),/No host change needed/);
+  assert.doesNotMatch(text(panel),/Approve host change|Review disk initialization/);
+  await input('required_mib','3050');
+  assert.doesNotMatch(text(panel),/No host change needed/);
+  await button('Preview host change');
+  assert.match(text(panel),/less free space than requested/);
+  assert.doesNotMatch(text(panel),/No host change needed|Approve host change/);
+  assert.equal(calls().filter(r => r.action === 'host-approve').length,priorChanges);
   assert.equal(calls().filter(r => r.action === 'host-initialize').length,1);
   assert.equal(host.sent.filter(r => r.action === 'command').length,0);
   assert.doesNotMatch(JSON.stringify(host.store),/500000|enp9s0|vdb|pool-private/);

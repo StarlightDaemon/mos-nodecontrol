@@ -94,11 +94,45 @@ type Link struct {
 
 type Disk struct {
 	Name, WWN, Filesystem, UUID                              string
+	Device, Registration                                     string
+	Partition                                                *Partition
+	Mounted                                                  *MountedPool `json:"-"`
+	atPool                                                   bool
 	Bytes                                                    uint64
 	Whole, Writable, Fixed, Unmounted, NoChildren, NoHolders bool
 	Unique, Local, UnusedByHost, PathFree                    bool
 	RegisteredPool                                           string
 	RegistrationMatches, NameFree, BlankVerified, Disposable bool
+}
+
+// A pool on a partition is still selected by the whole disk. Only a
+// single verified GPT partition can supply its data filesystem. Keep
+// identifiers and kernel device numbers out of the public preview.
+type Partition struct {
+	Name, Device, TableID, ID string
+	Bytes                     uint64
+}
+
+func firstPartition(name string) string {
+	if strings.HasPrefix(name, "nvme") {
+		return name + "p1"
+	}
+	return name + "1"
+}
+
+func (d *Disk) validVolume() bool {
+	p := d.Partition
+	if p == nil {
+		return d.NoChildren && validDevice(d.Device)
+	}
+	return !d.NoChildren && firstPartition(d.Name) == p.Name &&
+		canonicalID(p.TableID) && canonicalID(p.ID) && p.TableID != p.ID && p.ID != d.UUID && p.TableID != d.UUID &&
+		p.Device != d.Device && validDevice(p.Device) && validDevice(d.Device) && p.Bytes > 0 && p.Bytes < d.Bytes
+}
+
+func (d *Disk) registered(p Pool) bool {
+	return d.RegistrationMatches && validDigest(d.Registration) && d.RegisteredPool == p.Name &&
+		d.Filesystem == "ext4" && canonicalID(d.UUID) && !d.BlankVerified && !d.Disposable && !d.NameFree
 }
 
 // Preview is sent only to the local administrator. Local identity is
@@ -113,6 +147,7 @@ type Preview struct {
 	Recovery     string  `json:"recovery"`
 	Irreversible bool    `json:"irreversible"`
 	Blocked      string  `json:"blocked,omitempty"`
+	NoChange     bool    `json:"no_change,omitempty"`
 }
 
 func canonicalID(s string) bool {
@@ -145,6 +180,11 @@ func Evaluate(r Request, f Facts) (Preview, string, error) {
 		v.Blocked = v.network(*r.Network, f.Link)
 	} else {
 		v.Blocked = v.storage(*r.Pool, f.Disk)
+	}
+	if v.NoChange {
+		// A measurement is useful even on a preview-only installation.
+		// Never turn an existing mount into authorization to submit.
+		return v, "", nil
 	}
 	if v.Blocked == "" {
 		switch {
@@ -212,19 +252,42 @@ func (v *Preview) storage(p Pool, d *Disk) string {
 	}
 	v.Identity = d.WWN
 	v.Before = fmt.Sprintf("Disk %s has %d MiB of raw capacity.", p.Disk, d.Bytes>>20)
+	capacity := d.Bytes
+	if !v.Irreversible && d.validVolume() && d.Partition != nil {
+		capacity = d.Partition.Bytes
+		v.Before += fmt.Sprintf(" Its only GPT partition has %d MiB.", capacity>>20)
+	}
+	if !v.Irreversible && d.registered(p) && d.validVolume() {
+		v.Before += " The filesystem identity matches the saved MOS pool."
+	}
+	if !v.Irreversible && d.atPool && !d.Unmounted && d.Mounted != nil && d.Mounted.target != "" && d.Mounted.target == MountTarget(v.Request, d) {
+		v.Before += fmt.Sprintf(" The registered pool is already mounted read-write with %d MiB available.", d.Mounted.FreeMiB())
+		v.After = "Leave the mounted pool unchanged."
+		v.Impact = "This check does not reserve space or move a workload."
+		v.Recovery = "Refresh the workload placement check before using this pool."
+		if d.Mounted.FreeMiB() < p.RequiredMiB {
+			return "The mounted pool has less free space than requested."
+		}
+		v.NoChange = true
+		return ""
+	}
 	switch {
-	case !d.Whole || !d.Fixed || !d.Writable || !d.NoChildren || !d.Unmounted || !d.NoHolders:
-		return "Use a fixed writable whole disk without partitions, mounts or dependent devices."
-	case d.Bytes>>20 < p.RequiredMiB:
-		return "Raw capacity is below the required free space."
+	case !d.Whole || !d.Fixed || !d.Writable || !d.Unmounted || !d.NoHolders || d.Mounted != nil || d.atPool:
+		return "Use a fixed writable disk without mounts or dependent devices."
+	case v.Irreversible && (!d.NoChildren || d.Partition != nil):
+		return "Creation requires a whole disk without partitions or a partition table."
+	case !v.Irreversible && !d.validVolume():
+		return "Mount only a whole-disk filesystem or the sole verified GPT partition."
+	case capacity>>20 < p.RequiredMiB:
+		return "The selected storage is smaller than the requested free space."
+	case !v.Irreversible && !d.registered(p):
+		return "Verify the saved single-device ext4 pool and its unique filesystem identity in MOS. Encryption or shared mount propagation needs separate review."
 	case !d.Unique || !d.Local || !d.UnusedByHost || !d.PathFree:
 		return "Rule out shared, boot, system, occupied or ambiguous devices and conflicting mount paths in MOS."
 	case v.Irreversible:
-		if !d.Disposable || !d.BlankVerified || !d.NameFree || d.Filesystem != "" || d.UUID != "" || d.RegisteredPool != "" || d.RegistrationMatches {
+		if !d.Disposable || !d.BlankVerified || !d.NameFree || d.Filesystem != "" || d.UUID != "" || d.RegisteredPool != "" || d.RegistrationMatches || d.Registration != "" {
 			return "Creation requires an explicitly designated disposable blank disk, verified empty signatures and an unused pool name."
 		}
-	case !d.RegistrationMatches || d.RegisteredPool != p.Name || d.Filesystem != "ext4" || !canonicalID(d.UUID):
-		return "Mount only a registered single-device ext4 pool matching this disk and filesystem identity."
 	}
 	return ""
 }

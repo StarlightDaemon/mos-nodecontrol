@@ -36,13 +36,17 @@ func approvalProof(parts ...any) string {
 	return definitionHash(raw)
 }
 
+func (s *Service) sameLogin(parent context.Context, actor, session string) bool {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	current, err := s.Federation.Inventory.VerifyAdministrator(ctx, session)
+	return err == nil && actor != "" && current == actor && ctx.Err() == nil
+}
+
 // Recheck after slow native or peer reads, before disclosing the result
 // or acting on it. A login that expired while waiting cannot confirm.
 func (s *Service) reviewCurrent(w http.ResponseWriter, r *http.Request, actor string, req desktopRequest) bool {
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-	current, err := s.Federation.Inventory.VerifyAdministrator(ctx, req.Token)
-	if err != nil || actor == "" || current != actor || ctx.Err() != nil {
+	if !s.sameLogin(r.Context(), actor, req.Token) {
 		// A failed confirmation must not become reusable if MOS starts
 		// answering again. An empty proof can only invalidate a ticket.
 		var action, key string

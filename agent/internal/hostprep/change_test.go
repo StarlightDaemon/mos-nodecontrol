@@ -20,6 +20,10 @@ type localTest struct {
 	cancel                         context.CancelFunc
 }
 
+func simulatedEngine(h *localTest) Engine {
+	return Engine{Journal: h, Driver: h, Current: func(context.Context, string) bool { return true }}
+}
+
 func (h *localTest) LatestHost(ctx context.Context) (Receipt, error) { return h.r, ctx.Err() }
 func (h *localTest) ReserveHost(ctx context.Context, r Receipt, previous string) error {
 	if h.r.ID != previous || h.r.ID != "" && !h.r.Final() {
@@ -66,6 +70,9 @@ func (h *localTest) InspectHost(_ context.Context, r Receipt) (Result, error) {
 	} else {
 		v.Registered, v.MountedExt4, v.Writable = true, true, true
 		v.FreeMiB = r.RequiredMiB
+		if r.Operation == Mount {
+			v.Pool = &MountedPool{target: r.Target, free: v.FreeMiB}
+		}
 	}
 	if h.alter != nil {
 		h.alter(&v)
@@ -97,7 +104,7 @@ func attempt(t *testing.T, op Operation, edit func(*localTest)) (*localTest, Rec
 	if h.cancel != nil {
 		h.cancel = cancel
 	}
-	got, err := (Engine{h, h}).Submit(ctx, f.Node, "mos-admin/operator", r, proof, typed, "")
+	got, err := simulatedEngine(h).Submit(ctx, f.Node, "mos-admin/operator", r, proof, typed, "")
 	return h, got, err
 }
 
@@ -110,7 +117,7 @@ func TestHostChangeVerification(t *testing.T) {
 		if op == Bridge && (h.confirms != 1 || h.checks != 2) || op != Bridge && (h.confirms != 0 || h.checks != 1) {
 			t.Fatal(op, h)
 		}
-		if done, err := (Engine{h, h}).Reconcile(t.Context(), r.Node, r.ID); done != r || err != nil || h.calls != 1 {
+		if done, err := simulatedEngine(h).Reconcile(t.Context(), r.Node, r.ID); done != r || err != nil || h.calls != 1 {
 			t.Fatal(done, err)
 		}
 		for _, edit := range []func(*Facts){
@@ -156,7 +163,7 @@ func TestInspectionCannotSubstituteForNetworkConfirmation(t *testing.T) {
 	if err != ErrUncertain || r.State != Inspect || r.Allows(Applied) {
 		t.Fatal("accepted premature network confirmation", r, err)
 	}
-	if got, err := (Engine{h, h}).Reconcile(t.Context(), r.Node, r.ID); err != ErrUncertain || got.Final() || h.calls != 1 || h.confirms != 0 {
+	if got, err := simulatedEngine(h).Reconcile(t.Context(), r.Node, r.ID); err != ErrUncertain || got.Final() || h.calls != 1 || h.confirms != 0 {
 		t.Fatal("inspection replaced the missing confirmation", got, err)
 	}
 	r.State = Applying
@@ -166,7 +173,39 @@ func TestInspectionCannotSubstituteForNetworkConfirmation(t *testing.T) {
 }
 
 func TestHostConflictingEffectsRequireInspection(t *testing.T) {
+	for _, wrong := range []func(*Result){
+		func(v *Result) { v.FreeMiB = 1 },
+		func(v *Result) { v.Registered = true },
+		func(v *Result) { v.MountedExt4 = true },
+		func(v *Result) { v.Writable = true },
+		func(v *Result) { v.Pool = &MountedPool{target: v.Target} },
+	} {
+		h, r, err := attempt(t, Bridge, func(h *localTest) { h.alter = wrong })
+		if err != ErrUncertain || r.State != Inspect || h.confirms != 0 {
+			t.Fatal("confirmed network with unexpected pool evidence")
+		}
+		h.alter = func(v *Result) {
+			v.Settled, v.OriginalRestored, v.RollbackArmed = true, true, false
+			wrong(v)
+		}
+		if _, err := simulatedEngine(h).Reconcile(t.Context(), r.Node, r.ID); err != ErrUncertain || h.r.State != Inspect || h.confirms != 0 {
+			t.Fatal("unexpected pool evidence cleared a pending network change")
+		}
+	}
 	for _, op := range []Operation{Mount, Create} {
+		for _, wrong := range []func(*Result){
+			func(v *Result) { v.Segment = true },
+			func(v *Result) { v.Management = true },
+			func(v *Result) { v.Peer = true },
+			func(v *Result) { v.Storage = true },
+			func(v *Result) { v.Confirmed = true },
+			func(v *Result) { v.RollbackArmed = true },
+		} {
+			h, r, err := attempt(t, op, func(h *localTest) { h.alter = wrong })
+			if err != ErrUncertain || r.State != Inspect || h.confirms != 0 {
+				t.Fatal("pool change accepted network evidence")
+			}
+		}
 		h, r, err := attempt(t, op, func(h *localTest) {
 			h.alter = func(v *Result) { v.NoEffect = true }
 		})
@@ -175,8 +214,9 @@ func TestHostConflictingEffectsRequireInspection(t *testing.T) {
 		}
 		h.alter = func(v *Result) {
 			v.NoEffect, v.Registered, v.MountedExt4, v.Writable, v.FreeMiB = true, false, false, false, 0
+			v.Pool = nil
 		}
-		if got, err := (Engine{h, h}).Reconcile(t.Context(), r.Node, r.ID); err != nil || got.State != Restored || h.calls != 1 {
+		if got, err := simulatedEngine(h).Reconcile(t.Context(), r.Node, r.ID); err != nil || got.State != Restored || h.calls != 1 {
 			t.Fatal("no-effect evidence could not resolve the original operation", got, err)
 		}
 	}
@@ -194,7 +234,7 @@ func TestLostRepliesDoNotRepeatChanges(t *testing.T) {
 			if err != ErrUncertain || r.Final() || h.calls != 1 || h.confirms != 0 {
 				t.Fatal(op, h, r, err)
 			}
-			restart := Engine{h, h}
+			restart := simulatedEngine(h)
 			if _, err := restart.Reconcile(t.Context(), r.Node, uuid.NewString()); err != ErrJournal {
 				t.Fatal("unrelated recovery")
 			}
@@ -217,7 +257,7 @@ func TestLostRepliesDoNotRepeatChanges(t *testing.T) {
 	if err != ErrUncertain || h.confirms != 1 || r.State != Confirming {
 		t.Fatal(r, err)
 	}
-	got, err := (Engine{h, h}).Reconcile(t.Context(), r.Node, r.ID)
+	got, err := simulatedEngine(h).Reconcile(t.Context(), r.Node, r.ID)
 	if err != nil || got.State != Applied || h.confirms != 1 || h.calls != 1 {
 		t.Fatal(got, err)
 	}
@@ -234,15 +274,66 @@ func TestJournalFailuresAndNoFormatRollback(t *testing.T) {
 	if err != ErrUncertain || r.State != Inspect {
 		t.Fatal(r, err)
 	}
-	if _, err := (Engine{h, h}).Reconcile(t.Context(), r.Node, r.ID); err != ErrUncertain || h.calls != 1 {
+	if _, err := simulatedEngine(h).Reconcile(t.Context(), r.Node, r.ID); err != ErrUncertain || h.calls != 1 {
 		t.Fatal("format treated as reversible")
 	}
 	req, f := fixture(Create)
 	_, proof, _ := Evaluate(req, f)
 	h = &localTest{f: f}
 	for _, typed := range []string{"", "vdc", req.Pool.Name, "0x500000000000000a"} {
-		if _, err := (Engine{h, h}).Submit(t.Context(), f.Node, "mos-admin/operator", req, proof, typed, ""); err != ErrChanged || h.calls != 0 {
+		if _, err := simulatedEngine(h).Submit(t.Context(), f.Node, "mos-admin/operator", req, proof, typed, ""); err != ErrChanged || h.calls != 0 {
 			t.Fatal("missing exact confirmation")
 		}
+	}
+}
+
+func TestHostEffectAlwaysNeedsCurrentLogin(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		op     Operation
+		expire int
+		want   State
+		writes int
+		err    error
+	}{
+		{"no check", Mount, 0, "", 0, ErrChanged},
+		{"before survey", Create, 1, "", 0, ErrChanged},
+		{"after reservation", Mount, 2, Cancelled, 0, ErrChanged},
+		{"after irreversible intent", Create, 3, Inspect, 0, ErrUncertain},
+		{"before bridge confirmation", Bridge, 4, Inspect, 1, ErrUncertain},
+		{"after confirmation intent", Bridge, 5, Confirming, 1, ErrUncertain},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, f := fixture(tc.op)
+			v, proof, _ := Evaluate(req, f)
+			h := &localTest{f: f}
+			engine := Engine{Driver: h, Journal: h}
+			checks := 0
+			const actor = "mos-admin/operator"
+			if tc.expire > 0 {
+				engine.Current = func(ctx context.Context, got string) bool {
+					if got != actor || ctx.Err() != nil {
+						t.Fatal("wrong login context")
+					}
+					checks++
+					return checks < tc.expire
+				}
+			}
+			typed := ""
+			if tc.op == Create {
+				typed = v.Identity
+			}
+			record, err := engine.Submit(t.Context(), f.Node, actor, req, proof, typed, "")
+			if err != tc.err || checks != tc.expire || record.State != tc.want || h.r != record || h.calls != tc.writes || h.confirms != 0 {
+				t.Fatalf("unexpected outcome %s checks %d writes %d confirms %d", record.State, checks, h.calls, h.confirms)
+			}
+			if record.ID != "" && !record.Final() {
+				h.alter = func(v *Result) { v.Settled = false }
+				engine.Current = nil
+				if _, err := engine.Reconcile(t.Context(), f.Node, record.ID); err != ErrUncertain || h.calls != tc.writes || h.confirms != 0 {
+					t.Fatal("unresolved change retried")
+				}
+			}
+		})
 	}
 }

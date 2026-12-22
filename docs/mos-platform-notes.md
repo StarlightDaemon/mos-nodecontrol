@@ -251,6 +251,12 @@ At mos-api revision `d4455cf3b75488b39503f78ebc00db6baab71793`, `src/services/mo
 
 The network service keeps rollback state at L2197–2342. Its interface update can create bridges and change device roles at L3240–3327. The VLAN path at L3556–3644 can restart networking before it starts the rollback timer. Independent rollback must cover that interval. The pool service at L5147–5318 can initialize a device, register it and return a mount warning. Inspect the actual mount even on a successful reply. No live change provider is enabled (D-113).
 
+### Matching saved ext4 pools (D-149)
+
+At the pinned mos-api revision `d4455cf3b75488b39503f78ebc00db6baab71793`, `src/services/pools.service.js` L15–26 and L799–824 identify the existing pool index, decimal pool IDs and device metadata. L4734–4774 creates a single GPT partition during initialization. L5241–5299 saves the filesystem UUID, a single data slot, the automount choice and pool settings. L5387–5404 and L5441–5457 mount the pool and may adjust ownership or mount propagation. The `shared` setting concerns propagation. A false value cannot establish exclusive access to the disk.
+
+Read the saved index directly. The preview never invokes the list, mount or initialization route. Use explicit [lsblk output columns](https://man7.org/linux/man-pages/man8/lsblk.8.html) and tree mode, then compare the parent and partition to sysfs. Check the held mount, block device and available space independently. Other layouts and incomplete registrations remain unverified.
+
 ## VM launch callbacks
 
 The [libvirt hook reference](https://libvirt.org/hooks.html) documents QEMU startup, reconnect, stop, restore and migration. A failed reconnect can terminate a running guest. Scripts in a hook chain can filter the definition. Never call libvirt back from its hook. Account for existing scripts and startup ordering before enabling any such integration.

@@ -49,12 +49,14 @@ func (m *mockHost) ApplyHost(_ context.Context, _ hostprep.Receipt, _ hostprep.R
 	return nil
 }
 func (m *mockHost) InspectHost(_ context.Context, r hostprep.Receipt) (hostprep.Result, error) {
-	result := hostprep.Result{ID: r.ID, Node: r.Node, Target: r.Target, Settled: true, Registered: true, MountedExt4: true, Writable: true, FreeMiB: r.RequiredMiB}
+	result := hostprep.Result{ID: r.ID, Node: r.Node, Target: r.Target, Settled: true}
 	if r.Operation == hostprep.Bridge {
 		result.Segment, result.Peer, result.Storage, result.Management = true, true, true, true
 		result.Confirmed = m.confirmations > 0
 		result.Settled = result.Confirmed
 		result.RollbackArmed = !result.Confirmed
+	} else {
+		result.Registered, result.MountedExt4, result.Writable, result.FreeMiB = true, true, true, r.RequiredMiB
 	}
 	return result, nil
 }
@@ -271,5 +273,44 @@ func TestHostBridgeHasOwnApproval(t *testing.T) {
 	hostCall(t, desk, "host-approve", a, 409)
 	if f.writes != 1 || f.confirmations != 1 {
 		t.Fatal("expected a single application and post-check confirmation")
+	}
+}
+
+func TestHostLoginLostAfterReservation(t *testing.T) {
+	n := newPeer(t, 1)
+	f, q := hostFixture(t, n)
+	n.s.host.driver = f
+	desk, _ := adminDesk(t, n)
+	var v hostPlan
+	must(t, json.Unmarshal([]byte(hostCall(t, desk, "host-preview", q, 200)), &v))
+	q.Confirm, q.Review = true, v.Review.ID
+	must(t, json.Unmarshal([]byte(hostCall(t, desk, "host-approve", q, 200)), &v))
+	q.Initialize, q.Identity, q.Review = true, v.Identity, v.Review.ID
+	// Simulate MOS revoking this login after the journal has durably
+	// reserved the disk. No login value or request body is recorded.
+	original := n.s.Federation.Inventory
+	defer func() { n.s.Federation.Inventory = original }()
+	rejected := 0
+	n.s.Federation.Inventory = inventory.WithTransport("http://127.0.0.1/api/v1", browserMOS(func(req *http.Request) (*http.Response, error) {
+		last, err := n.s.Jobs.LatestHost(req.Context())
+		if err != nil {
+			return nil, err
+		}
+		code := 200
+		if last.State == hostprep.Reviewing {
+			code = 403
+			rejected++
+		}
+		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader("[]"))}, nil
+	}))
+	hostCall(t, desk, "host-initialize", q, 409)
+	last, err := n.s.Jobs.LatestHost(t.Context())
+	if err != nil || last.State != hostprep.Cancelled || rejected != 1 || f.writes != 0 {
+		t.Fatal("revoked login reached the host")
+	}
+	n.s.Federation.Inventory = original
+	hostCall(t, desk, "host-initialize", q, 409)
+	if f.writes != 0 {
+		t.Fatal("refused initialization replayed")
 	}
 }

@@ -1265,3 +1265,13 @@ Use the standard local overlay2 store. Require the matching init layer, distinct
 Repeat the change list, directory checks and source inspection before returning the observation. Discard changed results. Keep backing paths, directory names and identifiers out of the report. This provides no permission to move, recreate or start a container.
 
 Keep process exit and application results independent from this storage observation. A nonzero exit stays visible even if the bind destinations are empty. Conflicting process state prevents the directory check. Never infer that a successful exit verified any files.
+
+## D-149 Check the saved pool against the actual mounted filesystem
+
+**2026-12-22.** A host preview can answer whether a registered single-device ext4 pool is already usable for the requested capacity. Match the saved pool and filesystem to one disk with a stable identity. Accept a whole-disk filesystem or the first and only GPT partition. Never offer a partition as a disk for initialization. Block ambiguous registrations, dependent devices, changed observations and unverified mounts.
+
+Use the kernel device, held mount root, filesystem identity and available space. Report a shortage independently of raw disk size. Leave the existing mount alone when the requirement is met. Neither result issues an approval, reserves space or changes a move plan.
+
+For the simulated change path, bind the mount receipt to the expected media, filesystem and registration. Recheck the original administrator session before any effect. Require an independent mount observation before accepting success or recovering a missing reply. Contradictory network and storage effects always require inspection. Never confirm a network change with a mixed result.
+
+Native changes stay disabled pending installed qualification, exclusive access, independent rollback and recovery evidence (OL-091).

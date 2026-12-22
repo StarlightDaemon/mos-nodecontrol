@@ -108,6 +108,13 @@ type Driver interface {
 type Engine struct {
 	Journal Journal
 	Driver  Driver
+	// Revalidate the same local login after native observations and
+	// immediately before each external effect. Never save the credential.
+	Current func(context.Context, string) bool
+}
+
+func (e Engine) current(ctx context.Context, actor string) bool {
+	return ctx.Err() == nil && e.Current != nil && e.Current(ctx, actor) && ctx.Err() == nil
 }
 
 // The provider derives Target from the observed hardware and effect. A
@@ -119,10 +126,11 @@ type Result struct {
 	Management, Peer, Storage, Segment, RollbackArmed bool
 	Registered, MountedExt4, Writable                 bool
 	FreeMiB                                           uint64
+	Pool                                              *MountedPool `json:"-"`
 }
 
 func Target(r Request, identity string) string {
-	if !r.Valid() || (r.Operation == Bridge && !validMAC(identity)) || (r.Operation != Bridge && !validWWN(identity)) {
+	if !r.Valid() || r.Operation == Mount || (r.Operation == Bridge && !validMAC(identity)) || (r.Operation != Bridge && !validWWN(identity)) {
 		return ""
 	}
 	raw, err := json.Marshal(struct {
@@ -137,7 +145,16 @@ func Target(r Request, identity string) string {
 }
 
 func (v Result) matches(r Receipt) bool {
-	return v.ID == r.ID && v.Node == r.Node && v.Target == r.Target
+	if v.ID != r.ID || v.Node != r.Node || v.Target != r.Target {
+		return false
+	}
+	// A reply that mixes effects is ambiguous even with the right IDs.
+	// Reject it before confirmation can disarm network rollback.
+	if r.Operation == Bridge {
+		return !v.Registered && !v.MountedExt4 && !v.Writable && v.FreeMiB == 0 && v.Pool == nil
+	}
+	return !v.Management && !v.Peer && !v.Storage && !v.Segment && !v.RollbackArmed && !v.Confirmed &&
+		(r.Operation == Mount || r.Operation == Create && v.Pool == nil)
 }
 func (v Result) networkOK() bool { return v.Management && v.Peer && v.Storage && v.Segment }
 
@@ -148,7 +165,7 @@ func (v Result) outcome(r Receipt) State {
 	if v.OriginalRestored || v.NoEffect {
 		// A filesystem format cannot be rolled back. Only affirmative
 		// evidence that initialization never began can clear this case.
-		if v.Confirmed || r.Operation == Create && !v.NoEffect ||
+		if v.Confirmed || v.Pool != nil || r.Operation == Create && !v.NoEffect ||
 			r.Operation != Bridge && (v.Registered || v.MountedExt4 || v.Writable || v.FreeMiB != 0) {
 			return Inspect
 		}
@@ -159,6 +176,9 @@ func (v Result) outcome(r Receipt) State {
 			return Applied
 		}
 	} else if !v.Confirmed && v.Registered && v.MountedExt4 && v.Writable && v.FreeMiB >= r.RequiredMiB {
+		if r.Operation == Mount && (v.Pool == nil || v.Pool.target != r.Target || v.Pool.FreeMiB() != v.FreeMiB) {
+			return Inspect
+		}
 		return Applied
 	}
 	return Inspect
@@ -177,7 +197,7 @@ func (e Engine) advance(ctx context.Context, r Receipt, to State) (Receipt, erro
 // Make the intent durable before the final preflight. Preserve unresolved
 // records even if the client disappears or the process exits mid-call.
 func (e Engine) Submit(ctx context.Context, node, actor string, req Request, proof, typedIdentity, previous string) (Receipt, error) {
-	if e.Driver == nil || e.Journal == nil || !req.Valid() || !validDigest(proof) || !canonicalID(node) || !actorName.MatchString(actor) || ctx.Err() != nil {
+	if e.Driver == nil || e.Journal == nil || !req.Valid() || !validDigest(proof) || !canonicalID(node) || !actorName.MatchString(actor) || !e.current(ctx, actor) {
 		return Receipt{}, ErrChanged
 	}
 	read := func() (string, bool) {
@@ -188,6 +208,10 @@ func (e Engine) Submit(ctx context.Context, node, actor string, req Request, pro
 		view, p, err := Evaluate(req, f)
 		if err != nil || p != proof || req.Operation == Create && typedIdentity != view.Identity || req.Operation != Create && typedIdentity != "" {
 			return "", false
+		}
+		if req.Operation == Mount {
+			target := MountTarget(req, f.Disk)
+			return target, validDigest(target)
 		}
 		return Target(req, view.Identity), true
 	}
@@ -208,7 +232,7 @@ func (e Engine) Submit(ctx context.Context, node, actor string, req Request, pro
 		}
 		return Receipt{}, ErrJournal
 	}
-	if second, ok := read(); !ok || second != target {
+	if second, ok := read(); !ok || second != target || !e.current(ctx, actor) {
 		r, err := e.advance(ctx, r, Cancelled)
 		if err != nil {
 			return r, err
@@ -219,7 +243,7 @@ func (e Engine) Submit(ctx context.Context, node, actor string, req Request, pro
 	if err != nil {
 		return r, err
 	}
-	if ctx.Err() != nil || e.Driver.ApplyHost(ctx, r, req) != nil {
+	if !e.current(ctx, actor) || e.Driver.ApplyHost(ctx, r, req) != nil {
 		return e.uncertain(ctx, r)
 	}
 	v, err := e.Driver.InspectHost(ctx, r)
@@ -227,11 +251,14 @@ func (e Engine) Submit(ctx context.Context, node, actor string, req Request, pro
 		return e.uncertain(ctx, r)
 	}
 	if r.Operation == Bridge && !v.Settled && !v.Confirmed && v.RollbackArmed && !v.OriginalRestored && !v.NoEffect && v.matches(r) && v.networkOK() {
+		if !e.current(ctx, actor) {
+			return e.uncertain(ctx, r)
+		}
 		r, err = e.advance(ctx, r, Confirming)
 		if err != nil {
 			return r, err
 		}
-		if ctx.Err() != nil || e.Driver.ConfirmNetwork(ctx, r) != nil {
+		if !e.current(ctx, actor) || e.Driver.ConfirmNetwork(ctx, r) != nil {
 			return e.uncertain(ctx, r)
 		}
 		v, err = e.Driver.InspectHost(ctx, r)

@@ -24,6 +24,8 @@ func fixture(op Operation) (Request, Facts) {
 		} else {
 			f.Disk.RegisteredPool = r.Pool.Name
 			f.Disk.RegistrationMatches = true
+			f.Disk.Registration = strings.Repeat("e", 64)
+			f.Disk.Device = "253:32"
 			f.Disk.Filesystem = "ext4"
 			f.Disk.UUID = uuid.NewString()
 		}
