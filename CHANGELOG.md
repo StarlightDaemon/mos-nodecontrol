@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **See what blocks a live VM move.** The comparison lists blockers first and checks for other VM jobs, disk activity, errors and local migration options. The checks leave running guests alone. VM moves remain disabled.
+
 - **Verify that a VM has stopped before clearing a launch.** Development tests now follow the exact process through shutdown and recheck the guest and disk. A missing process file or a cancelled check keeps the launch blocked. No VM controls are enabled.
 
 - **Verify the VM guest list for this boot.** A separate development target checks local registrations and rejects a missing or replaced ownership directory. It is excluded from the installed package.

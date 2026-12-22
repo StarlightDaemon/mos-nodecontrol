@@ -40,6 +40,10 @@ func simulated(t *testing.T) (Probe, map[string]string) {
 		"snapshot-list " + testID + " --name":   "",
 		"checkpoint-list " + testID + " --name": "",
 		"domblkinfo " + testID + " vda":         "Capacity: 10737418240\nAllocation: 42",
+		"help migrate":                          migrationHelp(),
+		"domjobinfo " + testID + " --rawstats":  "Job type: 0\n\n",
+		"domblkerror " + testID:                 "No errors found\n",
+		"blockjob " + testID + " vda --info":    "No current block job for vda\n",
 	}
 	p := Probe{Platform: func() (bool, bool) { return true, true }, Run: func(ctx context.Context, args ...string) (string, error) {
 		if _, ok := ctx.Deadline(); !ok {

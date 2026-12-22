@@ -1045,3 +1045,9 @@ Catalog creation requires an existing matching record for every entry, no pendin
 Exit is one fact. Retain the reservation until independent stopped evidence matches the reviewed revision. Require the same local catalog, persistent guest identity, expected definition, restored file owner and access list, no autostart, saved state, snapshots or checkpoints, and no remaining guest PID. Repeat verification inside the lock before clearing. An attempt interrupted before its final admission can be cancelled only under this exclusion with stopped proof. A later start callback must fail.
 
 Use a separate read-only query outside the libvirt callback. Keep guest definitions and process identity private. No launch observer, recovery endpoint or host service is enabled in the installed plugin. If the observer misses the entire admitted run or cannot establish the stopped state, keep the reservation for managed investigation.
+
+## D-117 Check competing VM jobs separately from host capabilities
+
+**2026-12-22.** Only a local administrator can request the guest comparison. A linked server still receives the host question and optional CPU model only. For a running guest, check the local domain job before and after inspecting disk health and block jobs. Report uncertainty if the active and saved layout differ, a target is ambiguous or a result cannot be read. A job observed in progress stays a blocker even if it finishes during the check. No job is started, paused, cancelled or resumed.
+
+Check exact local migration options separately for live state and full disk copy. A supported option says nothing about access to the other host, negotiated encryption, version compatibility or who can resume a paused guest. A live transfer requires all of those checks again at handover. Keep execution disabled.

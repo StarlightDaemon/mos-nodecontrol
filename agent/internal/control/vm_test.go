@@ -36,6 +36,10 @@ func vmFixture(t *testing.T, local bool, calls *atomic.Int32) func(context.Conte
 		switch cmd {
 		case "list --all --name":
 			return "sample-vm", nil
+		case "help migrate":
+			return "private-marker", nil
+		case "domjobinfo " + vmFixtureID + " --rawstats":
+			return "Job type: 2\nprivate-marker", nil
 		case "dominfo sample-vm", "dominfo " + vmFixtureID:
 			return "Id: 8\nUUID: " + vmFixtureID + "\nName: sample-vm\nState: running\nPersistent: yes\nAutostart: disable\nManaged save: no", nil
 		case "dumpxml " + vmFixtureID + " --inactive", "dumpxml " + vmFixtureID:
@@ -81,6 +85,9 @@ func TestVMComparisonIsLocalAdminOnlyWithSignedHostFacts(t *testing.T) {
 	}
 	if strings.Contains(w.Body.String(), "private-marker") || strings.Contains(w.Body.String(), vmFixtureID) {
 		t.Fatal("raw definition details escaped")
+	}
+	if !strings.Contains(w.Body.String(), "Another VM job is running") || !strings.Contains(w.Body.String(), "Could not confirm the local live migration options") {
+		t.Fatal("missing local migration conflicts")
 	}
 	if answer.Checks[len(answer.Checks)-1].Status != "blocked" {
 		t.Fatal("comparison offered VM execution")

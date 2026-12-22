@@ -45,8 +45,9 @@ func Compare(g Guest, source, other Host) []Observation {
 		check("Offline layout", "blocked", "The full saved definition falls outside the limited offline profile. Check the machine, CPU, devices and disk format.")
 	}
 	if g.Mode == "live" {
+		g.activity.findings(check)
 		switch {
-		case !source.Probed || !other.Probed:
+		case !source.Valid() || !other.Valid() || !source.Probed || !other.Probed:
 			check("Live transfer", "unknown", "Both hosts must report live migration capabilities.")
 		case !other.Live || !source.Live:
 			check("Live transfer", "blocked", "Both hypervisors must advertise live migration. No automatic shutdown.")
