@@ -39,10 +39,18 @@ func (s *Service) currentLXC(ctx context.Context, name string) (string, error) {
 }
 
 func (s *Service) chooseRunState(ctx context.Context, p Profile, g *migration.Grant, want string) error {
+	if p.Kind == "compose" {
+		protected, err := s.transferProtection(ctx, nil)
+		if err != nil || p.ProtectedCompose && !protected {
+			return errSourceProtection
+		}
+		g.ProtectedCompose = protected
+		return nil
+	}
 	if p.Kind != "lxc" {
 		return nil
 	}
-	protected, err := s.lxcProtection(ctx, p.Storage)
+	protected, err := s.transferProtection(ctx, p.Storage)
 	if err != nil || p.ProtectedLXC && !protected {
 		return errSourceProtection
 	}

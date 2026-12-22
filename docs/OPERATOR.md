@@ -100,7 +100,13 @@ Update both servers first. The source checks the current LXC pool independently 
 
 If the check fails before shutdown, leave the container on the owner. If the move has started, check **Manage → Moves** on both servers. Restore the original storage and use **Resume** from the source. Never edit the saved profile, erase a move record or start a second copy. A change to encryption during an older interrupted move can require operator recovery. Finish outstanding moves before changing storage.
 
-A direct source can still move to a direct disk. Verify protection for those disks, backups, logs and any separate host or hypervisor storage independently. Compose and VM data need their own checks.
+A direct source can still move to a direct disk. Verify protection for those disks, backups, logs and any separate host or hypervisor storage independently. VM data needs its own checks.
+
+### Moving a Compose project from encrypted storage
+
+The same LUKS2 requirement applies to a Compose project on a protected pool. The project definition, named volumes, dedicated bind folders and transfer files must use the selected pool. MOS NodeControl also checks the plugin state directory on each server. A named volume can be visible to Docker under a different path if it resolves to the same folder on the pool.
+
+If preparation refuses a volume, check Docker’s storage location and the project’s volume mappings. If a saved template or start permission is unsafe, keep the project on its current owner and investigate the saved files before retrying. Never copy a start permission to another server. A missing loopback interface or a refusal that the current version cannot explain also blocks a recommendation.
 
 ## Manage workloads
 

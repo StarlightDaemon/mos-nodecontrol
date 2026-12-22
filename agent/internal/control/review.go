@@ -46,13 +46,13 @@ type moveReview struct {
 }
 
 type planProof struct {
-	backups                                inventory.BackupList
-	permission                             string
-	definition, mapping                    string
-	workload, source, destination, network string
-	composeSpec                            string
-	state, memoryFrom                      string
-	stoppedLXC, autostart, protectedLXC    bool
+	backups                                 inventory.BackupList
+	permission                              string
+	definition, mapping                     string
+	workload, source, destination, network  string
+	composeSpec                             string
+	state, memoryFrom                       string
+	stoppedLXC, autostart, protectedStorage bool
 }
 
 func definitionHash(data []byte) string {

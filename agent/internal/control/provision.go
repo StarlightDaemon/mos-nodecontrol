@@ -75,14 +75,14 @@ func (s *Service) localPlacement(ctx context.Context, side, peer string, p lxcPl
 		return p, err
 	}
 	if side == "source" {
-		p.ProtectedLXC, err = s.lxcProtection(ctx, pin)
-		if err != nil || p.review != nil && p.review.protectedLXC != p.ProtectedLXC {
+		p.ProtectedLXC, err = s.transferProtection(ctx, pin)
+		if err != nil || p.review != nil && p.review.protectedStorage != p.ProtectedLXC {
 			return p, errSourceProtection
 		}
 	} else if err := s.destinationProtection(ctx, pin, p.ProtectedLXC); err != nil {
 		return p, err
 	}
-	if err = s.recordedProtection(p.ID, p.ProtectedLXC); err != nil {
+	if err = s.recordedProtection(p.ID, "lxc", p.ProtectedLXC); err != nil {
 		return p, err
 	}
 	for _, saved := range ps {
@@ -153,7 +153,7 @@ func (s *Service) localPlacement(ctx context.Context, side, peer string, p lxcPl
 	profile.Storage = pin
 	profile.ProtectedLXC = p.ProtectedLXC
 	if side == "source" {
-		if now, e := s.lxcProtection(ctx, pin); e != nil || now != p.ProtectedLXC {
+		if now, e := s.transferProtection(ctx, pin); e != nil || now != p.ProtectedLXC {
 			return p, errSourceProtection
 		}
 	} else if err = s.destinationProtection(ctx, pin, p.ProtectedLXC); err != nil {

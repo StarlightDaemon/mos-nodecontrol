@@ -242,6 +242,9 @@ func (s *Service) addPlacement(p Profile, source bool, route string) error {
 			// preparation. A later direct placement cannot clear it.
 			old.ProtectedLXC, ps[i].ProtectedLXC, upgrade = true, true, true
 		}
+		if p.ProtectedCompose && !old.ProtectedCompose && p.Kind == "compose" {
+			old.ProtectedCompose, ps[i].ProtectedCompose, upgrade = true, true, true
+		}
 		if !reflect.DeepEqual(p, old) {
 			return profileDifference(p, old)
 		}

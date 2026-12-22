@@ -219,6 +219,12 @@ The source probes the selected LXC mount again during planning and execution. An
 
 Protected requests require separate signed routes and the same requirement in the body. A saved profile, move intent and ownership record retain it through a restart. Check both versions before moving. An older initiating node cannot supply this guarantee. A peer administrator, compromised kernel or storage change between checks is outside this guarantee. See D-160 for limitations.
 
+### Compose projects on an encrypted pool
+
+The same protection requirement applies to managed project data. The source resolves named volumes on the selected pool. Existing mount checks still restrict the application folder and bind data. A separate grant prevents a protected project from being treated as an LXC container or a VM. Older senders cannot request this protection. Update both servers.
+
+The plugin keeps its templates and start permissions in private folders. It rejects extra links, unexpected owners, public permissions and changes to saved content. It can reuse an existing private file with matching contents, including a read-only permission left by activation. See D-161 for the checks and the remaining limits.
+
 ## Stored node identity
 
 Keep the original identity directory private. The agent checks ownership, link count, file type, size and permissions before using the files. Startup may remove other users’ read access from a matching key. Peer operations cannot perform that repair. If the record and key disagree, or a usable key remains without its record, keep the directory intact and investigate before restarting. A restored copy of a complete identity can impersonate the original server. Protect backup access and never run two installations with the same identity.

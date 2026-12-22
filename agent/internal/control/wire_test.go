@@ -24,7 +24,7 @@ func TestReviewFieldsOnlyOnReviewedRequests(t *testing.T) {
 	} {
 		raw, err := json.Marshal(request)
 		must(t, err)
-		if strings.Contains(string(raw), "review_id") || strings.Contains(string(raw), "mapping_revision") || strings.Contains(string(raw), "network_segment") || strings.Contains(string(raw), "protected_lxc") {
+		if strings.Contains(string(raw), "review_id") || strings.Contains(string(raw), "mapping_revision") || strings.Contains(string(raw), "network_segment") || strings.Contains(string(raw), "protected_lxc") || strings.Contains(string(raw), "protected_compose") {
 			t.Fatalf("unexpected field in legacy request: %s", raw)
 		}
 	}

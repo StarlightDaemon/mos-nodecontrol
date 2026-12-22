@@ -150,13 +150,14 @@ func (p *MovePlan) useSaved(saved Profile) {
 // planAsk is the body of the signed, read-only plan-facts request: the
 // workload as the placement check describes it, and the ports it publishes.
 type planAsk struct {
-	ProtectedLXC bool            `json:"protected_lxc,omitempty"`
-	Segment      *networkSegment `json:"network_segment,omitempty"`
-	Kind         string          `json:"kind"`
-	Name         string          `json:"name"`
-	Guest        migration.Guest `json:"guest"`
-	Ports        []string        `json:"ports,omitempty"`
-	Spec         json.RawMessage `json:"spec,omitempty"`
+	ProtectedCompose bool            `json:"protected_compose,omitempty"`
+	ProtectedLXC     bool            `json:"protected_lxc,omitempty"`
+	Segment          *networkSegment `json:"network_segment,omitempty"`
+	Kind             string          `json:"kind"`
+	Name             string          `json:"name"`
+	Guest            migration.Guest `json:"guest"`
+	Ports            []string        `json:"ports,omitempty"`
+	Spec             json.RawMessage `json:"spec,omitempty"`
 }
 
 // planFacts is the destination's answer. The destination runs the placement
@@ -164,23 +165,24 @@ type planAsk struct {
 // PlacementCapacity, it keeps its native details (interfaces, addresses,
 // other workloads, listening ports) to itself.
 type planFacts struct {
-	ProtectedLXC    bool          `json:"protected_lxc,omitempty"`
-	NeedsSegment    bool          `json:"needs_segment,omitempty"`
-	ReturnRevision  string        `json:"return_revision,omitempty"`
-	StorageIssue    bool          `json:"storage_issue,omitempty"`
-	NetworkConflict bool          `json:"network_conflict,omitempty"`
-	Network         *networkRoute `json:"network_mapping,omitempty"`
-	StoppedLXC      bool          `json:"stopped_lxc,omitempty"`
-	MappingRevision string        `json:"mapping_revision,omitempty"`
-	Reasons         []string      `json:"reasons"`
-	MOS             string        `json:"mos"`
-	Architecture    string        `json:"architecture"`
-	Pool            string        `json:"pool"`
-	Memory          uint64        `json:"available_memory_bytes"`
-	Space           uint64        `json:"available_pool_bytes"`
-	PortsInUse      []string      `json:"ports_in_use"`
-	Compose         string        `json:"compose,omitempty"` // refusal of the destination Compose mapping; "" when it passed
-	Prepared        bool          `json:"prepared,omitempty"`
+	ProtectedCompose bool          `json:"protected_compose,omitempty"`
+	ProtectedLXC     bool          `json:"protected_lxc,omitempty"`
+	NeedsSegment     bool          `json:"needs_segment,omitempty"`
+	ReturnRevision   string        `json:"return_revision,omitempty"`
+	StorageIssue     bool          `json:"storage_issue,omitempty"`
+	NetworkConflict  bool          `json:"network_conflict,omitempty"`
+	Network          *networkRoute `json:"network_mapping,omitempty"`
+	StoppedLXC       bool          `json:"stopped_lxc,omitempty"`
+	MappingRevision  string        `json:"mapping_revision,omitempty"`
+	Reasons          []string      `json:"reasons"`
+	MOS              string        `json:"mos"`
+	Architecture     string        `json:"architecture"`
+	Pool             string        `json:"pool"`
+	Memory           uint64        `json:"available_memory_bytes"`
+	Space            uint64        `json:"available_pool_bytes"`
+	PortsInUse       []string      `json:"ports_in_use"`
+	Compose          string        `json:"compose,omitempty"` // refusal of the destination Compose mapping; "" when it passed
+	Prepared         bool          `json:"prepared,omitempty"`
 	// Tags are the destination's placement tags (D-067); missing from an
 	// older destination, which a rule then counts as not met.
 	Tags []string `json:"tags"`
@@ -725,7 +727,8 @@ func listening(root string) []string {
 
 func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planFacts, error) {
 	var f planFacts
-	if (q.Kind != "lxc" && (q.Kind != "compose" || q.ProtectedLXC)) || !inventory.ValidAction(q.Kind, q.Name, "start") ||
+	if (q.Kind != "lxc" && q.Kind != "compose") || q.ProtectedLXC && q.Kind != "lxc" ||
+		q.ProtectedCompose && q.Kind != "compose" || !inventory.ValidAction(q.Kind, q.Name, "start") ||
 		q.Guest.Kind != q.Kind || q.Guest.Name != q.Name || len(q.Ports) > 256 {
 		return f, errors.New("invalid plan request")
 	}
@@ -771,15 +774,14 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 	if err != nil {
 		return f, err
 	}
-	if q.Kind == "lxc" {
-		if err := s.destinationProtection(ctx, pin, q.ProtectedLXC); err != nil {
-			return f, err
-		}
-		if err := s.recordedProtection(q.Guest.ID, q.ProtectedLXC); err != nil {
-			return f, errDestinationProtection
-		}
-		f.ProtectedLXC = q.ProtectedLXC
+	required := q.ProtectedLXC || q.ProtectedCompose
+	if err := s.destinationProtection(ctx, pin, required); err != nil {
+		return f, err
 	}
+	if err := s.recordedProtection(q.Guest.ID, q.Kind, required); err != nil {
+		return f, errDestinationProtection
+	}
+	f.ProtectedLXC, f.ProtectedCompose = q.ProtectedLXC, q.ProtectedCompose
 	if pin != nil {
 		t.Pool = pin.Name
 	}
@@ -840,7 +842,7 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 		}
 		switch {
 		case allowed:
-			if p.ID == q.Guest.ID && p.ProtectedLXC && !q.ProtectedLXC {
+			if p.ID == q.Guest.ID && (p.ProtectedLXC || p.ProtectedCompose) && !required {
 				return f, errDestinationProtection
 			}
 			if p.ID == q.Guest.ID && !sameStorage(p.Storage, pin) {
@@ -904,7 +906,7 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 			}
 		}
 	} else if !f.Prepared {
-		p := composePlacement{ID: composeID(actor, q.Name), Name: q.Name, Spec: q.Spec}
+		p := composePlacement{ID: composeID(actor, q.Name), Name: q.Name, Spec: q.Spec, ProtectedCompose: q.ProtectedCompose}
 		if id(q.Guest.ID) {
 			// A project moved before keeps its first identity (OL-080).
 			p.ID = q.Guest.ID
@@ -955,7 +957,7 @@ func removeAll(list []string, v string) []string {
 
 func (s *Service) receivePlanFacts(actor string, w http.ResponseWriter, r *http.Request) {
 	var q planAsk
-	if err := decode(http.MaxBytesReader(w, r.Body, 131072), &q); err != nil || !networkRequest(r, q.Segment, q.ProtectedLXC) {
+	if err := decode(http.MaxBytesReader(w, r.Body, 131072), &q); err != nil || !networkRequest(r, q.Segment, q.ProtectedLXC || q.ProtectedCompose) {
 		write(w, nil, errors.New("invalid plan request"))
 		return
 	}
@@ -1013,13 +1015,13 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 			p.Blocked = errStorageChanged.Error()
 			return p, nil
 		}
-		ask.ProtectedLXC, err = s.lxcProtection(ctx, pin)
+		ask.ProtectedLXC, err = s.transferProtection(ctx, pin)
 		if err != nil || saved != nil && saved.ProtectedLXC && !ask.ProtectedLXC {
 			p.Blocked = errSourceProtection.Error()
 			return p, nil
 		}
 		if saved != nil {
-			if err = s.recordedProtection(saved.ID, ask.ProtectedLXC); err != nil {
+			if err = s.recordedProtection(saved.ID, q.Kind, ask.ProtectedLXC); err != nil {
 				p.Blocked = err.Error()
 				return p, nil
 			}
@@ -1055,7 +1057,16 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 		p.OnDestination = []string{"an empty container folder named " + q.Name + " with its prepared configuration", "after the move: the container's data; it starts there"}
 	} else {
 		guest.ID = composeID(s.NodeID(), q.Name)
+		ask.ProtectedCompose, err = s.transferProtection(ctx, nil)
+		if err != nil || saved != nil && saved.ProtectedCompose && !ask.ProtectedCompose {
+			p.Blocked = errSourceProtection.Error()
+			return p, nil
+		}
 		if saved != nil {
+			if err := s.recordedProtection(saved.ID, q.Kind, ask.ProtectedCompose); err != nil {
+				p.Blocked = err.Error()
+				return p, nil
+			}
 			// A project prepared here before has its saved identity: its
 			// permission mount names it, and after a move it is not this
 			// server's own. Its saved data folder is filled in (OL-080).
@@ -1079,7 +1090,7 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 			// Only the read-only first plan may suggest a folder. Preparation
 			// takes the explicit path returned by the confirmation page.
 			discover := saved == nil && q.DataRoot == ""
-			files, err := s.planCompose(ctx, composePlacement{ID: guest.ID, Name: q.Name}, "source", q.DataRoot, digest, discover)
+			files, err := s.planCompose(ctx, composePlacement{ID: guest.ID, Name: q.Name, ProtectedCompose: ask.ProtectedCompose}, "source", q.DataRoot, digest, discover)
 			if err != nil {
 				p.Ties = append(p.Ties, bindFolderTie(err.Error(), q.DataRoot))
 				break
@@ -1117,10 +1128,10 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 				roots = append(roots, files.Data)
 			}
 			for _, key := range spec.Volumes {
-				path, err := s.nativeRead(ctx, "docker", "volume", "inspect", "--format", "{{.Mountpoint}}", "compose_"+q.Name+"_"+key)
-				if err != nil || !filepath.IsAbs(path) {
-					roots = nil
-					break
+				path, err := s.composeVolume(ctx, q.Name, key)
+				if err != nil {
+					p.Blocked = errComposeStorage.Error()
+					return p, nil
 				}
 				roots = append(roots, path)
 			}
@@ -1201,6 +1212,9 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 	if ask.ProtectedLXC {
 		p.Checks = append(p.Checks, Check{What: "Both servers verified active LUKS2 storage for the container, transfer files and plugin state", OK: true})
 	}
+	if ask.ProtectedCompose {
+		p.Checks = append(p.Checks, Check{What: "Both servers verified active LUKS2 on the Compose pool and plugin state", OK: true})
+	}
 	p.HostNeeds = destinationNeeds(p, facts)
 	rule, hasRule := s.rules()[q.Kind+"/"+q.Name]
 	if hasRule {
@@ -1242,7 +1256,7 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 		if source != "" {
 			p.proof.workload, p.proof.network = guest.ID, guest.Network
 			p.proof.stoppedLXC = facts.StoppedLXC
-			p.proof.protectedLXC = ask.ProtectedLXC
+			p.proof.protectedStorage = ask.ProtectedLXC || ask.ProtectedCompose
 			p.proof.source, p.proof.destination = source, facts.MappingRevision
 			if q.Kind == "compose" {
 				p.proof.composeSpec = definitionHash(ask.Spec)
@@ -1283,15 +1297,19 @@ func cleanPorts(list string) string {
 }
 
 func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
+	// A signed refusal from a newer peer must never turn into a green
+	// plan or a recommendation just because it has no local wording yet.
+	explained := make(map[string]bool)
 	has := func(texts ...string) bool {
+		found := false
 		for _, r := range reasons {
 			for _, t := range texts {
 				if r == t {
-					return true
+					found, explained[r] = true, true
 				}
 			}
 		}
-		return false
+		return found
 	}
 	mibOf := func(v *uint64) string {
 		if v == nil {
@@ -1341,6 +1359,9 @@ func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 			networkCheck,
 			Check{What: "The container's fixed MAC address is free on the destination", OK: !has("destination requires a validated, conflict-free pinned MAC")})
 	} else {
+		if has("network mapping unavailable") {
+			checks = append(checks, Check{What: "The destination confirms its local network", Detail: "Check the loopback interface and the network inventory on the destination"})
+		}
 		detail := strings.TrimSpace(strings.TrimPrefix(f.Compose, "Compose mapping: "))
 		if f.Prepared {
 			detail = "already prepared"
@@ -1350,6 +1371,7 @@ func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 	}
 	for _, r := range reasons {
 		if rest, ok := strings.CutPrefix(r, migration.PortInUse); ok {
+			explained[r] = true
 			checks = append(checks, Check{What: "The ports the project publishes are free on the destination",
 				Detail: cleanPorts(rest) + " in use there; free the port on the destination, or change the project's port"})
 		}
@@ -1371,6 +1393,12 @@ func planChecks(reasons []string, f planFacts, p MovePlan) []Check {
 	}
 	if has("distinct node identities and a workload UUID required") {
 		checks = append(checks, Check{What: "Two different servers"})
+	}
+	for _, reason := range reasons {
+		if !explained[reason] {
+			checks = append(checks, Check{What: "The destination accepted every placement requirement", Detail: "The destination reported an additional refusal. Check both plugin versions and review the workload on the destination"})
+			break
+		}
 	}
 	return checks
 }

@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Compose storage protection.** D-161 verifies the selected pool and state before moving a protected project. Test native encrypted pools, Docker aliases, locked storage, recovery, retained data and return under OL-089. A missing loopback interface and unrecognized refusals block a recommendation.
+
 **2026-12-22 · LXC storage protection.** D-160 binds an active LUKS2 source to protected storage through move and recovery. Verify with actual encrypted mounts, a split state pool, a locked destination, interrupted transfers and a return. OL-089 remains open for other data paths.
 
 **2026-12-22 · Storage encryption.** D-159 checks active local storage on request. Test installed setup, native encrypted pools, locked mounts, backup recovery and protection through a move under OL-089.
@@ -1366,3 +1368,7 @@ The storage and login tests passed three times under the race detector. Simulate
 ### 2026-12-22 · Preserve LXC encryption through a move
 
 The focused control and ownership tests passed three times under the race detector. Signed peers on local sockets used simulated storage and workloads. They covered changing protection after review, a mapped return, an unchanged direct request, separate preparation, a batch, a stopped installation, interruptions and recovery. The wire test records four optional fields. Legacy requests omit all four. Verify native encrypted mounts separately.
+
+### 2026-12-22 · Keep Compose protection through a direct return
+
+All 23 focused tests and 19 subtests passed three times under the race detector. The signed three-server simulation ran the reviewed task path, changed both volume and bind data, preserved an unrelated sibling and returned with a separate approval. Other cases covered changes around handover, missing network evidence and private file handling. Docker, MOS and encryption status were simulated.

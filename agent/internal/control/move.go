@@ -31,17 +31,18 @@ import (
 // Profiles are installed on each participating node by its local administrator.
 // All execution paths and import specifications come from that node's profile.
 type Profile struct {
-	ProtectedLXC bool            `json:"protected_lxc,omitempty"`
-	Storage      *storagePin     `json:"storage_pin,omitempty"`
-	Segment      *networkSegment `json:"network_segment,omitempty"`
-	ID           string          `json:"id"`
-	Kind         string          `json:"kind"`
-	Name         string          `json:"name"`
-	Peers        []string        `json:"peers"`
-	Data         string          `json:"data"`
-	Definition   string          `json:"definition"`
-	Template     string          `json:"template"`
-	Guest        migration.Guest `json:"guest"`
+	ProtectedCompose bool            `json:"protected_compose,omitempty"`
+	ProtectedLXC     bool            `json:"protected_lxc,omitempty"`
+	Storage          *storagePin     `json:"storage_pin,omitempty"`
+	Segment          *networkSegment `json:"network_segment,omitempty"`
+	ID               string          `json:"id"`
+	Kind             string          `json:"kind"`
+	Name             string          `json:"name"`
+	Peers            []string        `json:"peers"`
+	Data             string          `json:"data"`
+	Definition       string          `json:"definition"`
+	Template         string          `json:"template"`
+	Guest            migration.Guest `json:"guest"`
 }
 
 func (s *Service) profiles() ([]Profile, error) {
@@ -438,7 +439,7 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 		if e := s.chooseRunState(ctx, a.p, &g, expected.state); e != nil {
 			return e
 		}
-		if prior.ProtectedLXC && !g.ProtectedLXC || expected.review != nil && expected.review.protectedLXC != g.ProtectedLXC {
+		if !g.PreservesProtection(prior) || expected.review != nil && expected.review.protectedStorage != g.Protected() {
 			return errSourceProtection
 		}
 	}
@@ -684,7 +685,7 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 			write(w, nil, err)
 			return
 		}
-		if grant.VM || !networkRequest(r, nil, grant.ProtectedLXC) {
+		if grant.VM || !networkRequest(r, nil, grant.Protected()) {
 			write(w, nil, migration.ErrAuthority)
 			return
 		}
@@ -725,7 +726,7 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		write(w, nil, err)
 		return
 	}
-	if !networkRequest(r, o.Segment, o.Grant.ProtectedLXC) || (o.MappingRevision != "" && o.Segment == nil) {
+	if !networkRequest(r, o.Segment, o.Grant.Protected()) || (o.MappingRevision != "" && o.Segment == nil) {
 		write(w, nil, errProfileNetwork)
 		return
 	}
@@ -741,7 +742,8 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		return
 	}
 	defer a.close()
-	if (g.KeepStopped || g.ProtectedLXC) && (a.p.Kind != "lxc" || o.Guest.Kind != "lxc") {
+	if (g.KeepStopped || g.ProtectedLXC) && (a.p.Kind != "lxc" || o.Guest.Kind != "lxc") ||
+		g.ProtectedCompose && (a.p.Kind != "compose" || o.Guest.Kind != "compose") {
 		write(w, nil, migration.ErrAuthority)
 		return
 	}
@@ -761,7 +763,7 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		write(w, nil, e)
 		return
 	}
-	if prior.ProtectedLXC && !g.ProtectedLXC {
+	if !g.PreservesProtection(prior) {
 		write(w, nil, errDestinationProtection)
 		return
 	}
@@ -1031,7 +1033,8 @@ func (s *Service) validateProfiles(ps []Profile) error {
 	ids := map[string]bool{}
 	names := map[string]bool{}
 	for _, p := range ps {
-		if !id(p.ID) || !inventory.ValidAction(p.Kind, p.Name, "start") || p.Kind == "docker" || p.ProtectedLXC && p.Kind != "lxc" || ids[p.ID] || names[p.Kind+"/"+p.Name] {
+		if !id(p.ID) || !inventory.ValidAction(p.Kind, p.Name, "start") || p.Kind == "docker" ||
+			p.ProtectedLXC && p.Kind != "lxc" || p.ProtectedCompose && p.Kind != "compose" || ids[p.ID] || names[p.Kind+"/"+p.Name] {
 			return fmt.Errorf("the move profile for %.80q is not valid (its ID, kind or name) or repeats the ID or name of another one, so the list of move profiles is not used or changed", p.Kind+"/"+p.Name)
 		}
 		ids[p.ID] = true
@@ -1067,7 +1070,7 @@ func (s *Service) previewPlacement(ctx context.Context, q Command, txn string, r
 	if e := s.chooseRunState(ctx, a.p, &g, ""); e != nil {
 		return "", e
 	}
-	if prior.ProtectedLXC && !g.ProtectedLXC {
+	if !g.PreservesProtection(prior) {
 		return "", errSourceProtection
 	}
 	guest := a.p.Guest
