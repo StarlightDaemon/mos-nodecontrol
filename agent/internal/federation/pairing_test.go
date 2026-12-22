@@ -17,6 +17,11 @@ import (
 
 var bg = context.Background()
 
+// enrollPeer seeds test data outside the direct approval protocol.
+func enrollPeer(dir string, peer Peer) error {
+	return edit(dir, func(r registry) error { return r.add(peer) })
+}
+
 func (n *lanNode) request(to *lanNode) OutgoingView {
 	n.t.Helper()
 	view, err := n.view.Pair.Request(bg, to.id.Fingerprint, to.endpoint, "")
@@ -365,7 +370,7 @@ func TestDeclineCancelAndExpiry(t *testing.T) {
 	out = a.request(b)
 	a.offset.Store(int64(pairLifetime + time.Second))
 	b.offset.Store(int64(pairLifetime + time.Second))
-	eventually(t, "the requester to see the expiry", func() bool { return len(a.outgoing()) == 0 && a.said("expired before it was approved") })
+	eventually(t, "the requester to see the expiry", func() bool { return len(a.outgoing()) == 0 && a.said("The pairing request to nas-b expired") })
 	if len(b.waiting()) != 0 || !b.said("The pairing request from nas-a expired") || b.view.Pair.Approve(out.ID) == nil {
 		t.Fatal("expired request still waiting on the receiver")
 	}

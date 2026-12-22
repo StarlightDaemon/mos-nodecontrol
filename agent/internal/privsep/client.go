@@ -138,16 +138,16 @@ func (c *Client) Certificate(time.Time) (*tls.Certificate, error) {
 }
 
 // Add implements federation.Registry.
-func (c *Client) Add(peer federation.Peer) error {
-	_, err := c.add(peer, false)
+func (c *Client) Add(peer federation.Peer, window int64) error {
+	_, err := c.add(peer, false, window)
 	return err
 }
 
 // AddIntroduced implements federation.Registry.
-func (c *Client) AddIntroduced(peer federation.Peer) (bool, error) { return c.add(peer, true) }
+func (c *Client) AddIntroduced(peer federation.Peer) (bool, error) { return c.add(peer, true, 0) }
 
-func (c *Client) add(peer federation.Peer, introduced bool) (bool, error) {
-	raw, _ := json.Marshal(addRequest{Peer: peer, Introduced: introduced})
+func (c *Client) add(peer federation.Peer, introduced bool, window int64) (bool, error) {
+	raw, _ := json.Marshal(addRequest{Peer: peer, Introduced: introduced, Window: window})
 	ctx, cancel := short(context.Background())
 	defer cancel()
 	out, err := c.call(ctx, http.MethodPost, "/registry/add", raw, 256)
@@ -157,6 +157,8 @@ func (c *Client) add(peer federation.Peer, introduced bool) (bool, error) {
 		return false, federation.ErrEnrolled
 	case errors.As(err, &code) && code == "limit":
 		return false, federation.ErrPeerLimit
+	case errors.As(err, &code) && code == "locked":
+		return false, federation.ErrLocked
 	case err != nil:
 		return false, err
 	}

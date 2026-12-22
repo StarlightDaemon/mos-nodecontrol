@@ -33,7 +33,7 @@ func TestConsoleRevokeIsRecorded(t *testing.T) {
 	if err := federation.SetPairingLock(state, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := (federation.FileRegistry{Dir: state}).Add(peer); err != nil {
+	if err := (federation.FileRegistry{Dir: state}).Add(peer, federation.PairingWindowID(state)); err != nil {
 		t.Fatal(err)
 	}
 	if err := federation.SetPairingLock(state, true); err != nil {

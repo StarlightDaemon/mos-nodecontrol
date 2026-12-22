@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Direct pairing completion.** D-119 binds a delayed reply to its exact pending request and local enrollment window. Local tests cover cancellation, replacement, expiry on either end, worker restart and stale helper requests. Continue OL-089 with an isolated MOS pairing round, including a one-sided link. Keep enrollment closed on existing servers outside the review.
+
 **2026-12-22 · Running VM prerequisites.** D-117 adds local job and client checks, grouped by outcome in Manage. The read-only probe reported idle jobs and no disk errors on a disconnected running guest and still flagged a host-dependent CPU. Continue OL-093 with durable handover between two independent ledgers. Keep VM migration disabled.
 
 **2026-12-22 · Confirm VM shutdown.** D-116 records a process exit separately from the final stopped check. Read-only observations on MOS matched a disconnected guest before, during and after execution and rejected a substituted disk supplied in memory. No VM guard was installed. Continue OL-092 with protected enrollment, lifecycle and recovery after a missed process exit. Live moves also need native exclusion for resume and incoming migration (OL-093).
@@ -1102,3 +1104,7 @@ D-114 and D-115 check the two launch stages against a private boot catalog. D-11
 ### 2026-12-22 · Inspect running VM activity
 
 The administrator comparison reads domain and disk job state only on the source. Client option checks and real transport qualification remain separate. The comparison groups blockers before unresolved checks and observations. Tests cover unknown replies, job changes, active definition drift, missing controls, private diagnostics, malformed page results and stale selections. Read-only MOS verification observed the selected client options and completed a VM check before, during and after a disconnected run. No transfer was attempted.
+
+### 2026-12-22 · Resolve late direct approvals
+
+A scheduling-dependent expiry check exposed two different reports for the same outcome. Tests now drive both outcomes and hold an actual signed reply until after a local decision. A late reply no longer adds a peer after withdrawal. The local registry and the separate privileged helper both check the original permission. The operator guide covers the case where the approving server already recorded its half of the link.

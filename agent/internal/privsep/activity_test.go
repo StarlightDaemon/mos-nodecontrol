@@ -90,7 +90,7 @@ func TestHelperAcceptsOnlyPairingEntries(t *testing.T) {
 
 	// Adding a server writes the main process's own entry.
 	before := len(log.Since("", 0, 0).Entries)
-	if code, _ := f.do("POST", "/registry/add", add(peer)); code != http.StatusOK {
+	if code, _ := f.do("POST", "/registry/add", f.add(peer)); code != http.StatusOK {
 		t.Fatal("peer refused")
 	}
 	entries := log.Since("", 0, 0).Entries

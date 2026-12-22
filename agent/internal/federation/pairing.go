@@ -19,6 +19,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -724,7 +725,7 @@ func (p *Pairing) Approve(id string) error {
 		}
 		peer := rec.From
 		peer.Added = p.Now().Unix()
-		if err := p.o.registry().Add(peer); err != nil {
+		if err := p.o.registry().Add(peer, rec.Window); err != nil {
 			if errors.Is(err, errPeerLimit) {
 				return errors.New("This server already has 32 paired servers. Remove one, then approve again.")
 			}
@@ -990,7 +991,7 @@ func (p *Pairing) Cancel(ctx context.Context, id string) error {
 		if r.ID == id {
 			rec = r
 			p.out = append(p.out[:i], p.out[i+1:]...)
-			p.event("cancelled", "You cancelled the pairing request to %s. Nothing was changed.", r.Hostname)
+			p.event("cancelled", "You cancelled the pairing request to %s. If it was already approved there, remove the one-sided link there.", r.Hostname)
 			p.o.audit(audit.PairingCancelled, audit.Administrator, r.Fingerprint, "")
 			p.save()
 			break
@@ -1047,6 +1048,10 @@ func (p *Pairing) kick() {
 func (p *Pairing) finish(rec *outbound, kind, format string, args ...any) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.finishLocked(rec, kind, format, args...)
+}
+
+func (p *Pairing) finishLocked(rec *outbound, kind, format string, args ...any) bool {
 	for i, r := range p.out {
 		if r == rec {
 			p.out = append(p.out[:i], p.out[i+1:]...)
@@ -1060,6 +1065,8 @@ func (p *Pairing) finish(rec *outbound, kind, format string, args ...any) bool {
 	}
 	return false
 }
+
+const expiredRequest = "The pairing request to %s expired. If it was already approved there, remove the one-sided link there. Unlock pairing on both servers and choose Pair again."
 
 func (p *Pairing) poll(ctx context.Context, rec *outbound) {
 	host := rec.Hostname
@@ -1081,7 +1088,7 @@ func (p *Pairing) poll(ctx context.Context, rec *outbound) {
 		return
 	}
 	if p.Now().Unix() >= rec.Expires {
-		p.finish(rec, "expired", "The pairing request to %s expired before it was approved. Choose Pair again, then approve it on %s within 10 minutes.", host, host)
+		p.finish(rec, "expired", expiredRequest, host)
 		return
 	}
 	if peers, err := Peers(p.o.dir); err == nil {
@@ -1120,6 +1127,8 @@ func (p *Pairing) poll(ctx context.Context, rec *outbound) {
 		p.finish(rec, "declined", "%s locked pairing before the request was approved. Nothing was changed. Choose Unlock pairing on %s, then choose Pair again.", host, host)
 	case "declined":
 		p.finish(rec, "declined", "%s declined the pairing request. Nothing was changed. If that was a mistake, choose Pair again.", host)
+	case "expired":
+		p.finish(rec, "expired", expiredRequest, host)
 	default:
 		p.finish(rec, "expired", "%s no longer has the pairing request. Choose Pair again, then approve it on %s within 10 minutes.", host, host)
 	}
@@ -1150,23 +1159,8 @@ func (p *Pairing) complete(ctx context.Context, rec *outbound, raw []byte, cs *t
 		invalid()
 		return
 	}
-	if !p.inWindow(rec.Window) {
-		p.finish(rec, "failed", "%s approved, but pairing was locked on this server meanwhile, so nothing was added here. Remove this server on %s, choose Unlock pairing here, then choose Pair again.", host, host)
-		return
-	}
 	peer := Peer{NodeID: name, Fingerprint: pin, Endpoint: m.Peer.Endpoint, Added: p.Now().Unix()}
-	err = p.o.registry().Add(peer)
-	if errors.Is(err, errEnrolled) {
-		// Fine only if it is this very key and node, added a moment ago.
-		if peers, e := Peers(p.o.dir); e == nil && peers[pin].NodeID == name {
-			err = nil
-		}
-	}
-	if err != nil {
-		p.finish(rec, "failed", "%s approved, but this server could not add it: %v. Fix that, remove this server on %s, then choose Pair again.", host, err, host)
-		return
-	}
-	if !p.finish(rec, "paired", "Paired with %s.", host) {
+	if !p.commitApproval(rec, peer) {
 		return
 	}
 	p.Log("pairing completed", "node_id", peer.NodeID, "fingerprint", peer.Fingerprint)
@@ -1174,6 +1168,38 @@ func (p *Pairing) complete(ctx context.Context, rec *outbound, raw []byte, cs *t
 		p.Reload()
 	}
 	p.introduce(peer)
+}
+
+// commitApproval serializes admission with cancellation and replacement.
+// No peer I/O is done here. The registry checks the same window under its
+// own lock, including in the privileged process.
+func (p *Pairing) commitApproval(rec *outbound, peer Peer) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !slices.Contains(p.out, rec) {
+		return false
+	}
+	host := rec.Hostname
+	if !p.inWindow(rec.Window) {
+		p.finishLocked(rec, "failed", "%s approved, but pairing was locked on this server meanwhile, so nothing was added here. Remove this server on %s, choose Unlock pairing here, then choose Pair again.", host, host)
+		return false
+	}
+	if p.Now().Unix() >= rec.Expires {
+		p.finishLocked(rec, "expired", expiredRequest, host)
+		return false
+	}
+	err := p.o.registry().Add(peer, rec.Window)
+	if errors.Is(err, errEnrolled) {
+		// A concurrent enrollment of the same identity may already have succeeded.
+		if peers, e := Peers(p.o.dir); e == nil && peers[peer.Fingerprint].NodeID == peer.NodeID {
+			err = nil
+		}
+	}
+	if err != nil {
+		p.finishLocked(rec, "failed", "%s approved, but this server could not add it: %v. Fix that, remove this server on %s, then choose Pair again.", host, err, host)
+		return false
+	}
+	return p.finishLocked(rec, "paired", "Paired with %s.", host)
 }
 
 // View lists what the page shows: requests to approve, requests this server

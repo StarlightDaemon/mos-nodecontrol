@@ -25,7 +25,7 @@ func TestHelperMovesOnlyAnEnrolledServersAddress(t *testing.T) {
 	log := audit.New("run")
 	f.h.Audit = log.Add
 	peer, stranger := otherPeer(t, 6), otherPeer(t, 7)
-	if code, _ := f.do("POST", "/registry/add", add(peer)); code != http.StatusOK {
+	if code, _ := f.do("POST", "/registry/add", f.add(peer)); code != http.StatusOK {
 		t.Fatal("peer not added")
 	}
 	for name, body := range map[string][]byte{
@@ -87,7 +87,7 @@ func TestHelperPacesAddressChanges(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	f.h.Now = func() time.Time { return now }
 	peer := otherPeer(t, 6)
-	if code, _ := f.do("POST", "/registry/add", add(peer)); code != http.StatusOK {
+	if code, _ := f.do("POST", "/registry/add", f.add(peer)); code != http.StatusOK {
 		t.Fatal("peer not added")
 	}
 	accepted := 0
@@ -115,7 +115,7 @@ func TestHelperReplacesOnlyALostAddress(t *testing.T) {
 	if code, _ := f.do("PUT", "/state/address", []byte("10.0.0.5:9443")); code != http.StatusOK {
 		t.Fatal("first address refused")
 	}
-	if code, _ := f.do("POST", "/registry/add", add(otherPeer(t, 6))); code != http.StatusOK {
+	if code, _ := f.do("POST", "/registry/add", f.add(otherPeer(t, 6))); code != http.StatusOK {
 		t.Fatal("peer not added")
 	}
 	saved := func() string { return federation.ListenAddress(f.h.StateDir, "") }

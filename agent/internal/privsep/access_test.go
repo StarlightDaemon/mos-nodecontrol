@@ -11,7 +11,7 @@ import (
 func TestNetworkProcessCannotGrantItselfDetailedAccess(t *testing.T) {
 	f := newFixture(t)
 	peer := otherPeer(t, 9)
-	if code, _ := f.do("POST", "/registry/add", add(peer)); code != 200 {
+	if code, _ := f.do("POST", "/registry/add", f.add(peer)); code != 200 {
 		t.Fatal("add failed")
 	}
 	current, err := federation.AccessFor(f.h.StateDir, peer.NodeID)
