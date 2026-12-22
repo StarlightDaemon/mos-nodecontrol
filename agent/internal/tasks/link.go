@@ -6,7 +6,7 @@ import (
 	"errors"
 )
 
-// LinkTask is the part of a queued or running task relevant to removal.
+// LinkTask is the part of an unfinished task relevant to removal.
 // Never include the raw request, administrator, event text or host paths.
 type LinkTask struct {
 	ID       string `json:"id"`
@@ -37,9 +37,9 @@ func (s *Service) LinkTasks(ctx context.Context, peer string) ([]LinkTask, error
 // Query active work directly, including older tasks outside the history
 // page. Bound both the work and the result. Excess means incomplete.
 func (s *Store) linkTasks(ctx context.Context, peer string) ([]LinkTask, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT t.id,t.state,t.actor,t.operation,COALESCE(i.payload,'')
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id,t.state,t.actor,t.request_id,t.operation,COALESCE(i.payload,'')
 FROM tasks t LEFT JOIN inputs i ON i.task=t.id
-WHERE t.state IN ('queued','running') AND t.operation!='inventory-refresh'
+WHERE `+unfinishedTasks+` AND t.operation!='inventory-refresh'
 ORDER BY t.created,t.id LIMIT 257`)
 	if err != nil {
 		return nil, err
@@ -48,16 +48,23 @@ ORDER BY t.created,t.id LIMIT 257`)
 	var linked []LinkTask
 	for n := 0; rows.Next(); n++ {
 		var t LinkTask
-		var actor, op, payload string
-		if n >= 256 || rows.Scan(&t.ID, &t.State, &actor, &op, &payload) != nil ||
+		var actor, request, op, payload string
+		if n >= 256 || rows.Scan(&t.ID, &t.State, &actor, &request, &op, &payload) != nil ||
 			!inputServer.MatchString(t.ID) || len(payload) > 256<<10 || !json.Valid([]byte(payload)) {
 			return nil, errLinkTasks
 		}
 		workload, destination, profile, _ := named(payload)
 		linkedSource := false
+		if IsLiveVM(op) {
+			job, err := liveVMInput(payload)
+			if err != nil || job.Task != t.ID || job.Request != request || actor != job.actor() {
+				return nil, errLinkTasks
+			}
+			linkedSource = job.Plan.Source == peer
+		}
 		if op == MoveStoppedVM {
 			job, err := stoppedInput(payload)
-			if err != nil || actor != job.actor() {
+			if err != nil || actor != job.actor() || job.Order.Request != request {
 				return nil, errLinkTasks
 			}
 			linkedSource = job.Order.Offer.Grant.Source == peer
@@ -67,7 +74,7 @@ ORDER BY t.created,t.id LIMIT 257`)
 		}
 		t.Workload, t.Profile = workload, profile
 		switch op {
-		case "move", "auto-move", "resume-move", "evacuate", MoveStoppedVM:
+		case "move", "auto-move", "resume-move", "evacuate", MoveStoppedVM, MoveLiveVM, ReconcileLiveVM:
 			t.Move = true
 		}
 		linked = append(linked, t)

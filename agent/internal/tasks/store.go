@@ -66,6 +66,12 @@ func named(payload string) (workload, destination, workloadID, transaction strin
 		Operation   string `json:"operation"`
 	}
 	_ = json.Unmarshal([]byte(payload), &input)
+	if IsLiveVM(input.Operation) {
+		if job, err := liveVMInput(payload); err == nil {
+			return "", job.Plan.Destination, job.Plan.Workload, job.Plan.Transaction
+		}
+		return "", "", "", ""
+	}
 	if input.Operation == MoveStoppedVM {
 		if job, err := stoppedInput(payload); err == nil {
 			g := job.Order.Offer.Grant
@@ -220,6 +226,14 @@ func (s *Store) Submit(actor, request, operation string) (Task, error) {
 	return s.submit(actor, request, operation, "")
 }
 func (s *Store) submit(actor, request, operation, payload string) (Task, error) {
+	var localID string
+	if IsLiveVM(operation) {
+		job, err := liveVMInput(payload)
+		if err != nil || operation != MoveLiveVM || job.actor() != actor || job.Request != request {
+			return Task{}, ErrLiveVM
+		}
+		localID = job.Task
+	}
 	requestID, err := uuid.Parse(request)
 	if err != nil || requestID == uuid.Nil {
 		return Task{}, errors.New("expected a request UUID")
@@ -235,7 +249,8 @@ func (s *Store) submit(actor, request, operation, payload string) (Task, error) 
 	defer tx.Rollback()
 	old, err := scan(tx.QueryRow("SELECT "+columns+" FROM tasks WHERE actor=? AND request_id=?", actor, request))
 	if err == nil {
-		if old.Operation != operation {
+		if old.Operation != operation && !(operation == MoveLiveVM && old.Operation == ReconcileLiveVM) ||
+			localID != "" && old.ID != localID {
 			return Task{}, ErrConflict
 		}
 		var stored string
@@ -254,7 +269,10 @@ func (s *Store) submit(actor, request, operation, payload string) (Task, error) 
 		return Task{}, err
 	}
 	now := utc()
-	t := Task{ID: uuid.NewString(), RequestID: request, Actor: actor, Operation: operation, State: "queued", Created: now, Updated: now}
+	if localID == "" {
+		localID = uuid.NewString()
+	}
+	t := Task{ID: localID, RequestID: request, Actor: actor, Operation: operation, State: "queued", Created: now, Updated: now}
 	if _, err := tx.Exec("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?)", t.ID, request, actor, operation, t.State, 0, now, now); err != nil {
 		return Task{}, err
 	}
@@ -282,7 +300,13 @@ func (s *Store) change(id, from, to string, progress int, msg string) error {
 	}
 	defer tx.Rollback()
 	now := utc()
-	res, err := tx.Exec("UPDATE tasks SET state=?,progress=?,updated=? WHERE id=? AND state=?", to, progress, now, id, from)
+	// A recovered live move can already have a dispatched native job.
+	// Only reconciliation may settle it. Cancelling the queue entry
+	// would silently drop that obligation.
+	res, err := tx.Exec(`UPDATE tasks SET state=?,progress=?,updated=?,
+ operation=CASE WHEN operation=? AND ?='interrupted' THEN ? ELSE operation END
+ WHERE id=? AND state=? AND NOT (operation=? AND ?='cancelled')`,
+		to, progress, now, MoveLiveVM, to, ReconcileLiveVM, id, from, ReconcileLiveVM, to)
 	if err != nil {
 		return err
 	}
@@ -381,6 +405,13 @@ func (s *Store) recover() error {
 		return err
 	}
 	if _, err := tx.Exec("UPDATE tasks SET state='queued',updated=? WHERE state='running' AND operation IN ('move','evacuate','move-stopped-vm')", now); err != nil {
+		return err
+	}
+	// Recovery never requeues a running live transfer as a new dispatch.
+	if _, err := tx.Exec("INSERT INTO events(task,at,state,detail) SELECT id,?,'queued','reconcile live VM ownership after local unlock' FROM tasks WHERE state='running' AND operation IN (?,?)", now, MoveLiveVM, ReconcileLiveVM); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("UPDATE tasks SET operation=?,state='queued',updated=? WHERE state='running' AND operation IN (?,?)", ReconcileLiveVM, now, MoveLiveVM, ReconcileLiveVM); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("INSERT INTO events(task,at,state,detail) SELECT id,?,'interrupted','inspect actual workload and transaction state before retry' FROM tasks WHERE state='running'", now); err != nil {

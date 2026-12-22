@@ -2,8 +2,7 @@ package tasks
 
 import "errors"
 
-// Busy says whether a task is queued or running (D-069: remote maintenance
-// waits for every task to finish).
+// Busy includes unresolved live transfers awaiting an administrator.
 func (s *Service) Busy() (bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -11,7 +10,7 @@ func (s *Service) Busy() (bool, error) {
 		return false, errors.New("task pool unavailable")
 	}
 	var n int
-	if err := s.db.db.QueryRow("SELECT COUNT(*) FROM tasks WHERE state IN ('queued','running')").Scan(&n); err != nil {
+	if err := s.db.db.QueryRow("SELECT COUNT(*) FROM tasks WHERE " + unfinishedTasks).Scan(&n); err != nil {
 		return false, err
 	}
 	return n > 0, nil
