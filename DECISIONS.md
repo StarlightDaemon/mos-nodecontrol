@@ -1134,7 +1134,7 @@ Local tests exercise the control protocol over mutually authenticated connection
 
 ## D-129 Carry the stopped VM disk through two bounded downloads
 
-**2026-12-22.** Reuse the existing signed peer routes, TLS transport, network proxies and local descriptor channels. Give each active worker a single temporary stream for its reviewed peer. Both workers ask for the other end’s ticket, then pull a response over a signed GET. Separate directions keep acknowledgements moving while a large disk is in flight. No new listener, dial address, disk name, remote offset or general forwarding command is needed.
+**2026-12-22.** Reuse the existing signed peer routes, TLS transport, network proxies and local descriptor channels. Give each active worker a single temporary stream for its reviewed peer. Both workers ask for the other end’s ticket. Each waits for the reciprocal lookup before opening its signed GET. An early failed download must not strand a peer that is still looking for the local port. Separate directions keep acknowledgements moving while a large disk is in flight. No new listener, dial address, disk name, remote offset or general forwarding command is needed.
 
 Bind each one-use stream to the local task, enrolled partner, permission revision and agreed order. A fresh attempt gets new identifiers. Allow at most one reserved stream on a server and four waiting peers, one wait per peer. Limit the join and initial authentication to 30 seconds each. A write to a stopped reader also has a 30-second limit. Both participants bound the forward stream by the approved disk length plus five percent and 1 MiB, and the return stream by 1 MiB. Keep the task’s overall deadline.
 

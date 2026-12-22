@@ -1177,6 +1177,8 @@ Three local race runs covered signed review and task recovery using test identit
 
 ### 2026-12-22 · Carry a stopped VM transfer through the network proxies
 
+A later full-suite run exposed a redirect arriving before the second readiness request. One worker left and its partner waited for a registration that had already ended. Each worker now waits for both readiness lookups before downloading. A deliberately delayed reverse lookup and redirected response failed promptly on both tasks in 15 consecutive race runs. No transfer deadline was extended.
+
 The outbound handler now lives beside the inbound proxy in privsep. The integration test uses both handlers, descriptor passing, separate temporary mirrors, TLS over Unix sockets and two real task workers. The network filters observed encrypted records in both directions. The receiver, sender and a third server each initiated a successful test. Restarted workers reclaimed a verified prefix with fresh streams. Altered data, permission revocation during transfer, a missing signature, a query, a range request, a redirect, unexpected encoding and a changed ticket all left the source fenced with no destination owner. These scenarios passed three runs under the race detector. The tests simulate MOS accounts, placement lookup and native control. They do not run a guest or exercise a network interface.
 
 ### 2026-12-22 · Preserve the identity across startup and repair

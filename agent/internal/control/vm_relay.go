@@ -34,6 +34,7 @@ type vmPort struct {
 	until                           time.Time
 	out                             net.Conn
 	limit                           int64
+	matched                         chan struct{}
 	claimed                         chan struct{}
 }
 
@@ -58,6 +59,7 @@ func (b *vmRelay) open(p *vmPort) bool {
 		return false
 	}
 	p.ticket = uuid.NewString()
+	p.matched = make(chan struct{})
 	p.claimed = make(chan struct{})
 	b.active = p
 	if b.changed != nil {
@@ -122,6 +124,11 @@ func (b *vmRelay) ready(ctx context.Context, actor, review, ref string) (string,
 	if ctx.Err() != nil || !p.available(actor, review) || p.reference != ref {
 		return "", tasks.ErrVMTask
 	}
+	select {
+	case <-p.matched:
+	default:
+		close(p.matched)
+	}
 	return p.ticket, nil
 }
 
@@ -130,6 +137,11 @@ func (b *vmRelay) take(actor, review, ticket string) *vmPort {
 	defer b.mu.Unlock()
 	p := b.active
 	if !p.available(actor, review) || p.ticket != ticket {
+		return nil
+	}
+	select {
+	case <-p.matched:
+	default:
 		return nil
 	}
 	close(p.claimed)

@@ -27,6 +27,17 @@ func TestVMRelaySingleUseAndFreshTicket(t *testing.T) {
 	if !b.open(p) || b.open(testVMPort(t)) {
 		t.Fatal("registration was not exclusive")
 	}
+	if b.take(p.peer, p.review, p.ticket) != nil {
+		t.Fatal("download before the peer found the worker")
+	}
+	if _, err := b.ready(t.Context(), p.peer, p.review, "different"); err == nil {
+		t.Fatal("another order matched the worker")
+	}
+	select {
+	case <-p.matched:
+		t.Fatal("unrelated lookup released the download")
+	default:
+	}
 	ticket, err := b.ready(t.Context(), p.peer, p.review, p.reference)
 	if err != nil || !id(ticket) {
 		t.Fatal("no ticket")
@@ -60,6 +71,9 @@ func TestVMRelaySingleUseAndFreshTicket(t *testing.T) {
 		t.Fatal("old GET consumed a later attempt")
 	}
 	b.forget(p)
+	if _, err := b.ready(t.Context(), replacement.peer, replacement.review, replacement.reference); err != nil {
+		t.Fatal("new stream unavailable")
+	}
 	if b.take(p.peer, p.review, replacement.ticket) != replacement {
 		t.Fatal("old cleanup detached new stream")
 	}
@@ -70,6 +84,9 @@ func TestVMRelaySingleUseAndFreshTicket(t *testing.T) {
 		next.ctx = ctx
 		if !b.open(next) {
 			t.Fatal("no slot")
+		}
+		if _, err := b.ready(t.Context(), next.peer, next.review, next.reference); err != nil {
+			t.Fatal(err)
 		}
 		switch why {
 		case "expired":
