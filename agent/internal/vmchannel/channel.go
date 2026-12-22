@@ -51,6 +51,7 @@ type purpose struct{ protocol, exporter, proofPrefix string }
 
 var stopped = purpose{"mos-nodecontrol-stopped-vm/2", "EXPORTER-mos-nodecontrol-stopped-vm-v2", "mos-nodecontrol stopped VM approval v2\n"}
 var proposal = purpose{"mos-nodecontrol-stopped-proposal/1", "EXPORTER-mos-nodecontrol-stopped-proposal-v1", "mos-nodecontrol stopped VM proposal v1\n"}
+var fence = purpose{"mos-nodecontrol-stopped-fence/1", "EXPORTER-mos-nodecontrol-stopped-fence-v1", "mos-nodecontrol stopped VM fence v1\n"}
 var liveReply = purpose{"mos-nodecontrol-live-reply/1", "EXPORTER-mos-nodecontrol-live-reply-v1", "mos-nodecontrol live VM reply v1\n"}
 var liveState = purpose{"mos-nodecontrol-live-state/1", "EXPORTER-mos-nodecontrol-live-state-v1", "mos-nodecontrol live VM state v1\n"}
 var liveDisk = purpose{"mos-nodecontrol-live-disk/1", "EXPORTER-mos-nodecontrol-live-disk-v1", "mos-nodecontrol live VM disk v1\n"}
@@ -63,6 +64,12 @@ func (r Binding) Stopped(ctx context.Context, wire net.Conn, source bool, approv
 // transfer is authorized. The disk and live channels cannot speak it.
 func (r Binding) Propose(ctx context.Context, wire net.Conn, source bool, intent []byte, run func(*tls.Conn) error) error {
 	return r.exchange(ctx, wire, source, proposal, intent, run)
+}
+
+// Fence authenticates an explicit readiness exchange before the source
+// denies new starts. No proposal, disk transfer or live proof suffices.
+func (r Binding) Fence(ctx context.Context, wire net.Conn, source bool, intent []byte, run func(*tls.Conn) error) error {
+	return r.exchange(ctx, wire, source, fence, intent, run)
 }
 
 func (r Binding) LiveReply(ctx context.Context, wire net.Conn, source bool, approval []byte, run func(*tls.Conn) error) error {

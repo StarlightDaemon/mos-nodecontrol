@@ -63,10 +63,28 @@ func relayAgreement(t *testing.T, src, dst *control.Service, o vmguard.StoppedOr
 	return plan
 }
 
+func relayFence(t *testing.T, src, dst *control.Service, o vmguard.StoppedOrder, success bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	result := make(chan error, 2)
+	for _, s := range []*control.Service{src, dst} {
+		go func() { result <- s.FenceStoppedVM(ctx, proposalFor(o)) }()
+	}
+	for range 2 {
+		if err := <-result; success && err != nil || !success && err != tasks.ErrVMTask {
+			t.Fatal("unexpected fence outcome", err)
+		}
+	}
+	if ctx.Err() != nil {
+		t.Fatal("relay did not close the fence exchange")
+	}
+}
+
 func TestVMProposalRelayToApprovedTask(t *testing.T) {
 	for _, role := range []string{"source", "destination", "third"} {
 		t.Run(role, func(t *testing.T) {
-			f := vmguard.NewProposalFixture(t, role)
+			f := vmguard.NewUnfencedFixture(t, role)
 			g := f.Order.Offer.Grant
 			var opens, joins, sent, received atomic.Int64
 			var exposed atomic.Bool
@@ -114,10 +132,26 @@ func TestVMProposalRelayToApprovedTask(t *testing.T) {
 			}
 			ctx, stop := context.WithCancel(t.Context())
 			events, done := relayWorkers(t, ctx, stop, src, dst)
-			plan := relayAgreement(t, src, dst, f.Order, true)
+			f.Unfenced(t)
+			relayFence(t, src, dst, f.Order, true)
 			f.Fenced(t)
 			if opens.Load() != 2 || joins.Load() != 2 || sent.Load() <= 0 || sent.Load() > 64<<10 || received.Load() <= 0 || received.Load() > 64<<10 || exposed.Load() {
-				t.Fatal("unbounded or exposed exchange", joins.Load(), opens.Load(), sent.Load(), received.Load())
+				t.Fatal("unbounded or exposed fence", joins.Load(), opens.Load(), sent.Load(), received.Load())
+			}
+			for _, s := range []*control.Service{src, dst} {
+				if _, err := s.StoppedVM.Resolve(t.Context(), f.Order.Request); err == nil || len(queueState(t, s)) != 0 {
+					t.Fatal("fence published a plan or a task")
+				}
+			}
+			if f.Partial() != 0 {
+				t.Fatal("copied while fencing")
+			}
+			first, second := sent.Load(), received.Load()
+			plan := relayAgreement(t, src, dst, f.Order, true)
+			f.Fenced(t)
+			if opens.Load() != 4 || joins.Load() != 4 || sent.Load() <= first || sent.Load()-first > 64<<10 ||
+				received.Load() <= second || received.Load()-second > 64<<10 || exposed.Load() {
+				t.Fatal("unbounded or exposed agreement", joins.Load(), opens.Load(), sent.Load(), received.Load())
 			}
 			for _, s := range []*control.Service{src, dst} {
 				if len(queueState(t, s)) != 0 {
@@ -137,7 +171,7 @@ func TestVMProposalRelayToApprovedTask(t *testing.T) {
 			relayEvents(t, events, jobs, "succeeded")
 			stop()
 			<-done
-			if opens.Load() != 4 || joins.Load() != 4 || sent.Load() < f.Order.Offer.Manifest.Length || exposed.Load() {
+			if opens.Load() != 6 || joins.Load() != 6 || sent.Load() < f.Order.Offer.Manifest.Length || exposed.Load() {
 				t.Fatal("transfer did not use independent protected streams")
 			}
 			f.Verify(t, true)
@@ -302,40 +336,124 @@ func TestVMProposalRelayLockDuringJoin(t *testing.T) {
 }
 
 func TestVMProposalWithdrawDuringRelayJoin(t *testing.T) {
-	for _, role := range []string{"source", "destination"} {
-		t.Run(role, func(t *testing.T) {
-			f := vmguard.NewProposalFixture(t, "third")
-			var local atomic.Pointer[control.Service]
-			var changed atomic.Bool
-			_, src, dst := relayNodes(t, f, func(_, actor string, w http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
-				s := local.Load()
-				if s != nil && actor == s.NodeID() && r.URL.Path == "/v1/control/vm-ready" && !changed.Swap(true) {
-					if err := s.WithdrawStoppedProposal(t.Context(), f.Order.Request); err != nil {
-						t.Error("withdrawal blocked by active join", err)
+	for _, fence := range []bool{true, false} {
+		stage := "agreement"
+		if fence {
+			stage = "fence"
+		}
+		for _, role := range []string{"source", "destination"} {
+			t.Run(stage+"/"+role, func(t *testing.T) {
+				var f vmguard.QueueFixture
+				if fence {
+					f = vmguard.NewUnfencedFixture(t, "third")
+				} else {
+					f = vmguard.NewProposalFixture(t, "third")
+				}
+				var local atomic.Pointer[control.Service]
+				var changed atomic.Bool
+				_, src, dst := relayNodes(t, f, func(_, actor string, w http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
+					s := local.Load()
+					if s != nil && actor == s.NodeID() && r.URL.Path == "/v1/control/vm-ready" && !changed.Swap(true) {
+						if err := s.WithdrawStoppedProposal(t.Context(), f.Order.Request); err != nil {
+							t.Error("withdrawal blocked by active join", err)
+						}
 					}
+					next(w, r)
+				})
+				if role == "source" {
+					local.Store(src)
+				} else {
+					local.Store(dst)
+				}
+				localProposal(t, src, f.Order)
+				localProposal(t, dst, f.Order)
+				if fence {
+					relayFence(t, src, dst, f.Order, false)
+				} else {
+					relayAgreement(t, src, dst, f.Order, false)
+				}
+				if !changed.Load() {
+					t.Fatal("did not reach the signed join")
+				}
+				for _, s := range []*control.Service{src, dst} {
+					if _, err := s.StoppedVM.Resolve(t.Context(), f.Order.Request); err == nil {
+						t.Fatal("published after withdrawal")
+					}
+				}
+				if local.Load().RecordStoppedProposal(t.Context(), proposalFor(f.Order)) != tasks.ErrVMTask {
+					t.Fatal("withdrawn proposal reactivated")
+				}
+				if fence {
+					f.Unfenced(t)
+				} else {
+					f.Fenced(t)
+				}
+			})
+		}
+	}
+}
+
+func TestVMProposalFenceRefusesBeforeJoin(t *testing.T) {
+	f := vmguard.NewUnfencedFixture(t, "third")
+	var joins atomic.Int64
+	_, src, dst := relayNodes(t, f, func(_, _ string, w http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
+		joins.Add(1)
+		next(w, r)
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	q := proposalFor(f.Order)
+	for _, s := range []*control.Service{src, dst} {
+		if s.FenceStoppedVM(ctx, q) != tasks.ErrVMTask {
+			t.Fatal("missing approval")
+		}
+		localProposal(t, s, f.Order)
+		other := q
+		other.Intent.Transaction = uuid.NewString()
+		if s.FenceStoppedVM(ctx, other) != tasks.ErrVMTask {
+			t.Fatal("accepted changed local decision")
+		}
+	}
+	if _, err := src.AgreeStoppedVM(ctx, q.Request); err != tasks.ErrVMTask {
+		t.Fatal("accepted measurement before fencing")
+	}
+	require(t, os.WriteFile(filepath.Join(dst.Config.StateDir, "maintenance"), nil, 0600))
+	if dst.FenceStoppedVM(ctx, q) != tasks.ErrVMTask {
+		t.Fatal("accepted maintenance")
+	}
+	src.Write.Forget()
+	if src.FenceStoppedVM(ctx, q) != tasks.ErrVMTask || joins.Load() != 0 || ctx.Err() != nil {
+		t.Fatal("locked controls or unsafe relay contact")
+	}
+	f.Unfenced(t)
+}
+
+func TestVMProposalFenceCompatibility(t *testing.T) {
+	for _, when := range []string{"before join", "after join"} {
+		t.Run(when, func(t *testing.T) {
+			f := vmguard.NewUnfencedFixture(t, "third")
+			var joins, rejected atomic.Int64
+			check := f.Preflight
+			f.Preflight = func(ctx context.Context, q vmguard.StoppedProposal) error {
+				if when == "before join" || joins.Load() == 2 {
+					rejected.Add(1)
+					return os.ErrPermission
+				}
+				return check(ctx, q)
+			}
+			_, src, dst := relayNodes(t, f, func(_, _ string, w http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
+				if r.URL.Path == "/v1/control/vm-ready" {
+					joins.Add(1)
 				}
 				next(w, r)
 			})
-			if role == "source" {
-				local.Store(src)
-			} else {
-				local.Store(dst)
-			}
 			localProposal(t, src, f.Order)
 			localProposal(t, dst, f.Order)
-			relayAgreement(t, src, dst, f.Order, false)
-			if !changed.Load() {
-				t.Fatal("did not reach the signed join")
+			relayFence(t, src, dst, f.Order, false)
+			if rejected.Load() == 0 || (when == "before join") != (joins.Load() == 0) {
+				t.Fatal("host compatibility check at wrong phase")
 			}
-			for _, s := range []*control.Service{src, dst} {
-				if _, err := s.StoppedVM.Resolve(t.Context(), f.Order.Request); err == nil {
-					t.Fatal("published after withdrawal")
-				}
-			}
-			if local.Load().RecordStoppedProposal(t.Context(), proposalFor(f.Order)) != tasks.ErrVMTask {
-				t.Fatal("withdrawn proposal reactivated")
-			}
-			f.Fenced(t)
+			f.Unfenced(t)
 		})
 	}
 }

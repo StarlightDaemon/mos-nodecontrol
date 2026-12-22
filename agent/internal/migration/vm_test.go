@@ -410,3 +410,47 @@ func TestVMGuardCheckStoppedIntent(t *testing.T) {
 		refuseVMStart(t, src)
 	}
 }
+
+func TestVMGuardFenceInactive(t *testing.T) {
+	src, dst, g := vmMove(t)
+	g.Digest = ""
+	checks := 0
+	verified := func() error {
+		checks++
+		// A launch checks the same non-blocking ledger lock.
+		if _, err := src.ReserveStart(); err == nil {
+			t.Error("admitted a concurrent launch")
+		}
+		return nil
+	}
+	must(t, src.Adopt())
+	run := startVM(t, src)
+	if src.FenceInactive(g, verified) == nil || dst.FenceInactive(g, verified) == nil || checks != 0 {
+		t.Fatal("ignored pending start or host identity")
+	}
+	must(t, src.FinishRun(run, func(VMRun) error { return nil }))
+	reject := func() error { return ErrAuthority }
+	if src.FenceInactive(g, nil) == nil || src.FenceInactive(g, reject) == nil {
+		t.Fatal("missing proof")
+	}
+	run = startVM(t, src)
+	must(t, src.FinishRun(run, func(VMRun) error { return nil }))
+	must(t, src.FenceInactive(g, verified))
+	refuseVMStart(t, src)
+	must(t, src.FenceInactive(g, verified))
+	other := g
+	other.Transaction = uuid.NewString()
+	if src.FenceInactive(other, verified) == nil || src.FenceInactive(g, reject) == nil || checks != 2 {
+		t.Fatal("changed intent or missing proof on replay")
+	}
+	must(t, src.WithFenced(g, diskOK))
+	refuseVMStart(t, dst)
+
+	old, _, pending := vmMove(t)
+	pending.Digest = ""
+	must(t, old.Adopt())
+	if old.Fence(pending, &fakeRuntime{fail: true}) == nil || old.FenceInactive(pending, diskOK) == nil {
+		t.Fatal("skipped recovery of an external quarantine")
+	}
+	refuseVMStart(t, old)
+}

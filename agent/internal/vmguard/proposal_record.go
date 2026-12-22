@@ -157,17 +157,20 @@ func (x stoppedSelection) canPropose(v vault) error {
 		}
 		return x.beforeTransfer(v, func() error { return nil })
 	}
-	src := x.source
-	src.ledger.Dir = v.path()
-	current, err := src.d.inspect(src.a, src.sys)
-	if err != nil {
-		return ErrTransfer
-	}
-	guard, err := src.approved.Guard(src.ledger, e.intent.Workload, current)
+	guard, err := x.source.guardAt(v)
 	if err != nil || guard.CheckStoppedIntent(e.intent) != nil {
 		return ErrTransfer
 	}
 	return nil
+}
+
+func (src StoppedSource) guardAt(v vault) (migration.VMGuard, error) {
+	src.ledger.Dir = v.path()
+	current, err := src.d.inspect(src.a, src.sys)
+	if err != nil {
+		return migration.VMGuard{}, ErrTransfer
+	}
+	return src.approved.Guard(src.ledger, src.intent.Workload, current)
 }
 
 // RecordProposal is for one verified local administrator action. Even a

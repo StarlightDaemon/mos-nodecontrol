@@ -15,6 +15,9 @@ import (
 // agent installs none. Never accept an address or disk path from the task.
 type StoppedPlatform struct {
 	catalog *vmguard.StoppedCatalog
+	// Check local guest and host compatibility before either participant
+	// can confirm readiness. This check does not depend on a disk hash.
+	preflight func(context.Context, vmguard.StoppedProposal) error
 	// proposal is a local lookup by request and verified MOS account proof.
 	// It must check the administrator's approved intent, native eligibility
 	// and placement without reentering a ledger. The same intent must stay
@@ -36,12 +39,13 @@ type StoppedPlatform struct {
 // NewStoppedPlatform binds the authenticated relay to protected local
 // order resolution. The host must independently recheck runtime and
 // compatibility under exclusion. No network request can enroll a guest.
-func NewStoppedPlatform(c *vmguard.StoppedCatalog, native vmguard.NativeExclusion, compatible func(context.Context, vmguard.StoppedOrder) error) (*StoppedPlatform, error) {
-	if c == nil || native == nil || compatible == nil {
+func NewStoppedPlatform(c *vmguard.StoppedCatalog, native vmguard.NativeExclusion,
+	preflight func(context.Context, vmguard.StoppedProposal) error, compatible func(context.Context, vmguard.StoppedOrder) error) (*StoppedPlatform, error) {
+	if c == nil || native == nil || preflight == nil || compatible == nil {
 		return nil, tasks.ErrVMTask
 	}
 	return &StoppedPlatform{
-		catalog: c, proposal: c.ApprovedProposal,
+		catalog: c, proposal: c.ApprovedProposal, preflight: preflight,
 		Resolve: c.Resolve, Native: native, Source: c.Source, Target: c.Target, Relay: true,
 		Current: func(ctx context.Context, o vmguard.StoppedOrder) error {
 			if c.Current(ctx, o) != nil || compatible(ctx, o) != nil || ctx.Err() != nil {

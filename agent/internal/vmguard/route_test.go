@@ -3,6 +3,7 @@ package vmguard
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/artifact"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
@@ -67,6 +69,11 @@ func approvedOffer(o DiskOffer) func(context.Context, DiskOffer) error {
 
 func newRoute(t *testing.T) routeCase {
 	t.Helper()
+	return routeFixture(t, true)
+}
+
+func routeFixture(t *testing.T, fenced bool) routeCase {
+	t.Helper()
 	a, first, aid := testMember(t)
 	b, second, bid := testMember(t)
 	left := pairMember(t, first, bid, 2)
@@ -77,7 +84,19 @@ func newRoute(t *testing.T) routeCase {
 	must(t, os.Mkdir(a.Dir, 0700))
 	must(t, os.Mkdir(b.Dir, 0700))
 	p := pairWithLedgers(t, src, dst, a, b)
-	offer, data := p.seal(t)
+	var offer DiskOffer
+	var data []byte
+	if fenced {
+		offer, data = p.seal(t)
+	} else {
+		// Expected bytes for assertions only. Neither participant receives
+		// a measurement before the source actually fences and exports.
+		var err error
+		data, err = os.ReadFile(src.d.disk)
+		must(t, err)
+		offer, err = src.d.offer(src.a, p.intent, artifact.Manifest{Length: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))})
+		must(t, err)
+	}
 	x := staging{p, p.vacantSlot(t), offer, data}
 	return routeCase{x, stoppedChannel{first, left, offer, approvedOffer(offer), [32]byte{1}}, stoppedChannel{second, right, offer, approvedOffer(offer), [32]byte{1}},
 		StoppedTarget{x.slot, b, x.intent, nil}, exclusive{a: p.src.a}, exclusive{a: p.dst.a}}
