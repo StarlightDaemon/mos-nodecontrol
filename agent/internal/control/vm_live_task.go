@@ -21,12 +21,9 @@ type liveTicket struct {
 func (liveTicket) String() string     { return "[pending local live VM task]" }
 func (t liveTicket) GoString() string { return t.String() }
 
-func (s *Service) reviewLiveVM(ctx context.Context, a vmguard.LiveAgreement, o migration.LiveOrder) (liveTicket, error) {
+// Called under vmGate only after the local worker joined the review.
+func (s *Service) pendingLiveVM(ctx context.Context, a vmguard.LiveAgreement, o migration.LiveOrder) (liveTicket, error) {
 	var none liveTicket
-	if !s.vmGate.TryLock() {
-		return none, errVMInUse
-	}
-	defer s.vmGate.Unlock()
 	plan, err := o.Plan()
 	if err != nil || s.Write == nil {
 		return none, tasks.ErrLiveVM

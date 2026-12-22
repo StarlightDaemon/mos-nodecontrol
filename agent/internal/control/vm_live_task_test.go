@@ -165,7 +165,7 @@ func TestLiveVMControlDeclinesUntrustedTasks(t *testing.T) {
 	x := liveHosts(t, true, "dashboard")
 	s, j := x.a.s, x.job(t)
 	none := vmguard.LiveAgreement{}
-	if _, err := s.reviewLiveVM(ctx, none, x.o); err == nil {
+	if _, err := s.pendingLiveVM(ctx, none, x.o); err == nil {
 		t.Fatal("unconfirmed agreement")
 	}
 	if _, err := s.confirmLiveVM(ctx, liveTicket{}); err == nil {
