@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Storage encryption.** D-159 checks active local storage on request. Test installed setup, native encrypted pools, locked mounts, backup recovery and protection through a move under OL-089.
+
 **2026-12-22 · Bridge rollback.** D-158 adds an independent supervisor for a staged bridge. Keep changes disabled under OL-091 until a native provider can prevent late writes, survive restart and restore verified network paths.
 
 **2026-12-22 · Stopped VM installation.** D-157 rechecks the staged name, marker, disk and receipt and holds read leases at the destination. Test interrupted installation on protected storage with independent native control under OL-092. Keep actual VM movement disabled.
@@ -1354,3 +1356,7 @@ Local tests use separate block listings and mount tables. They include disagreem
 ### 2026-12-22 · Recover an unconfirmed bridge after interruption
 
 The local host preparation tests passed three times under the race detector. A subprocess exited abruptly after the independent timer and local record were ready. A fresh supervisor restored a simulated reservation without the task store. Stalled checks, changed plans, conflicting records, lost replies and missing original paths did not authorize another change. Test installed service loss and native restoration separately under OL-091.
+
+### 2026-12-22 · Inspect storage encryption on the local administrator page
+
+The storage and login tests passed three times under the race detector. Simulated devices covered direct disks, matching and partial encryption mappings, an unsupported cipher, an inactive mapping, changed mounts and a replaced child folder. The mounted page rejected a late reply after the selected pool changed, hid results on server replacement and left the readings out of copied text. The mobile layout test caught a viewport rule. The panel now uses its own width and the focused test passed. A positive native encrypted mount still requires independent qualification.

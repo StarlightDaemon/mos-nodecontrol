@@ -58,6 +58,11 @@ type Command struct {
 	Key         string `json:"request_id,omitempty"`
 }
 type Service struct {
+	protection poolReview
+	// LogDestination identifies the current local log folder, including
+	// fallback to a location outside the configured pool.
+	LogDestination func() (string, bool)
+
 	copies      archiveWatch
 	host        hostPreparation
 	returns     returnBook
