@@ -66,7 +66,7 @@ func TestLocalSurveyCannotAuthorize(t *testing.T) {
 	if err != nil || !slices.Equal(options.Ports, []string{"enp4s0"}) || !slices.Equal(options.Disks, []string{"vdc"}) {
 		t.Fatal(options, err)
 	}
-	for _, op := range []Operation{Bridge, Mount, Create} {
+	for _, op := range []Operation{Bridge, UntaggedBridge, Mount, Create} {
 		r, _ := fixture(op)
 		f, err := s.Observe(t.Context(), r)
 		if err != nil || f.Complete {

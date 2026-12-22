@@ -21,7 +21,7 @@ func (s Survey) registration() ([]byte, error) {
 	if s.registry != nil {
 		return s.registry()
 	}
-	if s.sys != "" || s.run != nil {
+	if s.sys != "" || s.run != nil || s.network != nil || s.mount != nil {
 		return nil, ErrSurvey
 	}
 	return readRegistration("/boot/config/pools.json", 0)

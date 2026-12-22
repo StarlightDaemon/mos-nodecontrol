@@ -77,6 +77,11 @@ const needs = plan({ host_needs: { network: true, segment: { label: 'office', mt
 assert.equal(canMove(needs), false, 'host requirements cannot be covered by a move approval');
 assert.equal(summary(needs).preview, false);
 assert.match(summary(needs).hostNeeds[0], /office.*VLAN 42.*MTU 1500/);
+assert.match(summary(needs).hostNeeds[0], /Keep the VLAN tag/);
+const bridgeNeeds = (vlan,mtu) => summary(plan({ host_needs: { network: true, segment: { label: 'office', vlan, mtu } } })).hostNeeds[0];
+assert.match(bridgeNeeds(0,9000), /untagged.*9000.*spare port/);
+assert.match(bridgeNeeds(0,9001), /exceeds the MOS host preview limit/);
+assert.doesNotMatch(bridgeNeeds(4095,1500), /untagged bridge/);
 assert.match(summary(needs).hostNeeds[1], /528 MiB free/);
 assert.deepEqual(summary(plan()).hostNeeds, []);
 assert.doesNotMatch(summary(plan({ host_needs: { network: true, segment: { label: '../private' } } })).hostNeeds.join(' '), /private/);

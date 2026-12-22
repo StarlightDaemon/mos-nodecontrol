@@ -50,7 +50,7 @@ func (r Receipt) Valid() bool {
 		return false
 	}
 	switch r.Operation {
-	case Bridge:
+	case Bridge, UntaggedBridge:
 		if r.RequiredMiB != 0 {
 			return false
 		}
@@ -61,7 +61,7 @@ func (r Receipt) Valid() bool {
 	default:
 		return false
 	}
-	return r.Final() || r.State == Reviewing || r.State == Applying || r.State == Confirming && r.Operation == Bridge || r.State == Inspect
+	return r.Final() || r.State == Reviewing || r.State == Applying || r.State == Confirming && r.Operation.IsBridge() || r.State == Inspect
 }
 
 func (r Receipt) Final() bool {
@@ -76,11 +76,11 @@ func (r Receipt) Allows(to State) bool {
 	case Reviewing:
 		return to == Applying || to == Cancelled
 	case Applying:
-		return to == Inspect || to == Restored || to == Applied && r.Operation != Bridge || to == Confirming && r.Operation == Bridge
+		return to == Inspect || to == Restored || to == Applied && !r.Operation.IsBridge() || to == Confirming && r.Operation.IsBridge()
 	case Confirming:
 		return to == Applied || to == Restored
 	case Inspect:
-		return to == Restored || to == Applied && r.Operation != Bridge
+		return to == Restored || to == Applied && !r.Operation.IsBridge()
 	}
 	return false
 }
@@ -130,7 +130,7 @@ type Result struct {
 }
 
 func Target(r Request, identity string) string {
-	if !r.Valid() || r.Operation == Mount || (r.Operation == Bridge && !validMAC(identity)) || (r.Operation != Bridge && !validWWN(identity)) {
+	if !r.Valid() || r.Operation == Mount || (r.Operation.IsBridge() && !validMAC(identity)) || (!r.Operation.IsBridge() && !validWWN(identity)) {
 		return ""
 	}
 	raw, err := json.Marshal(struct {
@@ -150,7 +150,7 @@ func (v Result) matches(r Receipt) bool {
 	}
 	// A reply that mixes effects is ambiguous even with the right IDs.
 	// Reject it before confirmation can disarm network rollback.
-	if r.Operation == Bridge {
+	if r.Operation.IsBridge() {
 		return !v.Registered && !v.MountedExt4 && !v.Writable && v.FreeMiB == 0 && v.Pool == nil
 	}
 	return !v.Management && !v.Peer && !v.Storage && !v.Segment && !v.RollbackArmed && !v.Confirmed &&
@@ -166,12 +166,12 @@ func (v Result) outcome(r Receipt) State {
 		// A filesystem format cannot be rolled back. Only affirmative
 		// evidence that initialization never began can clear this case.
 		if v.Confirmed || v.Pool != nil || r.Operation == Create && !v.NoEffect ||
-			r.Operation != Bridge && (v.Registered || v.MountedExt4 || v.Writable || v.FreeMiB != 0) {
+			!r.Operation.IsBridge() && (v.Registered || v.MountedExt4 || v.Writable || v.FreeMiB != 0) {
 			return Inspect
 		}
 		return Restored
 	}
-	if r.Operation == Bridge {
+	if r.Operation.IsBridge() {
 		if v.networkOK() && v.Confirmed && r.State == Confirming {
 			return Applied
 		}
@@ -250,7 +250,7 @@ func (e Engine) Submit(ctx context.Context, node, actor string, req Request, pro
 	if err != nil || ctx.Err() != nil {
 		return e.uncertain(ctx, r)
 	}
-	if r.Operation == Bridge && !v.Settled && !v.Confirmed && v.RollbackArmed && !v.OriginalRestored && !v.NoEffect && v.matches(r) && v.networkOK() {
+	if r.Operation.IsBridge() && !v.Settled && !v.Confirmed && v.RollbackArmed && !v.OriginalRestored && !v.NoEffect && v.matches(r) && v.networkOK() {
 		if !e.current(ctx, actor) {
 			return e.uncertain(ctx, r)
 		}

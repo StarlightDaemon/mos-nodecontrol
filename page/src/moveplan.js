@@ -112,7 +112,10 @@ function destinationNeeds(needs) {
     if (typeof s?.label === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(s.label) &&
         Number.isInteger(s.vlan) && s.vlan >= 0 && s.vlan < 4095 &&
         Number.isInteger(s.mtu) && s.mtu >= 576 && s.mtu <= 65535) {
-      lines.push(`Check for an existing bridge for ${s.label} (${s.vlan ? 'VLAN ' + s.vlan : 'untagged'}, MTU ${s.mtu}). Verify the switch and approve its network label on the destination.`);
+      const attachment = s.vlan ? 'VLAN ' + s.vlan : 'untagged';
+      const next = s.mtu > 9000 ? 'This MTU exceeds the MOS host preview limit of 9000.' :
+        s.vlan ? 'Keep the VLAN tag when checking a spare uplink.' : 'Use the untagged bridge preview only on a spare port.';
+      lines.push(`Check for an existing bridge for ${s.label} (${attachment}, MTU ${s.mtu}). Verify the switch and approve the network label on the destination. ${next}`);
     } else lines.push('Check the network. Approve matching bridge labels on both servers before considering a new interface.');
   }
   if (needs.pool === true) {

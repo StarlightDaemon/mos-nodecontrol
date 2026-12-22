@@ -50,7 +50,7 @@ func (m *mockHost) ApplyHost(_ context.Context, _ hostprep.Receipt, _ hostprep.R
 }
 func (m *mockHost) InspectHost(_ context.Context, r hostprep.Receipt) (hostprep.Result, error) {
 	result := hostprep.Result{ID: r.ID, Node: r.Node, Target: r.Target, Settled: true}
-	if r.Operation == hostprep.Bridge {
+	if r.Operation.IsBridge() {
 		result.Segment, result.Peer, result.Storage, result.Management = true, true, true, true
 		result.Confirmed = m.confirmations > 0
 		result.Settled = result.Confirmed
@@ -239,6 +239,13 @@ func TestHostApprovalBoundToVerifiedMOSSession(t *testing.T) {
 }
 
 func TestHostBridgeHasOwnApproval(t *testing.T) {
+	for _, op := range []hostprep.Operation{hostprep.Bridge, hostprep.UntaggedBridge} {
+		t.Run(string(op), func(t *testing.T) { checkBridgeApproval(t, op) })
+	}
+}
+
+func checkBridgeApproval(t *testing.T, op hostprep.Operation) {
+	t.Helper()
 	n := newPeer(t, 1)
 	f, q := hostFixture(t, n)
 	n.s.host.driver = f
@@ -246,7 +253,10 @@ func TestHostBridgeHasOwnApproval(t *testing.T) {
 	f.f.Disk = nil
 	f.f.Link = &hostprep.Link{Name: "eth2", MAC: "02:00:00:00:11:23", Index: 4, MTU: 1500, Physical: true, Up: true, Carrier: true,
 		Unassigned: true, NamesFree: true, UnusedByHost: true, SwitchVerified: true, RollbackBeforeRestart: true}
-	q.Change = &hostprep.Request{Operation: hostprep.Bridge, Network: &hostprep.Network{Port: "eth2", Bridge: "br4", VLAN: 86, MTU: 1500, Segment: "service"}}
+	q.Change = &hostprep.Request{Operation: op, Network: &hostprep.Network{Port: "eth2", Bridge: "br4", MTU: 1500, Segment: "service"}}
+	if op == hostprep.Bridge {
+		q.Change.Network.VLAN = 86
+	}
 	preview := func() hostRequest {
 		var plan hostPlan
 		must(t, json.Unmarshal([]byte(hostCall(t, desk, "host-preview", q, 200)), &plan))
@@ -259,7 +269,24 @@ func TestHostBridgeHasOwnApproval(t *testing.T) {
 		return a
 	}
 	a := preview()
-	a.Change.Network.VLAN++
+	other := *q.Change.Network
+	if op == hostprep.Bridge {
+		other.VLAN = 0
+		a.Change = &hostprep.Request{Operation: hostprep.UntaggedBridge, Network: &other}
+	} else {
+		other.VLAN = 86
+		a.Change = &hostprep.Request{Operation: hostprep.Bridge, Network: &other}
+	}
+	hostCall(t, desk, "host-approve", a, 409)
+	if f.writes != 0 {
+		t.Fatal("changed attachment kept its approval")
+	}
+	a = preview()
+	if op == hostprep.Bridge {
+		a.Change.Network.VLAN++
+	} else {
+		a.Change.Network.MTU--
+	}
 	hostCall(t, desk, "host-approve", a, 409)
 	a = preview()
 	n.s.runtimeMu.Lock()
@@ -273,6 +300,10 @@ func TestHostBridgeHasOwnApproval(t *testing.T) {
 	hostCall(t, desk, "host-approve", a, 409)
 	if f.writes != 1 || f.confirmations != 1 {
 		t.Fatal("expected a single application and post-check confirmation")
+	}
+	rec, err := n.s.Jobs.LatestHost(t.Context())
+	if err != nil || rec.Operation != op || rec.State != hostprep.Applied || rec.RequiredMiB != 0 {
+		t.Fatal("wrong recorded operation", err)
 	}
 }
 

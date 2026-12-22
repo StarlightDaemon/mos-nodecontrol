@@ -24,6 +24,8 @@
           <template v-if="mode">
             <p v-if="mode === 'new-pool'" role="alert">Initialization can erase a disk permanently. Use only a designated disposable blank disk.</p>
             <p v-else-if="mode === 'mount-pool'">Select the disk that contains the registered ext4 pool. It can use the whole disk or a single GPT partition.</p>
+            <p v-else-if="mode === 'untagged-bridge'">Use a spare port connected to the intended untagged network. Keep management, storage and workload ports in place.</p>
+            <p v-else-if="tagged">Verify the VLAN on the switch and the tagged uplink in MOS. An untagged connection needs its own review.</p>
             <div class="nc-host-fields">
               <label>{{ network ? 'Physical port' : mode === 'mount-pool' ? 'Disk containing the pool' : 'Whole disk' }}
                 <select :value="fields.device" :disabled="busy" @change="edit('device',$event.target.value)">
@@ -76,7 +78,10 @@
 import { computed, onBeforeUnmount, ref } from 'vue';
 
 const props = defineProps({ server: String, node: String, admin: Function, run: Function, busy: Boolean });
-const labels = { 'tagged-bridge': 'Add a tagged workload bridge', 'mount-pool': 'Mount a registered pool', 'new-pool': 'Create a new pool' };
+const labels = {
+  'untagged-bridge': 'Add an untagged workload bridge', 'tagged-bridge': 'Add a tagged workload bridge',
+  'mount-pool': 'Mount a registered pool', 'new-pool': 'Create a new pool',
+};
 const states = {
   reserved: 'Reserved for final checks', applying: 'Submission recorded', confirming: 'Checking network confirmation',
   'needs-inspection': 'Result unknown', verified: 'Verified. Check the mapping and make a new move plan.',
@@ -96,12 +101,13 @@ const typed = ref('');
 const problem = ref('');
 let revision = 0;
 const pending = computed(() => options.value?.latest && !['verified','cancelled','restored'].includes(options.value.latest.state));
-const network = computed(() => mode.value === 'tagged-bridge');
+const tagged = computed(() => mode.value === 'tagged-bridge');
+const network = computed(() => tagged.value || mode.value === 'untagged-bridge');
 const devices = computed(() => (network.value ? options.value?.ports : options.value?.disks) || []);
 const inputs = computed(() => network.value ? [
   { key: 'segment', label: 'Network label' }, { key: 'bridge', label: 'New bridge (br…)' },
-  { key: 'vlan', label: 'VLAN (1–4094)', number: true, min: 1, max: 4094 },
-  { key: 'mtu', label: 'MTU', number: true, min: 576, max: 65535 },
+  ...(tagged.value ? [{ key: 'vlan', label: 'VLAN (1–4094)', number: true, min: 1, max: 4094 }] : []),
+  { key: 'mtu', label: 'MTU (576–9000)', number: true, min: 576, max: 9000 },
 ] : [
   { key: 'name', label: 'Pool name' },
   { key: 'required_mib', label: 'Required free space (MiB)', number: true, min: 1, max: 2 ** 40 },
@@ -116,8 +122,8 @@ const change = computed(() => {
   }
   if (network.value) {
     if (!/^[a-z][a-z0-9-]{0,31}$/.test(f.segment) || !/^br[A-Za-z0-9_-]{1,13}$/.test(f.bridge) ||
-        f.bridge === f.device || (f.device + '.' + Number(f.vlan)).length > 15) return null;
-    return { operation: mode.value, network: { segment: f.segment, port: f.device, bridge: f.bridge, vlan: Number(f.vlan), mtu: Number(f.mtu) } };
+        f.bridge === f.device || (tagged.value && (f.device + '.' + Number(f.vlan)).length > 15)) return null;
+    return { operation: mode.value, network: { segment: f.segment, port: f.device, bridge: f.bridge, vlan: tagged.value ? Number(f.vlan) : 0, mtu: Number(f.mtu) } };
   }
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$/.test(f.name)) return null;
   return { operation: mode.value, pool: { name: f.name, disk: f.device, required_mib: Number(f.required_mib) } };

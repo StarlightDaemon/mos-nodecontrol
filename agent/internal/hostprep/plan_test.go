@@ -11,8 +11,11 @@ import (
 func fixture(op Operation) (Request, Facts) {
 	f := Facts{Node: uuid.NewString(), Boot: uuid.NewString(), Revision: strings.Repeat("a", 64), Complete: true, Idle: true, IndependentRecovery: true}
 	r := Request{Operation: op}
-	if op == Bridge {
+	if op.IsBridge() {
 		r.Network = &Network{Segment: "services", Port: "enp4s0", Bridge: "br47", VLAN: 47, MTU: 1500}
+		if op == UntaggedBridge {
+			r.Network.VLAN = 0
+		}
 		f.Link = &Link{Name: r.Network.Port, MAC: "02:00:00:00:00:34", Index: 5, MTU: 1600, Physical: true, Up: true, Carrier: true, Unassigned: true, NamesFree: true, UnusedByHost: true, SwitchVerified: true, RollbackBeforeRestart: true}
 	} else {
 		r.Pool = &Pool{Name: "guest-data", Disk: "vdc", RequiredMiB: 1024}
@@ -45,7 +48,7 @@ func TestProposalNeedsOneExactOperation(t *testing.T) {
 			t.Fatal(bad, p, err)
 		}
 	}
-	for _, op := range []Operation{Bridge, Mount, Create} {
+	for _, op := range []Operation{Bridge, UntaggedBridge, Mount, Create} {
 		r, f := fixture(op)
 		v, p, err := Evaluate(r, f)
 		if err != nil || v.Blocked != "" || !validDigest(p) || v.Irreversible != (op == Create) || v.Identity == "" || v.Impact == "" || v.Recovery == "" {
@@ -79,7 +82,7 @@ func TestBridgeNeedsIndependentRecoveryAndSparePort(t *testing.T) {
 		func(n *Network) { n.Segment = "../route" }, func(n *Network) { n.Bridge = "eth0" },
 		func(n *Network) { n.Port = "123bad" }, func(n *Network) { n.Port = "lo" },
 		func(n *Network) { n.Port = "verylongport002" }, func(n *Network) { n.Port = n.Bridge },
-		func(n *Network) { n.VLAN = 0 }, func(n *Network) { n.VLAN = 4095 }, func(n *Network) { n.MTU = 575 },
+		func(n *Network) { n.VLAN = 0 }, func(n *Network) { n.VLAN = 4095 }, func(n *Network) { n.MTU = 575 }, func(n *Network) { n.MTU = 9001 },
 	} {
 		r, _ := fixture(Bridge)
 		mutate(r.Network)
