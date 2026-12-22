@@ -2,17 +2,19 @@ package vmguard
 
 import (
 	"context"
+	"encoding/base64"
 	"net"
 	"path/filepath"
 	"sync"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/vmchannel"
+	"github.com/google/uuid"
 )
 
 // LiveEndpoint runs inside one trusted worker, outside libvirt hooks.
 // The approval must come from local protected storage. The invoker
-// maintains native exclusion throughout and supplies only data sockets.
+// maintains native exclusion throughout the entire socket lifecycle.
 // No management connection or peer-chosen socket path is accepted.
 type LiveEndpoint struct {
 	Name     string                 `json:"-"`
@@ -25,29 +27,35 @@ func (e LiveEndpoint) GoString() string { return e.String() }
 
 const nativeRoot = "/run/mos-nodecontrol-live"
 
-// These are expected names only. This package neither creates the
-// directory nor listens or dials. The provider must hold the protected
-// request directory and verify that both paths are dedicated to this job.
-func socketPaths(root, request string) (string, string, error) {
-	if !canonical(request) || root == "/" || !filepath.IsAbs(root) || filepath.Clean(root) != root {
-		return "", "", ErrObservation
+// Preserve all 128 bits in a single component. The longest socket uses
+// 28 bytes below the root, including both separators.
+func socketFolder(root, request string) (string, error) {
+	id, err := uuid.Parse(request)
+	if err != nil || id == uuid.Nil || request != id.String() || root == "/" || !filepath.IsAbs(root) || filepath.Clean(root) != root {
+		return "", ErrObservation
 	}
-	base := filepath.Join(root, request)
-	state, disk := filepath.Join(base, "state"), filepath.Join(base, "disk")
-	if len(state) > 107 {
-		return "", "", ErrObservation
+	folder := base64.RawURLEncoding.EncodeToString(id[:])
+	if len(filepath.Join(root, folder, "disk")) > 107 {
+		return "", ErrObservation
 	}
-	return state, disk, nil
+	return folder, nil
 }
 
-func (e LiveEndpoint) Send(ctx context.Context, stream migration.LiveStream, paths vmchannel.DataPaths) error {
-	defer stream.Discard()
+func socketPaths(root, request string) (string, string, error) {
+	folder, err := socketFolder(root, request)
+	if err != nil {
+		return "", "", ErrObservation
+	}
+	return filepath.Join(root, folder, "mem"), filepath.Join(root, folder, "disk"), nil
+}
+
+func (e LiveEndpoint) send(ctx context.Context, stream migration.LiveStream, paths vmchannel.DataPaths) error {
 	return e.run(ctx, true, paths, func(p processProof, a migration.LiveApproval, checked vmchannel.DataPaths) error {
 		return p.guard.SendLiveData(ctx, a, stream, checked)
 	})
 }
 
-func (e LiveEndpoint) Receive(ctx context.Context, slot migration.LiveSlot, isolated func() error, paths vmchannel.DataPaths) error {
+func (e LiveEndpoint) receive(ctx context.Context, slot migration.LiveSlot, isolated func() error, paths vmchannel.DataPaths) error {
 	return e.run(ctx, false, paths, func(p processProof, a migration.LiveApproval, checked vmchannel.DataPaths) error {
 		return p.guard.ReceiveLiveData(ctx, a, slot, p.binding, isolated, checked)
 	})

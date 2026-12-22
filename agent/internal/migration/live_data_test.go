@@ -413,3 +413,24 @@ func TestLiveDataDiscardBeforeAuthentication(t *testing.T) {
 	}
 	x.inspect(t, liveSending, liveIncoming)
 }
+
+func TestLiveSocketChecksUseBothLocalDecisions(t *testing.T) {
+	x := prepareData(t, "third")
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	must(t, x.s.CheckSendSockets(ctx, x.left, x.stream))
+	must(t, x.d.CheckReceiveSockets(ctx, x.right, x.slot))
+	denied(t, x.d.CheckSendSockets(ctx, x.left, x.stream))
+	denied(t, x.s.CheckReceiveSockets(ctx, x.right, x.slot))
+	denied(t, x.s.CheckSendSockets(t.Context(), x.left, x.stream))
+	bad := x.slot
+	bad.r.Slot = x.left.Request
+	denied(t, x.d.CheckReceiveSockets(ctx, x.right, bad))
+	altered := x.left
+	altered.Current = nil
+	denied(t, x.s.CheckSendSockets(ctx, altered, x.stream))
+	must(t, x.d.AdmitIncoming(x.plan.Source, x.stream, receiverProcess, diskOK))
+	denied(t, x.s.CheckSendSockets(ctx, x.left, x.stream))
+	denied(t, x.d.CheckReceiveSockets(ctx, x.right, x.slot))
+	x.inspect(t, liveSending, liveReceiving)
+}
