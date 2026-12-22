@@ -67,6 +67,7 @@ type Check struct {
 // MovePlan is what the plan task records. Sizes are MiB; a nil memory means
 // it could not be read, and the page asks the operator.
 type MovePlan struct {
+	ListedBackups   *int          `json:"listed_backups,omitempty"`
 	HostNeeds       *hostNeeds    `json:"host_needs,omitempty"`
 	Network         *networkRoute `json:"network_mapping,omitempty"`
 	ReviewID        string        `json:"review_id,omitempty"`
@@ -1004,6 +1005,10 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 		lxcConfig = config
 		p.proof.definition = definitionHash(config)
 		p.proof.autostart = lxcAutoStart.Match(config)
+		p.proof.backups = s.Write.LXCBackups(ctx, q.Name)
+		if count, ok := p.proof.backups.Listed(); ok {
+			p.ListedBackups = &count
+		}
 		facts := lxcTies(config)
 		p.Ties = append(p.Ties, facts.ties...)
 		if tie, ok := snapshotTie(filepath.Join(base, q.Name)); ok {

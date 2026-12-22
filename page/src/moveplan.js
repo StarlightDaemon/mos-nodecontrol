@@ -164,13 +164,20 @@ export const autoFields = (plan, memoryAnswer, now = Date.now()) => {
 export const canMove = (plan, memoryAnswer, now = Date.now()) => !!autoFields(plan, memoryAnswer, now);
 
 // MOS restores external backups independently of the plugin (OL-070).
-export const backupWarning = source => `After the move, do not restore an LXC backup made before preparation on ${source}. It lacks the start check and could run a second copy.`;
+export const backupWarning = (source, listed) => {
+  let hint = 'The MOS backup count is unavailable.';
+  if (Number.isInteger(listed) && listed >= 0 && listed <= 1024) {
+    hint = listed === 0 ? 'MOS returned an empty list. This can also mean it could not read backup storage.'
+      : `MOS lists ${listed} external backup${listed === 1 ? '' : 's'} for this container.`;
+  }
+  return `${hint} Check other backup locations too. After the move, do not restore an LXC backup made before preparation on ${source}. It lacks the start check and could run a second copy.`;
+};
 
 // The one confirmation, as text.
 export const confirmText = (plan, fields, names = id => id, source = 'this server') => [
   `Move ${plan.name} (${kindWord(plan.kind)}) from ${source} to ${names(plan.destination)}?`,
   impact(plan, source, names(plan.destination)),
-  ...(plan.kind === 'lxc' ? [backupWarning(source)] : []),
+  ...(plan.kind === 'lxc' ? [backupWarning(source, plan.listed_backups)] : []),
   ...(fields.bind_directory ? [`Bind data folder on ${source}: ${fields.bind_directory}\nConfirm only if the entire folder belongs to this project.`] : []),
   `Memory ${fields.memory_mib} MiB · archive limit ${fields.archive_mib} MiB · unpacked data limit ${fields.expanded_mib} MiB.`,
   `Preparation, the move check and the move run as one task on ${source} and stop at the first refusal. The data left on ${source} is deleted only when you choose Permanently delete retained source data in Moves.`,

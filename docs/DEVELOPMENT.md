@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · External LXC backups.** D-134 adds a count and rechecks the selected listing. Verify a real plan and compare it with MOS on the installed candidate. Older backups can still bypass a start check when restored outside the plugin.
+
 **2026-12-22 · Local stopped VM order lookup.** D-133 reopens the exact request in a private pool directory at either endpoint. The worker fixture supplies local enrollment and a simulated compatibility check. Build independent enrollment and agreement, qualify real native exclusion and design expiry with managed recovery before enabling this in the agent.
 
 **2026-12-22 · Private transfer files and active permissions.** D-132 checks both ends of a container archive and tracks the original unlock during execution. Exercise the installed transfer on supported storage, including lock, reconnection and a separate resume. Keep OL-090 open.
@@ -1204,3 +1206,7 @@ Synthetic signed downloads reproduced unsafe export and prefix handling. An imme
 ### 2026-12-22 · Reopen stopped VM orders from local storage
 
 D-133 exercises both worker restarts with independently reconstructed catalogs, previously registered sources and a checked receiving directory. Tests reject conflicting publication, a changed authority directory, a replaced disk, a different boot and a lost order after confirmation. A direct return still binds the retained disk. Local race tests use temporary storage, synthetic identities and simulated native controls. This does not qualify the VM mover on a host.
+
+### 2026-12-22 · Check external LXC backups at review
+
+D-134 adds a bounded source listing and distinguishes unavailable data from a returned empty list. Simulations changed an entry without changing the count and changed a size during the destination preflight. Both invalidated the review before cutover. Tests also exercised session changes, redaction, evacuation preview and recovery. The production page build and all page tests passed locally.

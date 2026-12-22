@@ -554,7 +554,7 @@
               </section>
               <template v-if="planView.preview">
                 <label v-if="planView.question">{{ planView.question }} (MiB) <input v-model.number="memoryAnswer" type="number" min="1"/></label>
-                <p v-if="movePlan.kind === 'lxc'">{{ backupWarning(nodeLabel(currentID)) }}</p>
+                <p v-if="movePlan.kind === 'lxc'">{{ backupWarning(nodeLabel(currentID), movePlan.listed_backups) }}</p>
                 <p>{{ planView.stop }}</p>
                 <p v-if="planView.onSource.length">Planned changes on {{ nodeLabel(currentID) }}</p>
                 <ul v-if="planView.onSource.length"><li v-for="line in planView.onSource" :key="line">{{ line }}</li></ul>

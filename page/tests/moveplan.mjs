@@ -131,6 +131,16 @@ assert.match(text1, /Permanently delete retained source data in Moves/);
 assert.match(text1, /Memory 256 MiB · archive limit 264 MiB · unpacked data limit 264 MiB/);
 assert.match(text1, /stop at the first refusal/);
 assert.match(text1, /do not restore an LXC backup made before preparation on nas-a/);
+assert.match(text1, /backup count is unavailable/);
+for (const [listed, expected] of [[0, /empty list.*storage/], [1, /MOS lists 1 external backup for/], [3, /MOS lists 3 external backups for/],
+  [-1, /count is unavailable/], [1.5, /count is unavailable/], ['private.tar.xz', /count is unavailable/], [1025, /count is unavailable/]]) {
+  const current = plan({ listed_backups: listed });
+  const warning = confirmText(current, autoFields(current), () => 'nas-b', 'nas-a');
+  assert.match(warning, expected);
+  assert.match(warning, /could run a second copy/);
+  assert.doesNotMatch(warning, /private\.tar/);
+  assert.ok(!('listed_backups' in autoFields(current)));
+}
 assert.doesNotMatch(confirmText(compose, autoFields(compose)), /LXC backup/);
 assert.deepEqual(advancedDefaults(unknown, 400), { memory: 400, archive: 264, expanded: 264, bind: '' });
 assert.deepEqual(learned(plan({ old_destination: true, blocked: 'older' })), { old: true });
@@ -268,7 +278,7 @@ await flow(compose, async (host, root) => {
   assert.doesNotMatch(host.confirms.at(-1), /apps\/app/);
 }, w => w.workloads.items.push(...['app', 'other'].map(name => ({ kind: 'compose', name, state: 'running' }))));
 
-await flow(plan(), async (host, root) => {
+await flow(plan({ listed_backups: 2 }), async (host, root) => {
   assert.match(text(root), /Move a workload/);
   const workloads = select(root, 'Workload');
   assert.deepEqual(findAll(workloads, n => n.tagName === 'OPTION').map(o => text(o).trim()), ['Select workload', 'guest (LXC container)'], 'only movable workloads are offered');
@@ -288,6 +298,7 @@ await flow(plan(), async (host, root) => {
   assert.match(shown, /Move guest \(LXC container\) from nas-a to nas-b/);
   assert.match(shown, /Passes: Enough free memory on the destination/);
   assert.match(shown, /Planned changes on nas-a/);
+  assert.match(shown, /MOS lists 2 external backups for this container/);
   assert.match(shown, /Planned changes on nas-b/);
   assert.match(shown, /It stops on nas-a while its data is copied and starts on nas-b/);
   assert.doesNotMatch(shown, /Created on nas-|stops on this server/);
@@ -300,6 +311,7 @@ await flow(plan(), async (host, root) => {
   await button(root, 'Move guest').onClick();
   await host.settle();
   assert.equal(host.confirms.length, 2, 'one confirmation for the whole move');
+  assert.match(host.confirms[1], /MOS lists 2 external backups for this container/);
   assert.match(host.confirms[1], /^Move guest \(LXC container\) from nas-a to nas-b\?\n\nIt stops on nas-a while/);
   const move = host.sent.filter(r => r.action === 'command').at(-1).command;
   assert.equal(button(root, 'Move guest').disabled, true, 'one automatic move per plan');

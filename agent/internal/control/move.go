@@ -474,6 +474,13 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 			return errors.New("destination did not approve placement")
 		}
 	}
+	// A backup can finish while the destination is being checked.
+	// Compare the approved list before locking, then check active
+	// operations under exclusion. Never delay an interrupted handover
+	// waiting for an advisory list.
+	if phase == "owner" && a.p.Kind == "lxc" && expected.review != nil && s.Write.LXCBackups(ctx, a.p.Name) != expected.review.backups {
+		return errBackupsChanged
+	}
 	s.runtimeMu.Lock()
 	if phase == "owner" {
 		// Check again right before the fence: a MOS backup or snapshot may
@@ -1000,6 +1007,9 @@ func (s *Service) preview(ctx context.Context, q Command, txn string, reserved *
 		if g.KeepStopped {
 			result += " (stays stopped)"
 		}
+		if a.p.Kind == "lxc" {
+			result += ". " + backupAdvice(s.Write.LXCBackups(ctx, a.p.Name))
+		}
 		return result, nil
 	}
 	var ok bool
@@ -1014,10 +1024,25 @@ func (s *Service) preview(ctx context.Context, q Command, txn string, reserved *
 		message += ". The container will stay stopped on the destination"
 	}
 	if a.p.Kind == "lxc" {
+		message += ". " + backupAdvice(s.Write.LXCBackups(ctx, a.p.Name))
 		// MOS's snapshots stay on this server (OL-070, D-086); say so.
 		if n, err := snapshotCount(filepath.Dir(a.p.Definition)); err == nil && n > 0 {
 			message += fmt.Sprintf(". It has %s; they do not move with it, they are kept with this server's retained data where nothing can start them, and removing the retained data deletes them", snapshotWords(n))
 		}
 	}
 	return message, nil
+}
+
+func backupAdvice(list inventory.BackupList) string {
+	count, ok := list.Listed()
+	wording := "The MOS backup list is unavailable"
+	switch {
+	case ok && count == 0:
+		wording = "MOS returned an empty list, which can also mean unreadable backup storage"
+	case ok && count == 1:
+		wording = "MOS lists 1 external backup"
+	case ok:
+		wording = fmt.Sprintf("MOS lists %d external backups", count)
+	}
+	return wording + ". Check other backup locations too. Restoring a backup from before preparation can start a second copy on this server"
 }

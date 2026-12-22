@@ -183,6 +183,8 @@ Keep the original identity directory private. The agent checks ownership, link c
 
 ## Private LXC and Compose transfers
 
+An LXC move plan and the source placement check can disclose the backup count to a requester with workload access. The local process compares a bounded listing for this container using filenames, modification dates and sizes. Only the count leaves the comparison. The review digest stays in memory and expires with the review. A backup operation and a change in the listing are separate checks. MOS may return an empty list if storage cannot be read. External archives can exist outside MOS and older ones may lack the start guard.
+
 An export or incoming prefix must be a private regular file with a single link, owned by the agent and on the approved mount. The agent pins the file before data access, refuses shared or redirected files, and checks the same object again before native preparation. A source archive has a bounded length and a stable modification and change time. Cleanup skips unsafe files and receipts.
 
 During streaming both ends check local lock and session continuity on each read. They check the link permission revision, file and mount at the first read and after 4 MiB or one second of active reading, whichever comes first. The source also checks the exact ownership transaction. Active sessions are checked against MOS again at 15-second intervals during reads. A permission change can leave bytes already buffered or sent within the interval. The destination checks the signed manifest and current authority before preparing a workload.

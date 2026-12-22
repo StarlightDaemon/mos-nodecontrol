@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 	"github.com/google/uuid"
 )
@@ -25,6 +26,7 @@ var (
 	errPlanRequired   = errors.New("an automatic move requires a current, unused review by this administrator. Choose Plan the move again on the same server")
 	errPlanChanged    = errors.New("the workload, mapping or available resources changed. No preparation started. Choose Plan the move again")
 	errMappingChanged = errors.New("the reviewed workload, pool or network changed during preparation. Check both servers and choose Plan the move again")
+	errBackupsChanged = errors.New("the MOS backup listing changed or became unavailable. Check backups and choose Plan the move again")
 )
 
 // The identifier in task history is a lookup key, never permission to move.
@@ -44,6 +46,7 @@ type moveReview struct {
 }
 
 type planProof struct {
+	backups                                inventory.BackupList
 	permission                             string
 	definition, mapping                    string
 	workload, source, destination, network string
@@ -258,6 +261,9 @@ func (s *Service) verifyReview(ctx context.Context, actor string, q *Command) er
 	p, err := s.inspectPlan(ctx, original, q)
 	if err == nil {
 		s.reviewSource(ctx, &p)
+	}
+	if err == nil && p.Kind == "lxc" && p.Ready && p.proof.backups != v.proof.backups {
+		return errBackupsChanged
 	}
 	if err != nil || !p.Ready || !p.reviewable() || p.proof != v.proof || p.BindDirectory != v.bind || !time.Now().Before(v.until) {
 		return errPlanChanged
