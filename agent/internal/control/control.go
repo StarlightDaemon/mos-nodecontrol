@@ -281,6 +281,9 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 	if err := s.checkAnswer(node, "POST", path, nonce, b, resp.StatusCode, resp.Header.Get(AnswerHeader), answer); err != nil {
 		return err
 	}
+	if path == "vm-host" {
+		return decodeVMHost(answer, out)
+	}
 	return json.NewDecoder(bytes.NewReader(answer)).Decode(out)
 }
 

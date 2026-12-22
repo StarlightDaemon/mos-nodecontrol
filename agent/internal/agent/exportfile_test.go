@@ -108,24 +108,31 @@ func TestMetricsExportFile(t *testing.T) {
 	if !strings.HasSuffix(text, "\n") || strings.Contains(text, e.cfg.PoolsRoot) {
 		t.Fatalf("unexpected content:\n%s", text)
 	}
-	// It is written again and again, and only that one file.
-	first, _ := os.Stat(e.file)
+	// A new inode proves replacement. The next write can already have a
+	// temporary file open, so check the full directory with the writer idle.
+	first, err := os.Stat(e.file)
+	if err != nil {
+		t.Fatal(err)
+	}
 	waitFor(t, "a newer file", func() bool {
 		now, err := os.Stat(e.file)
 		return err == nil && !os.SameFile(first, now)
 	})
-	if got := e.written(t); len(got) != 1 || got[0] != e.file {
-		t.Fatalf("files on the pools: %v", got)
-	}
 	// The folder becomes writable by others: writing stops, the agent goes on.
 	if err := os.Chmod(e.dir, 0o777); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(100 * time.Millisecond)
-	held, _ := os.Stat(e.file)
+	held, err := os.Stat(e.file)
+	if err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(200 * time.Millisecond)
-	if now, _ := os.Stat(e.file); !os.SameFile(held, now) {
+	if now, err := os.Stat(e.file); err != nil || !os.SameFile(held, now) {
 		t.Fatal("the file was replaced in a folder others can write to")
+	}
+	if got := e.written(t); len(got) != 1 || got[0] != e.file {
+		t.Fatalf("files on the pools while export is suspended: %v", got)
 	}
 	if rep, err := query(t, e.cfg); err != nil || rep.NodeID == nil {
 		t.Fatal("the agent stopped answering:", err)
@@ -141,7 +148,7 @@ func TestMetricsExportFile(t *testing.T) {
 	if err := r.stop(t); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.written(t); len(got) != 1 {
+	if got := e.written(t); len(got) != 1 || got[0] != e.file {
 		t.Fatalf("after stop: %v", got)
 	}
 }

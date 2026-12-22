@@ -220,7 +220,7 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		s.dockerDesktop(w, r, actor, req)
 		return
 	case "vm-list", "vm-compare", "vm-storage":
-		s.vmDesktop(w, r, req)
+		s.vmDesktop(w, r, actor, req)
 		return
 	case "pools":
 		pools, err := s.setupPools()

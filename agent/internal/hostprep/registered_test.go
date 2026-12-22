@@ -297,3 +297,21 @@ func TestMeasuredCapacity(t *testing.T) {
 		t.Fatal("mount table disagrees")
 	}
 }
+
+func TestPoolAvailableRequiresHeldMount(t *testing.T) {
+	dir := testutil.TempDir(t)
+	mounts := filepath.Join(dir, "mountinfo")
+	testutil.WriteFile(t, mounts, "1 0 253:32 / "+dir+" rw - ext4 sample rw\n")
+	link := filepath.Join(dir, "link")
+	require(t, os.Symlink(dir, link))
+	for _, path := range []string{"", "/", dir, link, filepath.Join(dir, "missing")} {
+		if free, err := PoolAvailableMiB(mounts, path); err != ErrSurvey || free != 0 {
+			t.Fatal("counted ordinary or unverified storage")
+		}
+	}
+	for _, identity := range [][2]string{{"", ""}, {"253:32", ""}, {"", uuid.NewString()}} {
+		if _, err := mountedCapacity(dir, identity[0], identity[1]); err != ErrSurvey {
+			t.Fatal("mount proof lost device binding")
+		}
+	}
+}

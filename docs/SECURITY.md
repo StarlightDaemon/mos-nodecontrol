@@ -115,6 +115,8 @@ The dependency check includes stopped containers. It compares paths and namespac
 
 An administrator can compare a local guest with a linked destination that permits inventory. The destination receives a signed request for host capabilities. If the administrator enters a CPU model, that name also goes to the destination. The request excludes the guest name, guest ID, disks, IP addresses, device configuration and XML. The destination can report a count of explicitly listed CPU features. The list itself stays local.
 
+D-150 adds available memory and selected pool space in whole MiB to the signed inventory reply. Pool names, paths, mount records and guest requirements stay local. The receiving server checks the caller’s inventory grant again after measurement. The source rechecks the same administrator login before contacting the peer and before displaying the comparison. The list and local folder checks also require a current login after the reads.
+
 Both servers restrict the model to a short identifier, construct a fixed XML document in memory and supply it to the local read-only libvirt command on standard input. The result describes the host CPU. Missing or unrecognized output is inconclusive. The administrator's results are omitted from copied views and cleared when the selection changes.
 
 ### VM ownership under development

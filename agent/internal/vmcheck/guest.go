@@ -43,6 +43,8 @@ type Guest struct {
 	Issues        []string `json:"issues"`
 	offlineLayout string
 	activity      liveActivity
+	diskUnknown   bool
+	changed       bool
 }
 
 type domainDisk struct {
@@ -243,9 +245,11 @@ func (g *Guest) definition(d domain) {
 		file := disk.Source.File
 		if disk.Type != "file" || disk.Device != "disk" || !filepath.IsAbs(file) || filepath.Clean(file) != file || file == "/" || disk.Driver.Name != "qemu" || format == "unknown" || !slices.Contains([]string{"virtio", "scsi", "sata"}, disk.Target.Bus) {
 			g.issue("A disk or attached medium requires an unsupported storage mapping.")
+			g.diskUnknown = true
 		}
 		if disk.Backing != nil || disk.Mirror != nil || disk.Auth != nil || disk.Encryption != nil || disk.Source.Auth != nil || disk.Source.Encryption != nil || disk.Shareable != nil || disk.ReadOnly != nil {
 			g.issue("A backing chain, shared disk, mirror or protected disk needs separate handling.")
+			g.diskUnknown = true
 		}
 	}
 	seen = map[string]bool{}
@@ -363,6 +367,7 @@ func (p Probe) Guest(parent context.Context, name string) (Guest, error) {
 		disks := g.Disks
 		if !reflect.DeepEqual(d, active) {
 			g.issue("The running definition differs from the saved definition. Review both before moving.")
+			g.changed = true
 			disks = nil
 		}
 		g.activity = p.activity(ctx, info.id, info.instance, disks)

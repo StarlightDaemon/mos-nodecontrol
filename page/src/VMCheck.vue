@@ -48,6 +48,7 @@
           <p><strong>{{ label(report.node) }}</strong> · {{ hostSummary(report.destination) }}</p>
           <p v-if="report.cpu_model">Tested CPU model · <strong>{{ report.cpu_model }}</strong></p>
           <p class="vm-blocked">VM moves are unavailable. Observed capabilities alone cannot establish safe transfer.</p>
+          <p v-if="report.checks.some(c => c.subject === 'Destination memory' || c.subject === 'Full local disk copy')">Capacity is a snapshot. It reserves no memory or storage. The disk estimate assumes a full copy to the destination’s selected MOS NodeControl pool.</p>
           <p v-if="report.guest.mode === 'live'">Job and disk activity can change. Compare again after any VM or storage work. This check leaves the guest running.</p>
           <MigrationChecks :checks="report.checks" />
         </section>
@@ -74,7 +75,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { bytes as capacity } from './metrics.js';
 import MigrationChecks from './MigrationChecks.vue';
 
@@ -141,15 +142,21 @@ const selectModel = value => { reset(); model.value = value; };
 const selectGuest = value => { selectModel(''); guest.value = value; };
 const selectTarget = value => { selectModel(''); target.value = value; };
 const clear = () => { clearStorage(); selectModel(''); list.value = null; guest.value = ''; target.value = ''; };
+onBeforeUnmount(clear);
 watch(destinations, ids => { if (target.value && !ids.includes(target.value)) selectTarget(''); });
 const refresh = () => props.run(async () => {
   clear();
+  const current = revision;
   try {
     const result = await props.admin('vm-list');
-    if (!result?.host || (result.known && !Array.isArray(result.names))) throw new Error();
+    if (current !== revision) return;
+    if (!result?.host || typeof result.known !== 'boolean' ||
+        (result.known && (!Array.isArray(result.names) || result.names.length > 256 ||
+         !result.names.every(n => typeof n === 'string' && n.length > 0 && n.length <= 128) ||
+         new Set(result.names).size !== result.names.length)) || (!result.known && result.names != null)) throw new Error();
     list.value = result;
   } catch {
-    problem.value = 'Could not read local VMs. Check the agent version and your MOS administrator session.';
+    if (current === revision) problem.value = 'Could not read local VMs. Check the agent version and your MOS administrator session.';
   }
 }, 'vm');
 const compare = () => props.run(async () => {
@@ -163,7 +170,7 @@ const compare = () => props.run(async () => {
     if (current !== revision) return;
     if (result?.guest?.name !== vm.name || result.node !== vm.destination || result.cpu_model !== vm.cpu_model ||
         !result.source || !result.destination || !Array.isArray(result.checks) || !result.checks.length ||
-        !result.checks.every(row => row && ['subject', 'status', 'detail'].every(key =>
+        !result.checks.every(row => row && ['unknown', 'observed', 'blocked', 'unverified'].includes(row.status) && ['subject', 'status', 'detail'].every(key =>
           typeof row[key] === 'string' && row[key].trim()))) throw new Error();
     report.value = result;
   } catch {
