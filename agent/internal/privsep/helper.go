@@ -281,7 +281,7 @@ func (h *Helper) registryAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req addRequest
-	if !strict(raw, &req) || !federation.ValidPeer(req.Peer) || req.Introduced != (req.Peer.IntroducedBy != "") || (req.Introduced && req.Window != 0) {
+	if !strict(raw, &req) || !federation.ValidPeer(req.Peer) || req.Introduced != (req.Peer.IntroducedBy != "") {
 		refuse(w, http.StatusBadRequest, "rejected")
 		return
 	}
@@ -314,11 +314,14 @@ func (h *Helper) registryAdd(w http.ResponseWriter, r *http.Request) {
 			refuse(w, http.StatusConflict, "introductions-off")
 			return
 		}
-		already, err = files.AddIntroduced(req.Peer)
+		already, err = files.AddIntroduced(req.Peer, req.Window)
 	} else {
 		err = files.Add(req.Peer, req.Window)
 	}
 	switch {
+	case errors.Is(err, federation.ErrDirectRequired):
+		refuse(w, http.StatusConflict, "direct-required")
+		return
 	case errors.Is(err, federation.ErrLocked):
 		refuse(w, http.StatusConflict, "locked")
 		return
@@ -555,7 +558,7 @@ func reportableDetail(kind, detail string) bool {
 	switch detail {
 	case "", "pairing locked", "introductions off", "10-digit code":
 		return true
-	case "identity not confirmed":
+	case "identity not confirmed", "direct pairing required":
 		return kind == audit.IntroductionRefused
 	}
 	return false

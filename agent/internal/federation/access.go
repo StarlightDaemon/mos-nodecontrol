@@ -96,6 +96,29 @@ func SetAccess(dir string, next LinkAccess) error {
 	})
 }
 
+// Emergency removal and suspension must still work with damaged key
+// history. Skip its update only when every remaining identity is unchanged
+// and the edit merely removes links or reduces their permissions.
+func restrictsLinks(before map[string]Peer, previous map[string]LinkAccess, next registry) bool {
+	reduced := len(next.Peers) < len(before)
+	for pin, peer := range next.Peers {
+		if old, ok := before[pin]; !ok || old != peer {
+			return false
+		}
+		grant := next.Access[pin]
+		if grant == previous[pin] {
+			continue
+		}
+		old, want := previous[pin].Allow, grant.Allow
+		if !grant.valid(peer) || (want.Inventory && !old.Inventory) || (want.Workloads && !old.Workloads) ||
+			(want.Maintenance && !old.Maintenance) || (want.Terminal && !old.Terminal) || (want.Deploy && !old.Deploy) {
+			return false
+		}
+		reduced = true
+	}
+	return reduced
+}
+
 // SuspendRemote clears every per-link control without touching inventory
 // grants. Rotate all reviews to invalidate any open approval dialog.
 func SuspendRemote(dir string) error {

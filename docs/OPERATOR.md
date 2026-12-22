@@ -25,6 +25,8 @@ To turn announcements off on a server, set `discovery` to `false` in its plugin 
 
 ## Access after pairing
 
+**Returning after removal.** Pair the servers directly and compare fresh codes. Introductions cannot restore a former link, even if a different server offers it. Review the new permissions from scratch. If a server reports missing or inconsistent identity history, keep pairing closed and recover the registry and its private history together. You can still suspend remote control or remove a link when the current registry itself is readable and writable.
+
 Open **Manage → Linked servers → Review permissions** on the host that receives requests. Each row describes what the named server may do here. Compare its full key fingerprint with the other host before saving a change. Use **Edit access** to select only what it needs. Every link starts with identity and health, including links from an earlier release. Re-pairing never restores old permissions.
 
 | What the other host needs | Permission on this host |

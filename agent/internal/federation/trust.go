@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -117,15 +118,16 @@ func Invite(dir, endpoint, recipient string, now time.Time) (string, error) {
 }
 
 type registry struct {
-	Version int             `json:"version"`
-	Peers   map[string]Peer `json:"peers"`
+	persisted bool
+	Version   int             `json:"version"`
+	Peers     map[string]Peer `json:"peers"`
 	// Remember consumed invites until expiration, including after revocation.
 	Consumed map[string]int64      `json:"consumed"`
 	Access   map[string]LinkAccess `json:"access"`
 }
 
 func read(dir string) (registry, error) {
-	r := registry{registryVersion, map[string]Peer{}, map[string]int64{}, map[string]LinkAccess{}}
+	r := registry{Version: registryVersion, Peers: map[string]Peer{}, Consumed: map[string]int64{}, Access: map[string]LinkAccess{}}
 	b, err := os.ReadFile(filepath.Join(dir, "peers.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return r, nil
@@ -155,6 +157,7 @@ func read(dir string) (registry, error) {
 			return registry{}, errors.New("invalid peer access decision")
 		}
 	}
+	saved.persisted = true
 	return saved, nil
 }
 
@@ -186,10 +189,8 @@ func editLocked(dir string, fn func(registry) error) error {
 	if err != nil {
 		return err
 	}
-	before := make(map[string]Peer, len(r.Peers))
-	for pin, p := range r.Peers {
-		before[pin] = p
-	}
+	before := maps.Clone(r.Peers)
+	previous := maps.Clone(r.Access)
 	if err := fn(r); err != nil {
 		return err
 	}
@@ -209,8 +210,11 @@ func editLocked(dir string, fn func(registry) error) error {
 		}
 	}
 	// A node ID stays tied to the key it was first enrolled with (D-041).
-	if err := bindNodeKeys(dir, before, r.Peers); err != nil {
-		return err
+	required := r.persisted && r.Version >= 3
+	if !required || !restrictsLinks(before, previous, r) {
+		if err := bindNodeKeys(dir, before, r.Peers, required); err != nil {
+			return err
+		}
 	}
 	saved := r
 	saved.Version = registryVersion

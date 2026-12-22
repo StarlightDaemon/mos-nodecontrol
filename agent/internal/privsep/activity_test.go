@@ -55,6 +55,7 @@ func TestHelperAcceptsOnlyPairingEntries(t *testing.T) {
 		"space subject":  {audit.PairingApproved, " " + peer.Fingerprint[1:], ""},
 		"detail on kind": {audit.PairingRequested, peer.Fingerprint, "something else"},
 		"identity text":  {audit.PairingApproved, peer.Fingerprint, "identity not confirmed"},
+		"direct text":    {audit.PairingApproved, peer.Fingerprint, "direct pairing required"},
 	} {
 		if code := send(body[0], body[1], body[2]); code == http.StatusOK {
 			t.Errorf("accepted: %s", name)

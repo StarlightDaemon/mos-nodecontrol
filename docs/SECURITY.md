@@ -141,6 +141,8 @@ Tests exercise single-use reviews bound to the administrator, session, node, boo
 
 ## Lock pairing when you are done
 
+After removal, another server cannot restore the link by introduction. The registry writer retains node IDs and public key fingerprints in its private history. Pair directly and compare fresh codes to rejoin. Verify the resulting summary access before granting control. This protection depends on a current, intact identity record. Restoring an older state directory can also restore an earlier trust decision. Keep restored nodes isolated until membership and workload ownership are reconciled.
+
 Pairing starts closed. Unlock only on the servers involved. Each window lasts at most ten minutes. Once every server is in the cluster, choose **Lock pairing** on each one. A locked server refuses all pairing requests and all automatic links, so the two things an unpaired or compromised machine could still try (asking for your approval, or being introduced by a paired server) stop at the door. Existing links keep working. Unlock only for as long as it takes to add or replace a server.
 
 A lock protects the server it is set on. Lock each member. A locked server stops broadcasting its name, address, public identity and version, and declines discovery probes. It keeps its TLS listener and authenticated links. Other machines can still detect the service, see its public certificate or remember an earlier announcement. Use a trusted network.

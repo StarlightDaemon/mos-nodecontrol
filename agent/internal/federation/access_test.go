@@ -32,7 +32,7 @@ func TestAccessCannotCommitAfterIntroductionWithdrawal(t *testing.T) {
 	enroll(t, a, b, time.Now())
 	reg := FileRegistry{Dir: b.dir}
 	peer := Peer{NodeID: c.id.NodeID, Fingerprint: c.id.Fingerprint, Endpoint: c.endpoint, IntroducedBy: a.id.Fingerprint}
-	if already, err := reg.AddIntroduced(peer); err != nil || already {
+	if already, err := reg.AddIntroduced(peer, PairingWindowID(b.dir)); err != nil || already {
 		t.Fatal("could not record the provisional introduction")
 	}
 	open := linkReview(t, b, c)

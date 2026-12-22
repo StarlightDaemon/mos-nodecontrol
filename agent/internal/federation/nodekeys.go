@@ -1,11 +1,15 @@
 package federation
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/jsoncheck"
 )
 
 // NodeKeysFile ties every node ID this server has ever enrolled to the key
@@ -37,7 +41,7 @@ type nodeKeys struct {
 // readNodeKeys returns the record and whether the file exists.
 func readNodeKeys(dir string) (nodeKeys, bool, error) {
 	out := nodeKeys{Version: 1, Keys: map[string]string{}}
-	f, err := os.OpenFile(filepath.Join(dir, NodeKeysFile), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := os.OpenFile(filepath.Join(dir, NodeKeysFile), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return out, false, nil
 	}
@@ -45,9 +49,19 @@ func readNodeKeys(dir string) (nodeKeys, bool, error) {
 		return out, false, errors.New("the record of node keys cannot be read")
 	}
 	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Size() > 256<<10 ||
+		st.Sys().(*syscall.Stat_t).Nlink != 1 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return out, true, errors.New("the record of node keys is not a private file")
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, (256<<10)+1))
+	if err != nil || int64(len(raw)) != st.Size() || !jsoncheck.UniqueKeys(raw) {
+		return out, true, errors.New("the record of node keys is damaged")
+	}
 	var saved nodeKeys
-	d := json.NewDecoder(f)
-	if d.Decode(&saved) != nil || saved.Version != 1 || len(saved.Keys) > maxNodeKeys {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(&saved) != nil || d.Decode(new(any)) != io.EOF || saved.Version != 1 || saved.Keys == nil || len(saved.Keys) > maxNodeKeys {
 		return out, true, errors.New("the record of node keys is damaged")
 	}
 	for node, pin := range saved.Keys {
@@ -64,10 +78,20 @@ func readNodeKeys(dir string) (nodeKeys, bool, error) {
 // server already enrolled is recorded. After that, each newly enrolled
 // server is recorded, and one whose node ID is on record under another key
 // is refused.
-func bindNodeKeys(dir string, before, after map[string]Peer) error {
+func bindNodeKeys(dir string, before, after map[string]Peer, required bool) error {
 	saved, exists, err := readNodeKeys(dir)
 	if err != nil {
 		return err
+	}
+	if required {
+		if !exists {
+			return errors.New("the record of node keys is missing, recover it before changing links")
+		}
+		for pin, peer := range before {
+			if saved.Keys[peer.NodeID] != pin {
+				return errors.New("the record of node keys does not match the linked servers")
+			}
+		}
 	}
 	changed := !exists
 	note := func(p Peer) error {
@@ -79,15 +103,22 @@ func bindNodeKeys(dir string, before, after map[string]Peer) error {
 		case len(saved.Keys) >= maxNodeKeys:
 			return errors.New("the record of node keys is full")
 		}
+		for _, pin := range saved.Keys {
+			if pin == p.Fingerprint {
+				return errors.New("this key already belongs to a different server ID")
+			}
+		}
 		saved.Keys[p.NodeID] = p.Fingerprint
 		changed = true
 		return nil
 	}
-	if !exists {
-		// What is enrolled when this version first changes the registry is
-		// taken as it is: there is nothing older to compare it with.
+	if !required {
+		// Seed legacy registry entries, including entries being removed in
+		// this edit. Preserve and check any history the old version kept.
 		for _, p := range before {
-			saved.Keys[p.NodeID] = p.Fingerprint
+			if err := note(p); err != nil {
+				return err
+			}
 		}
 	}
 	for pin, p := range after {

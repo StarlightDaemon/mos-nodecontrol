@@ -105,7 +105,7 @@ type Registry interface {
 	Add(peer Peer, window int64) error
 	// AddIntroduced enrolls a peer vouched for by an enrolled server;
 	// already reports that this very key and node were enrolled before.
-	AddIntroduced(peer Peer) (already bool, err error)
+	AddIntroduced(peer Peer, window int64) (already bool, err error)
 	// RemoveIntroduced takes back a peer that introducer by added.
 	RemoveIntroduced(pin, node, by string) (removed bool, err error)
 	// MoveEndpoint records a new address for the enrolled peer with this
@@ -115,9 +115,10 @@ type Registry interface {
 
 // Registry errors that callers test for.
 var (
-	ErrEnrolled  = errEnrolled
-	ErrPeerLimit = errPeerLimit
-	ErrLocked    = errLocked
+	ErrEnrolled       = errEnrolled
+	ErrPeerLimit      = errPeerLimit
+	ErrLocked         = errLocked
+	ErrDirectRequired = errors.New("this server needs a fresh direct pairing")
 	// ErrNotEnrolled: the registry has no peer with that key and node ID.
 	ErrNotEnrolled = errors.New("not an enrolled peer")
 )
@@ -127,6 +128,9 @@ type FileRegistry struct{ Dir string }
 
 func (f FileRegistry) Add(peer Peer, window int64) error {
 	return edit(f.Dir, func(reg registry) error {
+		if peer.IntroducedBy != "" {
+			return ErrDirectRequired
+		}
 		if window == 0 || window != PairingWindowID(f.Dir) {
 			return errLocked
 		}
@@ -134,12 +138,34 @@ func (f FileRegistry) Add(peer Peer, window int64) error {
 	})
 }
 
-func (f FileRegistry) AddIntroduced(peer Peer) (bool, error) {
+func (f FileRegistry) AddIntroduced(peer Peer, window int64) (bool, error) {
 	already := false
 	err := edit(f.Dir, func(reg registry) error {
+		if window == 0 || window != PairingWindowID(f.Dir) {
+			return errLocked
+		}
+		by, linked := reg.Peers[peer.IntroducedBy]
+		if !linked || peer.IntroducedBy == peer.Fingerprint {
+			return ErrNotEnrolled
+		}
 		if old, ok := reg.Peers[peer.Fingerprint]; ok && old.NodeID == peer.NodeID {
 			already = true
 			return nil
+		}
+		// Node keys stay private to the registry writer. A known identity
+		// absent from the current links must be approved directly again,
+		// even after a restart or a change of introducer.
+		book, exists, err := readNodeKeys(f.Dir)
+		if err != nil {
+			return err
+		}
+		if !exists || book.Keys[by.NodeID] != by.Fingerprint || book.Keys[peer.NodeID] != "" {
+			return ErrDirectRequired
+		}
+		for _, pin := range book.Keys {
+			if pin == peer.Fingerprint {
+				return ErrDirectRequired
+			}
 		}
 		return reg.add(peer)
 	})

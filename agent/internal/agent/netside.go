@@ -320,8 +320,8 @@ func (r auditedRegistry) MoveEndpoint(pin, node, endpoint string) (bool, error) 
 	return changed, err
 }
 
-func (r auditedRegistry) AddIntroduced(peer federation.Peer) (bool, error) {
-	already, err := r.FileRegistry.AddIntroduced(peer)
+func (r auditedRegistry) AddIntroduced(peer federation.Peer, window int64) (bool, error) {
+	already, err := r.FileRegistry.AddIntroduced(peer, window)
 	if err == nil && !already {
 		r.add(audit.PeerAdded, audit.Server, peer.Fingerprint, "introduced")
 	}
