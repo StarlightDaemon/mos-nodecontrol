@@ -1,5 +1,12 @@
 package migration
 
+func (watch VMWatch) canOffer(a *authority, plan LivePlan) bool {
+	return plan.Workload == watch.guard.id && plan.Source == watch.guard.ledger.Node &&
+		watch.run != (VMRun{}) && a.Phase == "owner" && a.run() == watch.run &&
+		a.VMAdmitted && !a.VMExited && a.VMNative == watch.binding &&
+		plan.Epoch-1 == a.Epoch && a.returnPlan(plan)
+}
+
 // OfferLive begins under the running source's native reservation.
 // Check must verify the still-live handle, approved plan and independent
 // controls against restart, resume, disk changes and external writers.
@@ -11,8 +18,7 @@ func (watch VMWatch) OfferLive(plan LivePlan, check func() error) (LiveOffer, er
 	}
 	var r liveReceipt
 	err := v.liveEdit(func(a *authority) error {
-		if a.Phase != "owner" || a.run() != watch.run || !a.VMAdmitted || a.VMExited || a.VMNative != watch.binding ||
-			plan.Epoch-1 != a.Epoch || !a.returnPlan(plan) || check() != nil {
+		if !watch.canOffer(a, plan) || check() != nil {
 			return ErrAuthority
 		}
 		id, err := nextLiveID()
@@ -34,32 +40,43 @@ func (watch VMWatch) OfferLive(plan LivePlan, check func() error) (LiveOffer, er
 // inert replica. The caller must hold ordinary start and resume exclusion.
 // No peer can provide a local registration or waive the approved plan.
 func (v VMGuard) ReserveLive(source string, offer LiveOffer, approved LivePlan, isolated func() error) (LiveSlot, error) {
-	return v.reserveLive(source, offer, approved, nil, isolated)
+	return v.reserveLive(source, offer, approved, nil, nil, isolated)
 }
 
-func (v VMGuard) reserveLive(source string, offer LiveOffer, approved LivePlan, prior *priorLive, isolated func() error) (LiveSlot, error) {
+func (v VMGuard) replicaWriter(prior *priorLive) writer {
+	w := v.writer()
+	w.try = true
+	w.enroll = prior == nil
+	w.liveReturn = prior
+	return w
+}
+
+func (a authority) canReserve(plan LivePlan, prior *priorLive) bool {
+	return a.Epoch == 0 && prior == nil || prior != nil && a.Phase == liveSent ||
+		a.Phase == liveCancelled && a.Epoch == plan.Epoch && a.Live.Prior == prior.digest() &&
+			a.Live.Receipt.Plan.Previous == plan.Previous && a.Live.Receipt.Plan.Source == plan.Source &&
+			a.Live.Receipt.Plan.recordVersion() == plan.recordVersion()
+}
+
+func (v VMGuard) reserveLive(source string, offer LiveOffer, approved LivePlan, prior *priorLive, review func(*authority) bool, isolated func() error) (LiveSlot, error) {
 	r := offer.r
 	if isolated == nil || !r.validOffer() || r != r.offer() || approved != r.Plan || source != approved.Source ||
 		(approved.Previous == "") != (prior == nil) ||
 		v.ledger.Node != approved.Destination || v.id != approved.Workload {
 		return LiveSlot{}, ErrAuthority
 	}
-	w := v.writer()
-	w.try = true
-	w.enroll = prior == nil
-	w.liveReturn = prior
+	w := v.replicaWriter(prior)
 	var slot liveReceipt
 	err := w.edit(v.id, func(a *authority) error {
-		if a.Phase == liveIncoming && a.Live.Receipt.offer() == r {
+		if review == nil && a.Phase == liveIncoming && a.Live.Receipt.offer() == r {
 			if isolated() != nil {
 				return ErrAuthority
 			}
 			slot = a.Live.Receipt
 			return nil
 		}
-		if a.Epoch != 0 && !(prior != nil && a.Phase == liveSent) && (a.Phase != liveCancelled || a.Live.Receipt.Session == r.Session || a.Epoch != approved.Epoch ||
-			a.Live.Prior != prior.digest() || a.Live.Receipt.Plan.Previous != approved.Previous || a.Live.Receipt.Plan.Source != source ||
-			a.Live.Receipt.Plan.recordVersion() != approved.recordVersion()) {
+		if !a.canReserve(approved, prior) || a.Phase == liveCancelled && a.Live.Receipt.Session == r.Session ||
+			review != nil && !review(a) {
 			return ErrAuthority
 		}
 		if isolated() != nil {

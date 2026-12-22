@@ -42,8 +42,12 @@ type LivePlan struct {
 }
 
 func (p LivePlan) valid() bool {
+	return p.Review != ([32]byte{}) && p.validIntent()
+}
+
+func (p LivePlan) validIntent() bool {
 	return validID(p.Transaction) && validID(p.Workload) && validID(p.Source) && validID(p.Destination) &&
-		p.Source != p.Destination && p.Epoch > 1 && p.Review != ([32]byte{}) &&
+		p.Source != p.Destination && p.Epoch > 1 &&
 		p.Layout != ([32]byte{}) && p.Bytes >= 512 && p.Bytes < 1<<53 && p.Bytes%512 == 0 &&
 		(!p.SourceEncrypted || p.DestinationEncrypted) &&
 		(p.Previous == "" || p.Epoch > 2 && validVMBinding(p.Previous))

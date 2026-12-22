@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Live VM review in development.** A reviewed copy now identifies the specific running attempt and the receiving disk. Replacing the disk, restarting the guest or cancelling the copy requires another review. Live transfers remain disabled.
+
 - **Placement settings.** A damaged rule file blocks new moves and evacuation. An incomplete destination tag list leaves rule checks unsatisfied, including rules that avoid a tag. Saving settings preserves an unreadable record.
 
 - **Placement checks.** Reserve time to fetch tags from responsive servers even when the caller allows less than three seconds. Cancelled and missing replies stay unreported.
