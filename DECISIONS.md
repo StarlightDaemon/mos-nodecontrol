@@ -1449,3 +1449,11 @@ Use the reviewed reservation for the live receiver. Keep prearranged reservation
 Exchange only fixed-length measurements and references. Check the local placement before and after the peer's response and recheck permissions on completion. Consume the connection once, including a failed attempt. Release local locks, process handles and leases before waiting for another host. A missing acknowledgement may leave an inert reference at one end.
 
 The trusted worker must separately supply an approved plan and a current authorization check for the exact order. Recheck that decision under the local transition lock and on the authenticated reply and data channels. Neither a review nor an offer dispatches a live job. Durable task integration, recovery and native qualification remain open.
+
+## D-171 Require a protected decision for each live VM worker
+
+**2026-12-22.** An authenticated agreement can open a local confirmation opportunity for the exact task, principal, review and current session. Limit it to one attempt and five minutes. Recheck the native placement and current authorizations before confirming. Use the same pinned file checks as stopped transfers with separate filenames and a live record protocol. Only the measurements and decision hashes are stored in the local files. Bind the result to the boot, private directory, enrollment, link revisions and local host qualification.
+
+Store the immutable order before the replaceable decision. An incomplete order never authorizes a channel. The worker must present an independently retained revision and the original task and principal on each restart. A changed session requires fresh authentication. The running and empty disk observations guard new offers and reservations. Recovery of a previously committed reply must remain possible after the source exits or the receiving disk changes contents.
+
+An exact local withdrawal can replace only its own generation, even when peer access has already ended. Preserve the withdrawal record. A new request needs fresh agreement. A missing or damaged record prevents reopening a decision. Loss of a confirmation reply or failure while saving the task revision requires reconciliation. These records still need a production task authority and native enforcement.

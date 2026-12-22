@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Live VM decisions in development.** Recheck the local administrator, task and stored decision after a worker restart. A host can withdraw its approval after losing peer access. A withdrawn request needs a new review under a new request ID. Native transfers remain disabled.
+
 - **Live VM permissions in development.** Both hosts must agree on the same review and retain the original workload permissions. Changing a peer or dashboard grant invalidates that review. Native moves remain disabled.
 
 - **Live VM disk checks in development.** Detect writers on an empty replica and on a retained disk before accepting a live reservation. Check the observed source process, boot catalog and local approval again when creating the offer.

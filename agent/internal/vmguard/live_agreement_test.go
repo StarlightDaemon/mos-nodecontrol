@@ -224,6 +224,20 @@ func TestLiveAgreementRejectsDifferentIntent(t *testing.T) {
 
 func allowReview(ctx context.Context, _ migration.LiveOrder) error { return ctx.Err() }
 
+// Exercise the lower-level channel with a simulated decision. Production
+// authorizations are reconstructed from the local protected records.
+func (a LiveAgreement) Authorize(ctx context.Context, approved migration.LivePlan,
+	check func(context.Context, migration.LiveOrder) error) (LiveOperation, error) {
+	if a.agreed == nil || a.agreed.Load() == nil {
+		return LiveOperation{}, ErrTransfer
+	}
+	o := *a.agreed.Load()
+	if plan, err := o.Plan(); err != nil || plan != approved {
+		return LiveOperation{}, ErrTransfer
+	}
+	return a.authorize(ctx, o, check)
+}
+
 func (a LiveAgreement) tryOffer(ctx context.Context, approved migration.LivePlan) (migration.LiveOffer, error) {
 	op, err := a.Authorize(ctx, approved, allowReview)
 	if err != nil {

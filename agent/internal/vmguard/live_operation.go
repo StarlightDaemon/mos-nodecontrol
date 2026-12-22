@@ -19,23 +19,18 @@ type LiveOperation struct {
 func (LiveOperation) String() string     { return "[local live VM operation]" }
 func (o LiveOperation) GoString() string { return o.String() }
 
-// Authorize requires the exact plan loaded from the trusted local task.
+// authorize requires the exact order loaded from the protected record.
 // Check must confirm a still active worker and the local administrator's
 // protected decision for this order. It must not enter the VM ledger.
 // It runs again inside each locked transition and on the live channels.
-func (a LiveAgreement) Authorize(ctx context.Context, approved migration.LivePlan,
+func (a LiveAgreement) authorize(ctx context.Context, order migration.LiveOrder,
 	check func(context.Context, migration.LiveOrder) error) (LiveOperation, error) {
 	var none LiveOperation
-	if check == nil || a.agreed == nil || (a.sender == nil) == (a.receiver == nil) {
+	if check == nil || order.Proposal != a.proposal || (a.sender == nil) == (a.receiver == nil) {
 		return none, ErrTransfer
 	}
-	entry := a.agreed.Load()
-	if entry == nil || entry.Proposal != a.proposal {
-		return none, ErrTransfer
-	}
-	order := *entry
 	plan, err := order.Plan()
-	if err != nil || plan != approved {
+	if err != nil {
 		return none, ErrTransfer
 	}
 	p := a.proposal
