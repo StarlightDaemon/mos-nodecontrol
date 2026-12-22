@@ -182,9 +182,17 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var result any
 	switch {
 	case r.Method == "GET" && r.URL.Path == "/tasks":
-		result, err = db.List()
+		list, e := db.List()
+		if e == nil {
+			enrichTransfers(r.Context(), list)
+		}
+		result, err = list, e
 	case r.Method == "GET":
-		result, err = db.Get(r.PathValue("id"))
+		detail, e := db.Get(r.PathValue("id"))
+		if e == nil {
+			detail.Transfer = currentTransfer(r.Context(), detail.Task)
+		}
+		result, err = detail, e
 	case r.Method == "POST" && r.URL.Path == "/tasks/inventory":
 		result, err = db.Submit("local-console", r.Header.Get("Idempotency-Key"), "inventory-refresh")
 		if err == nil {

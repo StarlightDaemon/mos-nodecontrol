@@ -40,6 +40,9 @@ type Task struct {
 	WorkloadID string `json:"workload_id,omitempty"`
 	// A resume task has its own ID. This is the original interrupted move.
 	Transaction string `json:"transaction,omitempty"`
+	// Live source measurements are only attached to an authorized read.
+	// They are never part of the journal or recovery decisions.
+	Transfer *Transfer `json:"transfer,omitempty"`
 	// Fresh is true only in the answer to the request that created the
 	// task; a request sent again gets the same task with Fresh false. It
 	// is not stored and not sent.

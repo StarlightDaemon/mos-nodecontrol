@@ -58,6 +58,7 @@ type Command struct {
 	Key         string `json:"request_id,omitempty"`
 }
 type Service struct {
+	copies      archiveWatch
 	host        hostPreparation
 	returns     returnBook
 	approvals   localReviews
@@ -543,7 +544,11 @@ func (s *Service) command(actor string, local bool, w http.ResponseWriter, r *ht
 		}
 		mux := http.NewServeMux()
 		s.Jobs.Register(mux)
-		req, _ := http.NewRequestWithContext(r.Context(), "GET", path, nil)
+		ctx := r.Context()
+		if local || s.checkAccess(ctx, actor, "workload") == nil {
+			ctx = tasks.WithTransfer(ctx, s.copies.snapshot)
+		}
+		req, _ := http.NewRequestWithContext(ctx, "GET", path, nil)
 		mux.ServeHTTP(w, req)
 		return
 	case "start", "stop", "restart":
@@ -707,6 +712,9 @@ func (s *Service) Execute(ctx context.Context, t tasks.Task, payload string, pro
 		if err := progress(10, fmt.Sprintf("Requested by %s on enrolled node %s", q.RequestedBy, t.Actor)); err != nil {
 			return err
 		}
+	}
+	if t.Operation == q.Operation {
+		ctx = context.WithValue(ctx, moveWorkerKey{}, t.ID)
 	}
 	switch q.Operation {
 	case "remove-retained":

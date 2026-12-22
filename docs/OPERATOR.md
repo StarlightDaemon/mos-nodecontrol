@@ -140,6 +140,14 @@ A change of workload clears the bind folder. If the workload disappears, the des
 
 **Moving a workload again.** A workload that was prepared on this server before (for an earlier move, to or from it) keeps the memory, archive and unpacked-data figures saved then. The plan and the move use those saved figures, not new ones, because each server's administrator approved them; the plan says so and shows what it works out from the workload now. If the workload's data has grown past the saved storage limits, the plan says so and **Move** is not offered: raise the limits in **Moves → Move memory and storage limits** on this server's own page, and on the destination's own page if it already has the workload prepared, then plan again. If the workload needs more memory than saved, the plan says so without refusing, because the destination's memory check uses the saved figure. To have it check for more, raise the memory figure in the same card, on this server and on a destination that already has the workload prepared; the figure can only go up and sets no limit on the workload. A destination that already has the workload prepared with a lower figure than this server is shown in the plan as a failed check, with both sets of figures, and **Move** is not offered until the figure is raised there (the destination must run a version later than 0.9.25 to say so; with an older one the plan stays ready and the next step refuses). Until both servers have the same figures, preparation and the move check refuse and name the figures that differ. A destination that only knows the workload from a different server requires an approved return route. You can always plan a return via the previous server.
 
+### Follow an active move
+
+Select the source server under **Manage → Tasks**. Workloads and Moves also show the active transfer for that server. To follow from another dashboard, the source must grant that server workload access. Closing the page leaves the task running.
+
+During an LXC or Compose copy, the archive position includes any prefix the destination requested to skip. The speed and estimate use only bytes sent in this attempt. After ten seconds without new bytes the estimate clears. Small copies may finish between refreshes. Verification, handover and startup can take longer. An evacuation reports one archive at a time.
+
+Wait for the task result and check the workload on the destination. Avoid starting either copy manually. If the move needs recovery, follow the instructions in **Manage → Moves** on the source.
+
 ### Return directly from a third server
 
 After A moves a workload to B and B moves it on to C, the original server A still remembers B. For a direct C to A move, update all three servers and ensure each pair is linked, reachable and has the required workload permissions. Finish any outstanding handoff first.

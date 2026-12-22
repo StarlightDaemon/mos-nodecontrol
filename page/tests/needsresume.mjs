@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { find, findAll, text } from './host.mjs';
 import { openPage, pin } from './pagehost.mjs';
+import { archiveProgress } from '../src/transfer.js';
 import { NEEDS_RESUME, resumeMarks, resumeNote, taskState, toResume } from '../src/moveplan.js';
 
 const DEST = '22222222-2222-4222-8222-222222222222';
@@ -221,5 +222,66 @@ const row = (root, word) => findAll(root, n => n.type === 'tr').find(r => text(r
     assert.match(text(card()), /Read-only access/);
     assert.deepEqual(host.sent, []);
   } finally { host.close(); }
+}
+// Report a resumed byte range separately from the current response.
+{
+  const MiB = 1048576;
+  const sample = { stage: 'sending', length: 128*MiB, offset: 32*MiB, sent: 16*MiB, bytes_per_second: 4*MiB, seconds_left: 20 };
+  const current = (transfer, over = {}) => task('t2', { state:'running', operation:'resume-move', transaction:'t1', progress:50, transfer, ...over });
+  for (const operation of ['move','auto-move','resume-move','evacuate']) {
+    assert.equal(archiveProgress([current(sample, {operation})]).percent, 37);
+  }
+  for (const rows of [[], null, [null], [current(null)], [current(sample), current(sample)], [current(sample, {state:'failed'})],
+    [current(sample, {operation:'start'})], [current(sample, {state:'succeeded'})], [current(undefined)]]) {
+    assert.equal(archiveProgress(rows), null);
+  }
+  for (const bad of [{length:0}, {length:2**53}, {offset:-1}, {sent:sample.length}, {sent:0.5}, {stage:'unknown'},
+    {stage:'__proto__'}, {stage:'verifying'}, {stage:'waiting'}, {bytes_per_second:'100'}, {seconds_left:NaN}]) {
+    assert.equal(archiveProgress([current({...sample,...bad})]),null);
+  }
+  const state = {tasks: [current(sample)], profiles: [waiting({transaction:'t1'})]};
+  const replies = world(state);
+  let deny = false;
+  const host = await openPage({replies, stored:{'nodecontrol.view':'manage','nodecontrol.manage':'workloads'},
+    refuse: args => deny && args[0]==='control' && args[2]==='history' ? 503 : 0});
+  try {
+    const card = () => find(host.root, n => n.class === 'nc-copy');
+    const view = () => text(card());
+    const update = async (value, over) => { state.tasks=[current(value,over)]; await host.refresh(); };
+    assert.match(view(), /Sending the archive/);
+    assert.match(view(), /37%/);
+    assert.match(view(), /Resumed at 32 MiB/);
+    assert.match(view(), /16 MiB sent this attempt/);
+    assert.match(view(), /4 MiB\/s average/);
+    assert.match(view(), /About 20 s left to send/);
+    assert.equal(find(card(), n=>n.type==='progress').value,37);
+    await find(card(), n=>n.type==='button').onClick();
+    await host.settle();
+    assert.equal(host.store.get('nodecontrol.manage'),'tasks');
+    assert.doesNotMatch(text(row(host.root,'Resume interrupted move')), /50%/);
+    await update({...sample, idle_seconds:12});
+    assert.match(view(), /No new bytes for 12 s/);
+    assert.doesNotMatch(view(), /left to send|average/);
+    await update({...sample, stage:'incomplete'});
+    assert.match(view(), /Wait for the task result/);
+    await update({stage:'verifying',length:1024,offset:0,sent:1024});
+    assert.match(view(), /Awaiting destination verification/);
+    assert.doesNotMatch(view(), /100%|left to send|succeeded/i);
+    assert.ok(!find(card(), n=>n.type==='progress'));
+    await update({stage:'handover',length:256,offset:0,sent:0});
+    assert.match(view(), /Awaiting handover confirmation/);
+    assert.match(view(), /256 B archive/);
+    deny=true;
+    await host.refresh();
+    assert.ok(!card(), 'failed refresh cannot retain byte counts');
+    deny=false;
+    await update(sample);
+    assert.ok(card());
+    await update(undefined);
+    assert.ok(!card(), 'revoked access or older peer');
+    await update(sample, {state:'succeeded'});
+    assert.ok(!card());
+    assert.deepEqual(host.sent,[]);
+  } finally {host.close();}
 }
 console.log('needsresume: ok');

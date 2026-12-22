@@ -81,6 +81,20 @@
     <p v-if="pairingNotice && sub !== 'pairing'" class="nc-notice" role="status">{{ pairingNotice }}
       <v-btn size="small" variant="text" @click="chooseSub('pairing')">Show pairing requests</v-btn></p>
 
+    <section v-if="liveCopy && ['workloads','controls','tasks'].includes(sub)" class="nc-copy" data-nc-nocopy aria-labelledby="nc-copy-stage">
+      <div>
+        <strong id="nc-copy-stage" role="status">{{ liveCopy.title }}</strong>
+        <span>{{ nodeLabel(currentID) }} · {{ taskWords(liveCopy.job, idName) }}</span>
+      </div>
+      <div v-if="liveCopy.percent != null" class="nc-copy-bar">
+        <progress aria-label="Archive position" :value="liveCopy.percent" max="100"></progress>
+        <strong>{{ liveCopy.percent }}%</strong>
+      </div>
+      <p>{{ liveCopy.measures.join(' · ') }}</p>
+      <p>{{ liveCopy.note }}</p>
+      <v-btn v-if="sub !== 'tasks'" size="small" variant="text" @click="showCopyTask">View transfer task</v-btn>
+    </section>
+
     <!-- Pairing on this server: the locks, servers not linked yet, requests in both directions. -->
     <v-card v-if="report.node_id" :hidden="sub !== 'pairing'" class="mb-4">
       <v-card-title>Pairing on {{ serverName }}</v-card-title>
@@ -736,7 +750,7 @@
         <p v-else-if="!tasks.length">{{ $t('plugin_nodecontrol.empty_tasks', { server: nodeLabel(currentID) }) }}</p>
         <v-table v-else density="compact" class="nc-stack">
           <thead><tr><th>{{ $t('plugin_nodecontrol.operation') }}</th><th>{{ $t('plugin_nodecontrol.status') }}</th><th>{{ $t('plugin_nodecontrol.progress') }}</th><th>{{ $t('plugin_nodecontrol.last_updated') }}</th></tr></thead>
-          <tbody><tr v-for="job in tasks" :key="job.id"><td :data-label="$t('plugin_nodecontrol.operation')"><v-btn variant="text" @click="inspectTask(job.id)">{{ taskWords(job, idName) }}</v-btn></td><td :data-label="$t('plugin_nodecontrol.status')" :class="{ 'nc-needs-resume': resumeMarked.has(job.id) }">{{ taskState(job, resumeMarked) }}</td><td :data-label="$t('plugin_nodecontrol.progress')">{{ job.progress }}%</td><td :data-label="$t('plugin_nodecontrol.last_updated')">{{ new Date(job.updated_at).toLocaleString() }}</td></tr></tbody>
+          <tbody><tr v-for="job in tasks" :key="job.id"><td :data-label="$t('plugin_nodecontrol.operation')"><v-btn variant="text" @click="inspectTask(job.id)">{{ taskWords(job, idName) }}</v-btn></td><td :data-label="$t('plugin_nodecontrol.status')" :class="{ 'nc-needs-resume': resumeMarked.has(job.id) }">{{ taskState(job, resumeMarked) }}</td><td :data-label="$t('plugin_nodecontrol.progress')"><template v-if="liveCopy?.id === job.id">{{ liveCopy.title }}</template><template v-else>{{ job.progress }}%</template></td><td :data-label="$t('plugin_nodecontrol.last_updated')">{{ new Date(job.updated_at).toLocaleString() }}</td></tr></tbody>
         </v-table>
         <p v-if="detailError" role="status">Could not read the task detail on {{ nodeLabel(currentID) }}: {{ detailError }}</p>
         <div v-if="detail">
@@ -754,6 +768,7 @@
 
 <script setup>
 import { administer, taskSubmitter } from './operator.js';
+import { archiveProgress } from './transfer.js';
 import { advancedDefaults, autoFields, backupWarning, canMove, confirmText, destinationChoices, eventText, kindWord, learned, movable, namedParts, namedText, NEEDS_RESUME, operationWord, planFrom, refWord, resumeMarks, resumeNote, serverStates, startFailure, summary, taskState, taskWords, toResume } from './moveplan.js';
 import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import ActivityView from './ActivityView.vue';
@@ -1719,6 +1734,12 @@ const resumeTransfer = item => {
 // Failed or interrupted move tasks that wait for Resume (OL-085, D-092): read from the
 // same server's moves to resume and task list; no request of its own.
 const resumeMarked = computed(() => resumeMarks(tasks.value, controls.value?.profiles));
+const liveCopy = computed(() => !showTasks.value || controlError.value || taskError.value || controls.value?.workload_access === false
+  ? null : archiveProgress(tasks.value));
+const showCopyTask = () => {
+  const id = liveCopy.value?.id;
+  if (id) { chooseSub('tasks'); return inspectTask(id); }
+};
 const movesRetained = computed(() => moveRecords.value.filter(p => p.phase === 'transferred'));
 const movesCleaned = computed(() => moveRecords.value.filter(p => p.phase === 'cleaned'));
 // Workloads whose last start on the chosen server failed (OL-064).
@@ -1787,7 +1808,13 @@ const readControls = async () => {
     if (current()) { tasks.value = list; taskError.value = ''; }
     if (current() && selectedTask) await inspectTask(selectedTask);
   } catch(e) {
-    if (current()) { tasks.value = []; taskError.value = e.message; }
+    if (current()) {
+      tasks.value = [];
+      taskError.value = e.message;
+      ++detailRequest;
+      detail.value = null;
+      detailError.value = '';
+    }
   }
 };
 const selectNode = node => {
@@ -2136,6 +2163,13 @@ summary { cursor: pointer; padding-block: .625rem; line-height: 1.5rem; }
 .nc-reportbar { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; margin: -1rem 0 1rem; }
 .nc-reportbar :deep(.v-btn) { min-height: 44px; }
 .nc-outcome { font-weight: 500; }
+.nc-copy { margin-block: 1rem; padding: 1rem; border: 1px solid rgba(var(--v-theme-on-surface), .24); border-radius: 6px; overflow-wrap: anywhere; }
+.nc-copy div { display: flex; align-items: baseline; gap: .3rem 1rem; flex-wrap: wrap; }
+.nc-copy .nc-copy-bar { align-items: center; margin-top: .55rem; font-variant-numeric: tabular-nums; }
+.nc-copy progress { flex: 1; min-width: 5rem; height: .85rem; accent-color: rgb(var(--v-theme-primary)); }
+.nc-copy p { margin-top: .35rem; }
+.nc-copy p:first-of-type { font-variant-numeric: tabular-nums; font-weight: 500; }
+.nc-copy .v-btn { margin-top: .45rem; }
 .nc-needs-resume { color: rgb(var(--v-theme-warning)); font-weight: 500; }
 .nc-support textarea { display: block; width: 100%; margin: .6rem 0; }
 .nc-support summary { cursor: pointer; margin-top: .8rem; }
