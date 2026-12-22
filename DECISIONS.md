@@ -1321,3 +1321,13 @@ The pinned mos-api source at `d4455cf3b754`, `src/services/mos.service.js` lines
 The mos-boot-files template at `6df5bb4d41a9`, `config/network.json` lines 2–14, can omit the status and VLAN list. The same mos-rootfs script lines 273–290, 408 and 536 can add a MAC and use defaults for the omitted fields. Report an existing address assignment even on that older form. Missing fields never qualify a spare port.
 
 These source observations do not establish installed behavior. Prove that the intended tagged layout persists through reconciliation and restart. Qualify rollback outside the affected service and verify management, peer, storage and guest paths before enabling a native provider.
+
+## D-155 Revoke access after a live VM worker exits
+
+**2026-12-22.** Cancellation can run a cleanup handler. An abrupt process exit leaves the kernel lock free while a traversal or creation grant may remain. Treat those facts separately from VM ownership and native job state.
+
+Before opening access, sync a private record and its service-owned parent. The record contains a digest of the request, reviewed plan, role, local account and original identities of the parent, job directory and record itself. The service-owned parent protects the record. A digest alone provides no authentication. Keep it outside the directory writable by the receiver. Either surviving name blocks a fresh attempt.
+
+A local helper checks the current boot catalog and takes the original directory lock without waiting. It accepts the exact grant, the same grant with a cleared mask, or the verified private result of an earlier revocation. Leave every name in place. A different plan, unknown permissions or substitution requires investigation. A live worker still revokes on its pinned directory if a name changes.
+
+Only the original worker with independent native release and verified socket identities may remove the two names, empty directory and finally the record. An interrupted worker cannot establish that other clients disconnected. No automatic restart, deletion, handover or installed recovery service follows from this check.

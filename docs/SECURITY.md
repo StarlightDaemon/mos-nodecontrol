@@ -167,6 +167,8 @@ D-137 checks the kernel credentials, socket type, expected local path, direction
 
 D-138 requires a preconfigured, service-owned runtime directory with mode `0711`. Each request gets a new private subdirectory. The source grants the reviewed runtime UID only traversal and connection to the two named sockets. The receiver grants temporary traversal and creation until both sockets are bound. Revoke access on the pinned directory before connecting to either receiver socket and before cleanup. A stale directory blocks reuse. Existing connections and processes sharing the runtime UID require separate native isolation. Incomplete release evidence leaves the private directory for local recovery. No native driver is configured.
 
+D-155 records a digest in a private file beside each request directory before opening access. The recovery helper requires the approved local registration, the same request and plan, the original files and an uncontested directory lock. It can remove the recorded directory grant, including an entry whose mask was cleared before a second interruption. A changed or missing record requires local investigation. Existing connections may still carry data. Keep the guest fenced and obtain independent native evidence before any cleanup or further move.
+
 The current plugin installs no VM hook. Before enabling transfers, verify every execution path, including native starts, autostart, saved state and restores. The [libvirt hook lifecycle](https://libvirt.org/hooks.html) distinguishes preparation, launch, restore and migration. A hook must avoid calling back into libvirt. Resolve ambiguous launches outside the callback and keep the guest blocked during investigation.
 
 ### Host preparation under development

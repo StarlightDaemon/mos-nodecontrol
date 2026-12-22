@@ -21,7 +21,7 @@ func testSockets(t *testing.T, source bool) (*socketPair, [2]*net.UnixListener) 
 		// requires an independent non-root runtime from the boot catalog.
 		uid, gid = r.host.uid, r.host.gid
 	}
-	p, err := r.prepare(uuid.NewString(), uid, gid, source)
+	p, err := r.prepare(socketRequest{request: uuid.NewString(), uid: uid, gid: gid, source: source})
 	must(t, err)
 	t.Cleanup(func() { _ = p.close(nil) })
 	var listeners [2]*net.UnixListener
@@ -92,6 +92,9 @@ func TestSocketPairBothRoles(t *testing.T) {
 			}
 		}
 		must(t, p.close(func() error { return nil }))
+		if entries, err := os.ReadDir(p.dir.root.base); err != nil || len(entries) != 0 {
+			t.Fatal("retained released request record")
+		}
 		if _, err := os.Lstat(filepath.Dir(p.dir.path("mem"))); !os.IsNotExist(err) {
 			t.Fatal("retained released sockets")
 		}

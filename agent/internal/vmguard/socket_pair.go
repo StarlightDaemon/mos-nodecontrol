@@ -26,14 +26,14 @@ type socketPair struct {
 	closed bool
 }
 
-func (r socketRoot) prepare(request string, uid, gid uint32, source bool) (*socketPair, error) {
-	d, err := r.create(request, uid, gid)
+func (r socketRoot) prepare(q socketRequest) (*socketPair, error) {
+	d, err := r.lock(q, true)
 	if err != nil {
 		return nil, ErrObservation
 	}
-	p := &socketPair{dir: d, source: source}
+	p := &socketPair{dir: d, source: q.source}
 	p.ends[0].name, p.ends[1].name = "mem", "disk"
-	if source {
+	if q.source {
 		// Both listeners stay inaccessible to QEMU until their exact
 		// identities and connect-only permissions have been verified.
 		for i := range p.ends {
@@ -237,7 +237,9 @@ func (p *socketPair) close(released func() error) error {
 			return ErrObservation
 		}
 	}
-	if d.recheck(0) != nil || unix.Unlinkat(int(d.parent.Fd()), d.folder, unix.AT_REMOVEDIR) != nil {
+	parent := int(d.parent.Fd())
+	if d.recheck(0) != nil || unix.Unlinkat(parent, d.folder, unix.AT_REMOVEDIR) != nil ||
+		d.parent.Sync() != nil || !d.recordOK() || unix.Unlinkat(parent, d.recordName(), 0) != nil || d.parent.Sync() != nil {
 		return ErrObservation
 	}
 	return nil
