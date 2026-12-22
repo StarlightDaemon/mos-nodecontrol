@@ -6,27 +6,41 @@ import (
 	"testing"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 )
 
 // Export synthetic inputs to the external integration test only. No
 // alternate constructor for native sources or slots in the built agent.
 type QueueFixture struct {
-	Source        StoppedSource
-	Target        StoppedTarget
-	Order         StoppedOrder
-	Left, Right   *config.Config
-	Send, Receive NativeExclusion
-	Verify        func(*testing.T, bool)
+	Source                  StoppedSource
+	Target                  StoppedTarget
+	Order                   StoppedOrder
+	Left, Right, Controller *config.Config
+	Send, Receive           NativeExclusion
+	Verify                  func(*testing.T, bool)
 }
 
 func NewQueueFixture(t *testing.T, third bool) QueueFixture {
 	t.Helper()
-	origin := "source"
+	x := newRoute(t)
+	origin := x.owner.Node
+	var controller *config.Config
 	if third {
-		origin = "dashboard"
+		_, dir, c := testMember(t)
+		origin = c.NodeID
+		for i, state := range []string{x.send.StateDir, x.receiveReview.StateDir} {
+			node, err := identity.Existing(state)
+			must(t, err)
+			pairMember(t, state, c, 3)
+			pairMember(t, dir, node, i+1)
+		}
+		controller = config.Defaults()
+		controller.StateDir = dir
+		controller.MOSReleasePath = filepath.Join(filepath.Dir(dir), "release")
+		testutil.WriteFile(t, controller.MOSReleasePath, `{"version":"0.6.3","channel":"stable"}`)
 	}
-	p := permissionCase(t, origin)
+	p := x.orderFor(t, origin)
 	cfg := func(f fixture, dir string) *config.Config {
 		c := config.Defaults()
 		c.StateDir = dir
@@ -37,7 +51,7 @@ func NewQueueFixture(t *testing.T, third bool) QueueFixture {
 		testutil.WriteFile(t, c.MOSReleasePath, `{"version":"0.6.3","channel":"stable"}`)
 		return c
 	}
-	return QueueFixture{p.stopped(), p.target, p.source.Order, cfg(p.src, p.source.StateDir), cfg(p.dst, p.targetRequest.StateDir), p.sending, p.receiving, func(t *testing.T, complete bool) {
+	return QueueFixture{p.stopped(), p.target, p.source.Order, cfg(p.src, p.source.StateDir), cfg(p.dst, p.targetRequest.StateDir), controller, p.sending, p.receiving, func(t *testing.T, complete bool) {
 		if !complete {
 			p.positions(t, "fenced", "")
 			st, err := os.Stat(p.path())

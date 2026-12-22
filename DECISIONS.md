@@ -1123,3 +1123,11 @@ An in-progress check must be able to run while the owning operation holds the na
 An uncertain submission first checks for an existing matching request. A duplicate returns the original task. Reject changed input and bypasses through the ordinary command queue. A running worker needs the original store, active worker lifetime, matching database row and input, active controls, current host checks, original approved account and current grants. Verify before connecting and again under the transfer locks. Withdrawal, a mismatch or a failed connection can leave the workload stopped. There is no automatic promotion or fallback.
 
 Local tests use two real task stores and workers. MOS replies, native control and network connections are supplied by fixtures. Keep the runtime absent in the installed agent until the order, relay, native exclusion and start controls are proven together.
+
+## D-128 Coordinate stopped VM requests through signed control messages
+
+**2026-12-22.** The initiating dashboard can be on either participant or a third server. Resolve each order independently at both endpoints. Send only the common request ID, a digest of the order, temporary review tickets and task receipts through signed control. A peer cannot forward the request or supply the other server’s local placement.
+
+Check both reviews under current authority before either confirmation. Submit the receiver first. Require its authenticated reply before asking the sender to proceed. Each endpoint consumes its own checked ticket once. A lost reply can leave one or both tasks queued. Show an uncertain result and look up receipts using the original request without issuing another transfer. An empty result does not authorize a retry, a start or a change of owner.
+
+Local tests exercise the control protocol over mutually authenticated connections. Production still needs a protected local resolver, a bounded transfer path, independent native exclusion and evidence from MOS. Leave the installed runtime disabled.

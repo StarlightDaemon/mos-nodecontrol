@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Stopped VM coordination in development.** An initiating server can check a prearranged move with both participants. If a reply goes missing, it can look up the accepted tasks without submitting them again. The plugin still has no VM move command.
+
 - **Stopped VM tasks in development.** The internal worker can reopen an interrupted task after the same administrator signs in again. It checks the stored decision on each server before connecting. This work adds no user-facing VM move command.
 
 - **Stopped VM approval in development.** The internal transfer now requires a local decision on each endpoint. A permission change on the initiating server’s link, a different disk or a changed destination invalidates that review. VM moves remain unavailable in the plugin.
