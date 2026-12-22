@@ -269,6 +269,8 @@ Under **Moves → Maintenance and evacuation**, use **Enter maintenance** to pre
 
 **Placement tags.** Under **Moves → Placement tags**, give each server tags for what it has (for example `ssd`, `gpu`, `ups`; lower-case letters, digits and `-`, at most 16), and give a workload a rule: tags its destination **needs** and tags it **avoids**. Set each on its own server. A move to a server that does not meet the rule is refused in the plan and before anything stops; in the move list that server stays listed, greyed, with the reason. An evacuation moves the other workloads and ends with "Finished with N workloads not moved", naming each with its reason. A server that does not report tags (not answering, or an older MOS NodeControl) counts as not meeting a rule. A rule never moves, starts or stops anything (D-067). Release validation includes checking the native MOS controls and cold boot for every supported workload type.
 
+If the plugin cannot verify placement settings, check that the intended state pool is mounted and that the original owner still has private access. Preserve the existing files and restore the approved settings from a trusted record. Deleting a file can look like first use. Check the rules and each destination’s tags again before making a new plan. A transfer already in progress still needs its original recovery procedure.
+
 
 ## When the node identity is unavailable
 

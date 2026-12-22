@@ -1216,7 +1216,12 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 		p.Checks = append(p.Checks, Check{What: "Both servers verified active LUKS2 on the Compose pool and plugin state", OK: true})
 	}
 	p.HostNeeds = destinationNeeds(p, facts)
-	rule, hasRule := s.rules()[q.Kind+"/"+q.Name]
+	rules, err := s.rules()
+	if err != nil {
+		p.Blocked = err.Error()
+		return p, nil
+	}
+	rule, hasRule := rules[q.Kind+"/"+q.Name]
 	if hasRule {
 		var tags []string
 		if facts.Tags != nil {

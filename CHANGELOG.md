@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Placement settings.** A damaged rule file blocks new moves and evacuation. An incomplete destination tag list leaves rule checks unsatisfied, including rules that avoid a tag. Saving settings preserves an unreadable record.
+
 - **Placement checks.** Reserve time to fetch tags from responsive servers even when the caller allows less than three seconds. Cancelled and missing replies stay unreported.
 
 - **Standalone Docker checks.** Review whether bind folders share a verified pool and whether startup options differ from the pinned image. The report hides private values. Pool checks also handle nonbreaking spaces in directory names.

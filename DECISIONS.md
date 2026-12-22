@@ -1421,3 +1421,9 @@ Ask the local Docker CLI only for counts of environment and argument entries and
 **2026-12-22.** Start the three-second placement timeout before reading local state. At the start of the peer check, give one reachability observation half of the time remaining under the earlier of that limit and the caller's deadline. Use the parent request for signed tag reads from the peers that answered. A missing, failed or inconsistent observation cannot establish reachability. A cancelled read cannot add a late tag result to the view. This changes no rule, ownership decision or start permission.
 
 Check deadline allocation separately from signed responses after observation expiry. Keep the test through the split network process with one server silent and its 3.5 second bound.
+
+## D-167 Preserve placement restrictions on damaged settings
+
+**2026-12-22.** Only an absent entry in an accessible private directory provides the empty first-use default. Reject ambiguous records, unknown versions, invalid tags, unsupported rules, unexpected file types, aliases, extra links and broad permissions. Recheck the directory and original object before replacing a setting. Serialize saves, write a new private file, sync its contents and directory and verify the new name. An update must preserve a damaged record for recovery. A fully removed entry or an older copy restored along with state still requires independent recovery evidence.
+
+Use one placement result for the entire saved rule book. Damage could hide any workload's restrictions. Block new moves, previews, recommendations and evacuation decisions while these rules cannot be verified. Preserve the existing recovery path for an accepted handover. A destination that cannot verify tags may still host an unrestricted workload. An avoidance rule requires a complete list to establish that a forbidden tag is absent. Treat an ambiguous signed answer as unavailable.

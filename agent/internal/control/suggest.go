@@ -75,7 +75,11 @@ func (s *Service) suggest(ctx context.Context, q Command, ask planAsk, p MovePla
 		}(peer.NodeID)
 	}
 	wg.Wait()
-	rule, hasRule := s.rules()[q.Kind+"/"+q.Name]
+	rules, err := s.rules()
+	if err != nil {
+		return nil
+	}
+	rule, hasRule := rules[q.Kind+"/"+q.Name]
 	out := &DestinationPick{Ranked: []Ranked{}, Left: []LeftOut{}}
 	for _, r := range results {
 		if r.err != nil {

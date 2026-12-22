@@ -23,6 +23,7 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/dockercheck"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/federation"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/jsoncheck"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/storage"
@@ -296,6 +297,14 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 	}
 	if placement, ok := out.(*evacuationCapacity); ok {
 		return decodeEvacuationCapacity(answer, placement)
+	}
+	switch out.(type) {
+	case *tagsAnswer, *planFacts:
+		// One signed answer must provide one unambiguous tag list.
+		// Preserve the existing compatibility with new plan fields.
+		if !jsoncheck.UniqueKeys(answer) {
+			return errors.New("cannot verify the destination's placement answer")
+		}
 	}
 	return json.NewDecoder(bytes.NewReader(answer)).Decode(out)
 }

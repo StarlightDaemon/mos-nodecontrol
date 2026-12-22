@@ -135,7 +135,9 @@ func TestTagsAreSetByAnAdministratorAndAskedSigned(t *testing.T) {
 	a.s.Away = nil
 	// An empty rule removes it.
 	deskA(desktopRequest{Action: "rule-set", Ref: "lxc/web"})
-	if _, ok := a.s.rules()["lxc/web"]; ok {
+	rules, err := a.s.rules()
+	must(t, err)
+	if _, ok := rules["lxc/web"]; ok {
 		t.Fatal("empty rule kept")
 	}
 	// A destination that does not answer counts as not met.
@@ -224,6 +226,26 @@ func TestEvacuationLeavesRuleBoundWorkloadsAndNamesThem(t *testing.T) {
 		})
 		return strings.Join(journal, "\n"), err
 	}
+	// An unreadable rule book cannot turn every workload into an
+	// unrestricted one, even during a batch.
+	path := filepath.Join(a.s.Config.StateDir, RulesFile)
+	good, err := os.ReadFile(path)
+	must(t, err)
+	must(t, os.WriteFile(path, good[:len(good)-1], 0600))
+	for _, op := range []string{"move", "preview", "evacuate"} {
+		id := first
+		if op == "evacuate" {
+			id = ""
+		}
+		if _, err := run(op, id); err == nil || !strings.Contains(err.Error(), errPlacementRules.Error()) {
+			t.Fatalf("missing placement error for %s: %v", op, err)
+		}
+		if len(fences) != 0 || !a.s.ledger().MayStart(first) || !a.s.ledger().MayStart(second) {
+			t.Fatalf("invalid placement affected an owner during %s", op)
+		}
+	}
+	must(t, os.WriteFile(path, good, 0600))
+
 	// A single move of the rule-bound workload is refused before anything.
 	if _, err := run("move", second); err == nil || !strings.Contains(err.Error(), "placement rule not met: the destination lacks gpu") {
 		t.Fatal(err)
@@ -266,5 +288,22 @@ func TestPlanShowsThePlacementRule(t *testing.T) {
 	must(t, err)
 	if last = p.Checks[len(p.Checks)-1]; !p.Ready || !last.OK || last.Detail != "needs gpu" {
 		t.Fatalf("plan with the tag: ready %v, %+v", p.Ready, last)
+	}
+	_, err = a.s.saveRule("lxc/guest", nil, []string{"avoid"})
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(b.s.Config.StateDir, TagsFile), []byte(`{"version":1,"tags":["avoid"],"tags":[]}`), 0600))
+	p, err = a.s.makePlan(t.Context(), q)
+	must(t, err)
+	if p.Ready || p.Suggestion == nil || p.Suggestion.Pick != "" || len(p.Suggestion.Ranked) != 0 || !strings.Contains(p.Checks[len(p.Checks)-1].Detail, "does not report") {
+		t.Fatal("destination with ambiguous tags recommended")
+	}
+	if err := a.s.checkRule(t.Context(), "lxc/guest", b.id.NodeID); err == nil || !strings.Contains(err.Error(), "does not report") {
+		t.Fatal("unverifiable signed tags met an avoidance rule")
+	}
+	must(t, os.WriteFile(filepath.Join(a.s.Config.StateDir, RulesFile), []byte(`{}`), 0600))
+	p, err = a.s.makePlan(t.Context(), q)
+	must(t, err)
+	if p.Ready || p.Suggestion != nil || p.Blocked != errPlacementRules.Error() {
+		t.Fatal("missing placement storage warning")
 	}
 }

@@ -95,6 +95,8 @@ The rolling update checklist (D-070) adds no request of its own: it is kept in t
 
 A linked server can ask for this server's placement tags (D-067), a short list of words an administrator set here, signed by this server's root process; they decide whether moves may come here and are never used to start or move anything.
 
+Placement tags and rules are local administrator settings. Use descriptive labels without passwords, user information or confidential names. D-167 checks the complete record, private directory and file permissions before reading or updating. Invalid input values, file contents and storage paths stay out of the error. A signed list containing malformed or duplicate entries cannot establish the absence of a forbidden tag. An empty list remains different from an unavailable report.
+
 A linked server can also ask for the list of servers this one is linked to (node IDs, host names, key fingerprints, addresses), only when its administrator chooses **Ask linked servers**, and can leave a suggestion to remove a third server when its administrator asks it to tell the others. Neither adds or removes a link; both must be signed by that server's root process (D-066).
 
 If you turn on the offline notice (Manage → Notifications, off by default), the server also asks each paired server once a minute whether it is there. The answer holds the node ID and whether that server sends offline notices, nothing else. See [ALERTS.md](ALERTS.md).
