@@ -17,10 +17,12 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/inventory"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/privatefile"
 	"github.com/google/uuid"
 )
 
 type composePlacement struct {
+	ProtectedCompose          bool   `json:"protected_compose,omitempty"`
 	MappingRevision           string `json:"mapping_revision,omitempty"`
 	ID                        string
 	Name                      string
@@ -60,43 +62,14 @@ func (s *Service) composeFiles(ctx context.Context, p composePlacement, side, da
 	e = json.Unmarshal(raw, &files)
 	return files, e
 }
-func retain(path string, data []byte) error {
-	old, e := os.ReadFile(path)
-	if e == nil {
-		if !bytes.Equal(old, data) {
-			return fmt.Errorf("a file kept from an earlier preparation of this Compose project, %s, differs from the one this preparation would write, so it was not replaced. Inspect that file and the project's original mapping before preparing again", path)
-		}
-		return nil
-	}
-	if !errors.Is(e, os.ErrNotExist) {
-		return e
-	}
-	dir := filepath.Dir(path)
-	f, e := os.CreateTemp(dir, ".preparation-")
-	if e != nil {
-		return e
-	}
-	defer os.Remove(f.Name())
-	if _, e = f.Write(data); e == nil {
-		e = f.Sync()
-	}
-	ce := f.Close()
-	if e != nil {
-		return e
-	}
-	if ce != nil {
-		return ce
-	}
-	if e = os.Link(f.Name(), path); e != nil {
-		return e
-	}
-	return syncDir(dir)
-}
 func (s *Service) configureStack(ctx context.Context, p composePlacement, peer string, f composeFiles, source bool, original string) error {
 	// Serialize native registration, role changes and incoming placement on this node.
 	s.runtimeMu.Lock()
 	defer s.runtimeMu.Unlock()
 	if err := s.writeAuthority(ctx, peer); err != nil {
+		return err
+	}
+	if err := s.checkComposePlacement(ctx, p, source); err != nil {
 		return err
 	}
 	if !source {
@@ -160,18 +133,31 @@ func (s *Service) configureStack(ctx context.Context, p composePlacement, peer s
 			return errors.New("destination working directory already exists")
 		}
 	}
-	if e = os.MkdirAll(filepath.Dir(f.Template), 0700); e != nil {
+	if f.Template != filepath.Join(s.Config.StateDir, "templates", p.ID+".yaml") {
+		return privatefile.ErrUnsafe
+	}
+	templates, e := privatefile.Templates(s.Config.StateDir)
+	if e != nil {
 		return e
 	}
+	defer templates.Close()
+	transfers, e := privatefile.Pin(anchor.Path(), true)
+	if e != nil {
+		return e
+	}
+	defer transfers.Close()
 	g := migration.Guest{ID: p.ID, Name: p.Name, Kind: "compose", Architecture: runtime.GOARCH, Network: "lo", VolumeMappingsVerified: true, Memory: p.Memory << 20, Archive: p.Archive << 20, Expanded: p.Expanded << 20, RequiredCPU: []string{}, Features: []string{}}
-	profile := Profile{ID: p.ID, Name: p.Name, Kind: "compose", Peers: []string{peer}, Definition: f.Definition, Data: f.Data, Template: f.Template, Guest: g}
+	profile := Profile{ID: p.ID, Name: p.Name, Kind: "compose", Peers: []string{peer}, Definition: f.Definition, Data: f.Data, Template: f.Template, Guest: g, ProtectedCompose: p.ProtectedCompose}
 	if e = s.writeAuthority(ctx, peer); e != nil {
 		return e
 	}
 	if e = s.addPlacement(profile, source, route); e != nil {
 		return e
 	}
-	if e = retain(f.Template, []byte(f.YAML)); e != nil {
+	if e = s.checkComposeMount(ctx, p, source); e != nil {
+		return e
+	}
+	if e = privatefile.Retain(templates, p.ID+".yaml", []byte(f.YAML)); e != nil {
 		return e
 	}
 	permit := filepath.Join(anchor.Path(), p.ID+".permit")
@@ -179,7 +165,7 @@ func (s *Service) configureStack(ctx context.Context, p composePlacement, peer s
 		if e = os.MkdirAll(f.Data, 0700); e != nil {
 			return e
 		}
-		if e = retain(permit, []byte(p.ID)); e != nil {
+		if e = privatefile.Retain(transfers, p.ID+".permit", []byte(p.ID)); e != nil {
 			return e
 		}
 	} else {
@@ -201,6 +187,9 @@ func (s *Service) configureStack(ctx context.Context, p composePlacement, peer s
 		if e = s.writeAuthority(ctx, peer); e != nil {
 			return e
 		}
+		if e = s.checkComposeMount(ctx, p, source); e != nil {
+			return e
+		}
 		if e = s.Write.SetStack(ctx, p.Name, f.YAML, !exists); e != nil {
 			return e
 		}
@@ -211,6 +200,9 @@ func (s *Service) configureStack(ctx context.Context, p composePlacement, peer s
 	}
 	if after != want || active != source {
 		return errors.New("MOS did not confirm the expected protected project state; inspect the MOS stack before retrying")
+	}
+	if e = s.checkComposeMount(ctx, p, source); e != nil {
+		return e
 	}
 	if !source {
 		a, err := s.adapter(ctx, p.ID, peer)
@@ -281,6 +273,13 @@ func (s *Service) prepareCompose(ctx context.Context, q Command, progress func(i
 	if !p.valid() {
 		return errors.New("invalid Compose budgets")
 	}
+	p.ProtectedCompose, e = s.transferProtection(ctx, nil)
+	if e != nil || q.review != nil && p.ProtectedCompose != q.review.protectedStorage {
+		return errSourceProtection
+	}
+	if e = s.checkComposePlacement(ctx, p, true); e != nil {
+		return e
+	}
 	// A project prepared here before keeps its saved data folder: after a
 	// move it is the plugin's own folder for the workload, not the one the
 	// operator first named (OL-080).
@@ -305,6 +304,9 @@ func (s *Service) prepareCompose(ctx context.Context, q Command, progress func(i
 		return e
 	}
 	p.Spec = f.Spec
+	if e = s.checkComposeVolumes(ctx, p); e != nil {
+		return e
+	}
 	if q.review != nil && q.review.composeSpec != definitionHash(p.Spec) {
 		return errMappingChanged
 	}
@@ -316,6 +318,7 @@ func (s *Service) prepareCompose(ctx context.Context, q Command, progress func(i
 			return e
 		}
 		existing.Peers = []string{q.Destination}
+		existing.ProtectedCompose = p.ProtectedCompose
 		s.runtimeMu.Lock()
 		if e = s.writeAuthority(ctx, q.Destination); e == nil {
 			e = s.addPlacement(existing, true, "")
@@ -326,6 +329,9 @@ func (s *Service) prepareCompose(ctx context.Context, q Command, progress func(i
 		}
 	}
 	if e = progress(25, "Validated source settings and data. Staging the gated MOS project on the destination."); e != nil {
+		return e
+	}
+	if e = s.checkComposeMount(ctx, p, true); e != nil {
 		return e
 	}
 	var ok bool
@@ -345,11 +351,15 @@ func (p composePlacement) valid() bool {
 }
 func (s *Service) receiveCompose(actor string, w http.ResponseWriter, r *http.Request) {
 	var p composePlacement
-	if e := decode(http.MaxBytesReader(w, r.Body, 131072), &p); e != nil || !p.valid() {
+	if e := decode(http.MaxBytesReader(w, r.Body, 131072), &p); e != nil || !networkRequest(r, nil, p.ProtectedCompose) || !p.valid() {
 		write(w, nil, errors.New("invalid Compose placement"))
 		return
 	}
 	if e := s.verifyOrigin(r.Context(), actor, p.ID, p.Name, "compose", composeID(actor, p.Name)); e != nil {
+		write(w, nil, e)
+		return
+	}
+	if e := s.checkComposePlacement(r.Context(), p, false); e != nil {
 		write(w, nil, e)
 		return
 	}

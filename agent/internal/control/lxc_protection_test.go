@@ -337,7 +337,7 @@ func TestProtectedLXCKindAndState(t *testing.T) {
 		t.Fatal("Compose accepted LXC claim")
 	}
 	a.s.protection.check = nil
-	if _, err := a.s.lxcProtection(t.Context(), nil); !errors.Is(err, errSourceProtection) {
+	if _, err := a.s.transferProtection(t.Context(), nil); !errors.Is(err, errSourceProtection) {
 		t.Fatal("unknown backing accepted", err)
 	}
 	if got := a.s.protectionCheck(t.Context(), "", a.s.Config.StateDir); got != mos.UnknownProtection {

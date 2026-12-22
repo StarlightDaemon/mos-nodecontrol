@@ -488,13 +488,15 @@ func TestPlanCompose(t *testing.T) {
 		}
 		return composeFiles{Spec: spec}, nil
 	}
+	volume := filepath.Join(a.s.Config.PoolMountPath(), "docker", "volumes", "compose_app_data", "_data")
+	must(t, os.MkdirAll(volume, 0700))
 	native := a.s.plan.native
 	a.s.plan.native = func(ctx context.Context, args ...string) (string, error) {
 		switch strings.Join(args[:2], " ") {
 		case "docker ps":
 			return id, nil
 		case "docker volume":
-			return "/pool/docker/volumes/compose_app_data/_data", nil
+			return volume, nil
 		}
 		return native(ctx, args...)
 	}

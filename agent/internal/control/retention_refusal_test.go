@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/privatefile"
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/testutil"
 	"github.com/google/uuid"
 )
@@ -147,9 +148,13 @@ func TestRemoveEntryStaysInTheTransferFolder(t *testing.T) {
 func TestRetainKeepsADifferentFile(t *testing.T) {
 	dir := testutil.TempDir(t)
 	path := filepath.Join(dir, "compose.yaml")
-	must(t, retain(path, []byte("services: {}\n")))
-	must(t, retain(path, []byte("services: {}\n")))
-	if err := retain(path, []byte("services: {other: {}}\n")); err == nil {
+	must(t, os.Chmod(dir, 0700))
+	pinned, err := privatefile.Pin(dir, true)
+	must(t, err)
+	defer pinned.Close()
+	must(t, privatefile.Retain(pinned, "compose.yaml", []byte("services: {}\n")))
+	must(t, privatefile.Retain(pinned, "compose.yaml", []byte("services: {}\n")))
+	if err := privatefile.Retain(pinned, "compose.yaml", []byte("services: {other: {}}\n")); err == nil {
 		t.Fatal("a differing kept file was accepted")
 	}
 	data, err := os.ReadFile(path)

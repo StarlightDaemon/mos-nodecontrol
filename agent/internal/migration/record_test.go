@@ -245,3 +245,48 @@ func TestProtectedLXCGrantCannotLoseEncryption(t *testing.T) {
 		}
 	}
 }
+
+func TestProtectedComposeOwnership(t *testing.T) {
+	m := newMove(t)
+	m.g.ProtectedCompose = true
+	m = m.prepared(t)
+	weaker := m.g
+	weaker.ProtectedCompose = false
+	if _, err := m.src.Relinquish(m.dst.Node, weaker); !errors.Is(err, ErrAuthority) {
+		t.Fatal("changed protection")
+	}
+	_, err := m.src.Relinquish(m.dst.Node, m.g)
+	must(t, err)
+	if err := m.dst.Accept(m.src.Node, weaker); !errors.Is(err, ErrAuthority) {
+		t.Fatal("weaker grant")
+	}
+	must(t, m.dst.Accept(m.src.Node, m.g))
+	must(t, m.src.ConfirmActivation(m.g))
+	for _, l := range []Ledger{m.src, m.dst} {
+		a, err := l.readRecord(m.id)
+		must(t, err)
+		if a.Version != 7 || !a.Transfer.ProtectedCompose {
+			t.Fatal("missing protected project")
+		}
+	}
+	back := Grant{Source: m.dst.Node, Destination: m.src.Node, Workload: m.id, Epoch: m.g.Epoch + 1, Digest: m.g.Digest, Transaction: uuid.NewString()}
+	for _, asLXC := range []bool{false, true} {
+		back.ProtectedLXC = asLXC
+		if !errors.Is(m.dst.Fence(back, &fakeRuntime{}), ErrAuthority) || !errors.Is(m.src.Prepare(back, &fakeRuntime{}), ErrAuthority) {
+			t.Fatal("unprotected or changed kind")
+		}
+	}
+	back.ProtectedCompose = true
+	if back.validMove() {
+		t.Fatal("mixed kind")
+	}
+	back.ProtectedLXC = false
+	back.KeepStopped = true
+	if back.validMove() {
+		t.Fatal("stopped Compose")
+	}
+	back.VM = true
+	if back.validMove() {
+		t.Fatal("VM accepted Compose")
+	}
+}

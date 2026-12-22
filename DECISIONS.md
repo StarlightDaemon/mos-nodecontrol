@@ -1375,3 +1375,13 @@ Carry only the requirement and its acknowledgement in signed placement messages.
 Save the requirement in the local profile at preparation. Bind it to the reviewed placement and the evacuation grant. Versions 5 and 6 of the ownership record require protected running and stopped LXC transfers respectively. Readers that only understand older versions must refuse them. Recheck before fencing, during export and import, at handover, during installation and before confirming activation for retained data removal. An interrupted move keeps its grant. Refuse a weaker return move even if the original device was replaced.
 
 This protection depends on trustworthy hosts, an accurate kernel and storage remaining stable between checks. It does not convert or secure direct disks. Other data paths including Compose, VMs, logs and backups need independent checks. OL-089 requires actual encrypted mounts and interruption evidence.
+
+## D-161 Preserve verified storage for Compose data and permission files
+
+**2026-12-22.** Apply D-159 and D-160 to Compose. Resolve each declared source volume through Docker and verify the actual directory against the open pool mount before measuring it or preparing a project. A bind alias must resolve to the same folder on that pool. The native planner and runtime still check AppData, bind mappings, volume ownership and permitted settings. A protected pool requires verified active LUKS2 for the workload pool and state directory on each side. Check again before redeployment, transfer and activation. Use separate signed requests and a version 7 grant for a protected running project. Refuse a change of workload kind, unverified source, weaker registration or downgraded retry.
+
+Keep the template and start permission under private directory descriptors. Check existing files through [openat2](https://man7.org/linux/man-pages/man2/openat2.2.html), an exact owner and mode, one link and a bounded comparison. Accept a read-only permission left by a successful activation. Install a new file using [renameat2 with RENAME_NOREPLACE](https://man7.org/linux/man-pages/man2/rename.2.html). Keep native data and peer-facing errors separate.
+
+A destination without loopback inventory refused a Compose plan in the evaluator while the display still listed every check as passed. Surface that refusal and fail a plan or recommendation on any additional refusal the current client cannot explain. Do not echo the unfamiliar text.
+
+This covers the supported project layout on a single workload pool. It cannot establish protection for a separate image cache, backups, exported copies or the underlying hypervisor. Verify native encrypted storage, runtime permissions, repeated registration, recovery and mixed versions under OL-089.

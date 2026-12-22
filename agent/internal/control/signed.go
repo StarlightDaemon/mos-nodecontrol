@@ -70,6 +70,7 @@ var signedOnly = map[string]bool{"placement": true, "compose-placement": true, "
 	"protected-plan-facts": true, "protected-placement": true, "protected-preflight": true,
 	"protected-plan-placement": true, "protected-prepare": true, "protected-commit": true,
 	"protected-verify-activation":  true,
+	"protected-compose-placement":  true,
 	"network-protected-plan-facts": true, "network-protected-placement": true, "network-protected-preflight": true,
 	"network-protected-plan-placement": true, "network-protected-prepare": true, "network-protected-commit": true,
 	"vm-host": true, "vm-order": true, "vm-ready": true, "return-proof": true,

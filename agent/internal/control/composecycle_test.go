@@ -194,7 +194,7 @@ func composePlanHooks(t *testing.T, n composeNode) {
 	dir := testutil.TempDir(t)
 	proc, netdir, cg := filepath.Join(dir, "proc"), filepath.Join(dir, "net"), filepath.Join(dir, "cgroup")
 	container := strings.Repeat("a", 64)
-	for _, d := range []string{filepath.Join(proc, "net"), netdir, filepath.Join(cg, "docker", container)} {
+	for _, d := range []string{filepath.Join(proc, "net"), filepath.Join(netdir, "lo"), filepath.Join(cg, "docker", container)} {
 		must(t, os.MkdirAll(d, 0o700))
 	}
 	testutil.WriteFile(t, filepath.Join(proc, "meminfo"), "MemTotal: 8000000 kB\nMemAvailable: 4000000 kB\n")

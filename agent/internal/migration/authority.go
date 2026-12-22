@@ -27,19 +27,31 @@ func (r refusal) Is(target error) bool { return target == ErrAuthority }
 // Grant is carried inside an authenticated peer request. Source and destination
 // must agree on every field including the digest of the prepared artifact.
 type Grant struct {
-	Transaction  string `json:"transaction"`
-	Workload     string `json:"workload"`
-	Source       string `json:"source"`
-	Destination  string `json:"destination"`
-	Epoch        uint64 `json:"epoch"`
-	Digest       string `json:"sha256"`
-	KeepStopped  bool   `json:"keep_stopped,omitempty"`
-	VM           bool   `json:"virtual_machine,omitempty"`
-	ProtectedLXC bool   `json:"protected_lxc,omitempty"`
+	Transaction      string `json:"transaction"`
+	Workload         string `json:"workload"`
+	Source           string `json:"source"`
+	Destination      string `json:"destination"`
+	Epoch            uint64 `json:"epoch"`
+	Digest           string `json:"sha256"`
+	KeepStopped      bool   `json:"keep_stopped,omitempty"`
+	VM               bool   `json:"virtual_machine,omitempty"`
+	ProtectedLXC     bool   `json:"protected_lxc,omitempty"`
+	ProtectedCompose bool   `json:"protected_compose,omitempty"`
+}
+
+// Keep the required workload type in the signed grant. A grant for a
+// protected project must never authorize a container or a VM.
+func (g Grant) Protected() bool { return g.ProtectedLXC || g.ProtectedCompose }
+
+func (g Grant) PreservesProtection(prior Grant) bool {
+	return (!prior.ProtectedLXC || g.ProtectedLXC) && (!prior.ProtectedCompose || g.ProtectedCompose)
 }
 
 func (g Grant) validMove() bool {
-	return validID(g.Transaction) && validID(g.Workload) && validID(g.Source) && validID(g.Destination) && g.Source != g.Destination && g.Epoch > 1 && (!g.VM || g.KeepStopped && !g.ProtectedLXC)
+	if g.ProtectedCompose && (g.KeepStopped || g.ProtectedLXC) || g.VM && (!g.KeepStopped || g.Protected()) {
+		return false
+	}
+	return validID(g.Transaction) && validID(g.Workload) && validID(g.Source) && validID(g.Destination) && g.Source != g.Destination && g.Epoch > 1
 }
 func (g Grant) valid() bool {
 	d, err := hex.DecodeString(g.Digest)
@@ -101,6 +113,9 @@ func (a authority) validFor(node, id string) bool {
 // An older installation must refuse a stopped transfer rather than drop
 // its run-state requirement while reading a persisted grant on restart.
 func (g Grant) recordVersion() int {
+	if g.ProtectedCompose {
+		return 7
+	}
 	// Versions 3 and 4 are VM records. Keep both requirements visible
 	// after a restart, even to a reader that ignores unknown fields.
 	if g.ProtectedLXC {
@@ -317,7 +332,7 @@ func (l writer) fence(g Grant, r Runtime) error {
 			return nil
 		}
 		if a.Phase != "owner" || a.VMRun != "" || a.Epoch == math.MaxUint64 || g.Epoch != a.Epoch+1 ||
-			a.Transfer.ProtectedLXC && !g.ProtectedLXC {
+			!g.PreservesProtection(a.Transfer) {
 			return ErrAuthority
 		}
 		a.Transfer = g
@@ -362,7 +377,7 @@ func (l writer) prepare(g Grant, r Runtime) error {
 			}
 			return nil
 		}
-		if a.Epoch != 0 && (a.Phase != "relinquished" || g.Epoch <= a.Epoch || a.Transfer.ProtectedLXC && !g.ProtectedLXC) {
+		if a.Epoch != 0 && (a.Phase != "relinquished" || g.Epoch <= a.Epoch || !g.PreservesProtection(a.Transfer)) {
 			return ErrAuthority
 		}
 		if g.VM && a.Epoch != 0 && (l.returning == nil || !a.ActivationConfirmed) {

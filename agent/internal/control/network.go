@@ -16,13 +16,19 @@ func networkPath(path string, in any) string {
 	var protected bool
 	switch req := in.(type) {
 	case planAsk:
-		seg, protected = req.Segment, req.ProtectedLXC
+		seg, protected = req.Segment, req.ProtectedLXC || req.ProtectedCompose
+	case composePlacement:
+		protected = req.ProtectedCompose
 	case lxcPlacement:
 		seg, protected = req.Segment, req.ProtectedLXC
 	case offer:
-		seg, protected = req.Segment, req.Grant.ProtectedLXC
+		seg, protected = req.Segment, req.Grant.Protected()
 	case migration.Grant:
-		protected = req.ProtectedLXC
+		protected = req.Protected()
+	case *composePlacement:
+		if req != nil {
+			return networkPath(path, *req)
+		}
 	case *planAsk:
 		if req != nil {
 			return networkPath(path, *req)
@@ -198,7 +204,7 @@ func networkAnswer(ask planAsk, f planFacts) error {
 		}
 		return errSegmentMissing
 	}
-	if ask.ProtectedLXC != f.ProtectedLXC {
+	if ask.ProtectedLXC != f.ProtectedLXC || ask.ProtectedCompose != f.ProtectedCompose {
 		return errDestinationProtection
 	}
 	if ask.Segment == nil {
