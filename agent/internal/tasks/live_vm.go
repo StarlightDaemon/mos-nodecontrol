@@ -22,7 +22,7 @@ var ErrLiveVM = errors.New("could not verify the live VM task on this server")
 // unresolved until an administrator requests reconciliation.
 var ErrLiveVMNotStarted = errors.New("the live VM worker did not begin this move")
 
-const unfinishedTasks = "(state IN ('queued','running') OR (state='interrupted' AND operation='" + ReconcileLiveVM + "'))"
+const unfinishedTasks = "(state IN ('queued','running','confirming') OR (state='interrupted' AND operation='" + ReconcileLiveVM + "'))"
 
 func IsLiveVM(op string) bool { return op == MoveLiveVM || op == ReconcileLiveVM }
 
@@ -64,7 +64,12 @@ func (j LiveVM) Proposal() migration.LiveProposal {
 }
 
 func (j LiveVM) payload() (string, error) {
-	if _, err := j.Proposal().Digest(); err != nil || j.Plan.Review == ([32]byte{}) || j.Revision == ([32]byte{}) ||
+	return j.encoded(false)
+}
+
+// A reservation has no revision and is never valid worker input.
+func (j LiveVM) encoded(held bool) (string, error) {
+	if _, err := j.Proposal().Digest(); err != nil || j.Plan.Review == ([32]byte{}) || (j.Revision == ([32]byte{})) != held ||
 		!inputServer.MatchString(j.Task) || j.Task == uuid.Nil.String() || j.Task == j.Request ||
 		j.Node != j.Plan.Source && j.Node != j.Plan.Destination || !hashID(j.Principal) ||
 		j.Initiator == j.Node && j.AccessReview != "" || j.Initiator != j.Node && !hashID(j.AccessReview) {
@@ -78,12 +83,16 @@ func (j LiveVM) payload() (string, error) {
 }
 
 func liveVMInput(raw string) (LiveVM, error) {
+	return decodeLiveVM(raw, false)
+}
+
+func decodeLiveVM(raw string, held bool) (LiveVM, error) {
 	var v liveInput
 	if len(raw) > 4096 || json.Unmarshal([]byte(raw), &v) != nil {
 		return LiveVM{}, ErrLiveVM
 	}
 	j := LiveVM{v.Task, v.Node, v.Principal, v.AccessReview, v.Request, v.Initiator, v.Plan, v.Revision}
-	expected, err := j.payload()
+	expected, err := j.encoded(held)
 	if err != nil || expected != raw {
 		return LiveVM{}, ErrLiveVM
 	}
@@ -92,7 +101,7 @@ func liveVMInput(raw string) (LiveVM, error) {
 
 func (s *Service) EnqueueLiveVM(ctx context.Context, j LiveVM) (Task, error) {
 	raw, err := j.payload()
-	if err != nil || s == nil || ctx.Err() != nil {
+	if err != nil || s == nil || ctx.Err() != nil || s.CanExecute != nil && !s.CanExecute() {
 		return Task{}, ErrLiveVM
 	}
 	s.mu.RLock()
@@ -100,7 +109,7 @@ func (s *Service) EnqueueLiveVM(ctx context.Context, j LiveVM) (Task, error) {
 	if s.db == nil || s.anchor == nil || !s.anchor.Mounted() {
 		return Task{}, ErrLiveVM
 	}
-	t, err := s.db.submit(j.actor(), j.Request, MoveLiveVM, raw)
+	t, err := s.db.activateLiveVM(ctx, j, raw)
 	if errors.Is(err, ErrConflict) {
 		return Task{}, ErrConflict
 	}
@@ -137,12 +146,15 @@ func (s *Service) FindLiveVM(ctx context.Context, j LiveVM) (Task, bool, error) 
 	if err != nil {
 		return Task{}, false, ErrLiveVM
 	}
-	prev, err := liveVMInput(raw)
+	prev, err := decodeLiveVM(raw, t.State == "confirming")
+	if err != nil && t.State == "cancelled" && t.Operation == MoveLiveVM {
+		prev, err = decodeLiveVM(raw, true)
+	}
 	if j.Task == "" {
 		j.Task = t.ID
 	}
 	prev.Revision = [32]byte{}
-	if err != nil || !IsLiveVM(t.Operation) || t.ID != j.Task || prev != j {
+	if err != nil || !IsLiveVM(t.Operation) || t.State == "confirming" && t.Operation != MoveLiveVM || t.ID != j.Task || prev != j {
 		return Task{}, false, ErrConflict
 	}
 	return t, true, nil

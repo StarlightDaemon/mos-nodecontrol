@@ -326,6 +326,9 @@ func TestLivePermitsInterruptedConfirmation(t *testing.T) {
 			if got.value != ([32]byte{}) {
 				t.Fatal("partial approval still active")
 			}
+			if id, err := c.b.ConfirmHeld(ctx, c.rightTask); err == nil || id != ([32]byte{}) {
+				t.Fatal("order alone enabled recovery")
+			}
 			if stage == "order" {
 				if got != (decision{}) {
 					t.Fatal("decision before second check")
@@ -433,6 +436,61 @@ func TestLivePermitsInvalidateHostChanges(t *testing.T) {
 			if _, err := b.ResumeLive(ctx, q, id); err == nil {
 				t.Fatal("restored a stale approval")
 			}
+		})
+	}
+}
+
+func TestLivePermitsRecoverOnlyHeldDecision(t *testing.T) {
+	for _, sender := range []bool{true, false} {
+		t.Run(fmt.Sprint(sender), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			c := liveConsents(t, ctx, "dashboard")
+			a, b := c.pair(t, ctx)
+			initial, current, q := c.a, a, c.leftTask
+			if !sender {
+				initial, current, q = c.b, b, c.rightTask
+			}
+			deny := func(request LiveRequest) {
+				t.Helper()
+				if rev, err := current.ConfirmHeld(ctx, request); err == nil || rev != ([32]byte{}) {
+					t.Fatal("invalid held decision")
+				}
+			}
+			deny(q)
+			ticket, id := confirmLive(t, ctx, initial, q)
+			q.Session++
+			got, err := current.ConfirmHeld(ctx, q)
+			must(t, err)
+			if got != id {
+				t.Fatal("changed local decision")
+			}
+			for _, edit := range []func(*LiveRequest){
+				func(q *LiveRequest) { q.Task = uuid.NewString() },
+				func(q *LiveRequest) { q.Principal = "changed local account" },
+				func(q *LiveRequest) { q.Session = 0 },
+				func(q *LiveRequest) { q.Review[4]++ },
+				func(q *LiveRequest) { q.Active = nil },
+			} {
+				bad := q
+				edit(&bad)
+				deny(bad)
+			}
+			calls := 0
+			late := q
+			late.Active = func(ctx context.Context, task, principal string, o migration.LiveOrder) error {
+				calls++
+				if calls > 1 {
+					return ErrTransfer
+				}
+				return q.Active(ctx, task, principal, o)
+			}
+			deny(late)
+			if calls < 2 {
+				t.Fatal("held task was not rechecked")
+			}
+			must(t, ticket.Withdraw(id))
+			deny(q)
 		})
 	}
 }

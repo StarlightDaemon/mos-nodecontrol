@@ -70,6 +70,9 @@ func named(payload string) (workload, destination, workloadID, transaction strin
 		if job, err := liveVMInput(payload); err == nil {
 			return "", job.Plan.Destination, job.Plan.Workload, job.Plan.Transaction
 		}
+		if job, err := decodeLiveVM(payload, true); err == nil {
+			return "", job.Plan.Destination, job.Plan.Workload, job.Plan.Transaction
+		}
 		return "", "", "", ""
 	}
 	if input.Operation == MoveStoppedVM {
@@ -227,12 +230,14 @@ func (s *Store) Submit(actor, request, operation string) (Task, error) {
 }
 func (s *Store) submit(actor, request, operation, payload string) (Task, error) {
 	var localID string
+	state, detail := "queued", "request accepted"
 	if IsLiveVM(operation) {
-		job, err := liveVMInput(payload)
+		job, err := decodeLiveVM(payload, true)
 		if err != nil || operation != MoveLiveVM || job.actor() != actor || job.Request != request {
 			return Task{}, ErrLiveVM
 		}
 		localID = job.Task
+		state, detail = "confirming", "waiting for the local VM decision"
 	}
 	requestID, err := uuid.Parse(request)
 	if err != nil || requestID == uuid.Nil {
@@ -249,7 +254,7 @@ func (s *Store) submit(actor, request, operation, payload string) (Task, error) 
 	defer tx.Rollback()
 	old, err := scan(tx.QueryRow("SELECT "+columns+" FROM tasks WHERE actor=? AND request_id=?", actor, request))
 	if err == nil {
-		if old.Operation != operation && !(operation == MoveLiveVM && old.Operation == ReconcileLiveVM) ||
+		if old.Operation != operation ||
 			localID != "" && old.ID != localID {
 			return Task{}, ErrConflict
 		}
@@ -272,11 +277,11 @@ func (s *Store) submit(actor, request, operation, payload string) (Task, error) 
 	if localID == "" {
 		localID = uuid.NewString()
 	}
-	t := Task{ID: localID, RequestID: request, Actor: actor, Operation: operation, State: "queued", Created: now, Updated: now}
+	t := Task{ID: localID, RequestID: request, Actor: actor, Operation: operation, State: state, Created: now, Updated: now}
 	if _, err := tx.Exec("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?)", t.ID, request, actor, operation, t.State, 0, now, now); err != nil {
 		return Task{}, err
 	}
-	if _, err := tx.Exec("INSERT INTO events(task,at,state,detail) VALUES(?,?,?,?)", t.ID, now, t.State, "request accepted"); err != nil {
+	if _, err := tx.Exec("INSERT INTO events(task,at,state,detail) VALUES(?,?,?,?)", t.ID, now, t.State, detail); err != nil {
 		return Task{}, err
 	}
 	if _, err := tx.Exec("INSERT INTO inputs VALUES(?,?)", t.ID, payload); err != nil {

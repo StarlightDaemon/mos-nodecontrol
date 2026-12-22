@@ -69,6 +69,10 @@ func liveHosts(t *testing.T, source bool, who string) *liveControls {
 		},
 	}
 	s.liveVM = x.p
+	// newPeer opens its task database asynchronously. Every test using
+	// this local controller needs a mounted queue before its first read
+	// or submission. Never retry an approval or a worker operation.
+	waitFor(t, func() bool { _, err := s.Jobs.Busy(); return err == nil })
 	return x
 }
 
@@ -183,6 +187,8 @@ func TestLiveVMControlDeclinesUntrustedTasks(t *testing.T) {
 	if x.ran.Load() != 0 || x.opened.Load() != 0 {
 		t.Fatal("unverified request reached the host")
 	}
+	_, err = s.Jobs.HoldLiveVM(ctx, j)
+	must(t, err)
 	j.Revision = [32]byte{16}
 	task, err := s.Jobs.EnqueueLiveVM(ctx, j)
 	must(t, err)
@@ -262,6 +268,62 @@ func TestLiveVMControlRechecksHostAndRequest(t *testing.T) {
 			}
 			if x.ran.Load() != 0 || x.opened.Load() != 0 {
 				t.Fatal("unexpected native action")
+			}
+		})
+	}
+}
+
+func TestLiveVMControlHeldTaskRequiresLocalDecision(t *testing.T) {
+	for _, source := range []bool{true, false} {
+		t.Run(fmt.Sprint(source), func(t *testing.T) {
+			x := liveHosts(t, source, "dashboard")
+			s, j := x.a.s, x.job(t)
+			ctx := t.Context()
+			held, err := s.Jobs.HoldLiveVM(ctx, j)
+			must(t, err)
+			access, err := federation.AccessFor(s.Config.StateDir, j.Initiator)
+			must(t, err)
+			foreign := context.WithValue(ctx, callerAccessKey{}, access)
+			release := func(now context.Context, at string) error {
+				_, err := s.releaseLiveHold(now, j.Request, j.Initiator, j.Plan, j.Task, at)
+				return err
+			}
+			close := func(now context.Context, at string) error {
+				return s.closeLiveHold(now, j.Request, j.Initiator, j.Plan, j.Task, at)
+			}
+			if !s.holdingLiveVM(j, held.Updated)(ctx) || s.holdingLiveVM(j, "stale")(ctx) {
+				t.Fatal("wrong reservation")
+			}
+			if close(foreign, held.Updated) == nil || release(foreign, held.Updated) == nil || close(ctx, "stale") == nil || release(ctx, "stale") == nil || x.opened.Load() != 0 {
+				t.Fatal("untrusted resolution")
+			}
+			if release(ctx, held.Updated) == nil || x.opened.Load() != 1 || x.ran.Load() != 0 {
+				t.Fatal("accepted absent protected decision")
+			}
+			status, known, err := s.liveStatus(ctx, j.Request, j.Initiator, j.Plan)
+			if err != nil || !known || status.State != "confirming" || status.Updated != held.Updated {
+				t.Fatal("lost confirmation after unavailable host")
+			}
+			s.Write.Forget()
+			if release(ctx, held.Updated) == nil || close(ctx, held.Updated) == nil {
+				t.Fatal("locked controls")
+			}
+			must(t, s.Write.UseSession(x.session))
+			allowLink(t, x.a, x.c, federation.Permissions{})
+			if release(ctx, held.Updated) == nil || x.opened.Load() != 1 {
+				t.Fatal("lost initiator was trusted")
+			}
+			must(t, close(ctx, held.Updated))
+			if close(ctx, held.Updated) == nil || s.holdingLiveVM(j, held.Updated)(ctx) {
+				t.Fatal("closed twice")
+			}
+			status, known, err = s.Jobs.FindLiveVM(ctx, j)
+			if err != nil || !known || status.State != "cancelled" || x.ran.Load() != 0 {
+				t.Fatal("lost cancellation")
+			}
+			j.Revision = [32]byte{2}
+			if _, err := s.Jobs.EnqueueLiveVM(ctx, j); err == nil {
+				t.Fatal("late response queued a cancelled job")
 			}
 		})
 	}
