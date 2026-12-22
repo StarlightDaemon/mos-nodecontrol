@@ -118,10 +118,18 @@ func classifyPort(raw []byte, n Network, l *Link) savedPort {
 	if selected == nil || mismatch {
 		return portMismatch
 	}
-	switch selected.text("status") {
+	status := selected.text("status")
+	switch status {
 	case "disabled", "orphan":
 		return portDisabled
 	case "enabled":
+	case "":
+		// The boot template can lack both status and a VLAN list.
+		// Still report affirmative assignments. Missing fields never
+		// establish a spare port, even on a host that defaults to enabled.
+		if _, present := selected["status"]; present {
+			return portUnknown
+		}
 	default:
 		return portUnknown
 	}
@@ -149,6 +157,9 @@ func classifyPort(raw []byte, n Network, l *Link) savedPort {
 	}
 	if collision {
 		return portCollision
+	}
+	if status != "enabled" {
+		return portUnknown
 	}
 	return portPlain
 }
