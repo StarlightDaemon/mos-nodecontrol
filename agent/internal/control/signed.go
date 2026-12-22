@@ -67,7 +67,7 @@ const (
 var signedOnly = map[string]bool{"placement": true, "compose-placement": true, "prepare": true, "commit": true,
 	"network-plan-facts": true, "network-placement": true, "network-preflight": true,
 	"network-plan-placement": true, "network-prepare": true, "network-commit": true,
-	"vm-host": true, "vm-order": true, "return-proof": true,
+	"vm-host": true, "vm-order": true, "vm-ready": true, "return-proof": true,
 	"preflight": true, "plan-placement": true, "verify-activation": true, "placement-proof": true,
 	// plan-facts observes ownership without creating the ledger.
 	"plan-facts": true,
@@ -353,7 +353,7 @@ func (s *Service) admit(actor, path string, r *http.Request) (*signature, []byte
 			s.refused(actor, "unsigned request")
 			return nil, nil, errors.New("this request is not signed, and the server it names has signed before; refused")
 		}
-		if signedOnly[path] {
+		if signedOnly[path] || strings.HasPrefix(path, vmWirePrefix) {
 			return nil, nil, errors.New("this server takes a workload or a placement only from a server that signs its control messages; update MOS NodeControl on the sending server")
 		}
 		s.unsigned(actor)

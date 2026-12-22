@@ -154,13 +154,21 @@ func (r stoppedChannel) exchange(ctx context.Context, wire net.Conn, source bool
 	}
 	defer wire.Close()
 	deadline, bounded := ctx.Deadline()
-	if !bounded || !deadline.After(time.Now()) || wire.SetDeadline(deadline) != nil {
+	if !bounded || !deadline.After(time.Now()) {
 		return ErrTransfer
 	}
 	stop := context.AfterFunc(ctx, func() { _ = wire.Close() })
 	defer stop()
-	c, err := r.authenticate(ctx, wire, source)
-	if err != nil || run(c) != nil || ctx.Err() != nil {
+	// A relay that returns headers but no TLS records cannot hold the
+	// worker for the entire disk transfer deadline.
+	join, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	start, _ := join.Deadline()
+	if wire.SetDeadline(start) != nil {
+		return ErrTransfer
+	}
+	c, err := r.authenticate(join, wire, source)
+	if err != nil || join.Err() != nil || wire.SetDeadline(deadline) != nil || run(c) != nil || ctx.Err() != nil {
 		return ErrTransfer
 	}
 	return nil

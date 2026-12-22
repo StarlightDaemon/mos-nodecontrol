@@ -1131,3 +1131,11 @@ Local tests use two real task stores and workers. MOS replies, native control an
 Check both reviews under current authority before either confirmation. Submit the receiver first. Require its authenticated reply before asking the sender to proceed. Each endpoint consumes its own checked ticket once. A lost reply can leave one or both tasks queued. Show an uncertain result and look up receipts using the original request without issuing another transfer. An empty result does not authorize a retry, a start or a change of owner.
 
 Local tests exercise the control protocol over mutually authenticated connections. Production still needs a protected local resolver, a bounded transfer path, independent native exclusion and evidence from MOS. Leave the installed runtime disabled.
+
+## D-129 Carry the stopped VM disk through two bounded downloads
+
+**2026-12-22.** Reuse the existing signed peer routes, TLS transport, network proxies and local descriptor channels. Give each active worker a single temporary stream for its reviewed peer. Both workers ask for the other end’s ticket, then pull a response over a signed GET. Separate directions keep acknowledgements moving while a large disk is in flight. No new listener, dial address, disk name, remote offset or general forwarding command is needed.
+
+Bind each one-use stream to the local task, enrolled partner, permission revision and agreed order. A fresh attempt gets new identifiers. Allow at most one reserved stream on a server and four waiting peers, one wait per peer. Limit the join and initial authentication to 30 seconds each. A write to a stopped reader also has a 30-second limit. Both participants bound the forward stream by the approved disk length plus five percent and 1 MiB, and the return stream by 1 MiB. Keep the task’s overall deadline.
+
+Only the privileged endpoints authenticate and interpret the inner TLS records. The network process can interrupt a transfer or observe its timing, length and routing metadata. No success status from the relay transfers ownership. Prove recovery, placement, throughput, exclusive launch checks and native registration on real hosts before enabling this transport.

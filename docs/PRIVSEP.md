@@ -107,6 +107,7 @@ An introduction cannot recreate a former link. The main process checks the curre
 | An unsigned answer from a server that has never signed, to `command` | Accepted for compatibility with older servers. |
 | `disconnect-check` and `disconnect` | Require signed requests and answers. The main process issues a one-use ticket bound to the caller and current link. The network worker cannot use it for a different link. |
 | `vm-order` (D-128, development only) | Require signed requests and successful answers. Both endpoints resolve the same order privately. The helper carries temporary tickets and task receipts. It cannot supply a disk or approve an order. |
+| `vm-ready` and `vm-wire/…` (D-129, development only) | A signed readiness request and reply identify a live worker’s one-use download. Signed GETs carry the inner VM TLS records as streaming responses. Both endpoints bound the bytes and the time. The helper cannot interpret or authorize the transfer. |
 | An unsigned answer to anything else (`preflight`, `plan-placement`, `prepare`, `commit`, `verify-activation`, `placement`, `compose-placement`, `placement-proof`) | Refused: "the other server does not sign its control messages; update MOS NodeControl on it first". |
 | The record of signers cannot be read | Refused. It is never read as "nobody has signed". |
 
