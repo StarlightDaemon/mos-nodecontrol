@@ -23,8 +23,9 @@
           </label>
           <template v-if="mode">
             <p v-if="mode === 'new-pool'" role="alert">Initialization can erase a disk permanently. Use only a designated disposable blank disk.</p>
+            <p v-else-if="mode === 'mount-pool'">Select the disk that contains the registered ext4 pool. It can use the whole disk or a single GPT partition.</p>
             <div class="nc-host-fields">
-              <label>{{ network ? 'Physical port' : 'Whole disk' }}
+              <label>{{ network ? 'Physical port' : mode === 'mount-pool' ? 'Disk containing the pool' : 'Whole disk' }}
                 <select :value="fields.device" :disabled="busy" @change="edit('device',$event.target.value)">
                   <option disabled value="">Select a local device</option>
                   <option v-for="name in devices" :key="name" :value="name">{{ name }}</option>
@@ -49,7 +50,8 @@
               <dt>Possible interruption</dt><dd>{{ plan.impact }}</dd>
               <dt>Recovery</dt><dd>{{ plan.recovery }}</dd>
             </dl>
-            <p v-if="plan.blocked" role="alert">{{ plan.blocked }}</p>
+            <p v-if="plan.no_change" role="status">No host change needed. Check the workload’s storage mapping before moving.</p>
+            <p v-else-if="plan.blocked" role="alert">{{ plan.blocked }}</p>
             <template v-else-if="options.can_change && plan.review">
               <p>Review expires at {{ new Date(plan.review.review_until).toLocaleTimeString() }}.</p>
               <label v-if="plan.initialization">Type the exact disk identity shown above
@@ -121,7 +123,7 @@ const change = computed(() => {
   return { operation: mode.value, pool: { name: f.name, disk: f.device, required_mib: Number(f.required_mib) } };
 });
 const button = computed(() => plan.value?.initialization ? 'Initialize this disk' : plan.value?.irreversible ? 'Review disk initialization' : 'Approve host change');
-const canApprove = computed(() => Boolean(options.value?.can_change && plan.value?.review && !plan.value.blocked &&
+const canApprove = computed(() => Boolean(options.value?.can_change && plan.value?.review && !plan.value.blocked && !plan.value.no_change &&
   change.value && checked.value && (!plan.value.initialization || typed.value === plan.value.identity)));
 function invalidate() {
   revision++;
@@ -153,7 +155,11 @@ function accept(v, expected, second) {
       v.request[network.value ? 'pool' : 'network'] != null || v.irreversible !== (mode.value === 'new-pool') ||
       (v.initialization ?? false) !== second ||
       ![v.before,v.after,v.impact,v.recovery].every(s => typeof s === 'string' && s.length > 0 && s.length <= 512)) throw new Error();
-  if (v.blocked) {
+  if (v.no_change !== undefined && typeof v.no_change !== 'boolean') throw new Error();
+  if (v.no_change) {
+    if (expected.operation !== 'mount-pool' || v.blocked != null || v.review != null || second ||
+        !/^0x(?:[0-9a-f]{16}|[0-9a-f]{32})$/.test(v.identity)) throw new Error();
+  } else if (v.blocked) {
     if (typeof v.blocked !== 'string' || v.review || second) throw new Error();
   } else {
     const pattern = network.value ? /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/ : /^0x(?:[0-9a-f]{16}|[0-9a-f]{32})$/;

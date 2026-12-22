@@ -97,7 +97,9 @@ func (s *Service) hostDesktop(w http.ResponseWriter, r *http.Request, actor stri
 	}
 	driver := s.host.driver
 	plain := !h.Confirm && !h.Initialize && h.Identity == ""
-	engine := hostprep.Engine{Driver: driver, Journal: s.Jobs}
+	engine := hostprep.Engine{Driver: driver, Journal: s.Jobs, Current: func(check context.Context, expected string) bool {
+		return expected == actor && s.sameLogin(check, actor, req.Token)
+	}}
 	switch req.Action {
 	case "host-cancel":
 		if !plain || h.Record != "" || h.Change != nil || !id(h.Review) || !s.approvals.discardHost(actor, h.Review) {

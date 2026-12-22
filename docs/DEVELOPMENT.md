@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Existing MOS storage.** D-149 checks whether the requested ext4 pool already has a verified mount and enough space. A successful measurement gives no approval. Follow OL-091 for installed checks and qualification of each native operation.
+
 **2026-12-22 · Docker mount destinations.** D-148 verifies an empty upper directory and no matching entry in any reported lower layer locally. Validate the installed report separately under OL-088. Start exclusion and private execution settings remain open.
 
 **2026-12-22 · Local review sessions.** Recheck renewed and revoked logins in an installed dashboard under OL-089. Local tests distinguish an authentication failure from a disclosure and require the same session at confirmation.
@@ -1302,3 +1304,11 @@ Independent local checks showed that a new login for the same administrator coul
 D-148 uses the local Docker inspector and bounded directory reads to distinguish simple empty bind destinations from unresolved writes. Local fixtures cover reordered additions, protected filesystem metadata, hidden entries, image conflicts, changed directories, unsupported layouts and a blocked start. The trusted marker check uses a private test attribute in the fixture. Deployment and actual transfer remain unverified.
 
 The report separates the last exit from the state of storage. A nonzero exit and an empty mount directory can both be true. Local tests include missing and conflicting process state, a memory kill, incomplete timestamps, a private runtime error, an exit code that changes during inspection and a login revoked during the check.
+
+### 2026-12-22 · Registered storage checks
+
+The host survey checks the saved MOS pool index before and after observation. It verifies one ext4 data device, including a single GPT partition, against the hardware tree. For an existing mount it checks the held root and device before reporting free space. The page distinguishes a satisfied requirement from insufficient space and offers no approval in either case.
+
+A simulated mount must present the matching independent measurement even after a lost response. The controller revalidates the original administrator session after reservation and before applying or confirming. Conflicting kinds of effects prevent confirmation and completion.
+
+Focused host, desktop and journal tests cover changed settings or devices, forged results, interrupted operations, login expiry and ambiguous effects. Page tests cover the existing mount and shortage states. Installed evidence and native changes remain open in OL-091.

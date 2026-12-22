@@ -9,19 +9,24 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/jsoncheck"
 )
 
-// Survey reads kernel observations on demand. Do not use MOS's interface
-// or pool list handlers for previews: both may persist configuration.
-// This reader cannot establish MOS assignments, mark a disk disposable
+// Survey reads kernel observations and saved pool registrations on demand.
+// Never use the interface or pool list handlers here. Both may save settings.
+// This reader cannot establish all assignments, designate a disposable disk
 // or authorize a change. There is deliberately no ApplyHost method.
 type Survey struct {
-	sys string
-	run func(context.Context, ...string) ([]byte, error)
+	sys      string
+	run      func(context.Context, ...string) ([]byte, error)
+	registry func() ([]byte, error)
+	mount    func(string, string, string) (uint64, error)
 }
 
 type Options struct {
@@ -103,7 +108,7 @@ func (s Survey) json(ctx context.Context, out any, args ...string) error {
 		}
 		data = b.buf.Bytes()
 	}
-	if ctx.Err() != nil || len(data) > maxOutput || json.Unmarshal(data, out) != nil {
+	if ctx.Err() != nil || len(data) > maxOutput || !jsoncheck.UniqueKeys(data) || json.Unmarshal(data, out) != nil {
 		return ErrSurvey
 	}
 	return nil
@@ -132,9 +137,36 @@ func (s Survey) Observe(parent context.Context, r Request) (Facts, error) {
 	if !slices.Contains(options.Disks, r.Pool.Disk) {
 		return Facts{}, ErrSurvey
 	}
-	d, err := s.inspectDisk(ctx, r.Pool.Disk)
+	var before []byte
+	if r.Operation == Mount {
+		// A missing or unreadable index still permits a blocked hardware
+		// preview. It never establishes an existing registration.
+		if data, readErr := s.registration(); readErr == nil {
+			before = bytes.Clone(data)
+		}
+	}
+	d, err := s.inspectDisk(ctx, *r.Pool)
 	if err != nil || ctx.Err() != nil {
 		return Facts{}, ErrSurvey
+	}
+	if r.Operation == Mount && len(before) != 0 {
+		d.matchPool(*r.Pool, before)
+		if d.atPool && d.RegistrationMatches {
+			mounted := s.observeMount(r, d)
+			again, err := s.inspectDisk(ctx, *r.Pool)
+			if err != nil {
+				return Facts{}, ErrSurvey
+			}
+			again.matchPool(*r.Pool, before)
+			if !reflect.DeepEqual(d, again) {
+				return Facts{}, ErrSurvey
+			}
+			d.Mounted = mounted
+		}
+		after, err := s.registration()
+		if err != nil || !bytes.Equal(before, after) || ctx.Err() != nil {
+			return Facts{}, ErrSurvey
+		}
 	}
 	return Facts{Disk: d}, nil
 }
@@ -217,25 +249,29 @@ func (s Survey) inspectLink(ctx context.Context, n Network) (*Link, error) {
 }
 
 type blockRow struct {
-	Name       string            `json:"name"`
-	Kind       string            `json:"type"`
-	Device     string            `json:"maj:min"`
-	Bytes      uint64            `json:"size"`
-	WWN        string            `json:"wwn"`
-	RO         *bool             `json:"ro"`
-	RM         *bool             `json:"rm"`
-	Filesystem string            `json:"fstype"`
-	UUID       string            `json:"uuid"`
-	Table      string            `json:"pttype"`
-	Mounts     []*string         `json:"mountpoints"`
-	Children   []json.RawMessage `json:"children"`
+	Name       string     `json:"name"`
+	Kind       string     `json:"type"`
+	Device     string     `json:"maj:min"`
+	Bytes      uint64     `json:"size"`
+	WWN        string     `json:"wwn"`
+	RO         *bool      `json:"ro"`
+	RM         *bool      `json:"rm"`
+	Filesystem string     `json:"fstype"`
+	UUID       string     `json:"uuid"`
+	Table      string     `json:"pttype"`
+	Mounts     []*string  `json:"mountpoints"`
+	Parent     string     `json:"pkname"`
+	TableID    string     `json:"ptuuid"`
+	PartID     string     `json:"partuuid"`
+	Children   []blockRow `json:"children"`
 }
 
-func (s Survey) inspectDisk(ctx context.Context, name string) (*Disk, error) {
+func (s Survey) inspectDisk(ctx context.Context, pool Pool) (*Disk, error) {
+	name := pool.Disk
 	var table struct {
 		Rows []blockRow `json:"blockdevices"`
 	}
-	if s.json(ctx, &table, "/usr/bin/lsblk", "--json", "--tree", "--bytes", "--output", "NAME,TYPE,MAJ:MIN,SIZE,WWN,RO,RM,FSTYPE,UUID,PTTYPE,MOUNTPOINTS") != nil {
+	if !blockName.MatchString(name) || s.json(ctx, &table, "/usr/bin/lsblk", "--json", "--tree", "--bytes", "--output", "NAME,TYPE,MAJ:MIN,SIZE,WWN,RO,RM,FSTYPE,UUID,PTTYPE,MOUNTPOINTS,PKNAME,PTUUID,PARTUUID") != nil {
 		return nil, ErrSurvey
 	}
 	dir := filepath.Join(s.root(), "block", name)
@@ -247,7 +283,7 @@ func (s Survey) inspectDisk(ctx context.Context, name string) (*Disk, error) {
 	for i := range table.Rows {
 		entry := &table.Rows[i]
 		if entry.Name == name {
-			if found != nil || entry.Device == "" || entry.Device != value(dir, "dev") || entry.RO == nil || entry.RM == nil || entry.Mounts == nil {
+			if found != nil || !entry.identifiable(dir) || entry.Parent != "" || entry.PartID != "" || !missing(filepath.Join(dir, "partition")) {
 				return nil, ErrSurvey
 			}
 			found = entry
@@ -256,18 +292,26 @@ func (s Survey) inspectDisk(ctx context.Context, name string) (*Disk, error) {
 	if found == nil {
 		return nil, ErrSurvey
 	}
-	d := &Disk{Name: name, WWN: found.WWN, Bytes: found.Bytes, Filesystem: found.Filesystem, UUID: found.UUID,
-		Whole: found.Kind == "disk", Writable: !*found.RO, Fixed: !*found.RM, NoChildren: len(found.Children) == 0 && found.Table == "",
-		NoHolders: len(holders) == 0, Unmounted: true, Unique: true}
-	for _, p := range found.Mounts {
-		if p != nil {
-			d.Unmounted = false
+	parts, err := kernelPartitions(dir)
+	if err != nil {
+		return nil, ErrSurvey
+	}
+	d := &Disk{Name: name, Device: found.Device, WWN: found.WWN, Bytes: found.Bytes, Filesystem: found.Filesystem, UUID: found.UUID,
+		Whole: found.Kind == "disk", Writable: !*found.RO, Fixed: !*found.RM,
+		NoChildren: len(parts) == 0 && len(found.Children) == 0 && found.Table == "" && found.TableID == "",
+		NoHolders:  len(holders) == 0, Unmounted: found.unmounted()}
+	var child *blockRow
+	if len(parts) == 1 && parts[0] == firstPartition(name) && len(found.Children) == 1 && found.Table == "gpt" {
+		child = &found.Children[0]
+		if !s.attachPartition(d, found, child) {
+			return nil, ErrSurvey
 		}
 	}
-	for _, r := range table.Rows {
-		if r.Name != name && (r.Device == found.Device || strings.EqualFold(r.WWN, found.WWN) || d.UUID != "" && strings.EqualFold(r.UUID, d.UUID)) {
-			d.Unique = false
-		}
+	d.Unique = uniqueBlockTree(table.Rows, found, child)
+	data := found
+	if child != nil && found.unmounted() {
+		data = child
 	}
+	d.atPool = (child == nil || found.unmounted()) && len(data.Mounts) == 1 && data.Mounts[0] != nil && *data.Mounts[0] == "/mnt/"+pool.Name
 	return d, nil
 }
