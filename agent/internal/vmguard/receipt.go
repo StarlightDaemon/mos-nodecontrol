@@ -56,14 +56,14 @@ func (s Slot) checkReceipt(dir *os.File, staged Staged, create bool) error {
 }
 
 type location struct {
-	file                         *os.File
+	*diskLease
 	id                           object
 	incoming, marked, accessible bool
 }
 
 // Exactly one name is permitted. An independently created disk or a
 // remnant with no independent receipt never becomes a recovery candidate.
-func (s Slot) locate(dir *os.File, offer DiskOffer) (location, error) {
+func (s Slot) locate(ctx context.Context, dir *os.File, offer DiskOffer) (location, error) {
 	tmp, final := stageName(offer.Grant), filepath.Base(s.a.RelativeDisk)
 	incoming := s.vacant(dir)
 	path := tmp
@@ -87,7 +87,7 @@ func (s Slot) locate(dir *os.File, offer DiskOffer) (location, error) {
 		f.Close()
 		return location{}, ErrBusy
 	}
-	loc := location{file: f, id: obj, incoming: incoming}
+	loc := location{id: obj, incoming: incoming}
 	var attrs [128]byte
 	n, err := unix.Flistxattr(fd, attrs[:])
 	if err != nil {
@@ -108,11 +108,18 @@ func (s Slot) locate(dir *os.File, offer DiskOffer) (location, error) {
 	default:
 		return fail()
 	}
+	// Only the completed file may cross into installation. Keep its
+	// lease through the rename, access changes and ownership decision.
+	loc.diskLease, err = leaseDisk(ctx, f, int64(s.a.Bytes))
+	if err != nil {
+		f.Close()
+		return location{}, ErrBusy
+	}
 	return loc, nil
 }
 
 func (s Slot) intact(ctx context.Context, loc location, staged Staged) error {
-	if s.parent.Check(staged.parent) != nil || loc.id != staged.file {
+	if s.parent.Check(staged.parent) != nil || loc.id != staged.file || !loc.current() {
 		return ErrChanged
 	}
 	f := loc.file
@@ -120,7 +127,7 @@ func (s Slot) intact(ctx context.Context, loc location, staged Staged) error {
 	if err != nil {
 		return ErrChanged
 	}
-	m, err := diskManifest(ctx, f, s.a.Bytes)
+	m, err := hashDisk(ctx, loc.section(), s.a.Bytes)
 	if err != nil || m != staged.offer.Manifest {
 		return ErrTransfer
 	}
@@ -129,7 +136,7 @@ func (s Slot) intact(ctx context.Context, loc location, staged Staged) error {
 		return ErrChanged
 	}
 	current, err := s.sys.observe(s.d, s.a, true, nil)
-	if err != nil || s.parent.Check(current) != nil {
+	if err != nil || s.parent.Check(current) != nil || !loc.current() {
 		return ErrChanged
 	}
 	return nil
@@ -160,11 +167,11 @@ func (d Definition) recoverInstalled(ctx context.Context, a Approval, local, pee
 		return Slot{}, Staged{}, err
 	}
 	defer dir.Close()
-	loc, err := s.locate(dir, offer)
+	loc, err := s.locate(ctx, dir, offer)
 	if err != nil {
 		return Slot{}, Staged{}, err
 	}
-	defer loc.file.Close()
+	defer loc.close()
 	staged := Staged{parent, offer, loc.id}
 	if s.checkReceipt(dir, staged, false) != nil || s.intact(ctx, loc, staged) != nil {
 		return Slot{}, Staged{}, ErrChanged

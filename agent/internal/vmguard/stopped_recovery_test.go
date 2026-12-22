@@ -140,7 +140,7 @@ func TestStoppedRecoveryRetainsTerminalDecisions(t *testing.T) {
 }
 
 func TestStoppedRecoveryRequiresCurrentInstallation(t *testing.T) {
-	for _, reason := range []string{"pending launch", "missing disk", "replaced disk", "receipt", "lost authority", "lost floor", "withdrawn during verification"} {
+	for _, reason := range []string{"pending launch", "writer", "missing disk", "replaced disk", "receipt", "lost authority", "lost floor", "withdrawn during verification"} {
 		t.Run(reason, func(t *testing.T) {
 			p := permissionCase(t, "source")
 			_, right := withdrawMeasured(t, p, func() { p.run(t, true) })
@@ -149,6 +149,8 @@ func TestStoppedRecoveryRequiresCurrentInstallation(t *testing.T) {
 			dir := filepath.Dir(p.dst.d.disk)
 			active := currentApproval
 			switch reason {
+			case "writer":
+				holdWriting(t, p.dst.d.disk)
 			case "pending launch":
 				guard := p.inspectFinal(t, p.dst.read(t))
 				_, err := guard.ReserveStart()

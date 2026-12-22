@@ -63,6 +63,9 @@ func TestStoppedReturnPreservesOriginalAndNewWrites(t *testing.T) {
 		alter(&changed)
 		reject(changed)
 	}
+	busy := holdWriting(t, x.src.d.disk)
+	reject(prior)
+	must(t, busy.Close())
 	if _, err := y.prepare(t, incoming); err == nil {
 		t.Fatal("ordinary preparation replaced a retained registration")
 	}

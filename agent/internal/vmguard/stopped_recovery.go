@@ -64,7 +64,7 @@ func (c *StoppedCatalog) saveRecovery(ctx context.Context, v vault, next Stopped
 // Read only local metadata under exclusion. Never hash a whole disk in
 // the consent critical section. The transfer must verify every byte again
 // before accepting a grant, even when it reuses a complete local file.
-func (x stoppedSelection) checkRecovery(v vault, o StoppedOrder) error {
+func (x stoppedSelection) checkRecovery(ctx context.Context, v vault, o StoppedOrder) error {
 	e := x.endpoint
 	if _, err := e.validate(o); err != nil {
 		return ErrTransfer
@@ -100,12 +100,12 @@ func (x stoppedSelection) checkRecovery(v vault, o StoppedOrder) error {
 		}
 		return nil
 	}
-	loc, err := slot.locate(dir, o.Offer)
+	loc, err := slot.locate(ctx, dir, o.Offer)
 	if err != nil {
 		return ErrTransfer
 	}
-	defer loc.file.Close()
-	if loc.incoming || slot.checkReceipt(dir, Staged{slot.parent, o.Offer, loc.id}, false) != nil {
+	defer loc.close()
+	if loc.incoming || slot.checkReceipt(dir, Staged{slot.parent, o.Offer, loc.id}, false) != nil || !loc.current() {
 		return ErrTransfer
 	}
 	if empty {
@@ -118,7 +118,7 @@ func (x stoppedSelection) checkRecovery(v vault, o StoppedOrder) error {
 		return ErrTransfer
 	}
 	guard, err := ledger.BindVM(e.intent.Workload, current.binding)
-	if err != nil || guard.CheckStoppedRecovery(grant) != nil {
+	if err != nil || guard.CheckStoppedRecovery(grant) != nil || !loc.current() {
 		return ErrTransfer
 	}
 	return nil
