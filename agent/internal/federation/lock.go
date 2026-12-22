@@ -16,7 +16,7 @@ var errLocked = errors.New("Pairing is locked on this server. Choose Unlock pair
 // Locked reports whether the lock is on. Any doubt (the marker cannot be
 // examined) counts as locked.
 func (p *Pairing) Locked() bool {
-	return PairingLocked(p.o.dir)
+	return p.failed.Load() || PairingLocked(p.o.dir)
 }
 
 // SetLocked turns the lock on or off. Turning it on closes every waiting
@@ -35,6 +35,11 @@ func (p *Pairing) LockByServer(ctx context.Context) error {
 
 func (p *Pairing) setLocked(ctx context.Context, locked bool, actor, detail string) error {
 	if !locked {
+		if p.failed.Load() && p.o.Saved == nil {
+			if err := SetPairingLock(p.o.dir, true); err != nil {
+				return ErrPairingStorage
+			}
+		}
 		// The automatic lock counts its period from here. This is saved
 		// before the marker goes, so that the look for a due lock never sees
 		// "unlocked" together with the old, finished period. In the network
@@ -47,6 +52,7 @@ func (p *Pairing) setLocked(ctx context.Context, locked bool, actor, detail stri
 			return errors.New("Pairing could not be unlocked: the temporary pairing permission cannot be saved on this server's storage.")
 		}
 		p.mu.Lock()
+		p.failed.Store(false)
 		p.event("unlocked", "Pairing is unlocked. This server accepts pairing requests again.")
 		p.mu.Unlock()
 		if p.o.Discovery != nil {
@@ -81,7 +87,7 @@ func (p *Pairing) setLocked(ctx context.Context, locked bool, actor, detail stri
 		mine = append(mine, r.ID)
 	}
 	p.event("locked", "Pairing is locked. This server refuses pairing requests and introductions until you choose Unlock pairing. Existing links are unchanged.")
-	p.save()
+	saveErr := p.save()
 	p.mu.Unlock()
 	for _, id := range mine {
 		one, cancel := context.WithTimeout(ctx, 4*time.Second)
@@ -90,5 +96,5 @@ func (p *Pairing) setLocked(ctx context.Context, locked bool, actor, detail stri
 	}
 	p.o.audit(audit.PairingLocked, actor, "", detail)
 	p.Log("pairing locked")
-	return nil
+	return saveErr
 }

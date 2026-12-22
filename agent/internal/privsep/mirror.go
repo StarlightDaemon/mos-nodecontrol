@@ -13,13 +13,12 @@ import (
 )
 
 // The mirror is the network process's working folder: a private directory in
-// RAM that it owns, holding copies of the public facts it reads all the time
-// (the registry, the cluster address, the lock marker, the waiting pairing
-// requests). The main process writes the copies; it never reads anything
-// back from the folder, and the private key is never placed there.
+// RAM that it owns, holding peer identities, the cluster address, the lock
+// marker and sensitive pending pairing requests. The main process writes
+// the copies and never reads them back. The private key stays out of it.
 
-// mirrored lists the files copied on every sync. pairing.json is copied only
-// once, by SeedMirror: after that the network process is its only writer.
+// Only the main process writes the mirror. Pairing state is copied at
+// startup and when the worker confirms a change through the helper.
 var mirrored = []string{federation.RegistryFile, federation.AddressFile, federation.LockFile}
 
 // PrepareMirror creates the folder (mode 0700), empties it and gives it to
@@ -84,10 +83,38 @@ func (h *Helper) Refresh() error {
 func (h *Helper) SetLock(locked bool) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if !locked && h.pairingFailed {
+		// A failed write may have left the previous timed permission on disk.
+		// Never revive it when an administrator tries again.
+		if err := federation.SetPairingLock(h.StateDir, true); err != nil {
+			return err
+		}
+	}
 	if err := federation.SetPairingLock(h.StateDir, locked); err != nil {
 		return err
 	}
-	return h.SyncMirror()
+	h.pairingFailed = false
+	if err := h.SyncMirror(); err != nil {
+		h.interruptPairing()
+		return err
+	}
+	return nil
+}
+
+// InterruptPairing closes admission when delivery of an administrator's
+// cancellation or decline is uncertain. Never grant access on this path.
+func (h *Helper) InterruptPairing() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.interruptPairing()
+}
+
+func (h *Helper) interruptPairing() {
+	h.pairingFailed = true
+	_ = federation.SetPairingLock(h.StateDir, true)
+	if h.MirrorDir != "" {
+		_ = writeAtomic(h.MirrorDir, federation.LockFile, nil, h.Owner)
+	}
 }
 
 // Seed is SeedMirror for the supervisor, outside a helper request.
@@ -103,11 +130,23 @@ func (h *Helper) SeedMirror() error {
 	if err := h.SyncMirror(); err != nil {
 		return err
 	}
-	return h.copyToMirror(federation.PairingFile)
+	if err := h.copyToMirror(federation.PairingFile); err != nil {
+		// Leave existing enrolled peers reachable even when the pending
+		// request file is unsafe. Never seed an old worker copy.
+		h.interruptPairing()
+		if err := writeAtomic(h.MirrorDir, federation.LockFile, nil, h.Owner); err != nil {
+			return err
+		}
+		return writeAtomic(h.MirrorDir, federation.PairingFile, federation.EmptyPairingState(), h.Owner)
+	}
+	return nil
 }
 
 func (h *Helper) copyToMirror(name string) error {
-	data, err := os.ReadFile(filepath.Join(h.StateDir, name))
+	if name == federation.LockFile && h.pairingFailed {
+		return writeAtomic(h.MirrorDir, name, nil, h.Owner)
+	}
+	data, err := federation.NetworkState(h.StateDir, name)
 	if errors.Is(err, os.ErrNotExist) {
 		if e := os.Remove(filepath.Join(h.MirrorDir, name)); e != nil && !errors.Is(e, os.ErrNotExist) {
 			return e
@@ -154,9 +193,10 @@ func writeAtomic(dir, name string, data []byte, owner *Owner) error {
 	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
 		return err
 	}
-	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync()
-		d.Close()
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
 	}
-	return nil
+	defer d.Close()
+	return d.Sync()
 }

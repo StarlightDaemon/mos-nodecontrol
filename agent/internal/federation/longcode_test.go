@@ -95,8 +95,8 @@ func TestLongCodeWhenEitherServerAsks(t *testing.T) {
 			if len(in) != 1 || in[0].Code != out.Code || !shape.MatchString(out.Code) || out.CodeDigits != digits || in[0].CodeDigits != digits {
 				t.Fatalf("codes: asked %q (%d), waiting %+v", out.Code, out.CodeDigits, in)
 			}
-			if !strings.Contains(<-b.notes, "(code "+out.Code+")") {
-				t.Fatal("the notification does not carry the code that is shown")
+			if got := <-b.notes; got != PairNoticeMessage || strings.Contains(got, out.Code) || strings.Contains(got, "nas-a") {
+				t.Fatal("pairing notification must not carry a comparison code or name")
 			}
 			// A restart keeps the length: the code on the page does not change.
 			b.restart()

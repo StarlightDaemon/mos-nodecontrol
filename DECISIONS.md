@@ -1085,3 +1085,11 @@ Use the private first-key record already maintained by the registry writer. Chec
 **2026-12-22.** Removing a link revokes access and can interrupt a transfer. Before confirmation, show permissions, the affected local move profiles, queued and running tasks and the recipients of optional notices. Warn when a check is incomplete. Preserve the ability to revoke access during a storage outage. Never change ownership or remove workload data during this action.
 
 Bind one local confirmation to the administrator, current link, observed impact, notice choice and reviewed recipients. Consume it once, within five minutes. Check the exact grant again under the registry lock. The signed reciprocal request uses a separate one-use confirmation issued by the other server for its current link. This prevents an old signed disconnect from removing a new enrollment. An offline or older server may need local removal there. Confirmed local removal stands independently. Other servers receive suggestions only.
+
+## D-123 Confirm pairing decisions and limit the data sent to MOS
+
+**2026-12-22.** A failed decline followed by a worker restart could bring back a request from the previous file. A pairing reminder may also be forwarded by MOS. Use a fixed reminder with no caller-controlled text, peer name or comparison code. Keep the comparison on the two administrator pages.
+
+The main process checks the pending records and confirms both the private file and the worker copy. A missing confirmation stops enrollment. A failed local request attempts to cancel the remote request. A completed grant may outlast a failed approval reply, so report a possible one-sided link and require a new window for another attempt. Refuse to serve an approval once its link is removed or the request expires. Remove expired comparison inputs on cleanup. Retain a one-sided warning for recovery.
+
+Only project the peer identities needed for network operations to the worker. Keep the authoritative permissions, permission revisions, first-key history and used invitation record with the main process. The worker still handles sensitive pending requests. A state backup must be protected independently.

@@ -311,7 +311,7 @@ func TestHelperGuardsTheRegistry(t *testing.T) {
 // JSON) and a private cluster address before the first pairing.
 func TestHelperStoresOnlyBoundedState(t *testing.T) {
 	f := newFixture(t)
-	if code, _ := f.do("PUT", "/state/pairing", []byte(`{"in":[]}`)); code != http.StatusOK {
+	if code, _ := f.do("PUT", "/state/pairing", federation.EmptyPairingState()); code != http.StatusOK {
 		t.Fatal("pairing state refused")
 	}
 	st, err := os.Lstat(filepath.Join(f.h.StateDir, federation.PairingFile))
@@ -406,17 +406,15 @@ func TestHelperChecksTheControlCaller(t *testing.T) {
 	}
 }
 
-func TestHelperNotificationsAreBoundedText(t *testing.T) {
+func TestHelperOnlySendsTheFixedPairingNotice(t *testing.T) {
 	f := newFixture(t)
-	raw, _ := json.Marshal(map[string]string{"title": "Pair\x1b[31m<b>ing</b>\n", "message": strings.Repeat("m", 5000)})
-	if code, _ := f.do("POST", "/notify", raw); code != http.StatusOK {
-		t.Fatal("notification refused")
+	for _, raw := range []string{"x", `{}`, `{"title":"forged","message":"hidden value"}`} {
+		if code, _ := f.do("POST", "/notify", []byte(raw)); code == http.StatusOK {
+			t.Fatal("worker supplied notification content")
+		}
 	}
-	if len(f.notes) != 1 || strings.ContainsAny(f.notes[0], "\x1b<>\n") || len(f.notes[0]) > maxTitle+maxMessage+1 {
-		t.Fatalf("notification passed on as %q", f.notes)
-	}
-	if code, _ := f.do("POST", "/notify", []byte(`{"title":"x","command":"reboot"}`)); code == http.StatusOK {
-		t.Fatal("notification with unknown fields accepted")
+	if code, _ := f.do("POST", "/notify", nil); code != http.StatusOK || len(f.notes) != 1 || f.notes[0] != federation.PairNoticeTitle+"|"+federation.PairNoticeMessage {
+		t.Fatal("expected a single fixed notification", code)
 	}
 }
 
