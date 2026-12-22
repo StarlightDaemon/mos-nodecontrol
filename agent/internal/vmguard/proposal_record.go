@@ -218,7 +218,7 @@ func (c *StoppedCatalog) recordProposal(ctx context.Context, state, principal st
 			return ErrTransfer
 		}
 		if prior != nil {
-			if c.verifyPrevious(v, next, prior.Request, &fresh) != nil || x.checkRecovery(v, next) != nil {
+			if c.verifyPrevious(v, next, prior.Request, &fresh) != nil || x.checkRecovery(ctx, v, next) != nil {
 				return ErrTransfer
 			}
 		} else if x.canPropose(v) != nil {

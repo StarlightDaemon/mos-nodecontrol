@@ -115,9 +115,9 @@ func interruptInstall(t *testing.T, x staging, r Staged, step string) {
 	dir, err := x.slot.holdDirectory()
 	must(t, err)
 	defer dir.Close()
-	loc, err := x.slot.locate(dir, x.offer)
+	loc, err := x.slot.locate(t.Context(), dir, x.offer)
 	must(t, err)
-	defer loc.file.Close()
+	defer loc.close()
 	partial := installer{ctx: t.Context(), slot: x.slot, staged: r, dir: dir, loc: loc}
 	must(t, x.slot.checkReceipt(dir, r, true))
 	if step == "receipt" {

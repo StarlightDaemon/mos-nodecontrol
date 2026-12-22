@@ -27,12 +27,44 @@ type installer struct {
 	loc      location
 	planned  Registration
 	verified bool
+	retained *diskLease
+	prior    *Retained
+}
+
+func (i *installer) current() bool {
+	return i.loc.current() && (i.retained == nil || i.retained.current())
 }
 
 func (i *installer) Quarantine(migration.Grant) error { return ErrTransfer }
 
+// A lease covers the open file description, not the directory entry.
+// Check the original name and marker both before recording the receipt
+// and after the sync, immediately before installing by name.
+func (i *installer) verifyIncoming() error {
+	if !i.loc.incoming || !i.loc.marked || i.loc.id != i.staged.file || !i.current() {
+		return ErrChanged
+	}
+	name := stageName(i.staged.offer.Grant)
+	f, obj, err := heldChild(int(i.dir.Fd()), name, false, i.slot.a.Bytes)
+	if err != nil {
+		return ErrChanged
+	}
+	defer f.Close()
+	if obj != i.staged.file {
+		return ErrChanged
+	}
+	id, err := i.slot.inspectStage(f, i.staged.offer, false)
+	if err != nil || id != obj || !i.current() {
+		return ErrChanged
+	}
+	return nil
+}
+
 func (i *installer) place() error {
 	s := i.slot
+	if !i.current() || i.loc.incoming && i.verifyIncoming() != nil {
+		return ErrChanged
+	}
 	if err := s.checkReceipt(i.dir, i.staged, i.loc.incoming); err != nil {
 		return err
 	}
@@ -41,6 +73,9 @@ func (i *installer) place() error {
 	}
 	if !s.vacant(i.dir) {
 		return ErrOccupied
+	}
+	if i.verifyIncoming() != nil {
+		return ErrChanged
 	}
 	parent := int(i.dir.Fd())
 	tmp := stageName(i.staged.offer.Grant)
@@ -56,7 +91,7 @@ func (i *installer) place() error {
 }
 
 func (i *installer) sync() error {
-	if i.loc.file.Sync() != nil || i.dir.Sync() != nil {
+	if !i.current() || i.loc.file.Sync() != nil || i.dir.Sync() != nil || !i.current() {
 		return ErrTransfer
 	}
 	return nil
@@ -77,7 +112,7 @@ func (i *installer) verifyEntry() error {
 		return ErrChanged
 	}
 	var st unix.Stat_t
-	if unix.Fstatat(int(i.dir.Fd()), stageName(i.staged.offer.Grant), &st, unix.AT_SYMLINK_NOFOLLOW) != unix.ENOENT {
+	if unix.Fstatat(int(i.dir.Fd()), stageName(i.staged.offer.Grant), &st, unix.AT_SYMLINK_NOFOLLOW) != unix.ENOENT || !i.current() {
 		return ErrChanged
 	}
 	return nil
@@ -107,7 +142,7 @@ func (i *installer) allowDisk() error {
 		return nil
 	}
 	fd := int(i.loc.file.Fd())
-	if n, err := unix.Flistxattr(fd, nil); err != nil || n != 0 {
+	if n, err := unix.Flistxattr(fd, nil); err != nil || n != 0 || !i.current() {
 		return ErrChanged
 	}
 	acl := accessList(i.slot.a.RuntimeUID, false)
@@ -126,11 +161,30 @@ func (i *installer) verifyInstalled() error {
 	if err := s.intact(i.ctx, i.loc, i.staged); err != nil {
 		return err
 	}
-	reg, err := s.d.inspect(s.a, s.sys)
-	if err != nil || i.planned.Check(reg) != nil {
-		return ErrChanged
+	if err := i.confirmEntry(); err != nil {
+		return err
 	}
 	i.verified = true
+	return nil
+}
+
+// The final approval may block. Recheck the exact name, receipt, disk
+// registration and lease after it returns, before accepting ownership.
+func (i *installer) confirmEntry() error {
+	s := i.slot
+	if i.ctx.Err() != nil || i.verifyEntry() != nil {
+		return ErrChanged
+	}
+	if p := i.prior; p != nil {
+		old, err := p.Definition.inspect(p.Approval, s.sys)
+		if err != nil || p.Registration.Check(old) != nil {
+			return ErrChanged
+		}
+	}
+	reg, err := s.d.inspect(s.a, s.sys)
+	if err != nil || i.planned.Check(reg) != nil || !i.current() {
+		return ErrChanged
+	}
 	return nil
 }
 
@@ -187,6 +241,11 @@ func (s Slot) PrepareReturn(ctx context.Context, l migration.Ledger, peer string
 			s.a.Pool != prior.Approval.Pool {
 			return ErrChanged
 		}
+		held, err := prior.Registration.lockDisk(ctx, prior.Definition, prior.Approval, s.sys)
+		if err != nil {
+			return err
+		}
+		task.retained, task.prior = held, &prior
 		now, err := prior.Definition.inspect(prior.Approval, s.sys)
 		if err != nil {
 			return err
@@ -194,6 +253,9 @@ func (s Slot) PrepareReturn(ctx context.Context, l migration.Ledger, peer string
 		old, err := prior.Registration.Guard(l, intent.Workload, now)
 		if err != nil {
 			return err
+		}
+		if !task.current() {
+			return ErrChanged
 		}
 		return guard.PrepareReturn(old, prior.Grant, staged.offer.Grant, task)
 	})
@@ -214,7 +276,10 @@ func (s Slot) acceptStopped(ctx context.Context, l migration.Ledger, peer string
 			if err := task.verifyInstalled(); err != nil || current == nil {
 				return err
 			}
-			return current()
+			if err := current(); err != nil {
+				return err
+			}
+			return task.confirmEntry()
 		})
 	})
 	return err
@@ -237,11 +302,11 @@ func (s Slot) withDisk(ctx context.Context, l migration.Ledger, peer string, int
 			return err
 		}
 		defer dir.Close()
-		loc, err := s.locate(dir, staged.offer)
+		loc, err := s.locate(ctx, dir, staged.offer)
 		if err != nil {
 			return err
 		}
-		defer loc.file.Close()
+		defer loc.close()
 		if loc.id != staged.file {
 			return ErrChanged
 		}
@@ -256,6 +321,11 @@ func (s Slot) withDisk(ctx context.Context, l migration.Ledger, peer string, int
 			return ErrTransfer
 		}
 		task := installer{ctx: ctx, slot: s, staged: staged, dir: dir, loc: loc, planned: planned}
+		defer func() {
+			if task.retained != nil {
+				task.retained.close()
+			}
+		}()
 		if err := op(guard, &task); err != nil {
 			return err
 		}
@@ -265,6 +335,9 @@ func (s Slot) withDisk(ctx context.Context, l migration.Ledger, peer string, int
 			if err := task.verifyInstalled(); err != nil {
 				return err
 			}
+		}
+		if task.confirmEntry() != nil {
+			return ErrChanged
 		}
 		result = planned
 		return nil

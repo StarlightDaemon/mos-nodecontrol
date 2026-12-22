@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Stopped VM installation.** D-157 rechecks the staged name, marker, disk and receipt and holds read leases at the destination. Test interrupted installation on protected storage with independent native control under OL-092. Keep actual VM movement disabled.
+
 **2026-12-22 · Stopped VM source disk.** D-156 detects competing opens before start denial and rejects interrupted disk reads and handovers. Check real storage support, unsupported filesystems and native writer exclusion under OL-092. VM moves remain disabled.
 
 **2026-12-22 · Interrupted live VM setup.** D-155 tests local permission recovery after a worker exits at either end. Keep OL-093 open for independent native release, existing connections, service restart and removal of retained files. No live action is installed.

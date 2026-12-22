@@ -51,10 +51,6 @@ func (d Definition) offer(a Approval, intent migration.Grant, m artifact.Manifes
 	return DiskOffer{intent, m}, nil
 }
 
-func diskManifest(ctx context.Context, f *os.File, size uint64) (artifact.Manifest, error) {
-	return hashDisk(ctx, artifact.Section(ctx, f, int64(size)), size)
-}
-
 func hashDisk(ctx context.Context, section *io.SectionReader, size uint64) (artifact.Manifest, error) {
 	h := sha256.New()
 	n, err := io.Copy(h, section)
@@ -236,12 +232,16 @@ func (s StoppedSource) readFenced(ctx context.Context, send Stream) (DiskOffer, 
 // A preflight may lock the approved disk under native exclusion before
 // denying starts. Only the fenced read path may consume its contents.
 func (s StoppedSource) lockDisk(ctx context.Context) (*diskLease, error) {
+	return s.approved.lockDisk(ctx, s.d, s.a, s.sys)
+}
+
+func (reg Registration) lockDisk(ctx context.Context, d Definition, a Approval, sys localSystem) (*diskLease, error) {
 	var f *os.File
-	current, err := s.sys.observe(s.d, s.a, false, &f)
+	current, err := sys.observe(d, a, false, &f)
 	if err != nil {
 		return nil, err
 	}
-	if s.approved.Check(current) != nil {
+	if reg.Check(current) != nil {
 		f.Close()
 		return nil, ErrChanged
 	}
@@ -249,7 +249,7 @@ func (s StoppedSource) lockDisk(ctx context.Context) (*diskLease, error) {
 		f.Close()
 		return nil, ErrBusy
 	}
-	lease, err := leaseDisk(ctx, f, int64(s.a.Bytes))
+	lease, err := leaseDisk(ctx, f, int64(a.Bytes))
 	if err != nil {
 		f.Close()
 	}

@@ -1339,3 +1339,11 @@ Only the original worker with independent native release and verified socket ide
 A competing open or truncation can break a lease. Subscribe to notifications only while a lease is in use. Check the individual descriptor before invalidating a reader, so a conflict on a second disk does not disrupt the first transfer. Cancel the affected reader before releasing the writer. Also check the lease around each read and before returning a decision. A committed grant can replay unchanged after a lost reply.
 
 The [Linux lease interface](https://man7.org/linux/man-pages/man2/F_SETLEASE.2const.html) reports the pending break through `F_GETLEASE` and permits forced removal. [Go signal handling](https://pkg.go.dev/os/signal) allows each active operation to stop its own subscription. A lease gives no protection between operations or across process loss. No installed VM controls follow from this change.
+
+## D-157 Guard the installed VM disk until the local decision completes
+
+**2026-12-22.** A successful transfer only proves the received bytes at that point. At installation and recovery require a new read lease for the exact completed file. Check the staged name, inode and marker before syncing the receipt and immediately before the no-replacement rename. Keep the original descriptor through every permission change and verify the installed bytes, receipt and registration.
+
+Require a new lease during acceptance. Recheck the final name and the recorded identity after a blocking approval before the ledger can make the destination the owner. During direct return preparation also hold the original retained file and verify that its registration still matches. A failed read or changed approval cannot trigger a start.
+
+The [Linux lease](https://man7.org/linux/man-pages/man2/F_SETLEASE.2const.html) follows an open file description. Protect the containing directory independently against changes between a name check and a rename. The in-progress download has its own private marker and prefix checks. This decision covers completed files. It does not establish native writer exclusion.
