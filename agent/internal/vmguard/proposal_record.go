@@ -82,7 +82,7 @@ func (c *StoppedCatalog) bindProposal(state, principal string, p StoppedProposal
 
 func (c *StoppedCatalog) readProposal(dir *os.File, request string) (recordedProposal, error) {
 	var got recordedProposal
-	if !canonical(request) || c.readRecord(dir, proposalName(request), proposalProtocol, &got) != nil || got.Request != request {
+	if !canonical(request) || c.records().readRecord(dir, proposalName(request), proposalProtocol, &got) != nil || got.Request != request {
 		return recordedProposal{}, ErrTransfer
 	}
 	return got, nil
@@ -146,7 +146,7 @@ func (c *StoppedCatalog) WithdrawProposal(ctx context.Context, request string, a
 	}
 	closed := recordedProposal{Request: request, Withdrawn: true}
 	if got != closed {
-		if got.Withdrawn || c.publishRecord(ctx, v.dir, proposalName(request), proposalProtocol, closed, true) != nil {
+		if got.Withdrawn || c.records().publishRecord(ctx, v.dir, proposalName(request), proposalProtocol, closed, true) != nil {
 			return ErrTransfer
 		}
 	}
@@ -259,7 +259,7 @@ func (c *StoppedCatalog) recordProposal(ctx context.Context, state, principal st
 	if prior != nil && c.saveRecovery(ctx, v, next, record) != nil {
 		return ErrTransfer
 	}
-	if !active() || c.publishRecord(ctx, v.dir, proposalName(p.Request), proposalProtocol, record, false) != nil {
+	if !active() || c.records().publishRecord(ctx, v.dir, proposalName(p.Request), proposalProtocol, record, false) != nil {
 		return ErrTransfer
 	}
 	if stored, err := c.readProposal(v.dir, p.Request); err != nil || stored != record {

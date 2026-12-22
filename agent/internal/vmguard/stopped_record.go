@@ -30,10 +30,19 @@ func (r recordedOrder) GoString() string { return r.String() }
 
 func orderName(request string) string { return ".vm-" + request + ".order" }
 
+// Both modes bind local records to the protected boot enrollment.
+// Each record type has its own protocol, filename and payload.
+type vmRecords struct {
+	layout catalog
+	system localSystem
+}
+
+func (c *StoppedCatalog) records() vmRecords { return vmRecords{c.layout, c.system} }
+
 // This checksum detects corruption and records copied into a different
 // context. Trust requires the independent enrollment and protected vault.
 // Both endpoint decisions and live authorization are still mandatory.
-func (c *StoppedCatalog) encodeRecord(protocol string, record any, id object) ([]byte, error) {
+func (c vmRecords) encodeRecord(protocol string, record any, id object) ([]byte, error) {
 	raw, err := json.Marshal(record)
 	if err != nil || len(raw)+sha256.Size > stoppedRecordLimit {
 		return nil, ErrTransfer
@@ -42,7 +51,7 @@ func (c *StoppedCatalog) encodeRecord(protocol string, record any, id object) ([
 		Protocol, Boot, Node, Authority string
 		RuntimeGID                      uint32
 		File                            object
-	}{protocol, c.layout.Boot, c.ledger.Node, c.layout.Authority, c.layout.RuntimeGID, id})
+	}{protocol, c.layout.Boot, c.layout.Node, c.layout.Authority, c.layout.RuntimeGID, id})
 	if err != nil {
 		return nil, ErrTransfer
 	}
@@ -52,7 +61,7 @@ func (c *StoppedCatalog) encodeRecord(protocol string, record any, id object) ([
 
 func (c *StoppedCatalog) readOrder(dir *os.File, request string) (StoppedOrder, error) {
 	var r recordedOrder
-	if !canonical(request) || c.readRecord(dir, orderName(request), orderProtocol, &r) != nil || r.Request != request {
+	if !canonical(request) || c.records().readRecord(dir, orderName(request), orderProtocol, &r) != nil || r.Request != request {
 		return StoppedOrder{}, ErrTransfer
 	}
 	from, a := digest32(r.From)
@@ -63,7 +72,7 @@ func (c *StoppedCatalog) readOrder(dir *os.File, request string) (StoppedOrder, 
 	return StoppedOrder{r.Request, r.Initiator, r.Offer, from, to}, nil
 }
 
-func (c *StoppedCatalog) readRecord(dir *os.File, name, protocol string, record any) error {
+func (c vmRecords) readRecord(dir *os.File, name, protocol string, record any) error {
 	fd := int(dir.Fd())
 	var st unix.Statx_t
 	if unix.Statx(fd, name, unix.AT_SYMLINK_NOFOLLOW|unix.AT_NO_AUTOMOUNT, unix.STATX_SIZE, &st) != nil ||
@@ -132,7 +141,7 @@ func (c *StoppedCatalog) remember(ctx context.Context, o StoppedOrder) error {
 
 func (c *StoppedCatalog) publishOrder(ctx context.Context, v vault, o StoppedOrder) error {
 	record := recordedOrder{o.Request, o.Initiator, o.Offer, hex.EncodeToString(o.From[:]), hex.EncodeToString(o.To[:])}
-	if ctx.Err() != nil || c.publishRecord(ctx, v.dir, orderName(o.Request), orderProtocol, record, false) != nil {
+	if ctx.Err() != nil || c.records().publishRecord(ctx, v.dir, orderName(o.Request), orderProtocol, record, false) != nil {
 		return ErrTransfer
 	}
 	return c.Current(ctx, o)
@@ -173,7 +182,7 @@ func (selection stoppedSelection) beforeTransfer(v vault, fn func() error) error
 
 // Only a withdrawal under the exclusive directory lock may replace a record.
 // Every other caller must read back the winner and verify the exact contents.
-func (c *StoppedCatalog) publishRecord(ctx context.Context, dir *os.File, name, protocol string, record any, withdraw bool) error {
+func (c vmRecords) publishRecord(ctx context.Context, dir *os.File, name, protocol string, record any, withdraw bool) error {
 	if filepath.Base(name) != name || name == "." || name == ".." {
 		return ErrTransfer
 	}

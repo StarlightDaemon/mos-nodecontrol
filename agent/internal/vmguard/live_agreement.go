@@ -18,13 +18,14 @@ import (
 // initiating dashboard supplies a placement, disk name or local decision.
 // Copies share a single attempt. Agreement alone grants no transfer rights.
 type LiveAgreement struct {
-	proposal migration.LiveProposal
-	binding  vmchannel.Binding
-	links    participants
-	sender   *LiveSender
-	receiver *LiveReceiver
-	used     *atomic.Bool
-	agreed   *atomic.Pointer[migration.LiveOrder]
+	proposal      migration.LiveProposal
+	binding       vmchannel.Binding
+	links         participants
+	qualification [32]byte
+	sender        *LiveSender
+	receiver      *LiveReceiver
+	used          *atomic.Bool
+	agreed        *atomic.Pointer[migration.LiveOrder]
 }
 
 func (LiveAgreement) String() string     { return "[private live VM agreement]" }
@@ -103,7 +104,7 @@ func planLive(ctx context.Context, dir string, p migration.LiveProposal, source 
 			_, err := current(ctx, p, source)
 			return err
 		}}
-	return LiveAgreement{proposal: p, binding: b, links: links, used: new(atomic.Bool), agreed: new(atomic.Pointer[migration.LiveOrder])}, current, nil
+	return LiveAgreement{proposal: p, binding: b, links: links, qualification: initial, used: new(atomic.Bool), agreed: new(atomic.Pointer[migration.LiveOrder])}, current, nil
 }
 
 // Agree returns the common review only after independent observations at

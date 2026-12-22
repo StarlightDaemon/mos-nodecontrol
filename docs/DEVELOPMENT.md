@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Protected live VM decisions.** D-171 checks both endpoint records after a worker restart. Bind them to the durable task queue, administrator session and recovery worker. Keep live dispatch disabled until the native requirements in OL-093 are verified.
+
 **2026-12-22 · Live VM channel.** D-170 joins local observations through a dedicated live review session. Next bind the independent administrator decisions to protected task storage, revocation and reconciliation after a worker restart. Live actions remain disabled under OL-093.
 
 **2026-12-22 · Live VM observations.** D-169 checks a protected running registration, process identity and separate receiving files. Use these observations in the two-party agreement under OL-093. Keep native execution disabled until independent protection, host qualification and recovery are proven.
@@ -1422,3 +1424,7 @@ D-169. Local race-detector cases exercised the running source, authority replace
 ### 2026-12-22 · Two-party live VM review and authorization
 
 D-170. Eighteen focused tests passed three times under the race detector. Participants used independent temporary identity stores, local child processes and in-memory TLS connections. Requests from both endpoints and an independent dashboard produced the same order at the two peers. Local decisions enabled an authenticated offer and reservation. Tests rejected mismatched requests, lost authority during the second disk observation, a restored permission with a different revision, cancelled connections, cross-protocol traffic and replay after withdrawal. No native launch or host-to-host transfer was attempted.
+
+### 2026-12-22 · Protected decisions through live VM worker restarts
+
+D-171. Twenty-two focused tests passed three times under the race detector with no skips. Fresh local worker objects reopened the original permission and recovered existing durable replies without duplicating either transition. Replaced directories, copied or edited files, link aliases, extra metadata, changed accounts, stale revisions and a changed boot blocked access. Interrupted confirmation and local withdrawal after peer access loss preserved the original ownership records. Real task execution, loss of the worker process and native migration are still open.
