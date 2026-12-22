@@ -112,9 +112,9 @@ func (s LiveSender) Measure(ctx context.Context, p migration.LiveProposal) ([32]
 	return value, nil
 }
 
-// Offer requires the separately approved local plan. On an uncertain
+// An offer requires the separately approved local plan. On an uncertain
 // result consult the original ledger before any further action.
-func (s LiveSender) Offer(ctx context.Context, order migration.LiveOrder, approved migration.LivePlan) (migration.LiveOffer, error) {
+func (s LiveSender) offer(ctx context.Context, order migration.LiveOrder, approved migration.LivePlan) (migration.LiveOffer, error) {
 	var offer migration.LiveOffer
 	err := s.observe(ctx, order.Proposal, func(w migration.VMWatch, host [32]byte, check func() error) error {
 		var err error

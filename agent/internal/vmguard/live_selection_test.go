@@ -34,10 +34,15 @@ func knownLive(p migration.LiveProposal, source bool) LiveQualification {
 
 func liveCheckPair(t *testing.T) reviewedPeers {
 	t.Helper()
-	x := newObservation(t)
+	return liveChecksOn(t, newObservation(t), uuid.NewString(), uuid.NewString())
+}
+
+func liveChecksOn(t *testing.T, x *observationCase, destination, initiator string) reviewedPeers {
+	t.Helper()
 	plan := observationPlan(t, x)
+	plan.Destination = destination
 	plan.Review = [32]byte{}
-	p := migration.LiveProposal{Request: uuid.NewString(), Initiator: uuid.NewString(), Intent: plan}
+	p := migration.LiveProposal{Request: uuid.NewString(), Initiator: initiator, Intent: plan}
 	s := LiveSender{x.h, x.b.g.Approval.Name, knownLive(p, true)}
 	dst := newFixture(t)
 	dir := filepath.Join(dst.a.Pool, "data", "authority")
@@ -78,9 +83,9 @@ func TestLiveSelectionProcessAndReplica(t *testing.T) {
 			t.Fatal("local VM data exposed")
 		}
 	}
-	offer, err := m.s.Offer(ctx, o, plan)
+	offer, err := m.s.offer(ctx, o, plan)
 	must(t, err)
-	slot, err := m.d.Reserve(ctx, plan.Source, offer, o, plan)
+	slot, err := m.d.reserve(ctx, plan.Source, offer, o, plan)
 	must(t, err)
 	guard, err := m.d.disk.Registration.Guard(m.ledger, plan.Workload, m.dst.read(t))
 	must(t, err)
@@ -92,10 +97,10 @@ func TestLiveSelectionProcessAndReplica(t *testing.T) {
 	if _, err := guard.ReserveStart(); err == nil {
 		t.Fatal("reserved replica could start")
 	}
-	if _, err := m.s.Offer(ctx, o, plan); err == nil {
+	if _, err := m.s.offer(ctx, o, plan); err == nil {
 		t.Fatal("replayed offer")
 	}
-	if _, err := m.d.Reserve(ctx, plan.Source, offer, o, plan); err == nil {
+	if _, err := m.d.reserve(ctx, plan.Source, offer, o, plan); err == nil {
 		t.Fatal("replayed reservation")
 	}
 }
@@ -135,7 +140,7 @@ func TestLiveSelectionRechecksProcess(t *testing.T) {
 			case "exit":
 				m.x.exit(t)
 			}
-			if value, err := m.s.Offer(ctx, o, plan); err == nil || value != (migration.LiveOffer{}) {
+			if value, err := m.s.offer(ctx, o, plan); err == nil || value != (migration.LiveOffer{}) {
 				t.Fatal("approved a different process")
 			}
 			if _, err := m.x.b.guard.RecoverLive(plan); err == nil {
@@ -180,7 +185,7 @@ func TestLiveSelectionRechecksReplica(t *testing.T) {
 			defer cancel()
 			m := liveCheckPair(t)
 			o, plan := m.order(t, ctx)
-			offer, err := m.s.Offer(ctx, o, plan)
+			offer, err := m.s.offer(ctx, o, plan)
 			must(t, err)
 			file := m.dst.d.disk
 			switch change {
@@ -228,7 +233,7 @@ func TestLiveSelectionRechecksReplica(t *testing.T) {
 			case "new-data":
 				update(t, file, 512, "other")
 			}
-			if slot, err := m.d.Reserve(ctx, plan.Source, offer, o, plan); err == nil || slot != (migration.LiveSlot{}) {
+			if slot, err := m.d.reserve(ctx, plan.Source, offer, o, plan); err == nil || slot != (migration.LiveSlot{}) {
 				t.Fatal("failed receiver returned a slot")
 			}
 			g, err := m.ledger.BindVM(plan.Workload, m.d.disk.Registration.binding)
@@ -263,7 +268,7 @@ func TestLiveSelectionWithdrawalUnderSourceLock(t *testing.T) {
 				}
 				return [32]byte{32}, nil
 			}
-			if offer, err := m.s.Offer(ctx, o, plan); err == nil || offer != (migration.LiveOffer{}) {
+			if offer, err := m.s.offer(ctx, o, plan); err == nil || offer != (migration.LiveOffer{}) {
 				t.Fatal("lost source permission returned an offer")
 			}
 			state, err := m.x.b.guard.RecoverLive(plan)
@@ -283,9 +288,9 @@ func TestLiveSelectionDirectReturn(t *testing.T) {
 	defer cancel()
 	m := liveCheckPair(t)
 	o, plan := m.order(t, ctx)
-	offer, err := m.s.Offer(ctx, o, plan)
+	offer, err := m.s.offer(ctx, o, plan)
 	must(t, err)
-	slot, err := m.d.Reserve(ctx, plan.Source, offer, o, plan)
+	slot, err := m.d.reserve(ctx, plan.Source, offer, o, plan)
 	must(t, err)
 	receiver, err := m.d.disk.Registration.Guard(m.ledger, plan.Workload, m.dst.read(t))
 	must(t, err)
@@ -339,11 +344,11 @@ func TestLiveSelectionDirectReturn(t *testing.T) {
 	must(t, err)
 	writer, err := os.OpenFile(b.f.d.disk, os.O_WRONLY, 0)
 	must(t, err)
-	if _, err := dst.Reserve(ctx, approved.Source, returnOffer, order, approved); err == nil {
+	if _, err := dst.reserve(ctx, approved.Source, returnOffer, order, approved); err == nil {
 		t.Fatal("busy retained disk accepted")
 	}
 	must(t, writer.Close())
-	_, err = dst.Reserve(ctx, approved.Source, returnOffer, order, approved)
+	_, err = dst.reserve(ctx, approved.Source, returnOffer, order, approved)
 	must(t, err)
 	if err := b.call("prepare"); err == nil {
 		t.Fatal("old catalog allowed a launch")
