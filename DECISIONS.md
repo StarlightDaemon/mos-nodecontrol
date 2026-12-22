@@ -1061,3 +1061,9 @@ A verified paused checkpoint commits the destination to wait. The source can rel
 The version-four authority record and its lock retain the reviewed layout, byte count, placement commitment, per-attempt identities and decisions. The previous format remains unchanged for ordinary registrations. Require a new disk and match the retained registration and confirmed decision on direct return. Never overwrite a retained file.
 
 The first protocol covers a full local replica. Native exclusion, disk consistency, isolated authenticated transport, XML remapping and client continuity require independent proof. The test harness supplies simulated native observations. No command, hook or peer endpoint starts a live migration. Shared storage still requires an independently verified writer fence.
+
+## D-119 Pairing approval belongs to one waiting request
+
+**2026-12-22.** An administrator may withdraw a request while the other server is already replying. Serialize local enrollment with cancellation and replacement. After validating the approval, require the exact request still waiting and check its lifetime. Carry the original local window deadline over the private helper channel and compare it under the registry lock when either end adds a direct peer. Keep the wire exchange unchanged.
+
+An approval already recorded at the other end remains that administrator's decision. Show how to remove a one-sided link. When either side reports expiry, explain the same recovery. Never infer that the other administrator made no change.

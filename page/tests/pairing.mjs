@@ -209,9 +209,9 @@ try {
   assert.ok(!page().includes('Each server has its own code'));
   assert.equal(polls.filter(Boolean).length, 0);
   // Expiry is reported the same way.
-  network.events.push({ time: '2026-01-01T00:10:00Z', kind: 'expired', message: 'The pairing request to nas-b expired before it was approved. Choose Pair again, then approve it on nas-b within 10 minutes.' });
+  network.events.push({ time: '2026-01-01T00:10:00Z', kind: 'expired', message: 'The pairing request to nas-b expired. If it was already approved there, remove the one-sided link there. Unlock pairing on both servers and choose Pair again.' });
   await refresh(); await settle();
-  assert.ok(page().includes('expired before it was approved. Choose Pair again'));
+  assert.ok(page().includes('remove the one-sided link there. Unlock pairing on both servers and choose Pair again'));
 
   // An incoming request shows who asks, the code, and Approve and Decline.
   network.requests = [{ id: 'request-2', hostname: 'nas-c', endpoint: '10.0.0.7:9443', fingerprint: pin('c'), code: '654 321', state: 'pending', seconds_left: 45 }];

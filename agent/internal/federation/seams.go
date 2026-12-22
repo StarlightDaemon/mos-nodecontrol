@@ -100,9 +100,9 @@ func (s HandshakeSigner) Sign(_ io.Reader, message []byte, opts crypto.SignerOpt
 type Registry interface {
 	// FinishEnrollment can close only a completed direct enrollment window.
 	FinishEnrollment(window int64, pin string) (bool, error)
-	// Add enrolls one peer. It fails with ErrEnrolled or ErrPeerLimit as the
-	// file registry does.
-	Add(peer Peer) error
+	// Add enrolls a direct peer under the exact permission that opened
+	// the request. The registry independently verifies the window.
+	Add(peer Peer, window int64) error
 	// AddIntroduced enrolls a peer vouched for by an enrolled server;
 	// already reports that this very key and node were enrolled before.
 	AddIntroduced(peer Peer) (already bool, err error)
@@ -117,6 +117,7 @@ type Registry interface {
 var (
 	ErrEnrolled  = errEnrolled
 	ErrPeerLimit = errPeerLimit
+	ErrLocked    = errLocked
 	// ErrNotEnrolled: the registry has no peer with that key and node ID.
 	ErrNotEnrolled = errors.New("not an enrolled peer")
 )
@@ -124,7 +125,15 @@ var (
 // FileRegistry edits peers.json in a state directory.
 type FileRegistry struct{ Dir string }
 
-func (f FileRegistry) Add(peer Peer) error { return enrollPeer(f.Dir, peer) }
+func (f FileRegistry) Add(peer Peer, window int64) error {
+	return edit(f.Dir, func(reg registry) error {
+		if window == 0 || window != PairingWindowID(f.Dir) {
+			return errLocked
+		}
+		return reg.add(peer)
+	})
+}
+
 func (f FileRegistry) AddIntroduced(peer Peer) (bool, error) {
 	already := false
 	err := edit(f.Dir, func(reg registry) error {

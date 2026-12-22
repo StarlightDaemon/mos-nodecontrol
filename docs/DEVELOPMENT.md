@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Direct pairing completion.** D-119 binds a delayed reply to its exact pending request and local enrollment window. Local tests cover cancellation, replacement, expiry on either end, worker restart and stale helper requests. Continue OL-089 with an isolated MOS pairing round, including a one-sided link. Keep enrollment closed on existing servers outside the review.
+
 **2026-12-22 · Live handover.** D-118 implements the local transition rules for a full replica and direct return. Tests reopen both ledgers, interrupt replies, contest a resume, cancel and preserve the retained disk. Still required under OL-093 are native start and resume exclusion, protected transport for every channel, independent checkpoint verification, continuous service tests and a shared-storage path.
 
 **2026-12-22 · Running VM prerequisites.** D-117 adds local job and client checks, grouped by outcome in Manage. The read-only probe reported idle jobs and no disk errors on a disconnected running guest and still flagged a host-dependent CPU. Continue OL-093 with durable handover between two independent ledgers. Keep VM migration disabled.
@@ -1108,3 +1110,7 @@ The administrator comparison reads domain and disk job state only on the source.
 ### 2026-12-22 · Keep a live destination paused through ownership transfer
 
 The two local authorities record separate decisions for admission, paused readiness, source relinquishment, acceptance and one resume. A fresh observer may reconcile a lost reply using the recorded attempt. An independent exit check holds the original source after shutdown. Direct return requires the confirmed previous decision and a different approved replica. Temporary files exercise sparse-file checks, access lists, locking, links, replacement and retained contents. The native hypervisor, transport and process observations in these transfer tests are simulated. No real guest moved.
+
+### 2026-12-22 · Resolve late direct approvals
+
+A scheduling-dependent expiry check exposed two different reports for the same outcome. Tests now drive both outcomes and hold an actual signed reply until after a local decision. A late reply no longer adds a peer after withdrawal. The local registry and the separate privileged helper both check the original permission. The operator guide covers the case where the approving server already recorded its half of the link.

@@ -99,7 +99,7 @@ func TestNetworkProcessCannotReportAControlRefusal(t *testing.T) {
 func TestHelperPassesTheSignatureOn(t *testing.T) {
 	f := newFixture(t)
 	peer := otherPeer(t, 9)
-	if code, body := f.do("POST", "/registry/add", add(peer)); code != http.StatusOK {
+	if code, body := f.do("POST", "/registry/add", f.add(peer)); code != http.StatusOK {
 		t.Fatalf("%d %s", code, body)
 	}
 	var got []string

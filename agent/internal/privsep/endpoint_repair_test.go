@@ -15,7 +15,7 @@ import (
 func TestHelperRepairsNetworkCopyOnRetry(t *testing.T) {
 	f := newFixture(t)
 	peer := otherPeer(t, 6)
-	if code, _ := f.do("POST", "/registry/add", add(peer)); code != http.StatusOK {
+	if code, _ := f.do("POST", "/registry/add", f.add(peer)); code != http.StatusOK {
 		t.Fatal("peer not added")
 	}
 	if err := os.Chmod(f.h.MirrorDir, 0o500); err != nil {
