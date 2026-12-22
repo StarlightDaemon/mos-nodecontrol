@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Keep protected LXC moves on encrypted storage.** When the source detects active LUKS2 on the container pool, both servers must verify protected workload storage and plugin state. The requirement follows preparation, the move, recovery and return. Update both servers before moving protected containers.
+
 - **Check storage encryption.** Inspect a pool before choosing it. On an existing server check the identity, tasks, transfers, log and LXC folders independently. Results stay on the local administrator page.
 
 - **Network recovery in development.** A local watchdog can hold a simulated bridge change for confirmation and recover after a worker exits. Host settings remain read-only.

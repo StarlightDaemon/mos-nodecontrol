@@ -213,6 +213,12 @@ Built after 0.9.14, in 0.9.15; not yet run on a MOS server. The agent runs as tw
 
 The probe uses the local mapping name from the kernel for two fixed status tools. Local users who can inspect processes might see that mapping name. Raw output, paths, hardware identifiers and program errors stay out of the response. The result is excluded from copied views and reports. See D-159 for the supported mapping and limitations.
 
+### LXC moves from an encrypted pool
+
+The source probes the selected LXC mount again during planning and execution. An unknown source cannot authorize a new move. When active LUKS2 is detected, both nodes must verify the workload pool and plugin state. The initiating node shares the requirement with the paired destinations it asks. A positive answer confirms the check. An authorized planner can therefore infer the protection requirement. Device identifiers, keys and native command output stay local.
+
+Protected requests require separate signed routes and the same requirement in the body. A saved profile, move intent and ownership record retain it through a restart. Check both versions before moving. An older initiating node cannot supply this guarantee. A peer administrator, compromised kernel or storage change between checks is outside this guarantee. See D-160 for limitations.
+
 ## Stored node identity
 
 Keep the original identity directory private. The agent checks ownership, link count, file type, size and permissions before using the files. Startup may remove other users’ read access from a matching key. Peer operations cannot perform that repair. If the record and key disagree, or a usable key remains without its record, keep the directory intact and investigate before restarting. A restored copy of a complete identity can impersonate the original server. Protect backup access and never run two installations with the same identity.

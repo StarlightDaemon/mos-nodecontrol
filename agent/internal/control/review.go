@@ -52,7 +52,7 @@ type planProof struct {
 	workload, source, destination, network string
 	composeSpec                            string
 	state, memoryFrom                      string
-	stoppedLXC, autostart                  bool
+	stoppedLXC, autostart, protectedLXC    bool
 }
 
 func definitionHash(data []byte) string {

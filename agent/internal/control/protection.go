@@ -31,7 +31,7 @@ type protectionView struct {
 var errProtection = errors.New("cannot verify the current storage selection. Refresh this server and check again")
 
 func (s *Service) protectionCheck(ctx context.Context, pool, dir string) mos.Protection {
-	if ctx.Err() != nil || pool == "" {
+	if ctx.Err() != nil {
 		return mos.UnknownProtection
 	}
 	check := mos.PoolProtection

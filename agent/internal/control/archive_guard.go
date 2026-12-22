@@ -34,6 +34,9 @@ func (a runtimeAdapter) archive(g migration.Grant, incoming bool) (*archiveFile,
 	if a.dir == nil || !a.dir.Mounted() || a.p.ID != g.Workload || g.VM {
 		return nil, errArchiveFile
 	}
+	if err := a.checkProtection(g); err != nil {
+		return nil, err
+	}
 	name := stageKey(g) + ".archive"
 	if incoming {
 		name = stageKey(g) + ".incoming"

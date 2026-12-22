@@ -193,3 +193,55 @@ func TestStoppedGrantCannotBecomeARequestToStart(t *testing.T) {
 		}
 	}
 }
+
+func TestProtectedLXCGrantCannotLoseEncryption(t *testing.T) {
+	for _, stop := range []bool{false, true} {
+		m := newMove(t)
+		m.g.KeepStopped = stop
+		m.g.ProtectedLXC = true
+		m = m.prepared(t)
+		changed := m.g
+		changed.ProtectedLXC = false
+		if _, err := m.src.Relinquish(m.dst.Node, changed); !errors.Is(err, ErrAuthority) {
+			t.Fatal("lost protection at release")
+		}
+		if err := m.dst.Accept(m.src.Node, changed); !errors.Is(err, ErrAuthority) {
+			t.Fatal("accepted direct storage")
+		}
+		_, err := m.src.Relinquish(m.dst.Node, m.g)
+		must(t, err)
+		must(t, m.dst.Accept(m.src.Node, m.g))
+		must(t, m.src.ConfirmActivation(m.g))
+		back := Grant{Transaction: uuid.NewString(), Epoch: m.g.Epoch + 1, Source: m.dst.Node, Destination: m.src.Node, Workload: m.id, Digest: m.g.Digest}
+		rt := &fakeRuntime{}
+		if !errors.Is(m.dst.Fence(back, rt), ErrAuthority) || !errors.Is(m.src.Prepare(back, rt), ErrAuthority) || rt.quarantined || rt.prepared {
+			t.Fatal("unprotected return reached runtime")
+		}
+		if !m.dst.MayStart(m.id) || m.src.MayStart(m.id) {
+			t.Fatal("changed ownership")
+		}
+		for _, l := range []Ledger{m.src, m.dst} {
+			a, err := l.readRecord(m.id)
+			must(t, err)
+			if a.Version != m.g.recordVersion() || a.Version <= 4 || !a.Transfer.ProtectedLXC || a.Transfer.KeepStopped != stop {
+				t.Fatal("lost protection in storage")
+			}
+			for _, keep := range []bool{false, true} {
+				bad := a
+				if keep {
+					bad.Transfer.KeepStopped = !stop
+				} else {
+					bad.Transfer.ProtectedLXC = false
+				}
+				writeAuthority(t, l, m.id, bad)
+				if _, _, err := l.Observation(m.id); !errors.Is(err, ErrAuthority) || l.MayStart(m.id) {
+					t.Fatal("accepted altered intent")
+				}
+			}
+		}
+		m.g.VM = true
+		if m.g.validMove() {
+			t.Fatal("accepted LXC protection for a VM")
+		}
+	}
+}

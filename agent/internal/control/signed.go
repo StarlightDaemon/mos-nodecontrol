@@ -67,6 +67,11 @@ const (
 var signedOnly = map[string]bool{"placement": true, "compose-placement": true, "prepare": true, "commit": true,
 	"network-plan-facts": true, "network-placement": true, "network-preflight": true,
 	"network-plan-placement": true, "network-prepare": true, "network-commit": true,
+	"protected-plan-facts": true, "protected-placement": true, "protected-preflight": true,
+	"protected-plan-placement": true, "protected-prepare": true, "protected-commit": true,
+	"protected-verify-activation":  true,
+	"network-protected-plan-facts": true, "network-protected-placement": true, "network-protected-preflight": true,
+	"network-protected-plan-placement": true, "network-protected-prepare": true, "network-protected-commit": true,
 	"vm-host": true, "vm-order": true, "vm-ready": true, "return-proof": true,
 	"preflight": true, "plan-placement": true, "verify-activation": true, "placement-proof": true,
 	// plan-facts observes ownership without creating the ledger.

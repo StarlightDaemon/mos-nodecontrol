@@ -18,6 +18,7 @@ import (
 )
 
 type lxcPlacement struct {
+	ProtectedLXC    bool            `json:"protected_lxc,omitempty"`
 	Segment         *networkSegment `json:"network_segment,omitempty"`
 	MappingRevision string          `json:"mapping_revision,omitempty"`
 	review          *planProof
@@ -73,7 +74,24 @@ func (s *Service) localPlacement(ctx context.Context, side, peer string, p lxcPl
 	if err != nil {
 		return p, err
 	}
+	if side == "source" {
+		p.ProtectedLXC, err = s.lxcProtection(ctx, pin)
+		if err != nil || p.review != nil && p.review.protectedLXC != p.ProtectedLXC {
+			return p, errSourceProtection
+		}
+	} else if err := s.destinationProtection(ctx, pin, p.ProtectedLXC); err != nil {
+		return p, err
+	}
+	if err = s.recordedProtection(p.ID, p.ProtectedLXC); err != nil {
+		return p, err
+	}
 	for _, saved := range ps {
+		if saved.ID == p.ID && saved.ProtectedLXC && !p.ProtectedLXC {
+			if side == "source" {
+				return p, errSourceProtection
+			}
+			return p, errDestinationProtection
+		}
 		if saved.ID == p.ID && !sameStorage(saved.Storage, pin) {
 			return p, errStorageChanged
 		}
@@ -133,6 +151,14 @@ func (s *Service) localPlacement(ctx context.Context, side, peer string, p lxcPl
 	profile := Profile{ID: p.ID, Kind: "lxc", Name: p.Name, Peers: []string{peer}, Definition: spec.Definition, Data: spec.Data, Template: spec.Template, Guest: g}
 	profile.Segment = p.Segment
 	profile.Storage = pin
+	profile.ProtectedLXC = p.ProtectedLXC
+	if side == "source" {
+		if now, e := s.lxcProtection(ctx, pin); e != nil || now != p.ProtectedLXC {
+			return p, errSourceProtection
+		}
+	} else if err = s.destinationProtection(ctx, pin, p.ProtectedLXC); err != nil {
+		return p, err
+	}
 	if err = s.checkStorage(ctx, profile); err != nil {
 		return p, err
 	}
@@ -175,7 +201,7 @@ func (s *Service) prepareLXC(ctx context.Context, q Command, progress func(int, 
 		// it writes anything. Send the placement again without them: the move
 		// works as it did, and MOS there shows no description or link.
 		bare, had := withoutNotes(p.Fields)
-		if !had || !strings.Contains(err.Error(), "unsupported portable LXC setting") {
+		if p.ProtectedLXC || !had || !strings.Contains(err.Error(), "unsupported portable LXC setting") {
 			return err
 		}
 		p.Fields = bare
@@ -222,7 +248,7 @@ func withoutNotes(fields map[string]string) (map[string]string, bool) {
 }
 func (s *Service) receivePlacement(actor string, w http.ResponseWriter, r *http.Request) {
 	var p lxcPlacement
-	if err := decode(http.MaxBytesReader(w, r.Body, 8192), &p); err != nil || !networkRequest(r, p.Segment) || !p.valid() || !inventory.ValidAction("lxc", p.SourceName, "start") {
+	if err := decode(http.MaxBytesReader(w, r.Body, 8192), &p); err != nil || !networkRequest(r, p.Segment, p.ProtectedLXC) || !p.valid() || !inventory.ValidAction("lxc", p.SourceName, "start") {
 		write(w, nil, errors.New("invalid source placement"))
 		return
 	}

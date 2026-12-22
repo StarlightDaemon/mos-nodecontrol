@@ -9,17 +9,39 @@ import (
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/migration"
 )
 
-// Use distinct signed paths during rolling upgrades. No retry by name on
-// an older node. Leave every unlabelled request byte-compatible.
+// A peer that ignores new JSON fields must never act on a less restrictive
+// request. Bind both requirements to the signed path without a legacy retry.
 func networkPath(path string, in any) string {
 	var seg *networkSegment
+	var protected bool
 	switch req := in.(type) {
 	case planAsk:
-		seg = req.Segment
+		seg, protected = req.Segment, req.ProtectedLXC
 	case lxcPlacement:
-		seg = req.Segment
+		seg, protected = req.Segment, req.ProtectedLXC
 	case offer:
-		seg = req.Segment
+		seg, protected = req.Segment, req.Grant.ProtectedLXC
+	case migration.Grant:
+		protected = req.ProtectedLXC
+	case *planAsk:
+		if req != nil {
+			return networkPath(path, *req)
+		}
+	case *lxcPlacement:
+		if req != nil {
+			return networkPath(path, *req)
+		}
+	case *offer:
+		if req != nil {
+			return networkPath(path, *req)
+		}
+	case *migration.Grant:
+		if req != nil {
+			return networkPath(path, *req)
+		}
+	}
+	if protected {
+		path = "protected-" + path
 	}
 	if seg != nil {
 		return "network-" + path
@@ -27,8 +49,9 @@ func networkPath(path string, in any) string {
 	return path
 }
 
-func networkRequest(r *http.Request, seg *networkSegment) bool {
-	return strings.HasPrefix(r.URL.Path, "/v1/control/network-") == (seg != nil)
+func networkRequest(r *http.Request, seg *networkSegment, protected bool) bool {
+	path, mapped := strings.CutPrefix(strings.TrimPrefix(r.URL.Path, "/v1/control/"), "network-")
+	return mapped == (seg != nil) && strings.HasPrefix(path, "protected-") == protected
 }
 
 // Only these reviewed facts cross a link. Never send local wiring, other
@@ -174,6 +197,9 @@ func networkAnswer(ask planAsk, f planFacts) error {
 			return errProfileNetwork
 		}
 		return errSegmentMissing
+	}
+	if ask.ProtectedLXC != f.ProtectedLXC {
+		return errDestinationProtection
 	}
 	if ask.Segment == nil {
 		if f.Network != nil {

@@ -42,6 +42,11 @@ func (s *Service) chooseRunState(ctx context.Context, p Profile, g *migration.Gr
 	if p.Kind != "lxc" {
 		return nil
 	}
+	protected, err := s.lxcProtection(ctx, p.Storage)
+	if err != nil || p.ProtectedLXC && !protected {
+		return errSourceProtection
+	}
+	g.ProtectedLXC = protected
 	state, err := s.currentLXC(ctx, p.Name)
 	if err != nil {
 		return err

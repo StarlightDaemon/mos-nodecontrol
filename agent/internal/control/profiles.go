@@ -237,6 +237,11 @@ func (s *Service) addPlacement(p Profile, source bool, route string) error {
 			old.Segment = p.Segment
 			ps[i].Segment = p.Segment
 		}
+		if p.ProtectedLXC && !old.ProtectedLXC && p.Kind == "lxc" {
+			// Add the stronger requirement only to an otherwise identical
+			// preparation. A later direct placement cannot clear it.
+			old.ProtectedLXC, ps[i].ProtectedLXC, upgrade = true, true, true
+		}
 		if !reflect.DeepEqual(p, old) {
 			return profileDifference(p, old)
 		}

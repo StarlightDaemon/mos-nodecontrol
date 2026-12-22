@@ -265,7 +265,7 @@ func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error
 	if path == "plan-placement" && resp.StatusCode == http.StatusNotFound {
 		return errors.New("update the destination before planning an evacuation")
 	}
-	if (newerRequest[path] || strings.HasPrefix(path, "network-")) && resp.StatusCode != 200 {
+	if (newerRequest[path] || strings.HasPrefix(path, "network-") || strings.HasPrefix(path, "protected-")) && resp.StatusCode != 200 {
 		// 0.9.20 and older pass a request they do not know to the move
 		// handler: 404, or 409 "local write authority locked" when their
 		// workload controls are off.

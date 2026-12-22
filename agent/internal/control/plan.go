@@ -150,12 +150,13 @@ func (p *MovePlan) useSaved(saved Profile) {
 // planAsk is the body of the signed, read-only plan-facts request: the
 // workload as the placement check describes it, and the ports it publishes.
 type planAsk struct {
-	Segment *networkSegment `json:"network_segment,omitempty"`
-	Kind    string          `json:"kind"`
-	Name    string          `json:"name"`
-	Guest   migration.Guest `json:"guest"`
-	Ports   []string        `json:"ports,omitempty"`
-	Spec    json.RawMessage `json:"spec,omitempty"`
+	ProtectedLXC bool            `json:"protected_lxc,omitempty"`
+	Segment      *networkSegment `json:"network_segment,omitempty"`
+	Kind         string          `json:"kind"`
+	Name         string          `json:"name"`
+	Guest        migration.Guest `json:"guest"`
+	Ports        []string        `json:"ports,omitempty"`
+	Spec         json.RawMessage `json:"spec,omitempty"`
 }
 
 // planFacts is the destination's answer. The destination runs the placement
@@ -163,6 +164,7 @@ type planAsk struct {
 // PlacementCapacity, it keeps its native details (interfaces, addresses,
 // other workloads, listening ports) to itself.
 type planFacts struct {
+	ProtectedLXC    bool          `json:"protected_lxc,omitempty"`
 	NeedsSegment    bool          `json:"needs_segment,omitempty"`
 	ReturnRevision  string        `json:"return_revision,omitempty"`
 	StorageIssue    bool          `json:"storage_issue,omitempty"`
@@ -723,7 +725,7 @@ func listening(root string) []string {
 
 func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planFacts, error) {
 	var f planFacts
-	if (q.Kind != "lxc" && q.Kind != "compose") || !inventory.ValidAction(q.Kind, q.Name, "start") ||
+	if (q.Kind != "lxc" && (q.Kind != "compose" || q.ProtectedLXC)) || !inventory.ValidAction(q.Kind, q.Name, "start") ||
 		q.Guest.Kind != q.Kind || q.Guest.Name != q.Name || len(q.Ports) > 256 {
 		return f, errors.New("invalid plan request")
 	}
@@ -768,6 +770,15 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 	pin, err := s.localPin(q.Kind)
 	if err != nil {
 		return f, err
+	}
+	if q.Kind == "lxc" {
+		if err := s.destinationProtection(ctx, pin, q.ProtectedLXC); err != nil {
+			return f, err
+		}
+		if err := s.recordedProtection(q.Guest.ID, q.ProtectedLXC); err != nil {
+			return f, errDestinationProtection
+		}
+		f.ProtectedLXC = q.ProtectedLXC
 	}
 	if pin != nil {
 		t.Pool = pin.Name
@@ -829,6 +840,9 @@ func (s *Service) planFacts(ctx context.Context, actor string, q planAsk) (planF
 		}
 		switch {
 		case allowed:
+			if p.ID == q.Guest.ID && p.ProtectedLXC && !q.ProtectedLXC {
+				return f, errDestinationProtection
+			}
 			if p.ID == q.Guest.ID && !sameStorage(p.Storage, pin) {
 				f.StorageIssue = true
 			}
@@ -941,7 +955,7 @@ func removeAll(list []string, v string) []string {
 
 func (s *Service) receivePlanFacts(actor string, w http.ResponseWriter, r *http.Request) {
 	var q planAsk
-	if err := decode(http.MaxBytesReader(w, r.Body, 131072), &q); err != nil || !networkRequest(r, q.Segment) {
+	if err := decode(http.MaxBytesReader(w, r.Body, 131072), &q); err != nil || !networkRequest(r, q.Segment, q.ProtectedLXC) {
 		write(w, nil, errors.New("invalid plan request"))
 		return
 	}
@@ -998,6 +1012,17 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 		if saved != nil && !sameStorage(saved.Storage, pin) {
 			p.Blocked = errStorageChanged.Error()
 			return p, nil
+		}
+		ask.ProtectedLXC, err = s.lxcProtection(ctx, pin)
+		if err != nil || saved != nil && saved.ProtectedLXC && !ask.ProtectedLXC {
+			p.Blocked = errSourceProtection.Error()
+			return p, nil
+		}
+		if saved != nil {
+			if err = s.recordedProtection(saved.ID, ask.ProtectedLXC); err != nil {
+				p.Blocked = err.Error()
+				return p, nil
+			}
 		}
 		config, err := readSmall(filepath.Join(base, q.Name, "config"), 1<<20)
 		if err != nil {
@@ -1173,6 +1198,9 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 	p.Network = facts.Network
 	p.DestinationPool = facts.Pool
 	p.Checks = planChecks(facts.Reasons, facts, p)
+	if ask.ProtectedLXC {
+		p.Checks = append(p.Checks, Check{What: "Both servers verified active LUKS2 storage for the container, transfer files and plugin state", OK: true})
+	}
 	p.HostNeeds = destinationNeeds(p, facts)
 	rule, hasRule := s.rules()[q.Kind+"/"+q.Name]
 	if hasRule {
@@ -1214,6 +1242,7 @@ func (s *Service) inspectPlan(ctx context.Context, q Command, approved *Command)
 		if source != "" {
 			p.proof.workload, p.proof.network = guest.ID, guest.Network
 			p.proof.stoppedLXC = facts.StoppedLXC
+			p.proof.protectedLXC = ask.ProtectedLXC
 			p.proof.source, p.proof.destination = source, facts.MappingRevision
 			if q.Kind == "compose" {
 				p.proof.composeSpec = definitionHash(ask.Spec)

@@ -31,16 +31,17 @@ import (
 // Profiles are installed on each participating node by its local administrator.
 // All execution paths and import specifications come from that node's profile.
 type Profile struct {
-	Storage    *storagePin     `json:"storage_pin,omitempty"`
-	Segment    *networkSegment `json:"network_segment,omitempty"`
-	ID         string          `json:"id"`
-	Kind       string          `json:"kind"`
-	Name       string          `json:"name"`
-	Peers      []string        `json:"peers"`
-	Data       string          `json:"data"`
-	Definition string          `json:"definition"`
-	Template   string          `json:"template"`
-	Guest      migration.Guest `json:"guest"`
+	ProtectedLXC bool            `json:"protected_lxc,omitempty"`
+	Storage      *storagePin     `json:"storage_pin,omitempty"`
+	Segment      *networkSegment `json:"network_segment,omitempty"`
+	ID           string          `json:"id"`
+	Kind         string          `json:"kind"`
+	Name         string          `json:"name"`
+	Peers        []string        `json:"peers"`
+	Data         string          `json:"data"`
+	Definition   string          `json:"definition"`
+	Template     string          `json:"template"`
+	Guest        migration.Guest `json:"guest"`
 }
 
 func (s *Service) profiles() ([]Profile, error) {
@@ -171,6 +172,11 @@ func (r runtimeAdapter) invoke(op string, g migration.Grant, out any, verifiedAr
 	}
 	if err := r.s.checkStorage(r.ctx, r.p); err != nil {
 		return err
+	}
+	if g.Transaction != "" {
+		if err := r.checkProtection(g); err != nil {
+			return err
+		}
 	}
 	if r.inspection != nil && (verifiedArchive != nil || (op != "layout" && op != "source-check" && op != "target-check")) {
 		return errors.New("a placement preview cannot change a workload")
@@ -432,6 +438,9 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 		if e := s.chooseRunState(ctx, a.p, &g, expected.state); e != nil {
 			return e
 		}
+		if prior.ProtectedLXC && !g.ProtectedLXC || expected.review != nil && expected.review.protectedLXC != g.ProtectedLXC {
+			return errSourceProtection
+		}
 	}
 	if phase != "owner" {
 		if prior.Destination != dest || prior.Source != s.NodeID() {
@@ -441,6 +450,11 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 	}
 	if expected.batch != nil && expected.batch.grant != g {
 		return errBatchChanged
+	}
+	if !migration.TransferComplete(phase) && phase != "relinquished" && phase != "owner" {
+		if err := a.checkProtection(g); err != nil {
+			return err
+		}
 	}
 	if err := recordMoveIntent(a.dir.Path(), txn, g); err != nil {
 		return err
@@ -532,6 +546,9 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 		e = s.writeAuthority(ctx, dest)
 	}
 	if e == nil {
+		e = a.checkProtection(g)
+	}
+	if e == nil {
 		e = ledger.Fence(g, a)
 	}
 	s.runtimeMu.Unlock()
@@ -574,6 +591,9 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 	}
 	s.copies.prepared(copying)
 	if e := s.writeAuthority(ctx, dest); e != nil {
+		return e
+	}
+	if e := a.checkProtection(g); e != nil {
 		return e
 	}
 	if _, e := ledger.Relinquish(dest, g); e != nil {
@@ -654,8 +674,9 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/v1/control/")
-	if strings.HasPrefix(path, "network-") && signedOnly[path] {
+	if signedOnly[path] {
 		path = strings.TrimPrefix(path, "network-")
+		path = strings.TrimPrefix(path, "protected-")
 	}
 	if r.Method == "POST" && path == "verify-activation" {
 		var grant migration.Grant
@@ -663,7 +684,7 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 			write(w, nil, err)
 			return
 		}
-		if grant.VM {
+		if grant.VM || !networkRequest(r, nil, grant.ProtectedLXC) {
 			write(w, nil, migration.ErrAuthority)
 			return
 		}
@@ -704,7 +725,7 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		write(w, nil, err)
 		return
 	}
-	if !networkRequest(r, o.Segment) || (o.MappingRevision != "" && o.Segment == nil) {
+	if !networkRequest(r, o.Segment, o.Grant.ProtectedLXC) || (o.MappingRevision != "" && o.Segment == nil) {
 		write(w, nil, errProfileNetwork)
 		return
 	}
@@ -720,7 +741,7 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 		return
 	}
 	defer a.close()
-	if g.KeepStopped && (a.p.Kind != "lxc" || o.Guest.Kind != "lxc") {
+	if (g.KeepStopped || g.ProtectedLXC) && (a.p.Kind != "lxc" || o.Guest.Kind != "lxc") {
 		write(w, nil, migration.ErrAuthority)
 		return
 	}
@@ -737,6 +758,14 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 	}
 	phase, epoch, prior, e := status(g.Workload)
 	if e != nil {
+		write(w, nil, e)
+		return
+	}
+	if prior.ProtectedLXC && !g.ProtectedLXC {
+		write(w, nil, errDestinationProtection)
+		return
+	}
+	if e = a.checkProtection(g); e != nil {
 		write(w, nil, e)
 		return
 	}
@@ -810,6 +839,10 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 					write(w, nil, e)
 					return
 				}
+				if e = a.checkProtection(g); e != nil {
+					write(w, nil, e)
+					return
+				}
 				write(w, evacuationCapacity{PlacementCapacity: capacity, Revision: revision}, nil)
 				return
 			}
@@ -817,6 +850,9 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 	}
 	if e == nil && (path == "prepare" || path == "commit") {
 		e = s.writeAuthority(r.Context(), actor)
+		if e == nil {
+			e = a.checkProtection(g)
+		}
 	}
 	if e == nil {
 		switch path {
@@ -833,6 +869,9 @@ func (s *Service) transfer(actor string, w http.ResponseWriter, r *http.Request)
 			if e == nil {
 				e = a.run("activate", g, nil)
 			}
+		}
+		if e == nil {
+			e = a.checkProtection(g)
 		}
 		if e == nil && (path == "prepare" || path == "commit") {
 			// The move record says prepared (or owner) and the receipt is
@@ -992,7 +1031,7 @@ func (s *Service) validateProfiles(ps []Profile) error {
 	ids := map[string]bool{}
 	names := map[string]bool{}
 	for _, p := range ps {
-		if !id(p.ID) || !inventory.ValidAction(p.Kind, p.Name, "start") || p.Kind == "docker" || ids[p.ID] || names[p.Kind+"/"+p.Name] {
+		if !id(p.ID) || !inventory.ValidAction(p.Kind, p.Name, "start") || p.Kind == "docker" || p.ProtectedLXC && p.Kind != "lxc" || ids[p.ID] || names[p.Kind+"/"+p.Name] {
 			return fmt.Errorf("the move profile for %.80q is not valid (its ID, kind or name) or repeats the ID or name of another one, so the list of move profiles is not used or changed", p.Kind+"/"+p.Name)
 		}
 		ids[p.ID] = true
@@ -1014,7 +1053,7 @@ func (s *Service) previewPlacement(ctx context.Context, q Command, txn string, r
 	if batch != nil && (reserved == nil || batch.profile != "" && batch.profile != approvalProof(a.p)) {
 		return "", errBatchChanged
 	}
-	phase, epoch, _, e := s.ledger().Inspect(q.Workload)
+	phase, epoch, prior, e := s.ledger().Inspect(q.Workload)
 	if e != nil {
 		return "", e
 	}
@@ -1027,6 +1066,9 @@ func (s *Service) previewPlacement(ctx context.Context, q Command, txn string, r
 	g := migration.Grant{Workload: q.Workload, Transaction: txn, Source: s.NodeID(), Destination: q.Destination, Epoch: epoch + 1}
 	if e := s.chooseRunState(ctx, a.p, &g, ""); e != nil {
 		return "", e
+	}
+	if prior.ProtectedLXC && !g.ProtectedLXC {
+		return "", errSourceProtection
 	}
 	guest := a.p.Guest
 	guest.ID = q.Workload
