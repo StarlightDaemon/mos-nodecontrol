@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -178,7 +179,11 @@ func (l lifetime) close() {
 	}
 }
 func (l lifetime) poll(wait int) (bool, error) {
-	if l.f == nil {
+	return l.pollUsing(wait, unix.Poll)
+}
+
+func (l lifetime) pollUsing(wait int, poll func([]unix.PollFd, int) (int, error)) (bool, error) {
+	if l.f == nil || wait < 0 {
 		return false, ErrObservation
 	}
 	raw, err := l.f.SyscallConn()
@@ -189,9 +194,19 @@ func (l lifetime) poll(wait int) (bool, error) {
 	var n int
 	var e error
 	err = raw.Control(func(fd uintptr) {
-		p := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
-		n, e = unix.Poll(p, wait)
-		revents = p[0].Revents
+		// A signal interrupting poll says nothing about the process.
+		// Retry on the same pinned descriptor with fresh event bits.
+		// Keep a nonblocking probe nonblocking and never extend a wait.
+		end := time.Now().Add(time.Duration(wait) * time.Millisecond)
+		for attempt := 0; attempt < 8; attempt++ {
+			p := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+			n, e = poll(p, wait)
+			if e != unix.EINTR {
+				revents = p[0].Revents
+				return
+			}
+			wait = max(0, int(time.Until(end).Milliseconds()))
+		}
 	})
 	if err != nil || e != nil || n < 0 || n > 1 || revents & ^int16(unix.POLLIN|unix.POLLHUP) != 0 {
 		return false, ErrObservation
