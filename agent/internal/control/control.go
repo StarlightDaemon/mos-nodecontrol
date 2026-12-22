@@ -214,24 +214,29 @@ func (s *Service) client(node string) (*http.Client, string, error) {
 	}
 	return s.Federation.Client(node)
 }
+
+// Reject even a partial VM request with the workload discriminator lost.
+// Container routes never negotiate either VM field with a peer.
+func vmGrant(g migration.Grant) bool { return g.VM || g.ProtectedVM }
+
 func (s *Service) rpc(ctx context.Context, node, path string, in, out any) error {
 	// The VM coordinator only exchanges opaque order references. Never
 	// send a VM grant to a container peer.
 	switch v := in.(type) {
 	case migration.Grant:
-		if v.VM {
+		if vmGrant(v) {
 			return migration.ErrAuthority
 		}
 	case *migration.Grant:
-		if v == nil || v.VM {
+		if v == nil || vmGrant(*v) {
 			return migration.ErrAuthority
 		}
 	case offer:
-		if v.Grant.VM {
+		if vmGrant(v.Grant) {
 			return migration.ErrAuthority
 		}
 	case *offer:
-		if v == nil || v.Grant.VM {
+		if v == nil || vmGrant(v.Grant) {
 			return migration.ErrAuthority
 		}
 	}
