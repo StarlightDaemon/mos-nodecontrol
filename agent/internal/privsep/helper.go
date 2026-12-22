@@ -30,8 +30,6 @@ const (
 	maxHandshake   = 160
 	maxPairingFile = 1 << 20
 	maxSmallBody   = 16 << 10
-	maxTitle       = 80
-	maxMessage     = 400
 )
 
 // CallerHeader names the enrolled server on whose behalf the network process
@@ -81,7 +79,8 @@ type Helper struct {
 	reported limiter
 	moved    limiter
 
-	mu sync.Mutex // state changes run one at a time
+	mu            sync.Mutex // state changes run one at a time
+	pairingFailed bool       // protected by mu, survives a network worker restart
 }
 
 // Owner is the user and group of the network process.
@@ -235,7 +234,9 @@ func (h *Helper) message(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "rejected")
 		return
 	}
-	if federation.PairingLocked(h.StateDir) && !federation.ApprovedPeerReply(h.StateDir, raw) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if (h.pairingFailed || federation.PairingLocked(h.StateDir)) && !federation.ApprovedPeerReply(h.StateDir, raw) {
 		refuse(w, http.StatusForbidden, "locked")
 		return
 	}
@@ -298,7 +299,7 @@ func (h *Helper) registryAdd(w http.ResponseWriter, r *http.Request) {
 	defer h.mu.Unlock()
 	// The lock is the administrator's, kept here: a network process that has
 	// been taken over cannot add a server to a locked node.
-	if federation.PairingLocked(h.StateDir) {
+	if h.pairingFailed || federation.PairingLocked(h.StateDir) {
 		refuse(w, http.StatusConflict, "locked")
 		return
 	}
@@ -429,13 +430,15 @@ func (h *Helper) savePairing(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !json.Valid(raw) {
+	if !federation.ValidPairingState(raw) {
 		refuse(w, http.StatusBadRequest, "rejected")
 		return
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if err := writeAtomic(h.StateDir, federation.PairingFile, raw, nil); err != nil {
+	if writeAtomic(h.StateDir, federation.PairingFile, raw, nil) != nil ||
+		(h.MirrorDir != "" && writeAtomic(h.MirrorDir, federation.PairingFile, raw, h.Owner) != nil) {
+		h.interruptPairing()
 		refuse(w, http.StatusInternalServerError, "failed")
 		return
 	}
@@ -487,35 +490,19 @@ func (h *Helper) lostAddress(addr string) bool {
 	return err == nil && saved != "" && !slices.Contains(assigned, saved) && slices.Contains(assigned, addr)
 }
 
-// printable keeps letters, digits, spaces and ordinary punctuation.
-func printable(s string, limit int) string {
-	out := make([]rune, 0, len(s))
-	for _, c := range s {
-		if len(out) == limit {
-			break
-		}
-		if c >= ' ' && c != 0x7f && c != '<' && c != '>' {
-			out = append(out, c)
-		}
-	}
-	return string(out)
-}
-
+// The worker can signal that pairing needs attention. Only the main
+// process supplies text to MOS, with no fields controlled by the sender.
 func (h *Helper) notify(w http.ResponseWriter, r *http.Request) {
-	raw, ok := body(w, r, maxSmallBody)
+	raw, ok := body(w, r, 1)
 	if !ok {
 		return
 	}
-	var req struct {
-		Title   string `json:"title"`
-		Message string `json:"message"`
-	}
-	if !strict(raw, &req) || req.Title == "" {
+	if len(raw) != 0 {
 		refuse(w, http.StatusBadRequest, "rejected")
 		return
 	}
 	if h.Notify != nil {
-		h.Notify(printable(req.Title, maxTitle), printable(req.Message, maxMessage))
+		h.Notify(federation.PairNoticeTitle, federation.PairNoticeMessage)
 	}
 	reply(w, true)
 }

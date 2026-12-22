@@ -2,6 +2,7 @@
 package federation
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/identity"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/jsoncheck"
 )
 
 const inviteLifetime = 10 * time.Minute
@@ -128,7 +130,7 @@ type registry struct {
 
 func read(dir string) (registry, error) {
 	r := registry{Version: registryVersion, Peers: map[string]Peer{}, Consumed: map[string]int64{}, Access: map[string]LinkAccess{}}
-	b, err := os.ReadFile(filepath.Join(dir, "peers.json"))
+	b, err := readPrivateFile(dir, RegistryFile, 1<<20)
 	if errors.Is(err, os.ErrNotExist) {
 		return r, nil
 	}
@@ -136,8 +138,10 @@ func read(dir string) (registry, error) {
 		return registry{}, err
 	}
 	var saved registry
-	if err := json.Unmarshal(b, &saved); err != nil {
-		return registry{}, err
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if !jsoncheck.UniqueKeys(b) || d.Decode(&saved) != nil {
+		return registry{}, errUnsafeState
 	}
 	if saved.Version < 1 || saved.Version > registryVersion || saved.Peers == nil || saved.Consumed == nil || len(saved.Peers) > maxPeers {
 		return registry{}, errors.New("invalid peer registry")
@@ -149,7 +153,7 @@ func read(dir string) (registry, error) {
 	}
 	ids := map[string]bool{}
 	for pin, peer := range saved.Peers {
-		if !pinPattern.MatchString(pin) || pin != peer.Fingerprint || !nodePattern.MatchString(peer.NodeID) || ids[peer.NodeID] || LANEndpoint(peer.Endpoint) != nil {
+		if pin != peer.Fingerprint || !ValidPeer(peer) || ids[peer.NodeID] {
 			return registry{}, errors.New("invalid pinned peer")
 		}
 		ids[peer.NodeID] = true
@@ -209,6 +213,14 @@ func editLocked(dir string, fn func(registry) error) error {
 			delete(r.Access, pin)
 		}
 	}
+	// Do not commit a registry too large to read on the next check.
+	saved := r
+	saved.Version = registryVersion
+	raw, err := json.Marshal(saved)
+	raw = append(raw, '\n')
+	if err != nil || !jsoncheck.UniqueKeys(raw) {
+		return errUnsafeState
+	}
 	// A node ID stays tied to the key it was first enrolled with (D-041).
 	required := r.persisted && r.Version >= 3
 	if !required || !restrictsLinks(before, previous, r) {
@@ -216,14 +228,12 @@ func editLocked(dir string, fn func(registry) error) error {
 			return err
 		}
 	}
-	saved := r
-	saved.Version = registryVersion
 	tmp, err := os.CreateTemp(dir, ".peers-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	err = json.NewEncoder(tmp).Encode(saved)
+	_, err = tmp.Write(raw)
 	if err == nil {
 		err = tmp.Sync()
 	}

@@ -18,9 +18,9 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -120,6 +120,11 @@ func codeNote(digits int) string {
 	return ""
 }
 
+// MOS can forward notifications beyond the administration screen. Only
+// the two local pairing screens should present names and comparison codes.
+const PairNoticeTitle = "MOS NodeControl"
+const PairNoticeMessage = "A pairing request is waiting. Open MOS NodeControl on both servers and compare the codes before approving."
+
 // inbound is a request another server made to this one.
 type inbound struct {
 	Window     int64  `json:"window"`
@@ -212,6 +217,7 @@ type Pairing struct {
 	o *Overview
 
 	mu      sync.Mutex
+	failed  atomic.Bool
 	loaded  bool
 	in      []*inbound
 	out     []*outbound
@@ -255,21 +261,19 @@ func (p *Pairing) Wait() {
 	p.wg.Wait()
 }
 
-func (p *Pairing) path() string { return filepath.Join(p.o.dir, "pairing.json") }
-
 // load reads saved requests once. The caller holds p.mu.
 func (p *Pairing) load() {
 	if p.loaded {
 		return
 	}
 	p.loaded = true
-	raw, err := os.ReadFile(p.path())
-	if err != nil {
+	raw, err := ReadPairingFile(p.o.dir)
+	if errors.Is(err, os.ErrNotExist) {
 		return
 	}
 	var f pairFile
-	if json.Unmarshal(raw, &f) != nil || f.Version != 1 || len(f.Inbound) > maxInbound+maxPeers || len(f.Outbound) > maxOutbound {
-		p.Log("ignoring unreadable saved pairing requests")
+	if err != nil || json.Unmarshal(raw, &f) != nil {
+		p.storageFailure()
 		return
 	}
 	dropped := false
@@ -304,8 +308,7 @@ func id4(s string) bool {
 }
 
 // save writes the waiting requests. The caller holds p.mu.
-func (p *Pairing) save() {
-	defer p.closeWhenFinished()
+func (p *Pairing) save() error {
 	f := pairFile{Version: 1, Inbound: []*inbound{}, Outbound: p.out}
 	for _, r := range p.in {
 		if r.State != "new" {
@@ -317,31 +320,22 @@ func (p *Pairing) save() {
 	}
 	content, err := json.Marshal(f)
 	if err != nil {
-		p.Log("cannot save pairing requests", "err", err)
-		return
+		return p.storageFailure()
 	}
 	content = append(content, '\n')
-	if p.o.Saved != nil {
-		// The network process keeps a working copy and hands the content
-		// to the main process, which owns the saved file.
-		defer p.o.Saved("pairing.json", content)
+	if !ValidPairingState(content) {
+		return p.storageFailure()
 	}
-	tmp, err := os.CreateTemp(p.o.dir, ".pairing-*")
-	if err == nil {
-		defer os.Remove(tmp.Name())
-		if _, err = tmp.Write(content); err == nil {
-			err = tmp.Sync()
-		}
-		if e := tmp.Close(); err == nil {
-			err = e
-		}
-		if err == nil {
-			err = os.Rename(tmp.Name(), p.path())
-		}
+	if p.o.Saved != nil {
+		err = p.o.Saved(PairingFile, content)
+	} else {
+		err = writePairingState(p.o.dir, content)
 	}
 	if err != nil {
-		p.Log("cannot save pairing requests", "err", err)
+		return p.storageFailure()
 	}
+	p.closeWhenFinished()
+	return nil
 }
 
 // event records an outcome for the page. The caller holds p.mu.
@@ -373,8 +367,16 @@ func (p *Pairing) expire() {
 		window = p.window()
 	}
 	for _, r := range p.in {
-		_, linked := peers[r.From.Fingerprint]
+		peer, linked := peers[r.From.Fingerprint]
 		switch {
+		case r.State == "approved" && peers != nil && (!linked || peer.NodeID != r.From.NodeID):
+			p.close(r.ID, "gone")
+			changed = true
+		case r.State == "approved" && now.Unix() >= r.Expires && len(r.NonceA) > 0:
+			// Keep the one-sided warning without retaining the code inputs.
+			r.NonceA, r.NonceB, r.Commitment = nil, nil, nil
+			keep = append(keep, r)
+			changed = true
 		case r.State != "approved" && (window == 0 || window != r.Window):
 			p.close(r.ID, "locked")
 			changed = true
@@ -556,8 +558,10 @@ func (p *Pairing) handleRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	// A new request from the same key replaces its earlier one.
 	keep, waiting := p.in[:0], 0
+	replaced := false
 	for _, old := range p.in {
 		if old.From.Fingerprint == pin && old.State != "approved" {
+			replaced = replaced || old.State == "pending"
 			p.close(old.ID, "replaced")
 			continue
 		}
@@ -567,8 +571,14 @@ func (p *Pairing) handleRequest(w http.ResponseWriter, r *http.Request) {
 		keep = append(keep, old)
 	}
 	p.in = keep
+	// A challenge is memory-only. Only the removal of an earlier
+	// confirmed request needs to reach disk before the reveal.
+	if replaced && p.save() != nil {
+		p.mu.Unlock()
+		pairFail(w, http.StatusServiceUnavailable, "not-ready")
+		return
+	}
 	if waiting >= maxInbound || len(p.used) >= 8*maxInbound {
-		p.save()
 		p.mu.Unlock()
 		pairFail(w, http.StatusTooManyRequests, "busy")
 		return
@@ -576,7 +586,6 @@ func (p *Pairing) handleRequest(w http.ResponseWriter, r *http.Request) {
 	// Remember the commitment for as long as its signed request could be replayed.
 	p.used[hash] = now.Add(pairLifetime + 2*clockWindow).Unix()
 	p.in = append(p.in, rec)
-	p.save()
 	p.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(reply)
@@ -614,7 +623,7 @@ func (p *Pairing) handleReveal(w http.ResponseWriter, r *http.Request) {
 		pairFail(w, http.StatusBadRequest, "rejected")
 		return
 	}
-	self, err := p.o.keys().Public()
+	_, err = p.o.keys().Public()
 	if err != nil {
 		pairFail(w, http.StatusServiceUnavailable, "not-ready")
 		return
@@ -635,12 +644,15 @@ func (p *Pairing) handleReveal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rec.NonceA, rec.State = body.NonceA, "pending"
-	p.save()
-	code, host := pairCode(rec.Digits, rec.From.Fingerprint, self.Fingerprint, rec.NonceA, rec.NonceB), rec.Hostname
+	if p.save() != nil {
+		p.mu.Unlock()
+		pairFail(w, http.StatusServiceUnavailable, "not-ready")
+		return
+	}
 	p.mu.Unlock()
 	p.Log("pairing request received", "node_id", rec.From.NodeID, "fingerprint", rec.From.Fingerprint)
 	if p.Notify != nil {
-		p.Notify("MOS NodeControl", host+" wants to pair. Open MOS NodeControl to approve (code "+code+").")
+		p.Notify(PairNoticeTitle, PairNoticeMessage)
 	}
 	pairReply(w, map[string]string{"state": "pending"})
 }
@@ -662,6 +674,8 @@ func (p *Pairing) handleStatus(w http.ResponseWriter, r *http.Request) {
 		if outcome, ok := p.closed[r.PathValue("id")]; ok {
 			state = outcome
 		}
+	case rec.State == "approved" && (p.Now().Unix() >= rec.Expires || len(rec.NonceA) != 32):
+		state = "expired"
 	case rec.State == "approved":
 		copied := *rec
 		approved, state = &copied, "approved"
@@ -671,6 +685,11 @@ func (p *Pairing) handleStatus(w http.ResponseWriter, r *http.Request) {
 	p.mu.Unlock()
 	if approved == nil {
 		pairReply(w, map[string]string{"state": state})
+		return
+	}
+	peers, err := Peers(p.o.dir)
+	if err != nil || peers[pin].NodeID != approved.From.NodeID {
+		pairReply(w, map[string]string{"state": "gone"})
 		return
 	}
 	self, err := p.o.keys().Signing()
@@ -695,10 +714,14 @@ func (p *Pairing) handleCancel(w http.ResponseWriter, r *http.Request) {
 	if rec != nil && rec.State != "approved" {
 		p.drop(rec)
 		p.close(rec.ID, "cancelled")
+		if p.save() != nil {
+			p.mu.Unlock()
+			pairFail(w, http.StatusServiceUnavailable, "not-ready")
+			return
+		}
 		if rec.State == "pending" {
 			p.event("cancelled", "%s cancelled its pairing request. Nothing was changed.", rec.Hostname)
 		}
-		p.save()
 	}
 	p.mu.Unlock()
 	pairReply(w, map[string]string{"state": "cancelled"})
@@ -732,11 +755,14 @@ func (p *Pairing) Approve(id string) error {
 			return fmt.Errorf("%s could not be added: %w", rec.Hostname, err)
 		}
 		rec.State = "approved"
-		p.save()
+		saveErr := p.save()
 		p.Log("pairing approved", "node_id", peer.NodeID, "fingerprint", peer.Fingerprint)
 		p.o.audit(audit.PairingApproved, audit.Administrator, peer.Fingerprint, codeNote(rec.Digits))
 		if p.Reload != nil {
 			p.Reload()
+		}
+		if saveErr != nil {
+			return errors.New("The link was added here, but the approval reply could not be saved. Check both servers for a one-sided link before pairing again.")
 		}
 		return nil
 	}
@@ -753,9 +779,11 @@ func (p *Pairing) Decline(id string) error {
 		if rec.ID == id && rec.State == "pending" {
 			p.drop(rec)
 			p.close(id, "declined")
+			if err := p.save(); err != nil {
+				return err
+			}
 			p.event("declined", "You declined the pairing request from %s. Nothing was changed.", rec.Hostname)
 			p.o.audit(audit.PairingDeclined, audit.Administrator, rec.From.Fingerprint, "")
-			p.save()
 			return nil
 		}
 	}
@@ -938,21 +966,33 @@ func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (O
 		}
 		return none, fmt.Errorf("%s sent an invalid reply. Update MOS NodeControl on both servers, then choose Pair again.", host)
 	}
-	reveal, _ := json.Marshal(map[string][]byte{"nonce_a": nonce})
-	status, _, _, err = exchange(ctx, client, http.MethodPost, base+"reveal/"+challenge.ID, reveal)
-	if err != nil || status != http.StatusOK {
-		return none, unreachable(host)
-	}
 	rec := &outbound{Window: window, ID: challenge.ID, Fingerprint: pin, Endpoint: endpoint, Hostname: host, NonceA: nonce, NonceB: challenge.NonceB,
 		Expires: now.Add(pairLifetime).Unix()}
 	if digits == longCode {
 		rec.Digits = longCode
+	}
+	// Even when the reply is lost the other side may have saved the
+	// request. Withdraw it best effort after releasing the local lock.
+	recorded := false
+	defer func() {
+		if !recorded {
+			p.withdraw(context.WithoutCancel(ctx), rec)
+		}
+	}()
+	reveal, _ := json.Marshal(map[string][]byte{"nonce_a": nonce})
+	status, _, _, err = exchange(ctx, client, http.MethodPost, base+"reveal/"+challenge.ID, reveal)
+	if err != nil || status != http.StatusOK {
+		return none, unreachable(host)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.load()
 	if rec.Expires, err = p.boundExpiry(rec.Expires, window); err != nil {
 		return none, err
+	}
+	if slices.ContainsFunc(p.in, func(r *inbound) bool { return r.ID == rec.ID }) ||
+		slices.ContainsFunc(p.out, func(r *outbound) bool { return r.ID == rec.ID }) {
+		return none, errors.New("That pairing request ID is already in use. Start a fresh request.")
 	}
 	keep := p.out[:0]
 	for _, old := range p.out {
@@ -962,11 +1002,13 @@ func (p *Pairing) Request(ctx context.Context, pin, endpoint, address string) (O
 	}
 	p.out = keep
 	if len(p.out) >= maxOutbound {
-		p.save()
 		return none, errors.New("Too many pairing requests are waiting. Cancel one, then choose Pair again.")
 	}
 	p.out = append(p.out, rec)
-	p.save()
+	if err := p.save(); err != nil {
+		return none, err
+	}
+	recorded = true
 	p.kick()
 	p.Log("pairing requested", "fingerprint", pin)
 	p.o.audit(audit.PairingRequested, audit.Administrator, pin, codeNote(rec.Digits))
@@ -987,13 +1029,16 @@ func (p *Pairing) Cancel(ctx context.Context, id string) error {
 	p.mu.Lock()
 	p.load()
 	var rec *outbound
+	var err error
 	for i, r := range p.out {
 		if r.ID == id {
 			rec = r
 			p.out = append(p.out[:i], p.out[i+1:]...)
+			if err = p.save(); err != nil {
+				break
+			}
 			p.event("cancelled", "You cancelled the pairing request to %s. If it was already approved there, remove the one-sided link there.", r.Hostname)
 			p.o.audit(audit.PairingCancelled, audit.Administrator, r.Fingerprint, "")
-			p.save()
 			break
 		}
 	}
@@ -1002,7 +1047,7 @@ func (p *Pairing) Cancel(ctx context.Context, id string) error {
 		return errors.New("That pairing request is no longer waiting.")
 	}
 	p.withdraw(ctx, rec)
-	return nil
+	return err
 }
 
 func (p *Pairing) withdraw(ctx context.Context, rec *outbound) {
@@ -1058,8 +1103,9 @@ func (p *Pairing) finishLocked(rec *outbound, kind, format string, args ...any) 
 			if kind == "paired" {
 				p.completedWindow, p.completedPeer = rec.Window, rec.Fingerprint
 			}
-			p.event(kind, format, args...)
-			p.save()
+			if p.save() == nil {
+				p.event(kind, format, args...)
+			}
 			return true
 		}
 	}
@@ -1210,32 +1256,24 @@ func (p *Pairing) View() ([]RequestView, []OutgoingView, []Event) {
 	if err != nil {
 		return in, out, []Event{}
 	}
-	peers, _ := Peers(p.o.dir)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.load()
 	p.expire()
 	now := p.Now().Unix()
-	keep, changed := p.in[:0], false
 	for _, rec := range p.in {
-		if _, enrolled := peers[rec.From.Fingerprint]; rec.State == "approved" && peers != nil && !enrolled {
-			changed = true // the link was removed; nothing is left to wait for
-			continue
-		}
-		keep = append(keep, rec)
 		if rec.State == "new" {
 			continue
 		}
 		state := rec.State
-		if state == "approved" && now >= rec.Expires {
+		code := ""
+		if state == "approved" && (now >= rec.Expires || len(rec.NonceA) == 0) {
 			state = "one-sided"
+		} else {
+			code = pairCode(rec.Digits, rec.From.Fingerprint, self.Fingerprint, rec.NonceA, rec.NonceB)
 		}
 		in = append(in, RequestView{rec.ID, rec.Hostname, rec.From.Endpoint, rec.From.Fingerprint,
-			pairCode(rec.Digits, rec.From.Fingerprint, self.Fingerprint, rec.NonceA, rec.NonceB), state, max(0, rec.Expires-now), max(rec.Digits, shortCode)})
-	}
-	p.in = keep
-	if changed {
-		p.save()
+			code, state, max(0, rec.Expires-now), max(rec.Digits, shortCode)})
 	}
 	for _, rec := range p.out {
 		out = append(out, p.outgoing(rec, self.Fingerprint))

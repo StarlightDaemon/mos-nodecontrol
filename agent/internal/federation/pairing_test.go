@@ -95,8 +95,8 @@ func TestPairWithCodeAndOneApproval(t *testing.T) {
 	}
 	select {
 	case note := <-b.notes:
-		if note != "nas-a wants to pair. Open MOS NodeControl to approve (code "+out.Code+")." {
-			t.Fatal("notification:", note)
+		if note != PairNoticeMessage || strings.Contains(note, out.Code) || strings.Contains(note, "nas-a") {
+			t.Fatal("unexpected pairing notification content")
 		}
 	case <-time.After(time.Second):
 		t.Fatal("no notification")

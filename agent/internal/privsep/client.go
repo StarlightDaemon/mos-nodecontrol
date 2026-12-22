@@ -220,22 +220,25 @@ func (c *Client) SaveAddress(_, addr string) error {
 
 // Saved is federation.Overview.Saved: hand the waiting pairing requests to
 // the main process so they survive a restart.
-func (c *Client) Saved(name string, content []byte) {
+func (c *Client) Saved(name string, content []byte) error {
 	if name != federation.PairingFile {
-		return
+		return federation.ErrPairingStorage
 	}
 	ctx, cancel := short(context.Background())
 	defer cancel()
-	_, _ = c.call(ctx, http.MethodPut, "/state/pairing", content, 64)
+	raw, err := c.call(ctx, http.MethodPut, "/state/pairing", content, 65)
+	if err != nil || len(raw) > 64 || strings.TrimSpace(string(raw)) != "true" {
+		return federation.ErrPairingStorage
+	}
+	return nil
 }
 
 // Notify asks for a MOS notification, best effort.
-func (c *Client) Notify(title, message string) {
-	raw, _ := json.Marshal(map[string]string{"title": title, "message": message})
+func (c *Client) Notify(_, _ string) {
 	go func() {
 		ctx, cancel := short(context.Background())
 		defer cancel()
-		_, _ = c.call(ctx, http.MethodPost, "/notify", raw, 64)
+		_, _ = c.call(ctx, http.MethodPost, "/notify", nil, 64)
 	}()
 }
 

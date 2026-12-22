@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Pairing storage.** D-123 confirms writes through the main process, keeps permission records out of the network worker's copy and sends fixed pairing notices. On MOS, verify notifications, failure recovery, storage permissions and an upgrade with an existing link. Keep the installation locked outside the test.
+
 **2026-12-22 · Link removal.** D-122 adds the local impact review and signed reciprocal check. Older pages must reload, and older peers may need their administrator to remove the link locally. Continue OL-027 and OL-089 on MOS with a stopped workload and an offline peer.
 
 **2026-12-22 · Returning members.** D-121 prevents automatic introductions from restoring a former identity. Preserve the registry and first-key history across upgrades and recovery. Simulations cover restart, fresh pairing and private history failures. Continue OL-027 and OL-089 with a link removal review and real MOS checks.
@@ -1132,3 +1134,9 @@ The direct and split implementations now recheck introductions under the registr
 ### 2026-12-22 · Review link removal
 
 The dashboard shows the current permissions, local ownership, unfinished transfers and active tasks before removal. It identifies unconfirmed peers and keeps the review out of copied text. The local and reciprocal approvals are separate, expire after five minutes and stay in memory. Tests exercise replay, re-pairing, incomplete observations and older queued work. Removing a link leaves workload ownership unchanged. A local transport test reuses the very same authenticated connection after revocation and gets HTTP 403.
+
+### 2026-12-22 · Require confirmed pairing writes
+
+During repeated three-member tests a valid atomic registry replacement could be mistaken for a damaged record. Discard an unlinked descriptor and retry the current name up to three times. Reject a missing replacement, hard links, public files and continuing churn. A deterministic test replaces the file between open and inspection.
+
+The worker receives a filtered registry, validates the pending file and waits for confirmation before claiming a decision was saved. Fixed MOS reminders omit partner details. Local tests restored an earlier file after a failed decline, restarted the network worker and checked the request again under a new window. Other tests covered missing acknowledgments, failed sender and receiver writes, expired comparisons, removal, one-sided approval and invalid storage. Ambiguous or unknown registry fields block grants and worker updates. MOS notification delivery and upgrade behavior still need a field check.

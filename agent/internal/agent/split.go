@@ -458,7 +458,14 @@ func (s *splitNetwork) Pair(ctx context.Context, req federation.PairAction) (any
 		// for an immediate announcement. A restarted child reads it on start.
 		_, _ = forward()
 		return true, nil
-	case "request", "all", "selected", "approve", "decline", "cancel", "scan":
+	case "cancel", "decline":
+		out, err := forward()
+		if err != nil && (errors.Is(err, errNetworkDown) || err.Error() == federation.ErrPairingStorage.Error()) {
+			s.helper.InterruptPairing()
+			return nil, federation.ErrPairingStorage
+		}
+		return out, err
+	case "request", "all", "selected", "approve", "scan":
 		return forward()
 	}
 	return nil, errors.New("unknown pairing action")

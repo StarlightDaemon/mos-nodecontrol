@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Keep pairing codes on the two servers.** MOS pairing notifications now ask you to open MOS NodeControl without including the name or code. If a server cannot confirm a saved request or decision, it closes pairing and asks you to check the links on both servers.
+
 - **Review a link before removing it.** See local workloads, active tasks, access and any other servers you want to notify. Each end checks its current link. An offline or older server may need a separate local removal.
 
 - **Keep removed links out of automatic introductions.** A returning server needs a direct pairing. Removing a link or suspending remote control still works when the private identity record needs recovery.

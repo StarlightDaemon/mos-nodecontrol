@@ -77,8 +77,9 @@ type Overview struct {
 	// Alerting reports whether this server sends notices about other
 	// servers (package alerts); nil means it does not.
 	Alerting func() bool
-	// Saved is told the new content of pairing.json after each change.
-	Saved func(name string, content []byte)
+	// Saved acknowledges an authoritative, durable write of pairing.json.
+	// In split mode only the main process writes it and refreshes the copy.
+	Saved func(name string, content []byte) error
 	// Net reads the host's interfaces; Address returns the cluster address.
 	Net     Network
 	Address func() string

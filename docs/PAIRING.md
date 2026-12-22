@@ -63,7 +63,7 @@ A is the server where the operator clicks **Pair**; B is the server that approve
 | 1 | A → B `POST /v1/pair/request`, signed: `{proto:"mos-nodecontrol/pair/1", type:"request", from, hostname, public_key, to, commitment, issued}` | B: signature; key matches the TLS certificate and `from`; `to` is B's pin; `from.endpoint` is a private literal whose IP is the connection's source IP; `issued` within 10 minutes; A is not already enrolled; limits |
 | 2 | B → A, signed: `{type:"challenge", id, nonce_b, to, hostname}` | A: signature by the pinned key; `to` is A's pin |
 | 3 | A → B `POST /v1/pair/reveal/{id}`: `{nonce_a}` | B: `SHA-256("mos-nodecontrol/pair-commit/1" ‖ nonce_a) == commitment`; within 30 s of step 1 |
-| 4 | Both compute the code. B lists the request on its page and sends a best-effort MOS notification | |
+| 4 | Both compute the code. After saving the request, B lists it on the page and may send a fixed MOS reminder with no name or code | |
 | 5 | B's administrator clicks **Approve** (or **Decline**) | B enrolls A |
 | 6 | A polls `GET /v1/pair/status/{id}` every 2 s (answers: `pending`, `approved`, `declined`, `expired`, `cancelled`, `linked`, `locked`, `gone`). When approved, B returns signed `{type:"approved", id, peer, public_key, nonce_a, nonce_b, to}` | A: signature; key equals the pin it dialled; nonces match; endpoint IP equals the dialled IP. A enrolls B |
 | 7 | A makes its first enrolled request to B (`GET /v1/node`) | B shows "Paired"; both run introductions |
@@ -76,7 +76,9 @@ A is the server where the operator clicks **Pair**; B is the server that approve
 
 **Limits on B:** request body at most 8 KiB; at most 8 waiting requests in total (the requesting side may have 32 waiting); one per requesting key (a new request from the same key replaces the old one); at most 5 requests per source address per minute; a commitment is never accepted twice while the request it came with could still be valid.
 
-**Lifetime:** 10 minutes from the request. **Decline** (on B), **Cancel** (on A, `POST /v1/pair/cancel/{id}`) or expiry removes the request on both sides and each page says which happened. Requests waiting in either direction are saved in `pairing.json` in the state directory (mode 0600), so a restart of either agent does not lose them.
+**Lifetime.** A request lasts up to ten minutes, limited by the original local pairing window on each server. Decline on B or Cancel on A closes that server's request. Cancellation also tries to withdraw the remote request. A lost reply or a prior approval may leave a request or link on the other server. Check both sides. A delayed approval cannot enroll the sender after cancellation, replacement or expiry.
+
+**Saved state (D-123).** The main process writes `pairing.json` with mode 0600 and confirms the updated worker copy before reporting success. A network worker restart can resume a request within its original window. Restarting the main process closes enrollment. A failed write closes admission and calls for a fresh pairing window after storage recovery. If an approval already added a link, its local grant persists. Check both ends before trying again. On the next expiry check the server removes expired code inputs from a one-sided approval. Removing the link prevents a fresh status request from retrieving its approval.
 
 **One-sided result.** If B approves but A never finishes (for example A was switched off), B keeps A enrolled and shows "One-sided pairing". Remove the link on B and pair again.
 

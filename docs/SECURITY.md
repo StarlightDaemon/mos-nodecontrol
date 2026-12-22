@@ -21,6 +21,10 @@ Successful preparation adds the current owner as a saved move peer for this work
 
 ## What the six-digit code is
 
+Compare the codes on the two authenticated MOS NodeControl pages. A pairing notification only asks you to open the plugin. Older releases may include a server name and code in MOS notifications. Treat old notifications and forwarded copies as private. Upgrading cannot recall them.
+
+The server keeps pending requests, including the inputs needed to show the codes, in a private owner-only file and a working copy in memory. The network process needs these inputs during pairing. Anyone able to read a state backup can read them too. Restrict access to backups and never attach raw state files to a support report. On expiry, the next cleanup removes the inputs from an unconfirmed approval while retaining the one-sided link warning. Closing pairing does not erase older backups.
+
 When you choose **Pair** or **Pair all**, each pair of servers shows a six-digit code on both pages.
 
 - **It is not a password.** Nobody types it, and it unlocks nothing. Someone who sees or guesses it gains nothing.

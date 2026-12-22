@@ -2,12 +2,10 @@ package federation
 
 import (
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -23,17 +21,8 @@ const (
 // nonzero deadline with open=false lets the agent clean up expired requests.
 // Missing, empty, damaged, symlinked and non-regular files all fail closed.
 func pairingWindow(dir string, now time.Time) (time.Time, bool) {
-	f, err := os.OpenFile(filepath.Join(dir, lockFile), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return time.Time{}, false
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() || st.Size() == 0 || st.Size() > 48 {
-		return time.Time{}, false
-	}
-	data, err := io.ReadAll(io.LimitReader(f, 49))
-	if err != nil || len(data) > 48 {
+	data, err := readPrivateFile(dir, lockFile, 48)
+	if err != nil || len(data) == 0 {
 		return time.Time{}, false
 	}
 	stamp, ok := strings.CutPrefix(string(data), permitPrefix)
@@ -98,6 +87,9 @@ func writePairingLock(dir string, locked bool, now time.Time) error {
 // boundExpiry keeps a request from crossing into a subsequent window. Use
 // the protocol clock for its lifetime and real elapsed time for the permit.
 func (p *Pairing) boundExpiry(expires int64, window int64) (int64, error) {
+	if p.failed.Load() {
+		return 0, ErrPairingStorage
+	}
 	now := time.Now()
 	end, open := pairingWindow(p.o.dir, now)
 	if !open || end.UnixNano() != window {
@@ -116,7 +108,12 @@ func PairingWindowID(dir string) int64 {
 	return 0
 }
 
-func (p *Pairing) window() int64 { return PairingWindowID(p.o.dir) }
+func (p *Pairing) window() int64 {
+	if p.failed.Load() {
+		return 0
+	}
+	return PairingWindowID(p.o.dir)
+}
 
 func (p *Pairing) inWindow(window int64) bool {
 	return window != 0 && window == p.window()
