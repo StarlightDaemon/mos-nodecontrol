@@ -1,8 +1,10 @@
 package vmguard
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/config"
@@ -22,32 +24,42 @@ type QueueFixture struct {
 	WithholdOrder           func(*testing.T)
 	Verify                  func(*testing.T, bool)
 	Fenced                  func(*testing.T)
+	Unfenced                func(*testing.T)
 	Partial                 func() int64
+	Enroll                  func(bool, func())
+	Preflight               func(context.Context, StoppedProposal) error
 }
 
 func NewQueueFixture(t *testing.T, third bool) QueueFixture {
-	return newQueueFixture(t, third, false, true)
+	role := "source"
+	if third {
+		role = "third"
+	}
+	return newQueueFixture(t, newRoute(t), role, true)
 }
 
 func NewReceivingFixture(t *testing.T) QueueFixture {
-	return newQueueFixture(t, false, true, true)
+	return newQueueFixture(t, newRoute(t), "destination", true)
 }
 
 // The test keeps the expected order for comparison. Neither host has
 // a published order when the workers begin their own agreement.
 func NewProposalFixture(t *testing.T, role string) QueueFixture {
-	return newQueueFixture(t, role == "third", role == "destination", false)
+	return newQueueFixture(t, newRoute(t), role, false)
 }
 
-func newQueueFixture(t *testing.T, third, receiving, agreed bool) QueueFixture {
+func NewUnfencedFixture(t *testing.T, role string) QueueFixture {
+	return newQueueFixture(t, routeFixture(t, false), role, false)
+}
+
+func newQueueFixture(t *testing.T, x routeCase, role string, agreed bool) QueueFixture {
 	t.Helper()
-	x := newRoute(t)
 	origin := x.owner.Node
-	if receiving {
+	if role == "destination" {
 		origin = x.receiver.Node
 	}
 	var controller *config.Config
-	if third {
+	if role == "third" {
 		_, dir, c := testMember(t)
 		origin = c.NodeID
 		for i, state := range []string{x.send.StateDir, x.receiveReview.StateDir} {
@@ -93,7 +105,19 @@ func newQueueFixture(t *testing.T, third, receiving, agreed bool) QueueFixture {
 			t.Fatal("destination disk mismatch", err)
 		}
 	}
+	var sourceApproval, receiverApproval sync.Once
 	return QueueFixture{
+		Preflight: exactProposal(StoppedProposal{p.source.Order.Request, origin, p.intent}),
+		Enroll: func(source bool, store func()) {
+			if !agreed {
+				return
+			}
+			if source {
+				sourceApproval.Do(store)
+			} else {
+				receiverApproval.Do(store)
+			}
+		},
 		WithholdOrder: func(t *testing.T) {
 			path := filepath.Join(p.owner.Dir, orderName(p.source.Order.Request))
 			must(t, os.Rename(path, path+".withheld"))
@@ -107,7 +131,8 @@ func newQueueFixture(t *testing.T, third, receiving, agreed bool) QueueFixture {
 		Source: p.stopped(), Target: p.target, Order: p.source.Order,
 		Left: cfg(p.src, p.source.StateDir), Right: cfg(p.dst, p.targetRequest.StateDir),
 		Controller: controller, Send: p.sending, Receive: p.receiving, Verify: verify,
-		Fenced: func(t *testing.T) { p.positions(t, "fenced", "") },
+		Fenced:   func(t *testing.T) { p.positions(t, "fenced", "") },
+		Unfenced: p.unfenced,
 		Partial: func() int64 {
 			if st, err := os.Stat(p.path()); err == nil {
 				return st.Size()

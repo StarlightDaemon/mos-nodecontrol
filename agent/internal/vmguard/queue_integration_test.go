@@ -73,7 +73,12 @@ func queueAccount(t *testing.T) *inventory.Adapter {
 
 func queueLogin(t *testing.T) (*inventory.Adapter, func() error) {
 	t.Helper()
-	claims, _ := json.Marshal(map[string]any{"role": "admin", "id": "example", "exp": time.Now().Add(time.Hour).Unix(), "nonce": time.Now().UnixNano()})
+	return queueLoginFor(t, "example")
+}
+
+func queueLoginFor(t *testing.T, account string) (*inventory.Adapter, func() error) {
+	t.Helper()
+	claims, _ := json.Marshal(map[string]any{"role": "admin", "id": account, "exp": time.Now().Add(time.Hour).Unix(), "nonce": time.Now().UnixNano()})
 	session := "fixture." + base64.RawURLEncoding.EncodeToString(claims) + ".test"
 	adapter := inventory.WithTransport("http://127.0.0.1/api/v1", mockMOS(session))
 	require(t, adapter.UseSession(session))
@@ -91,14 +96,14 @@ func queueNode(t *testing.T, f vmguard.QueueFixture, left bool, wire net.Conn) *
 		dir, native, node = f.Right, f.Receive, g.Destination
 	}
 	adapter := queueAccount(t)
-	platform, err := control.NewStoppedPlatform(f.Reopen(t, left), native, func(ctx context.Context, _ vmguard.StoppedOrder) error { return ctx.Err() })
+	platform, err := control.NewStoppedPlatform(f.Reopen(t, left), native, f.Preflight, func(ctx context.Context, _ vmguard.StoppedOrder) error { return ctx.Err() })
 	require(t, err)
 	platform.Relay = false
 	platform.Connect = func(context.Context, vmguard.StoppedOrder) (net.Conn, error) { return wire, nil }
 	s := &control.Service{Config: dir, Write: adapter, Jobs: tasks.NewService(dir, nil), NodeID: func() string { return node }, StoppedVM: platform}
 	s.Jobs.CanExecute = adapter.Available
 	s.Jobs.Execute = s.Execute
-	localProposal(t, s, f.Order)
+	f.Enroll(left, func() { localProposal(t, s, f.Order) })
 	return s
 }
 
@@ -110,16 +115,19 @@ func TestStoppedPlatformRequiresLocalChecks(t *testing.T) {
 		calls++
 		return fmt.Errorf("private runtime diagnostic")
 	}
-	if _, err := control.NewStoppedPlatform(nil, f.Send, reject); err == nil {
+	if _, err := control.NewStoppedPlatform(nil, f.Send, f.Preflight, reject); err == nil {
 		t.Fatal("missing catalog")
 	}
-	if _, err := control.NewStoppedPlatform(c, nil, reject); err == nil {
+	if _, err := control.NewStoppedPlatform(c, nil, f.Preflight, reject); err == nil {
 		t.Fatal("missing native interlock")
 	}
-	if _, err := control.NewStoppedPlatform(c, f.Send, nil); err == nil {
+	if _, err := control.NewStoppedPlatform(c, f.Send, nil, reject); err == nil {
+		t.Fatal("missing preflight")
+	}
+	if _, err := control.NewStoppedPlatform(c, f.Send, f.Preflight, nil); err == nil {
 		t.Fatal("missing compatibility check")
 	}
-	p, err := control.NewStoppedPlatform(c, f.Send, reject)
+	p, err := control.NewStoppedPlatform(c, f.Send, f.Preflight, reject)
 	require(t, err)
 	if !p.Relay || p.Connect != nil || p.Current(t.Context(), f.Order) != tasks.ErrVMTask || calls != 1 {
 		t.Fatal("runtime refusal lost")

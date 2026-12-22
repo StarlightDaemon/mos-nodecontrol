@@ -56,12 +56,7 @@ func (a StoppedAgreement) measure(ctx context.Context, o *StoppedOrder) (stamp, 
 		return stamp{}, ErrTransfer
 	}
 	defer v.dir.Close()
-	s.ledger.Dir = v.path()
-	current, err := s.d.inspect(s.a, s.sys)
-	if err != nil {
-		return stamp{}, ErrTransfer
-	}
-	guard, err := s.approved.Guard(s.ledger, s.intent.Workload, current)
+	guard, err := s.guardAt(v)
 	if err != nil {
 		return stamp{}, ErrTransfer
 	}

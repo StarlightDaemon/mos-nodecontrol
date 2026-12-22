@@ -39,7 +39,7 @@ func TestStoppedVMControlRequiresAuthenticatedInitiator(t *testing.T) {
 	}
 	calls := 0
 	a.s.StoppedVM = &StoppedPlatform{Native: refuseVM{}, Current: func(context.Context, vmguard.StoppedOrder) error { return nil },
-		Proposal: func(context.Context, string, string) (vmguard.StoppedProposal, error) {
+		proposal: func(context.Context, string, string, string) (vmguard.StoppedProposal, error) {
 			return vmguard.StoppedProposal{Request: o.Request, Initiator: o.Initiator, Intent: grant}, nil
 		},
 		Target: func(context.Context, vmguard.StoppedOrder) (vmguard.StoppedTarget, error) {
@@ -50,6 +50,16 @@ func TestStoppedVMControlRequiresAuthenticatedInitiator(t *testing.T) {
 			t.Fatal("opened wire during review")
 			return nil, nil
 		}}
+	a.s.StoppedVM.catalog = &vmguard.StoppedCatalog{}
+	if _, _, err := a.s.localVMAdministrator(local, o.Request); err != nil {
+		t.Fatal("local administrator unavailable")
+	}
+	if _, _, err := a.s.localVMAdministrator(remote, o.Request); err != tasks.ErrVMTask ||
+		a.s.RecordStoppedProposal(remote, vmguard.StoppedProposal{Request: o.Request, Initiator: o.Initiator, Intent: grant}) != tasks.ErrVMTask ||
+		a.s.WithdrawStoppedProposal(remote, o.Request) != tasks.ErrVMTask {
+		t.Fatal("peer acquired local administrator rights")
+	}
+	a.s.StoppedVM.catalog = nil
 	for _, actor := range []string{b.id.NodeID, a.id.NodeID, uuid.NewString()} {
 		changed := o
 		changed.Initiator = actor

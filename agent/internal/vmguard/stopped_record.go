@@ -16,6 +16,7 @@ import (
 )
 
 const stoppedRecordLimit = 2048
+const orderProtocol = "nodecontrol/stopped-vm-record/1"
 
 // Strictly private on-disk format. No address, path, XML or session.
 type recordedOrder struct {
@@ -32,8 +33,7 @@ func orderName(request string) string { return ".vm-" + request + ".order" }
 // This checksum detects corruption and records copied into a different
 // context. Trust requires the independent enrollment and protected vault.
 // Both endpoint decisions and live authorization are still mandatory.
-func (c *StoppedCatalog) encodeOrder(o StoppedOrder, id object) ([]byte, error) {
-	record := recordedOrder{o.Request, o.Initiator, o.Offer, hex.EncodeToString(o.From[:]), hex.EncodeToString(o.To[:])}
+func (c *StoppedCatalog) encodeRecord(protocol string, record any, id object) ([]byte, error) {
 	raw, err := json.Marshal(record)
 	if err != nil || len(raw)+sha256.Size > stoppedRecordLimit {
 		return nil, ErrTransfer
@@ -42,7 +42,7 @@ func (c *StoppedCatalog) encodeOrder(o StoppedOrder, id object) ([]byte, error) 
 		Protocol, Boot, Node, Authority string
 		RuntimeGID                      uint32
 		File                            object
-	}{"nodecontrol/stopped-vm-record/1", c.layout.Boot, c.ledger.Node, c.layout.Authority, c.layout.RuntimeGID, id})
+	}{protocol, c.layout.Boot, c.ledger.Node, c.layout.Authority, c.layout.RuntimeGID, id})
 	if err != nil {
 		return nil, ErrTransfer
 	}
@@ -51,50 +51,52 @@ func (c *StoppedCatalog) encodeOrder(o StoppedOrder, id object) ([]byte, error) 
 }
 
 func (c *StoppedCatalog) readOrder(dir *os.File, request string) (StoppedOrder, error) {
-	var empty StoppedOrder
-	if !canonical(request) {
-		return empty, ErrTransfer
+	var r recordedOrder
+	if !canonical(request) || c.readRecord(dir, orderName(request), orderProtocol, &r) != nil || r.Request != request {
+		return StoppedOrder{}, ErrTransfer
 	}
-	name, fd := orderName(request), int(dir.Fd())
+	from, a := digest32(r.From)
+	to, b := digest32(r.To)
+	if !a || !b {
+		return StoppedOrder{}, ErrTransfer
+	}
+	return StoppedOrder{r.Request, r.Initiator, r.Offer, from, to}, nil
+}
+
+func (c *StoppedCatalog) readRecord(dir *os.File, name, protocol string, record any) error {
+	fd := int(dir.Fd())
 	var st unix.Statx_t
 	if unix.Statx(fd, name, unix.AT_SYMLINK_NOFOLLOW|unix.AT_NO_AUTOMOUNT, unix.STATX_SIZE, &st) != nil ||
 		st.Mask&unix.STATX_SIZE == 0 || st.Size <= sha256.Size || st.Size > stoppedRecordLimit {
-		return empty, ErrTransfer
+		return ErrTransfer
 	}
 	f, id, err := heldChild(fd, name, false, st.Size)
 	if err != nil {
-		return empty, ErrTransfer
+		return ErrTransfer
 	}
 	defer f.Close()
 	before, err := diskStamp(f, st.Size)
 	if err != nil || !privateObject(f, id, c.system, 0600) || before.Object != id {
-		return empty, ErrTransfer
+		return ErrTransfer
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, stoppedRecordLimit+1))
-	if err != nil || len(raw) != int(st.Size) {
-		return empty, ErrTransfer
+	if err != nil || len(raw) != int(st.Size) || json.Unmarshal(raw[:len(raw)-sha256.Size], record) != nil {
+		return ErrTransfer
 	}
-	var r recordedOrder
-	if json.Unmarshal(raw[:len(raw)-sha256.Size], &r) != nil || r.Request != request {
-		return empty, ErrTransfer
-	}
-	from, a := digest32(r.From)
-	to, b := digest32(r.To)
-	o := StoppedOrder{r.Request, r.Initiator, r.Offer, from, to}
-	exact, err := c.encodeOrder(o, id)
-	if !a || !b || err != nil || !bytes.Equal(exact, raw) {
-		return empty, ErrTransfer
+	exact, err := c.encodeRecord(protocol, record, id)
+	if err != nil || !bytes.Equal(exact, raw) {
+		return ErrTransfer
 	}
 	again, now, err := heldChild(fd, name, false, st.Size)
 	if err != nil {
-		return empty, ErrTransfer
+		return ErrTransfer
 	}
 	defer again.Close()
 	after, err := diskStamp(again, st.Size)
 	if err != nil || now != id || after != before {
-		return empty, ErrTransfer
+		return ErrTransfer
 	}
-	return o, nil
+	return nil
 }
 
 // remember records a locally agreed order before confirmation. The source
@@ -126,7 +128,8 @@ func (c *StoppedCatalog) remember(ctx context.Context, o StoppedOrder) error {
 		return ErrTransfer
 	}
 	return selection.beforeTransfer(v, func() error {
-		if ctx.Err() != nil || c.publishOrder(ctx, v.dir, o) != nil {
+		record := recordedOrder{o.Request, o.Initiator, o.Offer, hex.EncodeToString(o.From[:]), hex.EncodeToString(o.To[:])}
+		if ctx.Err() != nil || c.publishRecord(ctx, v.dir, orderName(o.Request), orderProtocol, record, false) != nil {
 			return ErrTransfer
 		}
 		return c.Current(ctx, o)
@@ -166,7 +169,12 @@ func (selection stoppedSelection) beforeTransfer(v vault, fn func() error) error
 	return fn()
 }
 
-func (c *StoppedCatalog) publishOrder(ctx context.Context, dir *os.File, o StoppedOrder) error {
+// Only a withdrawal under the exclusive directory lock may replace a record.
+// Every other caller must read back the winner and verify the exact contents.
+func (c *StoppedCatalog) publishRecord(ctx context.Context, dir *os.File, name, protocol string, record any, withdraw bool) error {
+	if filepath.Base(name) != name || name == "." || name == ".." {
+		return ErrTransfer
+	}
 	fd := int(dir.Fd())
 	f, err := os.CreateTemp(fmt.Sprintf("/proc/self/fd/%d", fd), ".vm-order-")
 	if err != nil {
@@ -183,7 +191,7 @@ func (c *StoppedCatalog) publishOrder(ctx context.Context, dir *os.File, o Stopp
 	if err != nil || !privateObject(f, id, c.system, 0600) {
 		return ErrTransfer
 	}
-	payload, err := c.encodeOrder(o, id)
+	payload, err := c.encodeRecord(protocol, record, id)
 	if err != nil {
 		return ErrTransfer
 	}
@@ -191,11 +199,14 @@ func (c *StoppedCatalog) publishOrder(ctx context.Context, dir *os.File, o Stopp
 	if err != nil || n != len(payload) || f.Sync() != nil || f.Close() != nil || ctx.Err() != nil {
 		return ErrTransfer
 	}
-	if err := unix.Renameat2(fd, filepath.Base(f.Name()), fd, orderName(o.Request), unix.RENAME_NOREPLACE); err != nil {
-		if err != unix.EEXIST {
+	flags := uint(unix.RENAME_NOREPLACE)
+	if withdraw {
+		flags = 0
+	}
+	if err := unix.Renameat2(fd, filepath.Base(f.Name()), fd, name, flags); err != nil {
+		if withdraw || err != unix.EEXIST {
 			return ErrTransfer
 		}
-		// The caller reopens the winner and requires the exact order.
 	} else {
 		published = true
 	}

@@ -224,6 +224,52 @@ func (v VMGuard) Fence(g Grant, r Runtime) error {
 	return v.writer().fence(g, r)
 }
 
+// CheckStoppedIntent is a read-only precondition under the registered
+// binding. It never adopts a missing owner or releases a reservation. A
+// partially completed fence may only continue its exact original intent.
+func (v VMGuard) CheckStoppedIntent(g Grant) error {
+	if !v.accepts(g) || !g.ValidVMIntent() || g.Source != v.ledger.Node {
+		return ErrAuthority
+	}
+	w := v.writer()
+	w.try = true
+	return w.edit(v.id, func(a *authority) error {
+		if a.VMRun == "" && (a.Phase == "owner" && g.Epoch-1 == a.Epoch ||
+			(a.Phase == "fencing" || a.Phase == "fenced") && a.Transfer == g) {
+			return nil
+		}
+		return ErrAuthority
+	})
+}
+
+// FenceInactive applies only to an already stopped, registered guest.
+// The caller holds native writer exclusion and ensures every future launch
+// passes this ledger. There is no external side effect or shutdown to
+// perform. Publish start denial in one edit after the final local check.
+// A partially executed external quarantine needs its original recovery path.
+func (v VMGuard) FenceInactive(g Grant, verify func() error) error {
+	if !v.accepts(g) || !g.ValidVMIntent() || g.Source != v.ledger.Node || verify == nil {
+		return ErrAuthority
+	}
+	w := v.writer()
+	w.try = true
+	return w.edit(v.id, func(a *authority) error {
+		if a.VMRun != "" || g.Epoch-1 != a.Epoch {
+			return ErrAuthority
+		}
+		if a.Phase == "fenced" && a.Transfer == g {
+			return verify()
+		}
+		if a.Phase != "owner" || verify() != nil {
+			return ErrAuthority
+		}
+		a.Transfer = g
+		a.Origin = liveReceipt{}
+		a.Phase = "fenced"
+		return nil
+	})
+}
+
 // ValidVMIntent is the digest-free intent recorded before producing a
 // stopped VM artifact. A container or a request to start is never eligible.
 func (g Grant) ValidVMIntent() bool {

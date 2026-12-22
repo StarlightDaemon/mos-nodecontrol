@@ -11,7 +11,7 @@ import (
 func TestProofSeparation(t *testing.T) {
 	binding := bytes.Repeat([]byte{1}, 32)
 	seen := map[string]bool{}
-	for _, domain := range []purpose{stopped, proposal, liveReply, liveState, liveDisk} {
+	for _, domain := range []purpose{stopped, proposal, fence, liveReply, liveState, liveDisk} {
 		if seen[domain.protocol] || seen[domain.exporter] || domain.protocol == "" || domain.exporter == "" {
 			t.Fatal("shared protocol")
 		}
