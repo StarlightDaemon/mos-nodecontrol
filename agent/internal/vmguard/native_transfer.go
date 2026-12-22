@@ -12,7 +12,7 @@ import (
 
 // LiveEndpoint runs inside one trusted worker, outside libvirt hooks.
 // The approval must come from local protected storage. The invoker
-// maintains native exclusion throughout and supplies only data sockets.
+// maintains native exclusion throughout the entire socket lifecycle.
 // No management connection or peer-chosen socket path is accepted.
 type LiveEndpoint struct {
 	Name     string                 `json:"-"`
@@ -25,9 +25,7 @@ func (e LiveEndpoint) GoString() string { return e.String() }
 
 const nativeRoot = "/run/mos-nodecontrol-live"
 
-// These are expected names only. This package neither creates the
-// directory nor listens or dials. The provider must hold the protected
-// request directory and verify that both paths are dedicated to this job.
+// The worker derives both names from a protected local request.
 func socketPaths(root, request string) (string, string, error) {
 	if !canonical(request) || root == "/" || !filepath.IsAbs(root) || filepath.Clean(root) != root {
 		return "", "", ErrObservation
@@ -40,14 +38,13 @@ func socketPaths(root, request string) (string, string, error) {
 	return state, disk, nil
 }
 
-func (e LiveEndpoint) Send(ctx context.Context, stream migration.LiveStream, paths vmchannel.DataPaths) error {
-	defer stream.Discard()
+func (e LiveEndpoint) send(ctx context.Context, stream migration.LiveStream, paths vmchannel.DataPaths) error {
 	return e.run(ctx, true, paths, func(p processProof, a migration.LiveApproval, checked vmchannel.DataPaths) error {
 		return p.guard.SendLiveData(ctx, a, stream, checked)
 	})
 }
 
-func (e LiveEndpoint) Receive(ctx context.Context, slot migration.LiveSlot, isolated func() error, paths vmchannel.DataPaths) error {
+func (e LiveEndpoint) receive(ctx context.Context, slot migration.LiveSlot, isolated func() error, paths vmchannel.DataPaths) error {
 	return e.run(ctx, false, paths, func(p processProof, a migration.LiveApproval, checked vmchannel.DataPaths) error {
 		return p.guard.ReceiveLiveData(ctx, a, slot, p.binding, isolated, checked)
 	})

@@ -10,6 +10,13 @@ import (
 // one local runtime UID, an empty owning group, the exact mask and empty
 // other permissions are accepted. No named group or inherited default ACL.
 func accessList(uid uint32, directory bool) [44]byte {
+	if directory {
+		return namedAccess(uid, 7, 1)
+	}
+	return namedAccess(uid, 6, 6)
+}
+
+func namedAccess(uid uint32, owner, user uint16) [44]byte {
 	const (
 		aclUserObject  = 1
 		aclUser        = 2
@@ -18,10 +25,6 @@ func accessList(uid uint32, directory bool) [44]byte {
 		aclOther       = 32
 		undefined      = ^uint32(0)
 	)
-	user, owner := uint16(6), uint16(6)
-	if directory {
-		user, owner = 1, 7
-	}
 	want := []struct {
 		tag, access uint16
 		id          uint32
