@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Bridge rollback.** D-158 adds an independent supervisor for a staged bridge. Keep changes disabled under OL-091 until a native provider can prevent late writes, survive restart and restore verified network paths.
+
 **2026-12-22 · Stopped VM installation.** D-157 rechecks the staged name, marker, disk and receipt and holds read leases at the destination. Test interrupted installation on protected storage with independent native control under OL-092. Keep actual VM movement disabled.
 
 **2026-12-22 · Stopped VM source disk.** D-156 detects competing opens before start denial and rejects interrupted disk reads and handovers. Check real storage support, unsupported filesystems and native writer exclusion under OL-092. VM moves remain disabled.
@@ -1348,3 +1350,7 @@ Local simulations exercise changes between two moves and during peer checks. The
 D-152 recognizes both empty array forms in disk listings and compares them with the kernel. A mounted filesystem with additional users or missing disk identity gives an explanation without revealing paths or enabling a storage operation.
 
 Local tests use separate block listings and mount tables. They include disagreement on either device, hidden mounts, escaped paths, an interrupted observation, read-only warnings and a sole registered mount. Native changes and installed acceptance remain open. The single-disk registration test also covers the disabled creation option sent by the MOS form. A matching record still cannot approve a disk with additional mounts or missing hardware identity.
+
+### 2026-12-22 · Recover an unconfirmed bridge after interruption
+
+The local host preparation tests passed three times under the race detector. A subprocess exited abruptly after the independent timer and local record were ready. A fresh supervisor restored a simulated reservation without the task store. Stalled checks, changed plans, conflicting records, lost replies and missing original paths did not authorize another change. Test installed service loss and native restoration separately under OL-091.

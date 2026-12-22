@@ -158,6 +158,11 @@ func (v Result) matches(r Receipt) bool {
 }
 func (v Result) networkOK() bool { return v.Management && v.Peer && v.Storage && v.Segment }
 
+func (v Result) readyToConfirm(r Receipt) bool {
+	return r.Operation.IsBridge() && !v.Settled && !v.Confirmed && v.RollbackArmed &&
+		!v.OriginalRestored && !v.NoEffect && v.matches(r) && v.networkOK()
+}
+
 func (v Result) outcome(r Receipt) State {
 	if !v.matches(r) || !v.Settled || v.RollbackArmed {
 		return Inspect
@@ -165,7 +170,8 @@ func (v Result) outcome(r Receipt) State {
 	if v.OriginalRestored || v.NoEffect {
 		// A filesystem format cannot be rolled back. Only affirmative
 		// evidence that initialization never began can clear this case.
-		if v.Confirmed || v.Pool != nil || r.Operation == Create && !v.NoEffect ||
+		if v.Confirmed || v.Pool != nil || v.NoEffect && v.OriginalRestored ||
+			r.Operation.IsBridge() && !v.networkOK() || r.Operation == Create && !v.NoEffect ||
 			!r.Operation.IsBridge() && (v.Registered || v.MountedExt4 || v.Writable || v.FreeMiB != 0) {
 			return Inspect
 		}
@@ -250,7 +256,7 @@ func (e Engine) Submit(ctx context.Context, node, actor string, req Request, pro
 	if err != nil || ctx.Err() != nil {
 		return e.uncertain(ctx, r)
 	}
-	if r.Operation.IsBridge() && !v.Settled && !v.Confirmed && v.RollbackArmed && !v.OriginalRestored && !v.NoEffect && v.matches(r) && v.networkOK() {
+	if v.readyToConfirm(r) {
 		if !e.current(ctx, actor) {
 			return e.uncertain(ctx, r)
 		}

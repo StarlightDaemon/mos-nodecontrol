@@ -337,3 +337,32 @@ func TestHostEffectAlwaysNeedsCurrentLogin(t *testing.T) {
 		})
 	}
 }
+
+func TestRestorationNeedsAllOriginalNetworkPaths(t *testing.T) {
+	for _, op := range []Operation{Bridge, UntaggedBridge} {
+		for name, drop := range map[string]func(*Result){
+			"management":    func(v *Result) { v.Management = false },
+			"storage":       func(v *Result) { v.Storage = false },
+			"peer":          func(v *Result) { v.Peer = false },
+			"segment":       func(v *Result) { v.Segment = false },
+			"contradiction": func(v *Result) { v.NoEffect = true },
+		} {
+			t.Run(string(op)+"/"+name, func(t *testing.T) {
+				restored := func(v *Result) { v.Settled = true; v.RollbackArmed = false; v.OriginalRestored = true }
+				h, r, err := attempt(t, op, func(h *localTest) {
+					h.alter = func(v *Result) { restored(v); drop(v) }
+				})
+				if err != ErrUncertain || r.State != Inspect || h.confirms != 0 {
+					t.Fatal("incomplete network considered restored")
+				}
+				if _, err := simulatedEngine(h).Reconcile(t.Context(), r.Node, r.ID); err != ErrUncertain {
+					t.Fatal("inspection cleared an unverified path")
+				}
+				h.alter = restored
+				if got, err := simulatedEngine(h).Reconcile(t.Context(), r.Node, r.ID); err != nil || got.State != Restored || h.calls != 1 || h.confirms != 0 {
+					t.Fatal("verified original could not clear hold")
+				}
+			})
+		}
+	}
+}
