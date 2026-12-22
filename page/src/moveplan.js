@@ -80,6 +80,15 @@ const viable = plan => {
   return plan.ready === true && positive(plan.memory_mib) && pending.length === 0;
 };
 
+// A blocked report is useful diagnosis even without a trusted inventory.
+// Only a confirmable review projects what will run after handover.
+export function sourceChanged(plan, inventory) {
+  if (!plan?.review_id || !viable(plan)) return false;
+  if (inventory?.status !== 'ok' || !Array.isArray(inventory.items)) return true;
+  const rows = inventory.items.filter(item => item?.kind === plan.kind && item.name === plan.name);
+  return rows.length !== 1 || typeof rows[0].state !== 'string' || rows[0].state.toLowerCase() !== plan.source_state;
+}
+
 const impact = (plan, source, destination) => plan.source_state === 'stopped'
   ? `It is stopped on ${source} now and will stay stopped on ${destination}. Choose Start there when ready.`
   : `It stops on ${source} while its data is copied and starts on ${destination} after the copy is checked.`;
@@ -121,7 +130,7 @@ export const summary = (plan, names = id => id, source = 'this server') => {
   return {
     title: `Move ${plan.name} (${kindWord(plan.kind)}) from ${source} to ${names(plan.destination)}`,
     facts: [
-      ...(plan.source_state ? [['Current state on the source', plan.source_state]] : []),
+      ...(plan.source_state ? [['Source state when planned', plan.source_state]] : []),
       ['Memory to reserve on the destination', memory],
       ['Data size now', mib(plan.size_mib)],
       ['Archive limit', mib(plan.archive_mib)],
@@ -240,6 +249,21 @@ export const resumeMarks = (tasks, profiles) => {
 };
 export const NEEDS_RESUME = 'Move interrupted – needs Resume';
 export const taskState = (job, marks) => (marks?.has?.(job?.id) ? NEEDS_RESUME : stateWord(job?.state));
+
+// A receipt is evidence of acceptance only. History and detail can cross
+// during a refresh. Never replace a terminal result with an older busy one.
+export function moveOutcome(receipt, history, detail, marks) {
+  const records = [detail, ...(history || [])].filter(job => job?.id === receipt.id && job.operation === 'auto-move');
+  const job = records.find(j => ['succeeded', 'failed', 'interrupted', 'cancelled'].includes(j.state))
+    || records.find(j => j.state === 'running' || j.state === 'queued');
+  if (!job) return 'Task recorded. Check Tasks for its current status.';
+  if (marks?.has(job.id)) return NEEDS_RESUME + '. Check Moves on the source before continuing.';
+  if (job.state === 'failed' && Array.isArray(job.events) && job.events.at(-1)?.detail ===
+      'the workload, mapping or available resources changed. No preparation started. Choose Plan the move again') {
+    return 'Failed. The workload, mapping or available resources changed. No preparation started. Choose Plan the move again.';
+  }
+  return stateWord(job.state) + '. Check Tasks on the source for details.';
+}
 export const resumeNote = server => `Check the transfer step and the workload on both servers. Do not start a copy manually. Once the reported problem is fixed, open Manage → Moves on ${server || 'this server'} and choose Resume interrupted move.`;
 
 export const eventText = text => (typeof text === 'string' && text.startsWith(PLAN_PREFIX) ? 'Move plan recorded' : text);

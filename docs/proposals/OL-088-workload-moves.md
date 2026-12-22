@@ -7,11 +7,11 @@ The goal is one choice of workload and destination, one review of a move and one
 | Workload | Current scope | Next proof |
 |---|---|---|
 | Directory-backed LXC | Automatic preparation, destination folder and configuration, copy and start | Check the MAC and address independently. Test restoration of backups from before and after installation of the start hook. |
-| Supported Compose project | Recreate the project and local volumes, map bind data into a workload-specific directory, return it to the saved path on a reverse move | Verify first-move folder detection on MOS, including a mixed project, a sibling directory and a stopped container that shares storage. |
+| Supported Compose project | Recreate the project and local volumes, map bind data into a workload-specific directory, return it to the saved path on a reverse move | Repeat the mixed storage checks after upgrades. Verify independent mounts, multi-server direct returns and reachability from outside the service. |
 | Standalone Docker | Start, stop, restart, evacuation exclusions and a [local source comparison](../OPERATOR.md#check-a-standalone-docker-container) | Verify reproducible settings, storage identity and destination dependencies. Establish a durable start check before allowing transfers. |
-| Virtual machine | Report local VM exclusions during evacuation, subject to libvirt availability | Build a read-only disk and device inventory and test every independent start path before implementing offline moves. |
+| Virtual machine | Compare selected VM requirements locally and report exclusions during evacuation | Verify native exclusion across every start path, disk protection, offline handover and running migration. |
 
-The new folder suggestion and evacuation reporting have local test coverage. Neither has passed MOS acceptance yet.
+On MOS the first move found a dedicated folder, a mixed project brought back new data on both mounts, and the sibling stayed unchanged. A stopped container sharing the folder blocked a separate plan. Evacuation previews matched native inventory in both directions. A full mixed evacuation and independent reachability checks remain open.
 
 ## Storage and recovery contract
 

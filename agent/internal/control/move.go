@@ -542,12 +542,15 @@ func (s *Service) moveFor(ctx context.Context, workload, dest, txn string, expec
 	if e := s.writeAuthority(ctx, dest); e != nil {
 		return e
 	}
+	copying := s.copies.begin(ctx, o)
+	defer s.copies.end(copying)
 	if e := s.rpc(ctx, dest, "prepare", o, &ok); e != nil {
 		return e
 	}
 	if !ok {
 		return errors.New("destination did not confirm preparation")
 	}
+	s.copies.prepared(copying)
 	if e := s.writeAuthority(ctx, dest); e != nil {
 		return e
 	}
@@ -908,6 +911,10 @@ func (s *Service) serveArchive(actor string, w http.ResponseWriter, r *http.Requ
 		io.Reader
 		io.Seeker
 	}{a.checkedArchive(section, f, g, false), section}
+	if observed := s.copies.observe(w, r, g, m); observed != nil {
+		defer observed.finish()
+		w = observed
+	}
 	http.ServeContent(w, r, "workload.tar", time.Time{}, reader)
 }
 

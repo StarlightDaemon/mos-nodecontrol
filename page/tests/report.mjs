@@ -57,8 +57,9 @@ const fixture = { local: { id: A, name: marker, status: marker, inventory_status
   peers:[{id:B, name:marker, reachable:true, inventory_status:'ok', workloads:[{kind:'__proto__'}, {kind:'lxc', name:marker}]},
     {id:C, reachable:marker, status:'ok', inventory_status:'ok', workloads:[{kind:'vm'}]}],
   task_node:B, plugin_version:marker, mos_version:'0.6.4-stable', migrations:[{phase:marker, name:marker}],
-  tasks:[{state:marker, needs_resume:true}, {state:'failed', error:marker}], activity:{detail:marker} };
+  tasks:[{state:marker, needs_resume:true, transfer:{stage:marker,sent:123456789}}, {state:'failed', error:marker}], activity:{detail:marker} };
 const safe = supportReport(fixture);
+assert.doesNotMatch(JSON.stringify(safe), /transfer|123456789/);
 assert.equal(safe.selected_server,'peer-1');
 assert.equal(safe.mos,'0.6.4-stable');
 assert.equal(safe.local.workloads,null);

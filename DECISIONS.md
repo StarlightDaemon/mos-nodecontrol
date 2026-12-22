@@ -1197,3 +1197,15 @@ Only accept a connected local stream for the expected role and purpose in the re
 **2026-12-22.** Check both the local approval and the current ledger before creating any native endpoint. Bind each pair to a new request directory under a pinned, service-owned root. Never adopt an existing directory. Hold the native reservation throughout. The source may accept once on each verified socket. The destination removes runtime access before dialing. Every use still needs the D-137 peer check.
 
 Cancel access on the pinned directory even during a delayed approval or native setup. Disable automatic unlink on listener close. Require independent release evidence and recheck both identities before removing only the enrolled entries. A failed or uncertain setup leaves a private directory for review. Native integration must provide exclusive use, including against other processes with the same UID, enforce the process lifetime and reconcile interrupted jobs after a restart. No VM action is enabled.
+
+## D-139 Show live archive progress without journaling byte counts
+
+**2026-12-22.** A source worker associates one active LXC or Compose archive with the current task and exact ownership grant. A resumed move gets its own task. Evacuation replaces the observation for each workload. Measure only successful writes of a matching full or resumed HTTP response, keep the receiver's requested prefix separate and clear estimates on a pause. A source write can be buffered. Only the existing destination protocol can confirm preparation and handover.
+
+Read these numbers from memory on the usual task refresh. Show them under Workloads, Moves and Tasks on the selected server or through a signed workload-authorized link. Do not include paths, digests, new identifiers or archive data. Store no samples on disk. Drop the observation on every exit. Stale writers cannot advance a later task. Older agents continue to report the existing stage percentage.
+
+## D-140 Recheck the reviewed state before confirmation and follow the accepted task
+
+**2026-12-22.** A Compose workload can remain in the inventory when it stops. An earlier dashboard still offered the running plan and described the task as running even after the agent correctly refused preparation. Compare the exact workload in the selected source inventory with the reviewed running or stopped state on refresh and on a fresh read before prompting. Withdraw ambiguous or changed reviews and preserve blocked diagnostic reports. The source remains responsible for checking the current review and resources, including changes after a dashboard read.
+
+Track the submitted task by source and ID separately from the form. Derive its outcome from the current task records, using a neutral receipt if visibility is lost. Keep failure and recovery visible even when the journal closes the entry at 100 percent. No change to review authority, reuse, transfer or recovery permissions.

@@ -4,6 +4,10 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Review changes before a move.** The dashboard checks the selected workload again before asking for confirmation. A different or uncertain source state requires a fresh plan. Workloads follows the task result, including a refusal before preparation. Failed or interrupted tasks no longer display 100% completion.
+
+- **Watch a move from any authorized dashboard.** Workloads, Moves and Tasks show bytes sent, the resume position, average speed and estimated time left to send the current LXC or Compose archive. Verification and handover have their own status. A pause in traffic clears the estimate.
+
 - **Live VM setup in development.** The local worker limits access to two temporary sockets for each approved job and revokes it on cancellation. The installed plugin still has no VM move action.
 
 - **Live VM socket checks in development.** Workers check which local process owns each data connection and whether an incoming VM reports a migration pause. More native integration and guest testing are required before VM moves are available.

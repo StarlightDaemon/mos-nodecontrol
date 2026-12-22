@@ -39,7 +39,7 @@ Goal: install from GitHub and test every feature on real MOS 0.6.3-stable server
 
 **Private 0.9.28.** The installer retry and reboot kept the identity and links. Former-owner Compose rows offered Stop alone. The LXC backup warning appeared and editing the bind folder cleared a blocked plan. This version is reserved and will not be published.
 
-**Next public beta target is 0.9.30.** Reserve 0.9.29 for private acceptance. Check automatic folder selection, invalidation of a ready plan after changes to the folder, destination or source controls, a report with status unavailable, and Resume guidance for each interruption. See OL-085 through OL-087 in [OPEN-LOOPS.md](OPEN-LOOPS.md).
+**Next public beta target is 0.9.30.** Reserve 0.9.29 for private acceptance. Repeat the mixed storage and direct return checks on the exact build. Verify live archive counts, invalidation of a ready plan on resource changes, a report with status unavailable and Resume guidance for each interruption. See OL-085 through OL-087 in [OPEN-LOOPS.md](OPEN-LOOPS.md).
 
 ### Release candidate: 0.99.x
 

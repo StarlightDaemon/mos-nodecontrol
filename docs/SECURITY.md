@@ -201,6 +201,8 @@ These controls do not encrypt the on-disk archive, protect a compromised adminis
 
 ## Local task history and logs
 
+D-139 shows live archive counts only for a currently running transfer. Local control reads and signed requests from links with current workload permission may see them. Inventory alone grants no byte counts. The source does not journal measurements or write them to support reports. A counter, percentage or estimate never grants ownership or permits a start.
+
 The task database holds queued inputs, operational history, recovery information and audit records. MOS NodeControl opens it inside the private task directory. It requires owner-only access (0600) on the database, the write-ahead log, the shared-memory file and any rollback journal. It verifies existing entries before SQLite handles recovery and checks the files again after initialization. The current and previous operational logs use the same file mode, including when logging to the temporary fallback directory.
 
 An upgrade can restrict older files that had group or other read permission. The check requires a regular, singly linked file owned by the agent account, with no group or other write permission. A link, pipe, redirected mount below the opened directory or unexpected owner blocks use. Changing permissions cannot revoke access through already-open descriptors or remove old copies. Use protected storage and restrict access to backups. File permissions alone provide no encryption.
