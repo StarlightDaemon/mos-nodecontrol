@@ -66,7 +66,7 @@ Versions are plain `X.Y.Z`.
 - **A Compose folder change during startup keeps the original refusal.** The plugin stops there without running Docker diagnostics or recording an unrelated start failure.
 - **A same-version installer retry checks the stored boot hooks as well as the package.** Both installer builders now require the matching amd64 package, checksum file and hooks in the archive.
 - **Logging can recover after a failed rotation or reopen.** The agent keeps the existing file open until it has a replacement and retries an unfinished rotation on the next write.
-- **Tasks identifies moves waiting for Resume.** The newest failed or interrupted task for a move still listed on its source reads “Stopped – needs Resume”. Its detail points to **Manage → Moves**. The original status returns when recovery starts or the move leaves that list. A move task now includes its move record ID (`workload_id`). Activity and MOS notices keep the recorded status. No change to ownership or recovery steps (D-092).
+- **Tasks identifies moves waiting for Resume.** The latest failed or interrupted task for an unfinished transfer reads “Move interrupted – needs Resume”. Its detail points to **Manage → Moves**. The original status returns when recovery starts or the move leaves the list. A move task includes its move record ID (`workload_id`). Activity and MOS notices keep the recorded status. Moves now explains when a server needs a fresh MOS session and disables Resume while a known problem persists. A stale click cannot submit a different transfer (D-092).
 
 ## 0.9.27 (public test release)
 
