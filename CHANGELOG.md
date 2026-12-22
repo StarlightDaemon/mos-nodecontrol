@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Verified live VM task outcomes in development.** Each server needs a matching receipt and an independent check of the guest before it can report a completed move or a verified cancellation. An unresolved result keeps the task open for inspection. Native moves remain disabled.
+
 - **Cancelling a live VM offer in development.** A destination can decline an approved offer before reserving a slot. The source must verify the reply and the original running guest. Both hosts remember the decision after a restart. Native moves remain disabled.
 
 - **Interrupted VM approvals in development.** Save a pending task before confirming the move. If confirmation is interrupted, the original administrator can check the decision or close the unstarted request. Only a verified approval can release the task. Native moves remain disabled.

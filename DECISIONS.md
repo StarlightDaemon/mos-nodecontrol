@@ -1483,3 +1483,9 @@ On interruption, never treat a review, an order file or a lost response as conse
 Before accepting the destination's cancellation the sender must independently observe the same guest, current authorization, exact offer and pre-dispatch revision. Save the decision with the original run and preserve its earlier ownership record. Only the destination can send the cancellation. An exit ends the evidence that the source was still running. A verified stop or a new offer retires this cancellation. A local inspection compares the exact reply and its role before and after checking native state. It cannot establish what the other host has already observed.
 
 No timeout, unconfirmed withdrawal or transport error implies cancellation. A job dispatched to the native engine requires separate proof about the job and receiver. Keep the production engine disabled until the independent checks and recovery paths have been qualified.
+
+## D-176 · Require an independent local result before settling a live VM task
+
+**2026-12-22.** Both the initial worker and a restarted inspector need a durable receipt, independent native evidence and an unchanged second reading. Match the local administrator, request, task, host, plan and approval revision. Hold the verified result only for the lifetime of this worker. If its final check fails or the process exits before saving the result, inspect the same task again. A worker returning without an error cannot complete a live VM task by itself.
+
+Check the exact input, actor, operation, request and task creation time in the transaction that records the outcome. An ordinary cancellation cannot terminate a running move or remove the obligation to reconcile it. Report a verified cancellation for this server separately from a completed move. One server cannot attest to the other server's observation. A source whose original guest exited needs investigation even if the destination already declined.

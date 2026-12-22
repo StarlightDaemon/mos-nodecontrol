@@ -119,6 +119,7 @@ func (s *Service) work(ctx context.Context, store *Store, anchor *mos.PoolDir) {
 		}
 		detail := "operation completed"
 		uncertain := operation == ReconcileLiveVM
+		var result *liveResult
 		if operation == "inventory-refresh" {
 			detail, err = s.refresh(ctx)
 		} else {
@@ -147,9 +148,14 @@ func (s *Service) work(ctx context.Context, store *Store, anchor *mos.PoolDir) {
 							}
 							return progress(percent, "live VM task in progress")
 						})
-						uncertain = uncertain || err != ErrLiveVMNotStarted
+						recorded := worker.Value(vmRunKey{}).(vmRun).result.Load()
+						uncertain = uncertain || err != ErrLiveVMNotStarted || recorded != nil
 						if err == nil {
-							_, err = s.RunningLiveVM(worker, t, payload)
+							if _, err = s.RunningLiveVM(worker, t, payload); err == nil && recorded != nil && recorded.task == t && recorded.input == payload {
+								result = recorded
+							} else {
+								err = ErrLiveVM
+							}
 						}
 					} else {
 						err = ErrLiveVM
@@ -176,7 +182,10 @@ func (s *Service) work(ctx context.Context, store *Store, anchor *mos.PoolDir) {
 			return
 		}
 		state := "succeeded"
-		if err != nil {
+		if result != nil && result.cancelled {
+			state = "cancelled"
+			detail = "live VM cancellation verified on this server"
+		} else if err != nil {
 			state = "failed"
 			detail = err.Error()
 			if uncertain {
@@ -186,7 +195,7 @@ func (s *Service) work(ctx context.Context, store *Store, anchor *mos.PoolDir) {
 				detail = ErrLiveVM.Error()
 			}
 		}
-		if store.change(id, "running", state, 100, detail) != nil {
+		if !anchor.Mounted() || store.changeWithResult(id, "running", state, 100, detail, result) != nil {
 			return
 		}
 		if s.Notify != nil && operation != "inventory-refresh" {

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"sync/atomic"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/vmguard"
 	"github.com/google/uuid"
@@ -113,9 +114,10 @@ func (s *Service) EnqueueStoppedVM(ctx context.Context, j StoppedVM) (Task, erro
 
 type vmRunKey struct{}
 type vmRun struct {
-	store *Store
-	task  string
-	live  context.Context
+	store  *Store
+	task   string
+	live   context.Context
+	result *atomic.Pointer[liveResult]
 }
 
 // FindStoppedVM resolves an uncertain submission before ever replacing
@@ -156,7 +158,7 @@ func (s *Service) FindStoppedVM(ctx context.Context, j StoppedVM) (Task, bool, e
 // earlier invocation regain access when this task returns to running.
 func vmContext(ctx context.Context, store *Store, id string) (context.Context, context.CancelFunc) {
 	live, stop := context.WithCancel(ctx)
-	return context.WithValue(live, vmRunKey{}, vmRun{store, id, live}), stop
+	return context.WithValue(live, vmRunKey{}, vmRun{store, id, live, new(atomic.Pointer[liveResult])}), stop
 }
 
 // RunningStoppedVM verifies the database on every call, including after

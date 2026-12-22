@@ -172,7 +172,7 @@ func (s *Service) executeLiveVM(ctx context.Context, t tasks.Task, raw string, p
 	default:
 		return tasks.ErrLiveVMNotStarted
 	}
-	if progress(90, "verifying live VM ownership") != nil || inspection.Verified(ctx, func(now context.Context, r migration.LiveRecovery) error {
+	if progress(90, "verifying live VM ownership") != nil || s.Jobs.RecordLiveResult(ctx, t, raw, inspection, func(now context.Context, r migration.LiveRecovery) error {
 		if auth.current(now) != nil {
 			return tasks.ErrLiveVM
 		}

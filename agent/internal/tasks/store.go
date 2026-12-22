@@ -299,19 +299,36 @@ func (s *Store) submit(actor, request, operation, payload string) (Task, error) 
 }
 
 func (s *Store) change(id, from, to string, progress int, msg string) error {
+	return s.changeWithResult(id, from, to, progress, msg, nil)
+}
+
+func (s *Store) changeWithResult(id, from, to string, progress int, msg string, result *liveResult) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	now := utc()
-	// A recovered live move can already have a dispatched native job.
-	// Only reconciliation may settle it. Cancelling the queue entry
-	// would silently drop that obligation.
-	res, err := tx.Exec(`UPDATE tasks SET state=?,progress=?,updated=?,
+	// Match the inspected task and original payload in the same write as
+	// its outcome. A generic queue cancellation cannot drop a recovery.
+	var res sql.Result
+	if result != nil {
+		t := result.task
+		if !IsLiveVM(t.Operation) || t.ID != id || from != "running" || t.State != from || progress != 100 ||
+			(to != "cancelled" && to != "succeeded") || (to == "cancelled") != result.cancelled {
+			return ErrConflict
+		}
+		res, err = tx.Exec(`UPDATE tasks SET state=?,progress=?,updated=?
+ WHERE id=? AND state='running' AND actor=? AND request_id=? AND operation=? AND created=?
+ AND EXISTS (SELECT 1 FROM inputs WHERE task=? AND payload=?)`,
+			to, progress, now, id, t.Actor, t.RequestID, t.Operation, t.Created, id, result.input)
+	} else {
+		res, err = tx.Exec(`UPDATE tasks SET state=?,progress=?,updated=?,
  operation=CASE WHEN operation=? AND ?='interrupted' THEN ? ELSE operation END
- WHERE id=? AND state=? AND NOT (operation=? AND ?='cancelled')`,
-		to, progress, now, MoveLiveVM, to, ReconcileLiveVM, id, from, ReconcileLiveVM, to)
+ WHERE id=? AND state=? AND NOT (operation=? AND ?='cancelled')
+ AND NOT (operation IN (?,?) AND (?='succeeded' OR (state='running' AND ?='cancelled')))`,
+			to, progress, now, MoveLiveVM, to, ReconcileLiveVM, id, from, ReconcileLiveVM, to, MoveLiveVM, ReconcileLiveVM, to, to)
+	}
 	if err != nil {
 		return err
 	}
