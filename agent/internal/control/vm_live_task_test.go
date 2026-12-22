@@ -69,6 +69,10 @@ func liveHosts(t *testing.T, source bool, who string) *liveControls {
 		},
 	}
 	s.liveVM = x.p
+	// newPeer opens its task database asynchronously. Every test using
+	// this local controller needs a mounted queue before its first read
+	// or submission. Never retry an approval or a worker operation.
+	waitFor(t, func() bool { _, err := s.Jobs.Busy(); return err == nil })
 	return x
 }
 
@@ -275,9 +279,6 @@ func TestLiveVMControlHeldTaskRequiresLocalDecision(t *testing.T) {
 			x := liveHosts(t, source, "dashboard")
 			s, j := x.a.s, x.job(t)
 			ctx := t.Context()
-			// newPeer starts the task pool asynchronously. Wait for its
-			// first ready read, then submit exactly one reservation.
-			waitFor(t, func() bool { _, err := s.Jobs.Busy(); return err == nil })
 			held, err := s.Jobs.HoldLiveVM(ctx, j)
 			must(t, err)
 			access, err := federation.AccessFor(s.Config.StateDir, j.Initiator)
