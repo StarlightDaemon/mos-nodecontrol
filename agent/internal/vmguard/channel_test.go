@@ -153,7 +153,7 @@ func TestStoppedRouteDeadlineAndRoleSeparation(t *testing.T) {
 				}
 				ctx = next
 			}
-			if err := x.stopped().SendStopped(ctx, a, x.send, x.sending); err != ErrTransfer {
+			if err := x.stopped().sendStopped(ctx, a, x.send, x.sending); err != ErrTransfer {
 				t.Fatal("missing bounded channel")
 			}
 			if why == "silent-peer" && ctx.Err() == nil && time.Until(deadline(ctx)) > time.Millisecond {

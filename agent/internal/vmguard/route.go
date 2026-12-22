@@ -23,11 +23,11 @@ func (x reviewedExclusion) WithStopped(ctx context.Context, a Approval, fn func(
 	})
 }
 
-// SendStopped consumes a connected, untrusted stream. It neither fences
+// sendStopped consumes a connected, untrusted stream. It neither fences
 // the source nor chooses a target. A previously approved offer and an
 // existing source fence are prerequisites. Failure at any point requires
 // reconciliation with the ledgers. It is never permission to restart.
-func (s StoppedSource) SendStopped(ctx context.Context, wire net.Conn, review StoppedReview, native NativeExclusion) error {
+func (s StoppedSource) sendStopped(ctx context.Context, wire net.Conn, review stoppedChannel, native NativeExclusion) error {
 	return review.exchange(ctx, wire, true, func(c *tls.Conn) error {
 		if native == nil || !review.matches(s.intent) || s.ledger.Node != s.intent.Source {
 			return ErrTransfer
@@ -99,7 +99,7 @@ type StoppedTarget struct {
 func (StoppedTarget) String() string     { return "[private stopped VM destination]" }
 func (d StoppedTarget) GoString() string { return d.String() }
 
-func (d StoppedTarget) ReceiveStopped(ctx context.Context, wire net.Conn, review StoppedReview, native NativeExclusion) error {
+func (d StoppedTarget) receiveStopped(ctx context.Context, wire net.Conn, review stoppedChannel, native NativeExclusion) error {
 	return review.exchange(ctx, wire, false, func(c *tls.Conn) error {
 		if native == nil || !review.matches(d.Intent) || !d.Slot.validOffer(d.Ledger.Node, d.Intent.Source, d.Intent, review.Offer) {
 			return ErrTransfer

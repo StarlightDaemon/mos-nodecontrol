@@ -4,9 +4,11 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Saved VM decisions.** D-126 binds a single order to both local file identities, including a retained disk on return. The endpoints recheck a third initiating link as well as the disk transfer link. The tests simulate administrator and native authorization. Integrate the trusted task and real session checks, persist each endpoint’s revision with its task and prove a bounded relay before enabling this path.
+
 **2026-12-22 · Database and log files.** D-125 checks individual files in addition to their directories. Earlier installations can have owner-only folders containing more readable task files or logs. A local recovery test preserved queued work after a process exit with a committed write-ahead log. Check modes, existing task history, rotation and restart on MOS before qualification.
 
-**2026-12-22 · Stopped VM transport.** D-124 joins the existing disk and ownership checks over one mutually authenticated TLS stream. The tests supply independent approvals, an in-memory connection and simulated native control. The next steps are durable local approval on both nodes, a bounded relay, protected enrollment and native exclusion. Keep the feature unavailable in the shipping plugin.
+**2026-12-22 · Stopped VM transport.** D-124 joins the existing disk and ownership checks over one mutually authenticated TLS stream. The tests supply independent approvals, an in-memory connection and simulated native control. D-126 adds durable decisions on both nodes. A bounded relay, protected enrollment and native exclusion remain open. Keep the feature unavailable in the shipping plugin.
 
 **2026-12-22 · Pairing storage.** D-123 confirms writes through the main process, keeps permission records out of the network worker's copy and sends fixed pairing notices. On MOS, verify notifications, failure recovery, storage permissions and an upgrade with an existing link. Keep the installation locked outside the test.
 
@@ -1152,3 +1154,7 @@ The stopped VM path connects TLS, verified resumable storage and two persistent 
 ### 2026-12-22 · Protect SQLite and log files across upgrades
 
 A metadata-only check of an earlier installation showed broader individual file modes within private directories. No disclosure was observed. Local tests reproduced the earlier modes with synthetic data. They covered a committed SQLite write-ahead log after a separate process exited, successive opens, two writers, orphaned recovery files, changed names, special files and log rotation. Verify the next installed candidate without reading private contents. Storage encryption and backup controls still need independent evidence.
+
+### 2026-12-22 · Require durable local decisions for stopped VM transfers
+
+The first copy test found that the new approval check tried to acquire the same destination lock as staging. Placement revalidation now compares the protected directory identity without taking a second lock. With the fix, the approval and transfer tests passed twice under the race detector. They cover three initiating positions, interrupted copy, competing confirmations, third-party permission changes at five transitions, a replaced retained disk, mismatched order proofs and replay of a closed decision. The tests use temporary files, local test identities and an in-memory connection. No MOS control operation, network listener or VM start was added.
