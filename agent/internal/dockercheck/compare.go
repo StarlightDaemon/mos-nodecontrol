@@ -159,14 +159,22 @@ func (p Probe) compare(parent context.Context, name string, layers overlayStore)
 
 	if len(evidence) > 0 {
 		again, err := p.read(ctx, "container", "diff", c.ID)
-		if err != nil || again != diff || !reflect.DeepEqual(evidence, layers.emptyMounts(ctx, c, diff)) {
+		if err != nil || again != diff {
 			return Report{}, ErrUnavailable
 		}
+		after := layers.emptyMounts(ctx, c, diff)
+		if !sameAcrossDiff(evidence, after) {
+			return Report{}, ErrUnavailable
+		}
+		evidence = after
 	}
 	now, err := p.inspect(ctx, name)
 	current, te := p.localFile(templatePath)
 	latest, be := p.localFile(index)
 	if pool != "" && first != p.storage(ctx, pool, paths) {
+		return Report{}, ErrUnavailable
+	}
+	if len(evidence) > 0 && !reflect.DeepEqual(evidence, layers.emptyMounts(ctx, c, diff)) {
 		return Report{}, ErrUnavailable
 	}
 	if err != nil || !reflect.DeepEqual(now, c) || !bytes.Equal(saved, current) || !bytes.Equal(table, latest) || (te != nil) != (ts != nil) || (be != nil) != (bs != nil) || ctx.Err() != nil {
