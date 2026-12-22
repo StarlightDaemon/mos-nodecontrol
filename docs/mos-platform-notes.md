@@ -238,3 +238,9 @@ In mos-api at `d4455cf3b75488b39503f78ebc00db6baab71793`, `src/index.js` L175 an
 The same pinned mos-api revision in the inventory note uses native domain information, block-device lists and definitions in `src/services/vm.service.js` L515–604. It can independently start guests at L809 and change autostart at L879–898. Its XML generator from L1123 includes CPU choices, firmware and writable NVRAM, TPM, disk and interface options. These are integration points to check against an installed system. The generator's validation at L1646–1676 can temporarily define a guest, so it is unsuitable for the read-only probe.
 
 D-103 uses fixed local system libvirt queries. It reads domain and block information and advertised capabilities. It does not inspect disk contents, follow paths in XML, invoke MOS definition validation or infer shared storage. A physical CPU model match, version string or advertised live support does not prove that a particular guest can move between the two hosts.
+
+## MOS ownership of mounted pools
+
+In the pinned mos-api revision `d4455cf3b75488b39503f78ebc00db6baab71793`, `src/services/pools.service.js` L5387–5404 mounts a single-device pool. L5441–5447 then attempts a non-recursive change of the mount root to `mos:mos`, logging a warning if it fails. A newly mounted pool can therefore have a different owner from its child directories. Always verify actual ownership after each mount. D-112 leaves the mount root untouched.
+
+For the local VM storage review compare the fixed runtime account to the KVM base label in [libvirt host capabilities](https://libvirt.org/formatcaps.html). An absent or ambiguous discretionary access control model, an unexpected UID or group, or a failed system query blocks the folder check. This check alone cannot establish which process will open a disk during a future start.

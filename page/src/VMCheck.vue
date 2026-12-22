@@ -54,6 +54,23 @@
             </li>
           </ul>
         </section>
+        <section class="vm-storage">
+          <h4>Local VM storage</h4>
+          <p>Check the pool selected for MOS NodeControl on this server. This does not inspect disks, create folders or approve a move.</p>
+          <div class="vm-controls">
+            <v-btn size="small" variant="text" :disabled="busy" @click="checkStorage(false)">Check pool ownership</v-btn>
+            <template v-if="needsFolder">
+              <label>Existing protected folder
+                <input type="text" :value="folder" :disabled="busy" maxlength="128" spellcheck="false" autocomplete="off"
+                  aria-describedby="vm-folder-help" :aria-invalid="!!folder && !validFolder" @input="editFolder($event.target.value)" />
+              </label>
+              <v-btn size="small" :disabled="busy || !validFolder" @click="checkStorage(true)">Check folder protection</v-btn>
+            </template>
+          </div>
+          <p v-if="needsFolder" id="vm-folder-help">Use one folder name directly under the pool. Its name stays on this server. Keep the pool owner and existing folders unchanged.</p>
+          <p v-if="needsFolder && folder && !validFolder" role="alert">Enter one dedicated VM folder name without a path or spaces.</p>
+          <p v-if="storage" role="status">{{ storageText[storage] }}</p>
+        </section>
       </template>
     </div>
   </details>
@@ -72,6 +89,41 @@ const problem = ref('');
 const guest = ref('');
 const target = ref('');
 const model = ref('');
+const storage = ref('');
+const folder = ref('');
+const needsFolder = ref(false);
+const validFolder = computed(() => /^[a-z0-9][a-z0-9_.-]{0,127}$/i.test(folder.value) && !['lxc', 'docker', 'nodecontrol-apps'].includes(folder.value));
+const storageText = {
+  'root-owned': 'Root owns this pool. Each guest still needs a separate disk and access check.',
+  'protection-required': 'MOS owns this pool. Stopped VM storage needs a separately verified immutable folder to prevent replacement.',
+  'wrong-policy': 'The selected pool no longer requires this folder check. Check pool ownership again.',
+  'runtime-unknown': 'Could not verify the local QEMU account against libvirt. Check KVM and the VM service in MOS.',
+  'unverified-folder': 'Folder protection could not be verified. Check the immutable flag, root ownership and traversal permission for QEMU.',
+  'verified-folder': 'Folder protection and QEMU traversal verified. Guest disks and ownership still need separate checks.',
+  unknown: 'Pool ownership could not be verified. Check the selected writable ext4 pool, permissions and local MOS account.',
+  unavailable: 'Storage check unavailable. Check the plugin version and MOS administrator session.',
+};
+let storageRevision = 0;
+const editFolder = value => { storageRevision++; folder.value = value; storage.value = ''; };
+const clearStorage = () => { editFolder(''); needsFolder.value = false; };
+const checkStorage = withFolder => props.run(async () => {
+  if (!list.value || (withFolder && (!needsFolder.value || !validFolder.value))) return;
+  if (!withFolder) clearStorage();
+  const current = ++storageRevision;
+  storage.value = '';
+  try {
+    const reply = await props.admin('vm-storage', { vm_storage: { folder: withFolder ? folder.value : '' } });
+    if (current !== storageRevision) return;
+    const allowed = withFolder ? ['wrong-policy', 'runtime-unknown', 'unverified-folder', 'verified-folder', 'unknown']
+      : ['root-owned', 'protection-required', 'unknown'];
+    if (!allowed.includes(reply?.status)) throw new Error();
+    needsFolder.value = ['protection-required', 'runtime-unknown', 'unverified-folder', 'verified-folder'].includes(reply.status);
+    if (!needsFolder.value) folder.value = '';
+    storage.value = reply.status;
+  } catch {
+    if (current === storageRevision) storage.value = 'unavailable';
+  }
+}, 'vm');
 const validModel = computed(() => !model.value || (/^[a-z0-9][a-z0-9_.+-]{0,95}$/i.test(model.value) &&
   !/^(host|host-model|host-passthrough|max|unknown|default|native)$/i.test(model.value)));
 const destinations = computed(() => props.peers.filter(p => p.reachable && p.peer?.node_id).map(p => p.peer.node_id));
@@ -90,7 +142,7 @@ const reset = () => { revision++; report.value = null; problem.value = ''; };
 const selectModel = value => { reset(); model.value = value; };
 const selectGuest = value => { selectModel(''); guest.value = value; };
 const selectTarget = value => { selectModel(''); target.value = value; };
-const clear = () => { selectModel(''); list.value = null; guest.value = ''; target.value = ''; };
+const clear = () => { clearStorage(); selectModel(''); list.value = null; guest.value = ''; target.value = ''; };
 watch(destinations, ids => { if (target.value && !ids.includes(target.value)) selectTarget(''); });
 const refresh = () => props.run(async () => {
   clear();
@@ -127,6 +179,7 @@ summary { cursor: pointer; font-weight: 600; }
 .vm-controls label { display: block; max-width: 100%; min-width: 0; }
 .vm-controls select, .vm-controls input { display: block; max-width: 100%; margin-top: .25rem; padding: .45rem .65rem; border: 1px solid currentColor; border-radius: .35rem; }
 .vm-checks, .vm-results ul { padding-inline-start: 1.2rem; }
+.vm-storage { border-top: 1px solid rgba(var(--v-theme-on-surface), .2); margin-top: 1rem; padding-top: .75rem; }
 .vm-checks li, .vm-results p, .nc-vm-check p { margin: .45rem 0; }
 .vm-blocked { font-weight: 600; }
 </style>

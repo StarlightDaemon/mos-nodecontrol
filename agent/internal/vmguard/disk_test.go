@@ -80,7 +80,7 @@ func newFixture(t *testing.T) fixture {
 	must(t, os.Chmod(dir, 0700))
 	d := parsed(t, layout)
 	a := approved()
-	s := localSystem{filepath.Join(dir, "mountinfo"), uint32(os.Geteuid()), uint32(os.Getegid())}
+	s := localSystem{mountinfo: filepath.Join(dir, "mountinfo"), uid: uint32(os.Geteuid()), gid: uint32(os.Getegid())}
 	if a.RuntimeUID == s.uid {
 		a.RuntimeUID++
 	}

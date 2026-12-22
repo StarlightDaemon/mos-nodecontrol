@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-21 · Local VM storage.** D-112 checks a protected directory on a MOS-owned pool. The admin page can read the protection state without changing a host. Verify actual filesystem behavior, protection through remount and native launch interception before using this for guest transfers. Keep OL-092 open.
+
 **2026-12-21 · Stopped VM disk handover.** D-111 covers no-replacement installation, recovery, verification and a direct return under simulated native exclusion. Continue OL-092 with local approval and native enforcement before exposing any VM mutation. Keep the independent live gate OL-093 open.
 
 **2026-12-21 · Private disk staging.** D-110 binds stopped VM bytes to the approved guest and transfer. Verify installation without replacement, native writer exclusion, transport authorization and interrupted ownership changes before enabling any VM command. OL-092 and OL-093 remain open.
@@ -1076,3 +1078,7 @@ The source exports a bounded reader only under the exact ownership fence. Tests 
 ### 2026-12-21 · Stopped VM installation and return
 
 Local tests use real private files and simulated native exclusion. The receiving side installs without overwriting anything and recognizes interruptions at four distinct boundaries. Before committing a change of ownership, each side checks the corresponding disk under the ledger lock. A concurrent query for a launch reservation now fails promptly when that lock is held. The return test writes on the second owner, selects a fresh destination and compares both files. Native exclusion, the admin workflow and a transport remain to be implemented.
+
+### 2026-12-21 · Check local VM storage requirements
+
+Read the selected plugin pool and the local MOS owner. A separate optional check matches the KVM runtime identity with libvirt and verifies the exact protected directory. No check derives a path from a guest or writes an approval. The page clears results when a folder changes, omits them from copied summaries and never sends the folder to a peer. Tests use real access lists and temporary files, with the positive immutable bit simulated. The local ledger and stage also reject protection loss before disk installation or either handover decision.
