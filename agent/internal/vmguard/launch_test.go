@@ -159,6 +159,11 @@ func TestLaunchHookRestartAndFence(t *testing.T) {
 	if h.p.guard.FinishRun(run, func(migration.VMRun) error { return errors.New("no stop proof") }) == nil {
 		t.Fatal("unknown exit allowed")
 	}
+	watch, err := h.p.guard.WatchNative(h.caller.binding("7", 61002))
+	must(t, err)
+	must(t, watch.RecordExit(func() error { return nil }))
+	run, err = h.p.guard.Outstanding()
+	must(t, err)
 	must(t, h.p.guard.FinishRun(run, func(migration.VMRun) error { return nil }))
 	must(t, h.p.guard.Fence(h.p.intent, inert{}))
 	if h.call("prepare") != ErrLaunch || h.call("start") != ErrLaunch {

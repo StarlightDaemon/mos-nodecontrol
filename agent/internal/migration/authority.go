@@ -60,6 +60,7 @@ type authority struct {
 	VMReturn            string `json:"vm_return,omitempty"`
 	VMNative            string `json:"vm_native,omitempty"`
 	VMAdmitted          bool   `json:"vm_admitted,omitempty"`
+	VMExited            bool   `json:"vm_exited,omitempty"`
 }
 
 // Apply the same invariants before displaying, resuming or starting. The

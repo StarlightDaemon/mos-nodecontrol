@@ -170,26 +170,12 @@ func (h launchHost) launch(args []string, input io.Reader) error {
 	if err != nil || !p.valid() || p.Boot != h.boot {
 		return ErrLaunch
 	}
-	dir, err := h.directory(false)
+	scope, err := h.scope()
 	if err != nil {
 		return ErrLaunch
 	}
-	defer dir.Close()
-	c, err := h.load(dir)
-	if err != nil {
-		return ErrLaunch
-	}
-	v, err := h.system.openVault(c, h.pools)
-	if err != nil {
-		return ErrLaunch
-	}
-	defer v.dir.Close()
-	s, err := c.set(v.protection)
-	if err != nil {
-		return ErrLaunch
-	}
-	s.ledger.Dir = v.path()
-	s.inspect = h.inspect
+	defer scope.close()
+	s := scope.set
 	s.caller = func() (launchProcess, error) {
 		current, err := h.caller()
 		if err != nil || current != p {
@@ -197,11 +183,9 @@ func (h launchHost) launch(args []string, input io.Reader) error {
 		}
 		// The exact ledger directory must still be reachable at its approved
 		// location, including during the check under the ownership lock.
-		check, err := h.system.openVault(c, h.pools)
-		if err != nil {
+		if scope.recheck() != nil {
 			return launchProcess{}, ErrLaunch
 		}
-		check.dir.Close()
 		return current, nil
 	}
 	return s.Hook(args, input)

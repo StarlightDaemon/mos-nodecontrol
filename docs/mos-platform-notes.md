@@ -264,3 +264,9 @@ D-114 checks the hypervisor's direct executable, [process start time](https://ma
 D-115 uses the same pinned ext4 mount check as D-109. Verify a root-only authority directory alongside the protected guests directory. The boot catalog contains the kernel boot identity, host and workload identifiers, local account IDs, pool, directory and disk components, disk sizes and registration digests. Store it outside the MOS plugin and away from the pool owner. A new boot cannot reuse this file.
 
 The standalone command is a qualification target only. The repository installs no libvirt integration. Test the exact MOS configuration, mount order and existing hook chain before any deployment decision. A closed guest list is unsuitable for a host with unregistered workloads.
+
+## Observing a native VM shutdown
+
+D-116 uses a [kernel process descriptor](https://man7.org/linux/man-pages/man2/pidfd_open.2.html) and requires an exit indication for the exact admitted process. Check the executable, service identity, process start time, approved disk and read-only domain state while it is running. Compare [descriptor metadata](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html) without reading command lines, process environments or descriptor contents.
+
+Libvirt can give the runtime account ownership of the disk while the guest is running. Validate the running disk against its approved inode and the process holding it. Only the stopped verifier may clear a reservation, after the original ownership and exact permissions return. The release callback in [libvirt 12.9.0](https://github.com/libvirt/libvirt/blob/v12.9.0/src/qemu/qemu_process.c) L8975–8978 follows the removal of the active domain ID at L8788. Its guest name alone cannot identify a specific attempt.
