@@ -97,10 +97,10 @@ func (c *StoppedCatalog) readOrder(dir *os.File, request string) (StoppedOrder, 
 	return o, nil
 }
 
-// Remember records a locally agreed order before confirmation. The source
+// remember records a locally agreed order before confirmation. The source
 // must already be fenced. The receiving slot must still be empty, even on
 // return. A retry can confirm the exact published record, never replace it.
-func (c *StoppedCatalog) Remember(ctx context.Context, o StoppedOrder) error {
+func (c *StoppedCatalog) remember(ctx context.Context, o StoppedOrder) error {
 	if c == nil || ctx.Err() != nil || !c.layout.valid() || !canonical(o.Request) {
 		return ErrTransfer
 	}
@@ -125,8 +125,19 @@ func (c *StoppedCatalog) Remember(ctx context.Context, o StoppedOrder) error {
 	default:
 		return ErrTransfer
 	}
+	return selection.beforeTransfer(v, func() error {
+		if ctx.Err() != nil || c.publishOrder(ctx, v.dir, o) != nil {
+			return ErrTransfer
+		}
+		return c.Current(ctx, o)
+	})
+}
+
+// Agreement is allowed only before preparation. Resume requires a different
+// position check against the original, already agreed order.
+func (selection stoppedSelection) beforeTransfer(v vault, fn func() error) error {
 	e := selection.endpoint
-	phase, _, grant, err := (migration.Ledger{Dir: v.path(), Node: c.ledger.Node}).Inspect(e.intent.Workload)
+	phase, _, grant, err := (migration.Ledger{Dir: v.path(), Node: e.ledger.Node}).Inspect(e.intent.Workload)
 	if err != nil {
 		return ErrTransfer
 	}
@@ -152,10 +163,7 @@ func (c *StoppedCatalog) Remember(ctx context.Context, o StoppedOrder) error {
 			return ErrTransfer
 		}
 	}
-	if ctx.Err() != nil || c.publishOrder(ctx, v.dir, o) != nil {
-		return ErrTransfer
-	}
-	return c.Current(ctx, o)
+	return fn()
 }
 
 func (c *StoppedCatalog) publishOrder(ctx context.Context, dir *os.File, o StoppedOrder) error {

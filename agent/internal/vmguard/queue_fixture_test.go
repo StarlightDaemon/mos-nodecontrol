@@ -55,10 +55,10 @@ func newQueueFixture(t *testing.T, third, receiving bool) QueueFixture {
 		controller.MOSReleasePath = filepath.Join(filepath.Dir(dir), "release")
 		testutil.WriteFile(t, controller.MOSReleasePath, `{"version":"0.6.3","channel":"stable"}`)
 	}
-	p := x.orderFor(t, origin)
+	p := permittedMove{routeCase: x, source: StoppedRequest{StateDir: x.send.StateDir}, targetRequest: StoppedRequest{StateDir: x.receiveReview.StateDir}}
 	leftBook, rightBook := p.localBooks(t)
-	must(t, leftBook.open(t).Remember(t.Context(), p.source.Order))
-	must(t, rightBook.open(t).Remember(t.Context(), p.source.Order))
+	p.source.Order = p.agreeOrder(t, leftBook, rightBook, origin)
+	p.targetRequest.Order = p.source.Order
 	cfg := func(f fixture, dir string) *config.Config {
 		c := config.Defaults()
 		c.StateDir = dir

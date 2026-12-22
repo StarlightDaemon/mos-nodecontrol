@@ -184,9 +184,11 @@ func TestStoppedRouteMovesAndReturnsOnAuthenticatedStream(t *testing.T) {
 	back := routeCase{y, left, right, StoppedTarget{y.slot, y.receiver, y.intent, &prior}, exclusive{a: y.src.a}, exclusive{a: y.dst.a}}
 	reviewed := back.orderFor(t, back.receiver.Node)
 	sendBook, receiveBook := reviewed.localBooks(t)
-	must(t, sendBook.open(t).Remember(t.Context(), reviewed.source.Order))
+	got := reviewed.agreeOrder(t, sendBook, receiveBook, back.receiver.Node)
+	reviewed.source.Order, reviewed.targetRequest.Order = got, got
+	reviewed.source.Authorize, reviewed.targetRequest.Authorize = taskCheck(got), taskCheck(got)
 	book := receiveBook.open(t)
-	must(t, book.Remember(t.Context(), reviewed.source.Order))
+	must(t, book.Current(t.Context(), reviewed.source.Order))
 	// Altering either an input or a returned prior must not retarget a
 	// reviewed destination.
 	originalPrior := prior
