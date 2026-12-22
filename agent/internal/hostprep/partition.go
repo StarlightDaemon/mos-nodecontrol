@@ -15,10 +15,34 @@ func validDevice(device string) bool {
 }
 
 func (b *blockRow) identifiable(dir string) bool {
-	return validDevice(b.Device) && b.Device == value(dir, "dev") && b.RO != nil && b.RM != nil && len(b.Mounts) > 0 && b.Bytes > 0
+	return validDevice(b.Device) && b.Device == value(dir, "dev") && b.RO != nil && b.RM != nil && b.Mounts != nil && b.Bytes > 0
 }
 
-func (b *blockRow) unmounted() bool { return len(b.Mounts) == 1 && b.Mounts[0] == nil }
+// lsblk can report either [] or [null] for a device with no mounts.
+// Neither is sufficient until checked against the kernel mount table.
+func (b *blockRow) unmounted() bool {
+	return b.Mounts != nil && (len(b.Mounts) == 0 || len(b.Mounts) == 1 && b.Mounts[0] == nil)
+}
+
+func (b *blockRow) sameMounts(paths map[string]string) bool {
+	if paths == nil || b.Mounts == nil {
+		return false
+	}
+	if b.unmounted() {
+		return len(paths) == 0
+	}
+	if len(b.Mounts) != len(paths) {
+		return false
+	}
+	seen := make(map[string]bool)
+	for _, p := range b.Mounts {
+		if p == nil || paths[*p] == "" || seen[*p] {
+			return false
+		}
+		seen[*p] = true
+	}
+	return true
+}
 
 // Require sysfs and the block tree to agree before qualifying a filesystem.
 // Never infer an empty device from an absent JSON children array alone.

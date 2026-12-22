@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/StarlightDaemon/mos-nodecontrol/internal/jsoncheck"
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 )
 
 // Survey reads kernel observations and saved pool registrations on demand.
@@ -23,10 +24,11 @@ import (
 // This reader cannot establish all assignments, designate a disposable disk
 // or authorize a change. There is deliberately no ApplyHost method.
 type Survey struct {
-	sys      string
-	run      func(context.Context, ...string) ([]byte, error)
-	registry func() ([]byte, error)
-	mount    func(string, string, string) (uint64, error)
+	sys       string
+	mountInfo string
+	run       func(context.Context, ...string) ([]byte, error)
+	registry  func() ([]byte, error)
+	mount     func(string, string, string) (uint64, error)
 }
 
 type Options struct {
@@ -151,7 +153,7 @@ func (s Survey) Observe(parent context.Context, r Request) (Facts, error) {
 	}
 	if r.Operation == Mount && len(before) != 0 {
 		d.matchPool(*r.Pool, before)
-		if d.atPool && d.RegistrationMatches {
+		if d.poolMounts > 0 && d.RegistrationMatches {
 			mounted := s.observeMount(r, d)
 			again, err := s.inspectDisk(ctx, *r.Pool)
 			if err != nil {
@@ -308,10 +310,31 @@ func (s Survey) inspectDisk(ctx context.Context, pool Pool) (*Disk, error) {
 		}
 	}
 	d.Unique = uniqueBlockTree(table.Rows, found, child)
+	// The block device list and the kernel must agree on both levels.
+	// A missing array, a stacked mount or a different path is unknown.
+	devices := []string{found.Device}
+	if child != nil {
+		devices = append(devices, child.Device)
+	}
+	path := s.mountInfo
+	if path == "" {
+		if s.sys != "" || s.run != nil || s.registry != nil {
+			return nil, ErrSurvey
+		}
+		path = "/proc/self/mountinfo"
+	}
+	mounts, err := mos.DeviceMounts(path, devices...)
+	if err != nil || !found.sameMounts(mounts[found.Device]) || child != nil && !child.sameMounts(mounts[child.Device]) {
+		return nil, ErrSurvey
+	}
 	data := found
 	if child != nil && found.unmounted() {
 		data = child
 	}
-	d.atPool = (child == nil || found.unmounted()) && len(data.Mounts) == 1 && data.Mounts[0] != nil && *data.Mounts[0] == "/mnt/"+pool.Name
+	paths := mounts[data.Device]
+	if (child == nil || found.unmounted()) && paths["/mnt/"+pool.Name] == "/" {
+		d.poolMounts = len(paths)
+		d.atPool = d.poolMounts == 1
+	}
 	return d, nil
 }

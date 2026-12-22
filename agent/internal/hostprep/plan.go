@@ -98,6 +98,7 @@ type Disk struct {
 	Partition                                                *Partition
 	Mounted                                                  *MountedPool `json:"-"`
 	atPool                                                   bool
+	poolMounts                                               int
 	Bytes                                                    uint64
 	Whole, Writable, Fixed, Unmounted, NoChildren, NoHolders bool
 	Unique, Local, UnusedByHost, PathFree                    bool
@@ -246,6 +247,30 @@ func (v *Preview) storage(p Pool, d *Disk) string {
 		v.After = fmt.Sprintf("Initialize %s as a new single-device ext4 pool named %s. Check at least %d MiB free.", p.Disk, p.Name, p.RequiredMiB)
 		v.Impact = "Initialization can erase the entire disk. It requires a second confirmation naming its exact identity. No workload will move."
 		v.Recovery = "Formatting cannot be undone. Check the disk, MOS registration and mount after an interruption. Never retry initialization automatically."
+	}
+	if d != nil && d.Name == p.Disk && d.poolMounts > 0 && (v.Irreversible || d.Mounted == nil || d.poolMounts > 1 || !validWWN(d.WWN)) {
+		v.Before = "The selected disk already has a filesystem mounted at the requested pool."
+		if d.poolMounts > 1 {
+			v.Before += fmt.Sprintf(" The filesystem has %d mount points.", d.poolMounts)
+		}
+		if d.registered(p) {
+			v.Before += " The filesystem identity matches the saved MOS pool."
+		} else if !v.Irreversible {
+			v.Before += " The saved MOS registration could not be verified."
+		}
+		v.After = "Leave the existing mount and its users unchanged."
+		v.Impact = "No storage operation or workload move is approved."
+		v.Recovery = "Review the existing pool and its users in MOS. Do not unmount it to clear this warning."
+		if d.poolMounts > 1 {
+			if !validWWN(d.WWN) {
+				return "The filesystem has additional mounts and the disk has no verified worldwide name. Host changes are blocked."
+			}
+			return "The filesystem has additional mounts. Host changes are blocked."
+		}
+		if !validWWN(d.WWN) {
+			return "The disk has no verified worldwide name. Host changes are blocked."
+		}
+		return "The disk is in use. Verify the existing pool and available space in MOS."
 	}
 	if d == nil || d.Name != p.Disk || d.Bytes == 0 || !validWWN(d.WWN) {
 		return "Verify the selected whole disk and its stable worldwide name on this server."
