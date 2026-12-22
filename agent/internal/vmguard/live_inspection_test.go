@@ -60,8 +60,10 @@ func TestLiveInspectionFollowsConfirmedHandover(t *testing.T) {
 	must(t, err)
 	offer, err := src.Offer(ctx)
 	must(t, err)
+	offer = deliverLiveReply(t, ctx, src, dst, offer)
 	slot, err := dst.Reserve(ctx, c.p.Intent.Source, offer)
 	must(t, err)
+	slot = deliverLiveReply(t, ctx, dst, src, slot)
 	state, err := as.Read(ctx)
 	must(t, err)
 	if state.Offer != offer || state.DispatchRecorded {
@@ -92,6 +94,7 @@ func TestLiveInspectionFollowsConfirmedHandover(t *testing.T) {
 	}
 	paused, err := receiver.CommitPause(slot, native, image, verifiedReplica)
 	must(t, err)
+	paused = deliverLiveReply(t, ctx, dst, src, paused)
 	c.x.exit(t)
 	state, err = as.Read(ctx)
 	must(t, err)
@@ -100,6 +103,7 @@ func TestLiveInspectionFollowsConfirmedHandover(t *testing.T) {
 	}
 	grant, err := owner.RelinquishLive(c.p.Intent.Destination, paused, image, verifiedReplica)
 	must(t, err)
+	grant = deliverLiveReply(t, ctx, src, dst, grant)
 	must(t, receiver.AcceptLive(c.p.Intent.Source, grant, native, verifiedReplica))
 	must(t, receiver.ResumeLive(grant, native, verifiedReplica, verifiedReplica))
 	if bs.Verified(ctx, never) == nil {
@@ -107,6 +111,7 @@ func TestLiveInspectionFollowsConfirmedHandover(t *testing.T) {
 	}
 	active, err := receiver.VerifyLiveRunning(grant, native, verifiedReplica)
 	must(t, err)
+	active = deliverLiveReply(t, ctx, dst, src, active)
 	check := func(_ context.Context, r migration.LiveRecovery) error {
 		if r.Running != active && (r.Grant != grant || !r.Confirmed) {
 			return ErrTransfer

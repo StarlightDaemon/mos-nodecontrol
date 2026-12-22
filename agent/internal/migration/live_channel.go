@@ -95,7 +95,7 @@ func (a LiveApproval) exchange(ctx context.Context, wire net.Conn, v VMGuard, k 
 // SendLiveReply takes the one expected message from the durable local
 // ledger. Never hold a ledger lock across network I/O. A transport ack
 // means only that the other endpoint validated this particular reply.
-func SendLiveReply[T durableReply](ctx context.Context, wire net.Conn, v VMGuard, a LiveApproval) error {
+func SendLiveReply[T LiveReply](ctx context.Context, wire net.Conn, v VMGuard, a LiveApproval) error {
 	k := kindOf[T]()
 	return a.exchange(ctx, wire, v, k, true, func(c *tls.Conn, current func() error) error {
 		r, err := v.outbox(a.Plan, k)
@@ -126,7 +126,7 @@ func SendLiveReply[T durableReply](ctx context.Context, wire net.Conn, v VMGuard
 // ReceiveLiveReply returns only the expected opaque reply. It cannot
 // reconstruct a LiveStream or trigger a native or ownership operation.
 // A lost acknowledgement is resolved against both ledgers by the caller.
-func ReceiveLiveReply[T durableReply](ctx context.Context, wire net.Conn, v VMGuard, a LiveApproval) (T, error) {
+func ReceiveLiveReply[T LiveReply](ctx context.Context, wire net.Conn, v VMGuard, a LiveApproval) (T, error) {
 	k := kindOf[T]()
 	var reply T
 	var r liveReceipt

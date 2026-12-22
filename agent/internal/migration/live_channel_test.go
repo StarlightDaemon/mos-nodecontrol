@@ -98,7 +98,7 @@ func (c *captureLive) Write(raw []byte) (int, error) {
 	return c.Conn.Write(raw)
 }
 
-func deliver[T durableReply](t *testing.T, p *participants, success bool) T {
+func deliver[T LiveReply](t *testing.T, p *participants, success bool) T {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
