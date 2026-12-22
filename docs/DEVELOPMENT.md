@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Destination setup.** D-113 adds read-only host previews. Local tests use a simulated provider for administrator approval, conflicting operations, rollback and recovery. Keep OL-091 open until native operations have independent protection and verified results on MOS. Ordinary moves cannot request host changes.
+
 **2026-12-22 · Interrupted transfers.** The failed and interrupted task indications were verified with a stopped LXC on MOS. The new page checks the last observed connection and session status before offering Resume. Exercise that additional guidance on MOS after a destination restart and reconnect (OL-085).
 
 **2026-12-21 · Local VM storage.** D-112 checks a protected directory on a MOS-owned pool. The admin page can read the protection state without changing a host. Verify actual filesystem behavior, protection through remount and native launch interception before using this for guest transfers. Keep OL-092 open.

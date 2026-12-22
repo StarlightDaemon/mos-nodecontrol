@@ -66,6 +66,7 @@ func (s *Service) Challenge(w http.ResponseWriter, _ *http.Request) {
 
 type sealed struct{ Server, Client, IV, Data string }
 type desktopRequest struct {
+	Host      *hostRequest    `json:"host,omitempty"`
 	VMStorage *vmStorageQuery `json:"vm_storage,omitempty"`
 	Return    *returnRequest
 	Storage   *poolApproval
@@ -198,6 +199,9 @@ func (s *Service) Desktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Action {
+	case "host-options", "host-preview", "host-approve", "host-initialize", "host-inspect", "host-cancel":
+		s.hostDesktop(w, r, actor, req)
+		return
 	case "return-check", "return-approve", "return-cancel":
 		s.returnDesktop(w, r, actor, req)
 		return

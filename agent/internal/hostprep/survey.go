@@ -1,0 +1,273 @@
+package hostprep
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Survey reads kernel observations on demand. Do not use MOS's interface
+// or pool list handlers for previews: both may persist configuration.
+// This reader cannot establish MOS assignments, mark a disk disposable
+// or authorize a change. There is deliberately no ApplyHost method.
+type Survey struct {
+	sys string
+	run func(context.Context, ...string) ([]byte, error)
+}
+
+type Options struct {
+	Ports []string `json:"ports"`
+	Disks []string `json:"disks"`
+}
+
+var ErrSurvey = errors.New("cannot verify local hardware. Check the devices on this server")
+
+func (s Survey) root() string {
+	if s.sys != "" {
+		return s.sys
+	}
+	return "/sys/class"
+}
+
+func directory(p string) bool { st, err := os.Stat(p); return err == nil && st.IsDir() }
+func missing(p string) bool   { _, err := os.Lstat(p); return errors.Is(err, os.ErrNotExist) }
+
+// List names only. A displayed name is never a safety decision.
+func (s Survey) Options(ctx context.Context) (Options, error) {
+	out := Options{Ports: []string{}, Disks: []string{}}
+	for _, class := range []string{"net", "block"} {
+		base := filepath.Join(s.root(), class)
+		list, err := os.ReadDir(base)
+		if err != nil || len(list) > 4096 {
+			return Options{}, ErrSurvey
+		}
+		for _, e := range list {
+			if ctx.Err() != nil {
+				return Options{}, ErrSurvey
+			}
+			name := e.Name()
+			if class == "net" && portName.MatchString(name) && name != "lo" && directory(filepath.Join(base, name, "device")) {
+				out.Ports = append(out.Ports, name)
+			}
+			if class == "block" && blockName.MatchString(name) && missing(filepath.Join(base, name, "partition")) {
+				out.Disks = append(out.Disks, name)
+			}
+		}
+	}
+	if len(out.Ports) > 128 || len(out.Disks) > 256 {
+		return Options{}, ErrSurvey
+	}
+	return out, nil
+}
+
+const maxOutput = 1 << 20
+
+type bounded struct{ buf bytes.Buffer }
+
+func (b *bounded) Write(p []byte) (int, error) {
+	if len(p) > maxOutput-b.buf.Len() {
+		return 0, ErrSurvey
+	}
+	return b.buf.Write(p)
+}
+
+func (s Survey) json(ctx context.Context, out any, args ...string) error {
+	if ctx.Err() != nil {
+		return ErrSurvey
+	}
+	var data []byte
+	if s.run != nil {
+		var err error
+		data, err = s.run(ctx, args...)
+		if err != nil {
+			return ErrSurvey
+		}
+	} else {
+		var b bounded
+		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+		cmd.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/nonexistent"}
+		cmd.WaitDelay = time.Second
+		cmd.Stdout = &b
+		cmd.Stderr = io.Discard
+		if cmd.Run() != nil {
+			return ErrSurvey
+		}
+		data = b.buf.Bytes()
+	}
+	if ctx.Err() != nil || len(data) > maxOutput || json.Unmarshal(data, out) != nil {
+		return ErrSurvey
+	}
+	return nil
+}
+
+func (s Survey) Observe(parent context.Context, r Request) (Facts, error) {
+	if !r.Valid() {
+		return Facts{}, ErrRequest
+	}
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	options, err := s.Options(ctx)
+	if err != nil {
+		return Facts{}, ErrSurvey
+	}
+	if r.Network != nil {
+		if !slices.Contains(options.Ports, r.Network.Port) {
+			return Facts{}, ErrSurvey
+		}
+		link, err := s.inspectLink(ctx, *r.Network)
+		if err != nil || ctx.Err() != nil {
+			return Facts{}, ErrSurvey
+		}
+		return Facts{Link: link}, nil
+	}
+	if !slices.Contains(options.Disks, r.Pool.Disk) {
+		return Facts{}, ErrSurvey
+	}
+	d, err := s.inspectDisk(ctx, r.Pool.Disk)
+	if err != nil || ctx.Err() != nil {
+		return Facts{}, ErrSurvey
+	}
+	return Facts{Disk: d}, nil
+}
+
+func value(dir, key string) string {
+	buf, err := os.ReadFile(filepath.Join(dir, key))
+	if err != nil || len(buf) > 4096 {
+		return ""
+	}
+	return strings.TrimSpace(string(buf))
+}
+
+type addressRecord struct {
+	Name      string            `json:"ifname"`
+	Index     int               `json:"ifindex"`
+	Address   string            `json:"address"`
+	Addresses []json.RawMessage `json:"addr_info"`
+}
+type routeRecord struct {
+	Dev  string `json:"dev"`
+	Hops []struct {
+		Dev string `json:"dev"`
+	} `json:"nexthops"`
+}
+
+func (s Survey) inspectLink(ctx context.Context, n Network) (*Link, error) {
+	base := filepath.Join(s.root(), "net")
+	dir := filepath.Join(base, n.Port)
+	idx, e1 := strconv.Atoi(value(dir, "ifindex"))
+	mtu, e2 := strconv.Atoi(value(dir, "mtu"))
+	flags, e3 := strconv.ParseUint(value(dir, "flags"), 0, 32)
+	if e1 != nil || e2 != nil || e3 != nil || value(dir, "iflink") != strconv.Itoa(idx) || value(dir, "type") != "1" {
+		return nil, ErrSurvey
+	}
+	l := &Link{Name: n.Port, Index: idx, MAC: value(dir, "address"), MTU: mtu, Physical: directory(filepath.Join(dir, "device")),
+		Up: flags&1 != 0 && flags&8 == 0, Carrier: value(dir, "carrier") == "1", NamesFree: missing(filepath.Join(base, n.Bridge)) && missing(filepath.Join(base, n.Tagged()))}
+	var addresses []addressRecord
+	if s.json(ctx, &addresses, "/sbin/ip", "-j", "address", "show") != nil || len(addresses) == 0 {
+		return nil, ErrSurvey
+	}
+	matches := 0
+	for _, rec := range addresses {
+		if rec.Name == n.Port {
+			if rec.Index != l.Index || rec.Address != l.MAC || rec.Addresses == nil {
+				return nil, ErrSurvey
+			}
+			matches++
+			l.Unassigned = len(rec.Addresses) == 0
+		}
+	}
+	if matches != 1 {
+		return nil, ErrSurvey
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, ErrSurvey
+	}
+	for _, e := range entries {
+		if e.Name() == "master" || strings.HasPrefix(e.Name(), "upper_") || strings.HasPrefix(e.Name(), "lower_") {
+			l.Unassigned = false
+		}
+	}
+	for _, family := range []string{"-4", "-6"} {
+		var routes []routeRecord
+		if s.json(ctx, &routes, "/sbin/ip", "-j", family, "route", "show", "table", "all") != nil || routes == nil {
+			return nil, ErrSurvey
+		}
+		for _, route := range routes {
+			if route.Dev == n.Port {
+				l.Unassigned = false
+			}
+			for _, hop := range route.Hops {
+				if hop.Dev == n.Port {
+					l.Unassigned = false
+				}
+			}
+		}
+	}
+	return l, nil
+}
+
+type blockRow struct {
+	Name       string            `json:"name"`
+	Kind       string            `json:"type"`
+	Device     string            `json:"maj:min"`
+	Bytes      uint64            `json:"size"`
+	WWN        string            `json:"wwn"`
+	RO         *bool             `json:"ro"`
+	RM         *bool             `json:"rm"`
+	Filesystem string            `json:"fstype"`
+	UUID       string            `json:"uuid"`
+	Table      string            `json:"pttype"`
+	Mounts     []*string         `json:"mountpoints"`
+	Children   []json.RawMessage `json:"children"`
+}
+
+func (s Survey) inspectDisk(ctx context.Context, name string) (*Disk, error) {
+	var table struct {
+		Rows []blockRow `json:"blockdevices"`
+	}
+	if s.json(ctx, &table, "/usr/bin/lsblk", "--json", "--tree", "--bytes", "--output", "NAME,TYPE,MAJ:MIN,SIZE,WWN,RO,RM,FSTYPE,UUID,PTTYPE,MOUNTPOINTS") != nil {
+		return nil, ErrSurvey
+	}
+	dir := filepath.Join(s.root(), "block", name)
+	holders, err := os.ReadDir(filepath.Join(dir, "holders"))
+	if err != nil {
+		return nil, ErrSurvey
+	}
+	var found *blockRow
+	for i := range table.Rows {
+		entry := &table.Rows[i]
+		if entry.Name == name {
+			if found != nil || entry.Device == "" || entry.Device != value(dir, "dev") || entry.RO == nil || entry.RM == nil || entry.Mounts == nil {
+				return nil, ErrSurvey
+			}
+			found = entry
+		}
+	}
+	if found == nil {
+		return nil, ErrSurvey
+	}
+	d := &Disk{Name: name, WWN: found.WWN, Bytes: found.Bytes, Filesystem: found.Filesystem, UUID: found.UUID,
+		Whole: found.Kind == "disk", Writable: !*found.RO, Fixed: !*found.RM, NoChildren: len(found.Children) == 0 && found.Table == "",
+		NoHolders: len(holders) == 0, Unmounted: true, Unique: true}
+	for _, p := range found.Mounts {
+		if p != nil {
+			d.Unmounted = false
+		}
+	}
+	for _, r := range table.Rows {
+		if r.Name != name && (r.Device == found.Device || strings.EqualFold(r.WWN, found.WWN) || d.UUID != "" && strings.EqualFold(r.UUID, d.UUID)) {
+			d.Unique = false
+		}
+	}
+	return d, nil
+}

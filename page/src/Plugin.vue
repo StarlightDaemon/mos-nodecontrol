@@ -275,6 +275,8 @@
             :server="serverName" :admin="admin" :run="setup" :busy="busy" />
           <LXCStorage v-if="report.node_id && sub === 'node'" :key="'lxc-storage-' + report.node_id"
             :server="serverName" :admin="admin" :run="setup" :busy="busy" />
+          <HostPreparation v-if="report.node_id && sub === 'node'" :key="'host-' + report.node_id"
+            :server="serverName" :node="report.node_id" :admin="admin" :run="setup" :busy="busy" />
           <v-btn v-if="selected==='local' && controls && (controls.unlocked || localWorkloads?.status==='ok')" :disabled="busy" @click="toggleWrite">{{ controls.unlocked ? 'Lock workload controls' : 'Enable workload controls' }}</v-btn>
           <p v-if="poolOptions.length && !report.pool?.name">
             <label>Plugin storage <select v-model="chosenPool"><option disabled value="">Select mounted pool</option><option v-for="pool in poolOptions" :key="pool">{{ pool }}</option></select></label>
@@ -512,6 +514,11 @@
               <ul><li v-for="[label,value] in planView.facts" :key="label">{{ label }}: {{ value }}</li></ul>
               <p v-if="planView.saved" class="nc-saved">{{ planView.saved }}</p>
               <p v-if="!planView.preview && !planView.blocked" role="status">This move is blocked. Planning left the workload unchanged. Review the checks and plan again.</p>
+              <section v-if="planView.hostNeeds.length" aria-label="Destination preparation">
+                <strong>Check {{ nodeLabel(movePlan.destination) }} before moving</strong>
+                <ul><li v-for="line in planView.hostNeeds" :key="line">{{ line }}</li></ul>
+                <p>Open Manage → This server → Prepare this host on the destination. Host changes require separate local approval. After setup, plan the move again.</p>
+              </section>
               <template v-if="planView.preview">
                 <label v-if="planView.question">{{ planView.question }} (MiB) <input v-model.number="memoryAnswer" type="number" min="1"/></label>
                 <p v-if="movePlan.kind === 'lxc'">{{ backupWarning(nodeLabel(currentID)) }}</p>
@@ -730,6 +737,7 @@ import NodeView from './NodeView.vue';
 import VMCheck from './VMCheck.vue';
 import NetworkLabels from './NetworkLabels.vue';
 import LXCStorage from './LXCStorage.vue';
+import HostPreparation from './HostPreparation.vue';
 import ReturnRoute from './ReturnRoute.vue';
 import { RANGES, createPoller, createStore, query, shownRange } from './metrics.js';
 import { supportReport } from './support.js';

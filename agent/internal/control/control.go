@@ -57,6 +57,7 @@ type Command struct {
 	Key         string `json:"request_id,omitempty"`
 }
 type Service struct {
+	host       hostPreparation
 	returns    returnBook
 	approvals  localReviews
 	vm         vmcheck.Probe

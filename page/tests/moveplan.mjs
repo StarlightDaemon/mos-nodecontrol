@@ -73,6 +73,13 @@ assert.equal(canMove(sizeUnknown), false);
 // Automatic mode sends only what the plan worked out or the operator typed.
 assert.deepEqual(autoFields(plan()), { operation: 'auto-move', review_id, kind: 'lxc', name: 'guest', destination: 'id-nas-b', memory_mib: 256, archive_mib: 264, expanded_mib: 264 });
 assert.equal(canMove(plan({ review_id: undefined })), false, 'an old plan cannot start an automatic move');
+const needs = plan({ host_needs: { network: true, segment: { label: 'office', mtu: 1500, vlan: 42 }, pool: true, required_mib: 528 } });
+assert.equal(canMove(needs), false, 'host requirements cannot be covered by a move approval');
+assert.equal(summary(needs).preview, false);
+assert.match(summary(needs).hostNeeds[0], /office.*VLAN 42.*MTU 1500/);
+assert.match(summary(needs).hostNeeds[1], /528 MiB free/);
+assert.deepEqual(summary(plan()).hostNeeds, []);
+assert.doesNotMatch(summary(plan({ host_needs: { network: true, segment: { label: '../private' } } })).hostNeeds.join(' '), /private/);
 assert.equal(canMove(plan({ review_until: 'invalid' })), false);
 assert.equal(canMove(plan(), null, Date.parse(plan().review_until)), false, 'expired at the deadline');
 assert.ok(canMove(plan()));

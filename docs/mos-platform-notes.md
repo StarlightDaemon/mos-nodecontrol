@@ -244,3 +244,9 @@ D-103 uses fixed local system libvirt queries. It reads domain and block informa
 In the pinned mos-api revision `d4455cf3b75488b39503f78ebc00db6baab71793`, `src/services/pools.service.js` L5387–5404 mounts a single-device pool. L5441–5447 then attempts a non-recursive change of the mount root to `mos:mos`, logging a warning if it fails. A newly mounted pool can therefore have a different owner from its child directories. Always verify actual ownership after each mount. D-112 leaves the mount root untouched.
 
 For the local VM storage review compare the fixed runtime account to the KVM base label in [libvirt host capabilities](https://libvirt.org/formatcaps.html). An absent or ambiguous discretionary access control model, an unexpected UID or group, or a failed system query blocks the folder check. This check alone cannot establish which process will open a disk during a future start.
+
+## Host change preflight
+
+At mos-api revision `d4455cf3b75488b39503f78ebc00db6baab71793`, `src/services/mos.service.js` L2748–2760 reconciles interfaces before returning the list. The pool listing in `src/services/pools.service.js` L7315–7361 can save updated defaults. These routes are unsuitable for a no-change preview. Read local network and block device information using fixed commands and sysfs instead. The [lsblk manual](https://man7.org/linux/man-pages/man8/lsblk.8.html) describes explicit output columns, tree form and mount points. An empty filesystem field does not prove a disk is blank.
+
+The network service keeps rollback state at L2197–2342. Its interface update can create bridges and change device roles at L3240–3327. The VLAN path at L3556–3644 can restart networking before it starts the rollback timer. Independent rollback must cover that interval. The pool service at L5147–5318 can initialize a device, register it and return a mount warning. Inspect the actual mount even on a successful reply. No live change provider is enabled (D-113).

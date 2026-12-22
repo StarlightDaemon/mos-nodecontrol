@@ -71,7 +71,7 @@ const memoryPending = (plan, c) => plan.memory_mib == null && !!plan.memory_ques
 // outstanding check the operator can answer here. Never project a handover
 // from an incomplete report, even if it contains an old review identifier.
 const viable = plan => {
-  if (!plan || plan.blocked || plan.old_destination || !['lxc', 'compose'].includes(plan.kind) ||
+  if (!plan || plan.blocked || plan.host_needs != null || plan.old_destination || !['lxc', 'compose'].includes(plan.kind) ||
       !(plan.source_state === 'running' || (plan.kind === 'lxc' && plan.source_state === 'stopped')) ||
       !positive(plan.archive_mib) || !positive(plan.expanded_mib) ||
       !Array.isArray(plan.checks) || !plan.checks.length || (plan.ties || []).some(t => t.refused)) return false;
@@ -95,6 +95,25 @@ const savedNote = (plan, source) => {
     + (now.length ? ` Worked out from what it uses now: ${now.join(', ')}.` : '');
 };
 
+function destinationNeeds(needs) {
+  if (needs == null) return [];
+  const lines = [];
+  if (needs.network === true) {
+    const s = needs.segment;
+    if (typeof s?.label === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(s.label) &&
+        Number.isInteger(s.vlan) && s.vlan >= 0 && s.vlan < 4095 &&
+        Number.isInteger(s.mtu) && s.mtu >= 576 && s.mtu <= 65535) {
+      lines.push(`Check for an existing bridge for ${s.label} (${s.vlan ? 'VLAN ' + s.vlan : 'untagged'}, MTU ${s.mtu}). Verify the switch and approve its network label on the destination.`);
+    } else lines.push('Check the network. Approve matching bridge labels on both servers before considering a new interface.');
+  }
+  if (needs.pool === true) {
+    const amount = Number.isSafeInteger(needs.required_mib) && needs.required_mib > 0 && needs.required_mib <= 2 ** 31
+      ? ` with at least ${needs.required_mib} MiB free` : '';
+    lines.push(`Check the existing ext4 pool${amount} and confirm its workload storage mapping before considering a new pool.`);
+  }
+  return lines.length ? lines : ['Check the required resources directly on the destination.'];
+}
+
 export const summary = (plan, names = id => id, source = 'this server') => {
   if (!plan) return null;
   const preview = viable(plan);
@@ -111,6 +130,7 @@ export const summary = (plan, names = id => id, source = 'this server') => {
       ...(plan.kind === 'compose' && plan.bind_directory ? [['Bind data folder', plan.bind_directory]] : []),
     ],
     question: plan.memory_question || '',
+    hostNeeds: destinationNeeds(plan.host_needs),
     saved: savedNote(plan, source),
     preview,
     onSource: preview ? plan.on_source || [] : [],

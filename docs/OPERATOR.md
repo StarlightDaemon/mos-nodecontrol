@@ -85,6 +85,15 @@ These steps never create a pool or change the MOS storage settings. Templates, s
 
 An existing move profile keeps its original location. If the filesystem or folder changes, keep the workload in place and check the original mount and LXC configuration. Restoring a missing approval requires a fresh review of the matching original location. Never create an empty replacement folder to get past a storage check.
 
+### Preview missing destination resources
+
+When a move plan reports a missing network segment or a storage requirement, check existing resources on the destination first. An extra bridge name alone does not establish connectivity. Verify the physical switch, VLAN and MTU. Check the pool identity, free space and other uses of the disk.
+
+1. On the destination, open **Manage → This server → Prepare this host** as a MOS administrator over HTTPS. Choose **Check local devices**.
+2. Choose the proposed change and enter the requirements from the move plan. Choose **Preview host change**. Compare the local device, impact and recovery information. Keep hardware identifiers private.
+3. **This build only previews changes.** It cannot initialize disks, mount pools or restart networking. An empty filesystem field cannot establish that a disk is safe to erase. Stop if the device or its contents are uncertain.
+4. Choose **Clear host review** when done. Once the destination has suitable resources, check its local mappings and request a new move plan. The host preview grants no permission to move a workload.
+
 ### Use an existing LXC bridge with a different name
 
 1. Check the switch, cabling and intended guest network on both servers. Finish any earlier move and update both agents before assigning a label.

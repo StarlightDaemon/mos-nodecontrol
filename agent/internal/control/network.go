@@ -169,6 +169,12 @@ func (s *Service) resolveOffer(p Profile, o offer) (migration.Guest, error) {
 }
 
 func networkAnswer(ask planAsk, f planFacts) error {
+	if f.NeedsSegment {
+		if ask.Kind != "lxc" || ask.Segment == nil || !ask.Segment.valid() || f.Network != nil || f.MappingRevision != "" {
+			return errProfileNetwork
+		}
+		return errSegmentMissing
+	}
 	if ask.Segment == nil {
 		if f.Network != nil {
 			return errProfileNetwork

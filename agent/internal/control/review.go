@@ -173,7 +173,7 @@ func stablePlanHash(source string, roots []string, saved *Profile, rule Rule, as
 }
 
 func (p MovePlan) reviewable() bool {
-	if p.Blocked != "" || p.proof.mapping == "" || p.proof.definition == "" || p.SizeMiB == nil || p.ArchiveMiB == nil || p.ExpandedMiB == nil {
+	if p.HostNeeds != nil || p.Blocked != "" || p.proof.mapping == "" || p.proof.definition == "" || p.SizeMiB == nil || p.ArchiveMiB == nil || p.ExpandedMiB == nil {
 		return false
 	}
 	for _, t := range p.Ties {

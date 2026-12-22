@@ -117,6 +117,12 @@ The VM ledger refuses a new launch if a start attempt is outstanding or the loca
 
 The current plugin installs no VM hook. Before enabling transfers, verify every execution path, including native starts, autostart, saved state and restores. The [libvirt hook lifecycle](https://libvirt.org/hooks.html) distinguishes preparation, launch, restore and migration. A hook must avoid calling back into libvirt. Resolve ambiguous launches outside the callback and keep the guest blocked during investigation.
 
+### Host preparation under development
+
+D-113 limits local hardware previews to a verified MOS administrator over the sealed desktop channel. The page displays device identities locally and excludes the review from copied reports. Read-only queries use bounded output and fixed arguments. They cannot establish exclusive ownership or safe recovery. No native change provider is enabled.
+
+Tests exercise single-use reviews bound to the administrator, session, node, boot, hardware, proposed effect and preceding operation. Initialization requires a separate review and exact disk identity. A local record survives service restart. Its digests and state are separate from the workload queue. An unknown outcome blocks further changes until the original operation is inspected. No worker retries a host change. An interrupted network operation can only be verified after the confirmation step was recorded.
+
 ## Lock pairing when you are done
 
 Pairing starts closed. Unlock only on the servers involved. Each window lasts at most ten minutes. Once every server is in the cluster, choose **Lock pairing** on each one. A locked server refuses all pairing requests and all automatic links, so the two things an unpaired or compromised machine could still try (asking for your approval, or being introduced by a paired server) stop at the door. Existing links keep working. Unlock only for as long as it takes to add or replace a server.
