@@ -2,6 +2,7 @@ package dockercheck
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 )
@@ -15,6 +16,16 @@ const exitFormat = `{{if eq .State.Status "exited"}}{{with .State}}` +
 	`{{if and (eq (json (index . "Running")) "false") (eq (json (index . "Paused")) "false") (eq (json (index . "Restarting")) "false") (eq (json (index . "Dead")) "false") (eq (json (index . "Pid")) "0")}}` +
 	`"exit":{"code":{{json (index . "ExitCode")}},"oom":{{json (index . "OOMKilled")}},"noError":{{eq (index . "Error") ""}}},{{end}}{{end}}{{end}}`
 
+// Compare counts and presence only. Never render the contents of these
+// fields, even in command output meant only for this process.
+const executionFormat = `{{with index . "Config"}},"execution":{` +
+	`"env":{{with index . "Env"}}{{len .}}{{else}}0{{end}},` +
+	`"args":{{with index . "Cmd"}}{{len .}}{{else}}0{{end}},` +
+	`"entry":{{with index . "Entrypoint"}}{{len .}}{{else}}0{{end}},` +
+	`"user":{{if index . "User"}}true{{else}}false{{end}},` +
+	`"directory":{{if index . "WorkingDir"}}true{{else}}false{{end}},` +
+	`"health":{{if index . "Healthcheck"}}true{{else}}false{{end}}}{{end}}`
+
 const inspectFormat = `{"id":{{json .Id}},"name":{{json .Name}},"status":{{json .State.Status}},"start":{{json .State.StartedAt}},"end":{{json .State.FinishedAt}},` + exitFormat +
 	`"image":{{json .Image}},"reference":{{json .Config.Image}},` +
 	`"managed":{{if eq (index .Config.Labels "mos.backend") "docker"}}true{{else}}false{{end}},` +
@@ -23,11 +34,30 @@ const inspectFormat = `{"id":{{json .Id}},"name":{{json .Name}},"status":{{json 
 	`"network":{{json .HostConfig.NetworkMode}},"networks":{{len .NetworkSettings.Networks}},` +
 	`"mounts":{{json .Mounts}},"ports":{{json .HostConfig.PortBindings}},` +
 	`"attached":{{if or .HostConfig.Privileged (index .HostConfig "Devices") (index .HostConfig "DeviceRequests") (index .HostConfig "CapAdd") (index .HostConfig "Links") (index .HostConfig "VolumesFrom") (index .HostConfig "SecurityOpt") (index .HostConfig "PidMode") (index .HostConfig "CpusetCpus") (index .HostConfig "AutoRemove") (index .HostConfig "Tmpfs") (index .HostConfig "GroupAdd") (index .HostConfig "Sysctls") (index .HostConfig "ExtraHosts") (index .HostConfig "Dns") (index .HostConfig "PublishAllPorts")}}true{{else}}false{{end}},` +
-	`"ipc":{{json .HostConfig.IpcMode}}` +
+	`"ipc":{{json .HostConfig.IpcMode}}` + executionFormat +
 	`{{if and (eq (json (index .HostConfig "ReadonlyRootfs")) "true") (eq .State.Status "exited")}}{{with index . "GraphDriver"}}{{if eq (index . "Name") "overlay2"}}` +
 	`{{with index . "Data"}},"layers":{"upper":{{json (index . "UpperDir")}},"lower":{{json (index . "LowerDir")}}}{{end}}{{end}}{{end}}{{end}}}`
 
-const imageFormat = `{"id":{{json .Id}},"digests":{{json .RepoDigests}}}`
+const imageFormat = `{"id":{{json .Id}},"digests":{{json .RepoDigests}}` + executionFormat + `}`
+
+type execution struct {
+	Env, Args, Entry        uint32
+	User, Directory, Health bool
+}
+
+// Zero and false are valid observations. Missing fields are not.
+func (e *execution) UnmarshalJSON(data []byte) error {
+	var fields struct {
+		Env, Args, Entry        *uint32
+		User, Directory, Health *bool
+	}
+	if json.Unmarshal(data, &fields) != nil || fields.Env == nil || fields.Args == nil || fields.Entry == nil ||
+		fields.User == nil || fields.Directory == nil || fields.Health == nil {
+		return ErrUnavailable
+	}
+	*e = execution{*fields.Env, *fields.Args, *fields.Entry, *fields.User, *fields.Directory, *fields.Health}
+	return nil
+}
 
 type mount struct {
 	Type, Name, Source, Destination, Driver, Propagation string
@@ -46,6 +76,7 @@ type running struct {
 	Managed, Compose, Attached                              *bool
 	Mounts                                                  []mount
 	Exit                                                    *exitStatus
+	Execution                                               *execution
 	Layers                                                  *overlayPaths
 	Ports                                                   map[string][]binding
 }
@@ -61,16 +92,20 @@ func (p Probe) inspect(ctx context.Context, name string) (running, error) {
 	return c, nil
 }
 
-func (p Probe) hasImage(ctx context.Context, c running, ref string) bool {
+func (p Probe) imageDefaults(ctx context.Context, c running, ref string) (*execution, bool) {
 	if c.Reference != ref || pinnedDigest(ref) == "" {
-		return false
+		return nil, false
 	}
 	text, err := p.read(ctx, "image", "inspect", "--format", imageFormat, c.Image)
 	var image struct {
-		ID      string
-		Digests []string
+		ID        string
+		Digests   []string
+		Execution *execution
 	}
-	return err == nil && decode([]byte(text), &image) && image.ID == c.Image && len(image.Digests) <= 256 && slices.Contains(image.Digests, ref)
+	if err != nil || !decode([]byte(text), &image) || image.ID != c.Image || len(image.Digests) > 256 || !slices.Contains(image.Digests, ref) {
+		return nil, false
+	}
+	return image.Execution, true
 }
 
 func samePorts(d definition, c running) bool {
@@ -138,4 +173,17 @@ func sameBinds(d definition, c running) bool {
 		delete(targets, mapping.Container)
 	}
 	return len(targets) == 0
+}
+
+// Equal counts never prove equality of the underlying values. An override
+// can change a command or a secret without changing a single count.
+func (r *Report) execution(image, container *execution) {
+	switch {
+	case image == nil || container == nil:
+		r.record("Execution settings", "unknown", "Could not compare the pinned image defaults with the container. Verify startup settings privately.")
+	case *image != *container:
+		r.record("Execution settings", "blocked", "The container differs from the pinned image in its startup arguments, environment count, user, working directory or health check. Verify overrides privately.")
+	default:
+		r.record("Execution settings", "unverified", "Startup option counts and presence agree. Their contents were not collected. Verify the actual settings privately.")
+	}
 }

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
+
 	"golang.org/x/sys/unix"
 )
 
@@ -32,8 +34,9 @@ var (
 )
 
 type Probe struct {
-	Run  func(context.Context, ...string) (string, error)
-	Read func(string) ([]byte, error)
+	Run   func(context.Context, ...string) (string, error)
+	Read  func(string) ([]byte, error)
+	binds func(context.Context, string, []string) mos.BindStorage
 }
 
 type output struct{ b bytes.Buffer }

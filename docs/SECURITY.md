@@ -103,7 +103,9 @@ Anyone who can open the MOS WebUI page of one server sees these numbers for all 
 
 ### Standalone Docker comparisons
 
-The local desktop action checks the MOS administrator session before the first read and again before returning a report. There is no peer action. One check can run at a time. The agent uses the local Docker socket with fixed CLI arguments, an empty configuration location, bounded output and a deadline. The two MOS files it reads are the selected template and the local startup list. It refuses linked or oversized files and never follows a path declared inside them.
+The local desktop action checks the MOS administrator session before the first read and again before returning a report. There is no peer action. One check can run at a time. The agent uses the local Docker socket with fixed CLI arguments, an empty configuration location, bounded output and a deadline. The two MOS files it reads are the selected template and the local startup list. It refuses linked or oversized files. A template alone cannot select a directory to inspect.
+
+Only after the template and runtime bind mappings agree can D-165 inspect directory metadata under one mounted pool. It opens directories by descriptor, rejects links, mount crossings and known aliases, and repeats the identity and device checks before returning. It never enumerates the contents of a bind or reads its files. Docker renders counts and presence flags for execution settings locally. No environment, command, user, working directory or health check value is requested in command output. Matching counts leave the actual values unverified.
 
 When Docker reports added bind destinations, D-148 can also examine directory names and metadata in the standard local `overlay2` store. It never exports the container, opens files in those layers or retrieves the filesystem identifier. It requests exit facts separately and reduces a runtime error to a flag inside the Docker CLI. Process IDs, runtime diagnostic text, attribute values and backing paths stay out of the response.
 

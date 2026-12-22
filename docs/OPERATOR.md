@@ -120,6 +120,10 @@ For an exited container with automatic Docker restarts disabled and a read-only 
 
 Read **Last exit** separately. A stopped container may have run out of memory or returned a nonzero exit code. Resolve the failure and verify the application’s data before planning a move. A zero exit code alone cannot confirm a successful write.
 
+Read **Bind storage** after checking the mappings. The check looks for dedicated folders at least two levels below one mounted pool. Links, nested mounts or another mount of the same folders can prevent verification. An active LUKS2 result means the destination and working copies will also need protection. A direct device gives no information about encryption beneath the server. Neither result proves exclusive use.
+
+**Execution settings** flags differences in the number of environment variables, command arguments or entrypoint arguments, or whether a user, working directory or health check is set. Two different secrets or commands can have the same counts. Compare the actual settings privately before planning a recreation.
+
 Use **Clear results** after review. The page also clears results when the selection or inventory state changes. Recheck after editing settings. The check never pulls an image, stops a container or transfers data. Standalone moves require protection against the old copy starting again and remain unavailable.
 
 ### Use a separate pool for LXC moves

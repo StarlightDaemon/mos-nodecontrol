@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 )
 
 type Finding struct {
@@ -56,6 +58,10 @@ func (p Probe) compare(parent context.Context, name string, layers overlayStore)
 	boot, indexed := parseBoot(table, name)
 
 	r := Report{Mounts: len(c.Mounts), Ports: len(c.Ports), State: "unknown"}
+	var defaults *execution
+	var first mos.BindStorage
+	var pool string
+	var paths []string
 	switch c.Status {
 	case "running":
 		r.State = "running"
@@ -73,7 +79,9 @@ func (p Probe) compare(parent context.Context, name string, layers overlayStore)
 	if !defined || !*c.Managed {
 		r.record("Configuration", "unknown", "Check the image, network, ports, devices and persistent storage against the MOS definition.")
 	} else {
-		r.compare("Image", p.hasImage(ctx, c, d.Repo),
+		var matched bool
+		defaults, matched = p.imageDefaults(ctx, c, d.Repo)
+		r.compare("Image", matched,
 			"The local image ID and pinned repository digest match the template.",
 			"Pin an exact repository digest and verify the selected container uses that local image.")
 		r.compare("Automatic updates", d.NoUpdate && c.Updates == strconv.FormatBool(d.NoUpdate),
@@ -88,9 +96,17 @@ func (p Probe) compare(parent context.Context, name string, layers overlayStore)
 		if len(c.Mounts) == 0 && len(d.Paths) == 0 {
 			r.record("Storage", "unverified", "No persistent mount was declared or found. Check where the application stores data.")
 		} else {
-			r.compare("Storage", sameBinds(d, c),
-				"Declared bind paths and read or write access match. Pool identity and ownership still need verification.",
+			binds := sameBinds(d, c)
+			r.compare("Storage", binds,
+				"Declared bind paths and read or write access match. Verify application ownership separately.",
 				"Check bind mappings, propagation and access. Volumes and unclassified storage need separate verification.")
+			if binds {
+				pool, paths = bindPool(c.Mounts)
+				if pool != "" {
+					first = p.storage(ctx, pool, paths)
+				}
+				r.storage(pool, first.Protection())
+			}
 		}
 		r.compare("Host dependencies", !d.Privileged && !*c.Attached && len(d.Devices) == 0 && len(d.GPUs) == 0 && d.CPU == "" &&
 			d.Extra == "" && d.Post == "" && (c.IPC == "private" || c.IPC == ""),
@@ -138,7 +154,7 @@ func (p Probe) compare(parent context.Context, name string, layers overlayStore)
 		r.compare("Writable layer", diff == "", "Docker reported no writable-layer changes. Check again after stopping.",
 			"Docker reports changes outside mounted storage. Account for these files before a move.")
 	}
-	r.record("Execution settings", "unverified", "Verify image defaults, environment and command settings privately before recreating the container.")
+	r.execution(defaults, c.Execution)
 	r.record("Start protection", "blocked", "Standalone Docker moves are disabled. Native starts, MOS recreation and watchdog recovery must be prevented on a retained source.")
 
 	if len(evidence) > 0 {
@@ -150,6 +166,9 @@ func (p Probe) compare(parent context.Context, name string, layers overlayStore)
 	now, err := p.inspect(ctx, name)
 	current, te := p.localFile(templatePath)
 	latest, be := p.localFile(index)
+	if pool != "" && first != p.storage(ctx, pool, paths) {
+		return Report{}, ErrUnavailable
+	}
 	if err != nil || !reflect.DeepEqual(now, c) || !bytes.Equal(saved, current) || !bytes.Equal(table, latest) || (te != nil) != (ts != nil) || (be != nil) != (bs != nil) || ctx.Err() != nil {
 		return Report{}, ErrUnavailable
 	}

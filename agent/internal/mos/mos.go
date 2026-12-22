@@ -124,6 +124,12 @@ func matchesMount(mountInfoPath, target, id, filesystem string) (bool, error) {
 	return record != "", err
 }
 
+// MountInfoFields splits a kernel mountinfo line on ASCII spaces. Other
+// Unicode whitespace is part of a path and must never shift a later column.
+func MountInfoFields(line string) []string {
+	return strings.FieldsFunc(line, func(r rune) bool { return r == ' ' })
+}
+
 func mountRecord(mountInfoPath, target, id, filesystem string) (string, error) {
 	f, err := os.Open(mountInfoPath)
 	if err != nil {
@@ -135,14 +141,14 @@ func mountRecord(mountInfoPath, target, id, filesystem string) (string, error) {
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
-		fields := strings.Fields(sc.Text())
+		fields := MountInfoFields(sc.Text())
 		if len(fields) < 5 {
 			continue
 		}
 		if filepath.Clean(unescape(fields[4])) == target && (id == "" || fields[0] == id) {
 			if filesystem != "" {
 				_, suffix, found := strings.Cut(sc.Text(), " - ")
-				options := strings.Fields(suffix)
+				options := MountInfoFields(suffix)
 				if !found || len(options) == 0 || options[0] != filesystem {
 					continue
 				}

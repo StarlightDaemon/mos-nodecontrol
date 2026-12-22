@@ -31,7 +31,7 @@ type mountedDirectory struct {
 
 func directoryRecord(line string) (mountedDirectory, bool) {
 	prefix, suffix, ok := strings.Cut(line, " - ")
-	a, b := strings.Fields(prefix), strings.Fields(suffix)
+	a, b := MountInfoFields(prefix), MountInfoFields(suffix)
 	if !ok || len(a) < 6 || len(b) < 3 || b[0] != "ext4" || !slices.Contains(strings.Split(a[5], ","), "rw") ||
 		!slices.Contains(strings.Split(b[2], ","), "rw") {
 		return mountedDirectory{}, false

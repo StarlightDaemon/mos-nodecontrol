@@ -14,6 +14,14 @@ import (
 	"time"
 )
 
+func TestMountInfoPreservesNonbreakingSpaces(t *testing.T) {
+	const target = "/mnt/other\u00a0pool"
+	raw := "10 2 8:7 /sub\u00a0/incorrect " + target + " rw - ext4 example rw"
+	if point, kind := mountLine(raw); point != target || kind != "ext4" {
+		t.Fatal("path bytes changed the mount column")
+	}
+}
+
 func TestPoolUsedPercentLeavesTheReserveOut(t *testing.T) {
 	const gib = 1 << 30
 	cases := []struct {

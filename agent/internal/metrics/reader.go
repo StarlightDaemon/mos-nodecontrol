@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/StarlightDaemon/mos-nodecontrol/internal/mos"
 )
 
 func jsonUnmarshal(b []byte, v any) error { return json.Unmarshal(b, v) }
@@ -542,7 +544,7 @@ func (r *reader) pools() []Pool {
 
 // mountLine returns the mount point and filesystem type of one mountinfo line.
 func mountLine(line string) (point, fstype string) {
-	fields := strings.Fields(line)
+	fields := mos.MountInfoFields(line)
 	if len(fields) < 7 {
 		return "", ""
 	}

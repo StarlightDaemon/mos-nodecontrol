@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Standalone Docker checks.** Review whether bind folders share a verified pool and whether startup options differ from the pinned image. The report hides private values. Pool checks also handle nonbreaking spaces in directory names.
+
 - **Review VMs saved in the MOS XML editor.** Recognize the standard edit marker and check whether the running and saved definitions agree. Host-dependent CPU aliases no longer count as a named model in a custom CPU definition.
 
 - **Live VM storage in development.** A reviewed live move binds the disk protection on both servers. Simulated moves now check the full replica, cancellation, interrupted replies and a later move of the same VM. Native live transfer remains disabled.
