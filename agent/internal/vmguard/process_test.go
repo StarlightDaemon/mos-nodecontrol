@@ -65,6 +65,52 @@ func TestProcessLifetimePinsOneRunningChild(t *testing.T) {
 	}
 }
 
+func TestProcessLifetimeInterruptedPoll(t *testing.T) {
+	handle, err := openLifetime(os.Getpid())
+	must(t, err)
+	defer handle.close()
+	for _, wait := range []int{0, 200} {
+		for _, end := range []bool{false, true} {
+			calls, original := 0, int32(-1)
+			done, err := handle.pollUsing(wait, func(p []unix.PollFd, ms int) (int, error) {
+				calls++
+				if len(p) != 1 || p[0].Events != unix.POLLIN || p[0].Revents != 0 || ms < 0 || ms > wait {
+					t.Fatal("invalid poll after interruption")
+				}
+				if calls == 1 {
+					original = p[0].Fd
+					p[0].Revents = unix.POLLIN
+					return -1, unix.EINTR
+				}
+				if p[0].Fd != original {
+					t.Fatal("changed process handle")
+				}
+				if end {
+					p[0].Revents = unix.POLLIN
+					return 1, nil
+				}
+				return 0, nil
+			})
+			if err != nil || calls != 2 || done != end {
+				t.Fatal("interruption replaced the actual process observation", wait, end, calls, err)
+			}
+		}
+	}
+	for _, failure := range []error{unix.EBADF, unix.EINTR} {
+		calls := 0
+		done, err := handle.pollUsing(0, func(p []unix.PollFd, ms int) (int, error) {
+			calls++
+			if calls > 8 {
+				t.Fatal("unbounded signal retry")
+			}
+			return -1, failure
+		})
+		if done || err != ErrObservation || calls < 1 || (failure == unix.EBADF && calls != 1) {
+			t.Fatal("failed poll supplied evidence")
+		}
+	}
+}
+
 func TestProcessMetadataRejectsAmbiguity(t *testing.T) {
 	s := "Name:\tqemu\nUid:\t61001 61001 61001 61001\nGid:\t61002 61002 61002 61002\n"
 	if !runtimeIDs(s, 61001, 61002) || runtimeIDs(s, 61002, 61001) || runtimeIDs(s+s, 61001, 61002) || runtimeIDs(strings.Replace(s, "61001", "0", 1), 61001, 61002) {
