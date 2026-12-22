@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Withdrawal during a stopped VM move.** D-147 verifies fresh decisions on the same boot. Still qualify enrollment, native exclusion and recovery after a reboot under OL-092. Keep the installed operation disabled.
+
 **2026-12-22 · Pairing comparisons.** D-145 clears stale codes and separates the server list from local pairing data. D-146 adds separate link results for the current visit. Verify current request checks on installed pages before closing OL-089.
 
 **2026-12-22 · Readiness before a stopped VM move.** D-144 tests the source start guard and destination readiness through both relays. Qualify independent host checks and recovery from a failed or withdrawn move. Keep the production action disabled pending OL-092.
@@ -1280,3 +1282,7 @@ D-145 reproduced stale comparison data after approval, expiration, window replac
 ### 2026-12-22 · Pairing steps and local link results
 
 D-146 reproduced a delayed approval after navigating away and back. The corrected page requires another click. All 43 page checks passed with mixed link results, a replacement key at the same address and a read-only follow-up check. Inspected simulated phone, tablet and desktop layouts in both color schemes with six- and ten-digit comparisons. The installed MOS frame remains to be verified.
+
+### 2026-12-22 · Recover withdrawn stopped VM orders
+
+D-147 passed three focused race-tested runs of 17 tests and 73 subtests per run. Both workers and proxies reopened after withdrawal at preparation, relinquishment, acceptance and final acknowledgement. Fresh local decisions and a separate dashboard confirmation completed the original transfer without recopying the installed disk. Old task failures remained in history. Tests also covered a private partial disk, an interrupted approval write, an outstanding launch and a withdrawal between fencing and measurement. The host and MOS account were simulated. The feature remains internal.

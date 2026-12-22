@@ -20,7 +20,7 @@ Versions are plain `X.Y.Z`.
 
 - **LXC backup warning.** The move plan shows the number of external backups MOS lists. Automatic moves stop for a fresh review if the listing changes before preparation or the source start check. Restoring a backup made before preparation can still create a second runnable copy.
 
-- **Stopped VM recovery in development.** A restarted worker can look up an agreed move on the same boot and recheck its local storage. A missing or changed record blocks the copy. VM moves remain disabled in the installed plugin.
+- **Stopped VM recovery in development.** A restarted worker can look up an agreed move on the same boot and recheck its local storage. A missing or changed record blocks the copy. VM moves remain disabled in the installed plugin. The workers can now recover a withdrawn move after both administrators approve a fresh request for the same disk and destination. A separate confirmation is still required.
 
 - **LXC and Compose transfer safety.** Both servers check the private archive file and active access during a copy. Locking and reconnecting cannot revive a running download. Review an interrupted move before resuming it.
 

@@ -1245,3 +1245,11 @@ Use a dedicated server list for the read-only HTTP page. It assembles discovery 
 **2026-12-22.** Put pending comparisons above discovery and keep each code beside its own server. Show what new links share before asking for approval. Leaving the comparison invalidates an approval waiting for a fresh reading, even if the user returns immediately.
 
 Track at most the current visit's 32 outgoing and eight incoming identities. Keep names, addresses, full fingerprints and the registry reading number in memory. Exclude comparison codes from this history. When a request disappears, require a later successful local registry reading and compare the full peer fingerprint. Distinguish a missing local link, an unavailable registry and a local link with unconfirmed reachability. Rechecking the results sends no pairing action. One-sided decisions retain their specific recovery instructions.
+
+## D-147 Recover a withdrawn stopped move under a fresh request
+
+**2026-12-22.** A withdrawal is final for that request. Before measurement the two administrators may propose the exact fenced intent again under a new ID. They repeat readiness and measurement. A fence is never reversed by a timeout, disappearance of a job or withdrawal of consent.
+
+After measurement, require the original order and a terminal withdrawal on each participant. Each local administrator reviews the old reference and the same fresh ID. Compare every field of the local order, including the initiating server, transaction, epoch, disk manifest and both placements. Recheck the current account, links, storage, native interlock and local ownership. An existing installation must have its own original receipt. A pending start blocks recovery. A destination without an installed disk can resume private staging only before preparation.
+
+Persist the new order before its approval. The approval depends on the old order and withdrawal marker on every use. Replacing the ID creates no task and changes no ownership. The initiator must obtain a fresh two-server review and confirmation. Either missing decision blocks the operation. Retain failed tasks under the original ID. After handover only the original grant may be sent again. Keep the entry point internal until host exclusion, reconciliation and restart behavior pass on supported installations.

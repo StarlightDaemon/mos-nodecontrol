@@ -20,6 +20,8 @@ type recordedProposal struct {
 	Intent    migration.Grant
 	Binding   string
 	Withdrawn bool
+	Previous  string `json:",omitempty"`
+	Reference string `json:",omitempty"`
 }
 
 func (recordedProposal) String() string     { return "[private VM proposal record]" }
@@ -75,7 +77,7 @@ func (c *StoppedCatalog) bindProposal(state, principal string, p StoppedProposal
 		return none, ErrTransfer
 	}
 	hash := sha256.Sum256(raw)
-	return recordedProposal{p.Request, p.Initiator, p.Intent, hex.EncodeToString(hash[:]), false}, nil
+	return recordedProposal{Request: p.Request, Initiator: p.Initiator, Intent: p.Intent, Binding: hex.EncodeToString(hash[:])}, nil
 }
 
 func (c *StoppedCatalog) readProposal(dir *os.File, request string) (recordedProposal, error) {
@@ -104,7 +106,16 @@ func (c *StoppedCatalog) ApprovedProposal(ctx context.Context, state, request, p
 		return empty, ErrTransfer
 	}
 	want, err := c.bindProposal(state, principal, r.proposal())
-	if err != nil || r != want {
+	if err != nil {
+		return empty, ErrTransfer
+	}
+	if r.Previous != "" {
+		o, err := c.readOrder(v.dir, r.Request)
+		if err != nil || c.verifyPrevious(v, o, r.Previous, &want) != nil {
+			return empty, ErrTransfer
+		}
+	}
+	if r != want {
 		return empty, ErrTransfer
 	}
 	if again, err := c.readProposal(v.dir, request); err != nil || again != want || ctx.Err() != nil {
@@ -177,6 +188,10 @@ func (src StoppedSource) guardAt(v vault) (migration.VMGuard, error) {
 // successful record does not fence, copy, prepare or launch a guest.
 // The host interlock must return successfully before anything is published.
 func (c *StoppedCatalog) RecordProposal(ctx context.Context, state, principal string, p StoppedProposal, native NativeExclusion, active func() bool) error {
+	return c.recordProposal(ctx, state, principal, p, native, active, nil)
+}
+
+func (c *StoppedCatalog) recordProposal(ctx context.Context, state, principal string, p StoppedProposal, native NativeExclusion, active func() bool, prior *StoppedOrder) error {
 	if c == nil || native == nil || active == nil || ctx.Err() != nil || !active() || !c.layout.valid() {
 		return ErrTransfer
 	}
@@ -188,12 +203,28 @@ func (c *StoppedCatalog) RecordProposal(ctx context.Context, state, principal st
 	if err != nil {
 		return ErrTransfer
 	}
+	var next StoppedOrder
+	if prior != nil {
+		next = *prior
+		next.Request = p.Request
+		record.Previous, record.Reference = prior.Request, prior.Reference()
+	}
 	verify := func(v vault) error {
-		if ctx.Err() != nil || !active() || x.canPropose(v) != nil {
+		if ctx.Err() != nil || !active() {
 			return ErrTransfer
 		}
 		fresh, err := c.bindProposal(state, principal, p)
-		if err != nil || fresh != record || ctx.Err() != nil || !active() {
+		if err != nil {
+			return ErrTransfer
+		}
+		if prior != nil {
+			if c.verifyPrevious(v, next, prior.Request, &fresh) != nil || x.checkRecovery(v, next) != nil {
+				return ErrTransfer
+			}
+		} else if x.canPropose(v) != nil {
+			return ErrTransfer
+		}
+		if fresh != record || ctx.Err() != nil || !active() {
 			return ErrTransfer
 		}
 		return nil
@@ -222,8 +253,16 @@ func (c *StoppedCatalog) RecordProposal(ctx context.Context, state, principal st
 		return ErrTransfer
 	}
 	defer v.dir.Close()
-	if unix.Flock(int(v.dir.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil || verify(v) != nil ||
-		c.publishRecord(ctx, v.dir, proposalName(p.Request), proposalProtocol, record, false) != nil {
+	if unix.Flock(int(v.dir.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil || verify(v) != nil {
+		return ErrTransfer
+	}
+	if prior != nil && c.saveRecovery(ctx, v, next, record) != nil {
+		return ErrTransfer
+	}
+	if !active() || c.publishRecord(ctx, v.dir, proposalName(p.Request), proposalProtocol, record, false) != nil {
+		return ErrTransfer
+	}
+	if stored, err := c.readProposal(v.dir, p.Request); err != nil || stored != record {
 		return ErrTransfer
 	}
 	got, err := c.ApprovedProposal(ctx, state, p.Request, principal)
