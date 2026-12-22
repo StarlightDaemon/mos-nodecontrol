@@ -12,6 +12,24 @@ import (
 // that only understands container ownership must refuse the whole record.
 const vmVersion = 3
 
+// Earlier readers cannot honor a protected VM move. In particular, a
+// stopped receipt may outlast the worker and become the next source.
+const vmProtectedVersion = 8
+
+func (a authority) vmRecordVersion() int {
+	if a.Transfer.ProtectedVM {
+		return vmProtectedVersion
+	}
+	if a.liveVersion() {
+		return vmLiveVersion
+	}
+	return vmVersion
+}
+
+func (g Grant) stoppedVM() bool {
+	return g.VM && g.KeepStopped && !g.ProtectedLXC && !g.ProtectedCompose
+}
+
 func validVMBinding(binding string) bool {
 	var digest [32]byte
 	if len(binding) != hex.EncodedLen(len(digest)) {
@@ -42,11 +60,11 @@ func (a authority) validRuntime() bool {
 		return false
 	}
 	if a.VMBinding == "" {
-		return !a.Transfer.VM && a.VMRevision == 0 && a.VMRun == "" && a.Version == a.Transfer.recordVersion()
+		return !a.Transfer.VM && !a.Transfer.ProtectedVM && a.VMRevision == 0 && a.VMRun == "" && a.Version == a.Transfer.recordVersion()
 	}
-	return (a.Version == vmVersion || a.Version == vmLiveVersion && a.liveVersion()) &&
+	return a.Version == a.vmRecordVersion() &&
 		validVMBinding(a.VMBinding) && a.VMRevision > 0 &&
-		(a.Transfer == (Grant{}) || a.Transfer.VM && a.Transfer.KeepStopped && !a.Transfer.Protected()) &&
+		(a.Transfer == (Grant{}) || a.Transfer.stoppedVM()) &&
 		(a.VMRun == "" || (a.Phase == "owner" || a.Phase == liveSending) && validID(a.VMRun))
 }
 
@@ -214,7 +232,7 @@ func (v VMGuard) FinishRun(run VMRun, stopped func(VMRun) error) error {
 // Only an explicitly stopped transfer can use this protocol. A live move
 // needs a separate handover of execution and disk write authority.
 func (v VMGuard) accepts(g Grant) bool {
-	return g.Workload == v.id && g.VM && g.KeepStopped && !g.Protected() && validVMBinding(v.binding)
+	return g.Workload == v.id && g.stoppedVM() && validVMBinding(v.binding)
 }
 
 func (v VMGuard) Fence(g Grant, r Runtime) error {
@@ -234,7 +252,7 @@ func (v VMGuard) CheckStoppedIntent(g Grant) error {
 	w := v.writer()
 	w.try = true
 	return w.edit(v.id, func(a *authority) error {
-		if a.VMRun == "" && (a.Phase == "owner" && g.Epoch-1 == a.Epoch ||
+		if a.VMRun == "" && (a.Phase == "owner" && g.Epoch-1 == a.Epoch && g.PreservesProtection(a.Transfer) ||
 			(a.Phase == "fencing" || a.Phase == "fenced") && a.Transfer == g) {
 			return nil
 		}
@@ -288,7 +306,7 @@ func (v VMGuard) FenceInactive(g Grant, verify func() error) error {
 		if a.Phase == "fenced" && a.Transfer == g {
 			return verify()
 		}
-		if a.Phase != "owner" || verify() != nil {
+		if a.Phase != "owner" || !g.PreservesProtection(a.Transfer) || verify() != nil {
 			return ErrAuthority
 		}
 		a.Transfer = g
@@ -301,7 +319,7 @@ func (v VMGuard) FenceInactive(g Grant, verify func() error) error {
 // ValidVMIntent is the digest-free intent recorded before producing a
 // stopped VM artifact. A container or a request to start is never eligible.
 func (g Grant) ValidVMIntent() bool {
-	return g.VM && g.KeepStopped && g.Digest == "" && g.validMove()
+	return g.stoppedVM() && g.Digest == "" && g.validMove()
 }
 
 // WithFenced holds the source ledger for one bounded disk observation or

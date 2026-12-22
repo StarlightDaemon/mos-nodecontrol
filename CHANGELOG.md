@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Stopped VM storage in development.** Keep approved encrypted disks on verified encrypted pools. Recheck the pool when recovering a partial copy and before granting ownership. These tests run separately from installed VM controls.
+
 - **Check Compose storage before moving.** Keep encrypted Compose data on verified pools, including after a retry or direct return. Check the location of each named volume before preparing a project. Refuse unsafe template and permission files. A destination reporting an unrecognized refusal stays out of the ready list.
 
 - **Keep protected LXC moves on encrypted storage.** When the source detects active LUKS2 on the container pool, both servers must verify protected workload storage and plugin state. The requirement follows preparation, the move, recovery and return. Update both servers before moving protected containers.

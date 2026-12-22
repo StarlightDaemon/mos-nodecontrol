@@ -31,7 +31,7 @@ func (f *archiveFile) close() {
 }
 
 func (a runtimeAdapter) archive(g migration.Grant, incoming bool) (*archiveFile, error) {
-	if a.dir == nil || !a.dir.Mounted() || a.p.ID != g.Workload || g.VM {
+	if a.dir == nil || !a.dir.Mounted() || a.p.ID != g.Workload || vmGrant(g) {
 		return nil, errArchiveFile
 	}
 	if err := a.checkProtection(g); err != nil {

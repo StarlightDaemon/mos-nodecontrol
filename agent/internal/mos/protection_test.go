@@ -160,6 +160,21 @@ func TestProtectionVerifiesOpenFilesystem(t *testing.T) {
 			t.Fatal("valid mount")
 		}
 	}
+	root, err := os.Open(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	child, err := os.Open(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer child.Close()
+	if p.pinned(t.Context(), info, pool, "", root) != ActiveLUKS2 ||
+		p.pinned(t.Context(), info, pool, "", child) != UnknownProtection ||
+		PinnedPoolProtection(t.Context(), info, pool, nil) != UnknownProtection {
+		t.Fatal("classification must match the exact held pool")
+	}
 	alias := filepath.Join(pool, "alias")
 	if os.Symlink(private, alias) != nil {
 		t.Fatal("link")

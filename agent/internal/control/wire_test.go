@@ -64,12 +64,14 @@ func TestVMGrantsNeverChangeContainerRequests(t *testing.T) {
 		if !strings.Contains(string(raw), `"grant":`+want+",") || strings.Contains(string(raw), "virtual_machine") {
 			t.Fatal("changed container offer")
 		}
-		g.VM = true
-		o := offer{Grant: g}
-		for _, value := range []any{g, &g, o, &o} {
-			// An empty service has no client. Refuse before looking one up.
-			if err := (&Service{}).rpc(context.Background(), "to", "prepare", value, nil); err != migration.ErrAuthority {
-				t.Fatalf("VM request reached peer path: %v", err)
+		for _, flags := range [][2]bool{{true, false}, {true, true}, {false, true}} {
+			g.VM, g.ProtectedVM = flags[0], flags[1]
+			o := offer{Grant: g}
+			for _, value := range []any{g, &g, o, &o} {
+				// An empty service has no client. Refuse before looking one up.
+				if err := (&Service{}).rpc(context.Background(), "to", "prepare", value, nil); err != migration.ErrAuthority {
+					t.Fatalf("VM request reached peer path: %v", err)
+				}
 			}
 		}
 	}

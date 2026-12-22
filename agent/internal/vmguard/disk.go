@@ -1,6 +1,7 @@
 package vmguard
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,7 @@ type Approval struct {
 	Bytes              uint64        `json:"-"`
 	RuntimeUID         uint32        `json:"-"`
 	Protected          ProtectedRoot `json:"-"`
+	Encrypted          bool          `json:"-"` // independently approved active LUKS2 pool
 }
 
 func (a Approval) String() string   { return "[local VM approval]" }
@@ -59,9 +61,19 @@ func (r Registration) Guard(l migration.Ledger, workload string, current Registr
 }
 
 type localSystem struct {
-	mountinfo string
-	uid, gid  uint32
-	immutable func(int) bool
+	mountinfo  string
+	uid, gid   uint32
+	immutable  func(int) bool
+	protection func(context.Context, string, string, *os.File) mos.Protection
+}
+
+func (s localSystem) storageOK(pool string, held *os.File, encrypted bool) bool {
+	probe := s.protection
+	if probe == nil {
+		probe = mos.PinnedPoolProtection
+	}
+	actual := probe(context.Background(), s.mountinfo, pool, held)
+	return encrypted && actual == mos.ActiveLUKS2 || !encrypted && actual == mos.DirectDevice
 }
 
 func trustedSystem(a Approval) (localSystem, error) {
@@ -229,6 +241,9 @@ func (s localSystem) inspectPath(d Definition, a Approval, directoryOnly bool, k
 		}
 		objects = append(objects, *planned)
 	}
+	if !s.storageOK(a.Pool, root, a.Encrypted) {
+		return Registration{}, ErrChanged
+	}
 	again, err := mos.PinnedPoolRecord(s.mountinfo, a.Pool, root)
 	if err != nil || again != mount {
 		return Registration{}, ErrChanged
@@ -245,7 +260,8 @@ func (s localSystem) inspectPath(d Definition, a Approval, directoryOnly bool, k
 		Runtime    uint32
 		Bytes      uint64
 		Protected  string `json:",omitempty"`
-	}{d.digest, mount, objects, a.RuntimeUID, a.Bytes, a.Protected.binding()})
+		Encrypted  bool   `json:",omitempty"`
+	}{d.digest, mount, objects, a.RuntimeUID, a.Bytes, a.Protected.binding(), a.Encrypted})
 	if err != nil {
 		return Registration{}, ErrRegistration
 	}

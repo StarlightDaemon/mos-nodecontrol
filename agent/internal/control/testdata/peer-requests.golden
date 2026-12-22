@@ -80,6 +80,7 @@ preflight, prepare, commit, plan-placement
   grant.keep_stopped?
   grant.protected_compose?
   grant.protected_lxc?
+  grant.protected_vm?
   grant.sha256
   grant.source
   grant.transaction
@@ -120,6 +121,7 @@ verify-activation
   keep_stopped?
   protected_compose?
   protected_lxc?
+  protected_vm?
   sha256
   source
   transaction

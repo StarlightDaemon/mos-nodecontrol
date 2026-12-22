@@ -82,7 +82,7 @@ func (t StoppedTarget) endpoint() stoppedEndpoint {
 // The peer only needs the resulting digest for the common review.
 func (s StoppedSource) Placement(o DiskOffer) ([32]byte, error) {
 	want, err := s.d.offer(s.a, s.intent, o.Manifest)
-	if err != nil || want != o || s.ledger.Node != s.intent.Source {
+	if err != nil || want != o || s.a.Encrypted != s.intent.ProtectedVM || s.ledger.Node != s.intent.Source {
 		return [32]byte{}, ErrTransfer
 	}
 	current, err := s.d.inspect(s.a, s.sys)

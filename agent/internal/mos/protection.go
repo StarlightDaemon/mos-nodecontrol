@@ -234,13 +234,30 @@ func (p layerProbe) inspect(ctx context.Context, mountInfo, pool, directory stri
 	}
 	held := os.NewFile(uintptr(fd), "pool")
 	defer held.Close()
+	return p.pinned(ctx, mountInfo, pool, directory, held)
+}
+
+// PinnedPoolProtection classifies the pool already held open by the VM
+// disk walk. Check the same mount before and after the device probes.
+// The caller retains the descriptor and verifies children on this mount.
+func PinnedPoolProtection(ctx context.Context, mountInfo, pool string, held *os.File) Protection {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return (layerProbe{kernelLayer, mappingStatus}).pinned(ctx, mountInfo, pool, "", held)
+}
+
+func (p layerProbe) pinned(ctx context.Context, mountInfo, pool, directory string, held *os.File) Protection {
+	if held == nil || ctx.Err() != nil || !filepath.IsAbs(pool) || filepath.Clean(pool) != pool || pool == "/" {
+		return UnknownProtection
+	}
 	record, err := PinnedPoolRecord(mountInfo, pool, held)
 	m, ok := directoryRecord(record)
 	info, e := held.Stat()
-	if err != nil || !ok || e != nil || m.device != deviceNumber(info.Sys().(*syscall.Stat_t).Dev) {
+	if err != nil || !ok || e != nil || !info.IsDir() || m.device != deviceNumber(info.Sys().(*syscall.Stat_t).Dev) {
 		return UnknownProtection
 	}
 	if directory != "" && directory != pool {
+		fd := int(held.Fd())
 		rel, e := filepath.Rel(pool, directory)
 		if e != nil || filepath.Clean(directory) != directory || !filepath.IsLocal(rel) {
 			return UnknownProtection

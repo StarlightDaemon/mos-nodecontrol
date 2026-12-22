@@ -23,6 +23,7 @@ type catalog struct {
 	PoolUID, PoolGID         uint32
 	Protection, Authority    string
 	Guests                   []catalogGuest
+	Encrypted                bool `json:",omitempty"`
 }
 type catalogGuest struct {
 	Name, UUID, Workload, Disk, Binding string
@@ -56,7 +57,8 @@ func (c catalog) valid() bool {
 }
 
 func (c catalog) layoutOK() bool {
-	if c.Version != 1 || !canonical(c.Boot) || !canonical(c.Node) || !component.MatchString(c.Pool) || !component.MatchString(c.Anchor) ||
+	if c.Version != 1 && c.Version != 2 || (c.Version == 2) != c.Encrypted ||
+		!canonical(c.Boot) || !canonical(c.Node) || !component.MatchString(c.Pool) || !component.MatchString(c.Anchor) ||
 		c.RuntimeUID == 0 || c.RuntimeUID >= 65534 || c.RuntimeGID == 0 || c.RuntimeGID >= 65534 || len(c.Guests) == 0 || len(c.Guests) > 256 {
 		return false
 	}
@@ -134,10 +136,14 @@ func layoutAt(boot, base string, ledger migration.Ledger, gid uint32, guests map
 			c.Pool, c.Anchor = filepath.Base(a.Pool), parts[0]
 			c.RuntimeUID, c.PoolUID, c.PoolGID = a.RuntimeUID, a.Protected.uid, a.Protected.gid
 			c.Protection = a.Protected.binding()
+			c.Encrypted = a.Encrypted
+			if c.Encrypted {
+				c.Version = 2
+			}
 		}
 		pool := filepath.Join(base, c.Pool)
 		dir := filepath.Join(pool, c.Anchor, "authority")
-		if a.Pool != pool || parts[0] != c.Anchor || ledger.Dir != dir || a.RuntimeUID != c.RuntimeUID || a.Protected.binding() != c.Protection ||
+		if a.Pool != pool || a.Encrypted != c.Encrypted || parts[0] != c.Anchor || ledger.Dir != dir || a.RuntimeUID != c.RuntimeUID || a.Protected.binding() != c.Protection ||
 			a.Protected.uid != c.PoolUID || a.Protected.gid != c.PoolGID || a.Bridge != "" || c.Protection != "" && a.Protected.name != c.Anchor {
 			return catalog{}, ErrLaunch
 		}
@@ -158,7 +164,7 @@ func (c catalog) set(protection ProtectedRoot) (LaunchSet, error) {
 	pool, dir := c.location()
 	guests := make([]LaunchGuest, 0, len(c.Guests))
 	for _, g := range c.Guests {
-		a := Approval{Name: g.Name, UUID: g.UUID, Pool: pool, RelativeDisk: filepath.Join(c.Anchor, "guests", g.Name, g.Disk), Bytes: g.Bytes, RuntimeUID: c.RuntimeUID, Protected: protection}
+		a := Approval{Name: g.Name, UUID: g.UUID, Pool: pool, RelativeDisk: filepath.Join(c.Anchor, "guests", g.Name, g.Disk), Bytes: g.Bytes, RuntimeUID: c.RuntimeUID, Protected: protection, Encrypted: c.Encrypted}
 		digest, _ := digest32(g.Binding)
 		guests = append(guests, LaunchGuest{g.Workload, a, Registration{digest}})
 	}

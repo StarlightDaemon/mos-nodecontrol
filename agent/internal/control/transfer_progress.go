@@ -34,7 +34,7 @@ type copyAttempt struct {
 
 func (w *archiveWatch) begin(ctx context.Context, o offer) *copyAttempt {
 	task, _ := ctx.Value(moveWorkerKey{}).(string)
-	if !id(task) || o.Grant.VM || o.Manifest.Length <= 0 || o.Manifest.Length >= 1<<53 ||
+	if !id(task) || vmGrant(o.Grant) || o.Manifest.Length <= 0 || o.Manifest.Length >= 1<<53 ||
 		o.Manifest.SHA256 == "" || o.Manifest.SHA256 != o.Grant.Digest {
 		return nil
 	}

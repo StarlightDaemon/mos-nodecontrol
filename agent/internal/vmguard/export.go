@@ -33,7 +33,7 @@ func (d Definition) offer(a Approval, intent migration.Grant, m artifact.Manifes
 		return DiskOffer{}, ErrTransfer
 	}
 	checksum, err := hex.DecodeString(m.SHA256)
-	if !intent.ValidVMIntent() || !d.approved(a) || d.HostCPU() || d.portable == ([32]byte{}) ||
+	if !intent.ValidVMIntent() || intent.ProtectedVM && !a.Encrypted || !d.approved(a) || d.HostCPU() || d.portable == ([32]byte{}) ||
 		m.Length != int64(a.Bytes) || err != nil || len(checksum) != sha256.Size || hex.EncodeToString(checksum) != m.SHA256 {
 		return DiskOffer{}, ErrTransfer
 	}
@@ -98,7 +98,8 @@ func (d Definition) Source(a Approval, approved Registration, l migration.Ledger
 	if err != nil {
 		return StoppedSource{}, err
 	}
-	if d.HostCPU() || !d.approved(a) || approved == (Registration{}) || !intent.ValidVMIntent() || l.Node != intent.Source {
+	if d.HostCPU() || !d.approved(a) || approved == (Registration{}) || !intent.ValidVMIntent() ||
+		a.Encrypted != intent.ProtectedVM || l.Node != intent.Source {
 		return StoppedSource{}, ErrTransfer
 	}
 	return StoppedSource{d, a, approved, l, intent, sys}, nil
@@ -107,7 +108,8 @@ func (d Definition) Source(a Approval, approved Registration, l migration.Ledger
 // Require the independently authenticated destination both at export
 // and at handover. Only disclose fixed errors across the caller boundary.
 func (s StoppedSource) withStopped(ctx context.Context, peer string, native NativeExclusion, op func(migration.VMGuard) error) error {
-	if ctx.Err() != nil || native == nil || s.d.HostCPU() || !s.intent.ValidVMIntent() || s.ledger.Node != s.intent.Source || peer != s.intent.Destination {
+	if ctx.Err() != nil || native == nil || s.d.HostCPU() || !s.intent.ValidVMIntent() ||
+		s.a.Encrypted != s.intent.ProtectedVM || s.ledger.Node != s.intent.Source || peer != s.intent.Destination {
 		return ErrTransfer
 	}
 	var called, completed bool

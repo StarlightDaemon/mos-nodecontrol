@@ -47,7 +47,7 @@ func (s localSystem) openVault(c catalog, trustedBase string) (vault, error) {
 	}
 	defer mount.Close()
 	fd := int(mount.Fd())
-	if !accessOK(fd, root.Mode, c.RuntimeUID, true, false) {
+	if !accessOK(fd, root.Mode, c.RuntimeUID, true, false) || !s.storageOK(pool, mount, c.Encrypted) {
 		return vault{}, ErrLaunch
 	}
 	var protected ProtectedRoot
@@ -81,7 +81,8 @@ func (s localSystem) openVault(c catalog, trustedBase string) (vault, error) {
 	data, _ := json.Marshal(struct {
 		Protocol, Node, Mount, Anchor string
 		Root, Directory, Authority    object
-	}{"nodecontrol/vm-ledger/1", c.Node, line, c.Anchor, root, anchor, obj})
+		Encrypted                     bool `json:",omitempty"`
+	}{"nodecontrol/vm-ledger/1", c.Node, line, c.Anchor, root, anchor, obj, c.Encrypted})
 	digest := sha256.Sum256(data)
 	pin := hex.EncodeToString(digest[:])
 	if c.Authority != "" && pin != c.Authority {

@@ -1372,3 +1372,7 @@ The focused control and ownership tests passed three times under the race detect
 ### 2026-12-22 · Keep Compose protection through a direct return
 
 All 23 focused tests and 19 subtests passed three times under the race detector. The signed three-server simulation ran the reviewed task path, changed both volume and bind data, preserved an unrelated sibling and returned with a separate approval. Other cases covered changes around handover, missing network evidence and private file handling. Docker, MOS and encryption status were simulated.
+
+### 2026-12-22 · Verify stopped VM storage before copying
+
+Nine focused tests and eight subtests passed three times under the race detector. The tests use local temporary disks, real file descriptors and synthetic device status. They cover a protected round trip with guest writes, an upgrade, a refused downgrade before fetch, loss of protection during export, interrupted receive, loss before installation, restart and older authority records. The transfer uses a connected in-memory stream. Native encrypted pools, key recovery and real VM migration still need qualification.

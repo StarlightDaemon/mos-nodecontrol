@@ -25,7 +25,8 @@ func (d LiveDisk) GoString() string { return d.String() }
 // LiveLayout identifies the portable definition without the selected
 // host's disk or bridge names. The actual map needs separate review.
 func (d Definition) LiveLayout(a Approval) ([32]byte, error) {
-	if d.HostCPU() || !d.approved(a) || d.portable == ([32]byte{}) {
+	// Live handover must independently bind its storage requirement.
+	if a.Encrypted || d.HostCPU() || !d.approved(a) || d.portable == ([32]byte{}) {
 		return [32]byte{}, ErrRegistration
 	}
 	return d.portable, nil
