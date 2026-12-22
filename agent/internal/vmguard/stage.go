@@ -244,7 +244,18 @@ func (s Slot) validOffer(local, peer string, intent migration.Grant, in DiskOffe
 // Receive requires a locally approved intent and the authenticated sending
 // identity separately. Nothing goes to a guest or a running service.
 func (s Slot) Receive(ctx context.Context, local, peer string, intent migration.Grant, in DiskOffer, fetch DiskFetch) (Staged, error) {
-	if ctx.Err() != nil || fetch == nil || !s.validOffer(local, peer, intent, in) {
+	if fetch == nil {
+		return Staged{}, ErrTransfer
+	}
+	return s.stageDisk(ctx, local, peer, intent, in, func(f *os.File) error {
+		return artifact.ReceiveFrom(ctx, f, in.Manifest, func(ctx context.Context, h http.Header) (*http.Response, error) {
+			return fetch(ctx, in.Grant, h)
+		})
+	})
+}
+
+func (s Slot) stageDisk(ctx context.Context, local, peer string, intent migration.Grant, in DiskOffer, store func(*os.File) error) (Staged, error) {
+	if ctx.Err() != nil || store == nil || !s.validOffer(local, peer, intent, in) {
 		return Staged{}, ErrTransfer
 	}
 	dir, err := s.holdDirectory()
@@ -263,10 +274,7 @@ func (s Slot) Receive(ctx context.Context, local, peer string, intent migration.
 	if !capacity(f, s.a.Bytes) {
 		return Staged{}, ErrCapacity
 	}
-	err = artifact.ReceiveFrom(ctx, f, in.Manifest, func(ctx context.Context, h http.Header) (*http.Response, error) {
-		return fetch(ctx, in.Grant, h)
-	})
-	if err != nil {
+	if err = store(f); err != nil {
 		if ctx.Err() != nil {
 			return Staged{}, ctx.Err()
 		}

@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Stopped VM transfer in development.** Local tests now exercise an encrypted disk stream, interrupted transfers, permission changes and the return trip with new writes. The plugin does not enable VM moves.
+
 - **Keep pairing codes on the two servers.** MOS pairing notifications now ask you to open MOS NodeControl without including the name or code. If a server cannot confirm a saved request or decision, it closes pairing and asks you to check the links on both servers.
 
 - **Review a link before removing it.** See local workloads, active tasks, access and any other servers you want to notify. Each end checks its current link. An offline or older server may need a separate local removal.

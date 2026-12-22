@@ -1093,3 +1093,11 @@ Bind one local confirmation to the administrator, current link, observed impact,
 The main process checks the pending records and confirms both the private file and the worker copy. A missing confirmation stops enrollment. A failed local request attempts to cancel the remote request. A completed grant may outlast a failed approval reply, so report a possible one-sided link and require a new window for another attempt. Refuse to serve an approval once its link is removed or the request expires. Remove expired comparison inputs on cleanup. Retain a one-sided warning for recovery.
 
 Only project the peer identities needed for network operations to the worker. Keep the authoritative permissions, permission revisions, first-key history and used invitation record with the main process. The worker still handles sensitive pending requests. A state backup must be protected independently.
+
+## D-124 Bind a stopped VM copy to both local approvals and one encrypted connection
+
+**2026-12-22.** The source must already be fenced. Both main processes require the same reviewed offer, a current local approval and workload access for the enrolled peer. Each uses the existing node identity for TLS 1.3 and signs a separate role message bound to the connection and exact offer. The network helper's two signing interfaces reject those messages. The relay receives no disk path, guest credentials or decryption key.
+
+The destination chooses a resume offset from its protected staging file. Reuse the archive path's length, checksum and sync checks. Verify the entire disk, including a retained prefix. Require successful source checks after the last byte, destination preparation, durable source release, destination acceptance and source confirmation in that order. Recheck permissions after native lock waits and before release and acceptance. A committed source can repeat delivery of the original grant only. Refuse to reconstruct a lost preparation from a grant alone.
+
+This is an internal engine. The tests use independent local files, generated test identities and an in-memory connection. They simulate native exclusion and approval lookup. Actual enrollment, a relay through the network workers, a real native lock and the MOS integration must pass separately. Add no listener or start operation here.

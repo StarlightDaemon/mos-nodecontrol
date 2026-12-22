@@ -166,6 +166,10 @@ func (s StoppedSource) Export(ctx context.Context, peer string, native NativeExc
 // Recompute the hash under exclusion inside the ledger transition. No
 // uncommitted grant can escape, even if verification or persistence fails.
 func (s StoppedSource) Handover(ctx context.Context, preparedBy string, native NativeExclusion, offer DiskOffer) (migration.Grant, error) {
+	return s.handover(ctx, preparedBy, native, offer, nil)
+}
+
+func (s StoppedSource) handover(ctx context.Context, preparedBy string, native NativeExclusion, offer DiskOffer, check func() error) (migration.Grant, error) {
 	expected, err := s.d.offer(s.a, s.intent, offer.Manifest)
 	if err != nil || expected != offer {
 		return migration.Grant{}, ErrTransfer
@@ -180,6 +184,9 @@ func (s StoppedSource) Handover(ctx context.Context, preparedBy string, native N
 			}
 			if current != offer {
 				return ErrChanged
+			}
+			if check != nil {
+				return check()
 			}
 			return nil
 		})

@@ -202,11 +202,20 @@ func (s Slot) PrepareReturn(ctx context.Context, l migration.Ledger, peer string
 // AcceptStopped requires a separate authenticated relinquishment from the
 // sending owner. Recheck the receipt and contents under native exclusion.
 func (s Slot) AcceptStopped(ctx context.Context, l migration.Ledger, peer string, intent migration.Grant, staged Staged, native NativeExclusion, grant migration.Grant) error {
+	return s.acceptStopped(ctx, l, peer, intent, staged, native, grant, nil)
+}
+
+func (s Slot) acceptStopped(ctx context.Context, l migration.Ledger, peer string, intent migration.Grant, staged Staged, native NativeExclusion, grant migration.Grant, current func() error) error {
 	if grant != staged.offer.Grant {
 		return ErrTransfer
 	}
 	_, err := s.withDisk(ctx, l, peer, intent, staged, native, func(guard migration.VMGuard, task *installer) error {
-		return guard.Accept(peer, grant, task.verifyInstalled)
+		return guard.Accept(peer, grant, func() error {
+			if err := task.verifyInstalled(); err != nil || current == nil {
+				return err
+			}
+			return current()
+		})
 	})
 	return err
 }

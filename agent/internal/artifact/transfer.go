@@ -113,7 +113,62 @@ func ReceiveFrom(ctx context.Context, f *os.File, m Manifest, fetch func(context
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if f == nil || fetch == nil {
+	if fetch == nil {
+		return errors.New("missing artifact transport or file")
+	}
+	var response *http.Response
+	defer func() {
+		if response != nil && response.Body != nil {
+			_ = response.Body.Close()
+		}
+	}()
+	return ReceiveStream(ctx, f, m, func(start int64) (io.Reader, error) {
+		headers := make(http.Header)
+		tag := strconv.Quote(m.SHA256)
+		headers.Set("If-Match", tag)
+		headers.Set("Accept-Encoding", "identity")
+		if start > 0 {
+			headers.Set("Range", fmt.Sprintf("bytes=%d-", start))
+		}
+		resp, err := fetch(ctx, headers)
+		response = resp
+		if err != nil {
+			return nil, err
+		}
+		if resp == nil || resp.Body == nil {
+			return nil, errors.New("missing artifact response")
+		}
+		if len(resp.Header.Values("ETag")) != 1 || resp.Header.Get("ETag") != tag ||
+			len(resp.Header.Values("Content-Encoding")) > 1 || (resp.Header.Get("Content-Encoding") != "" && resp.Header.Get("Content-Encoding") != "identity") ||
+			resp.Uncompressed {
+			return nil, errors.New("unexpected artifact representation")
+		}
+		if resp.ContentLength != m.Length-start {
+			return nil, errors.New("unexpected response length")
+		}
+		if start == 0 {
+			if len(resp.Header.Values("Content-Range")) != 0 {
+				return nil, errors.New("unexpected range on a complete artifact")
+			}
+			if resp.StatusCode != http.StatusOK {
+				return nil, fmt.Errorf("the source server answered the request for this move's archive with HTTP status %d instead of the archive. Choose Resume interrupted move (Manage → Moves) on the source to try again", resp.StatusCode)
+			}
+		} else if resp.StatusCode != http.StatusPartialContent || len(resp.Header.Values("Content-Range")) != 1 || resp.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/%d", start, m.Length-1, m.Length) {
+			return nil, fmt.Errorf("the source server did not send the rest of this move's archive from byte %d as asked (HTTP status %d); the part received so far is kept. Choose Resume interrupted move (Manage → Moves) on the source to try again", start, resp.StatusCode)
+		}
+		return resp.Body, nil
+	})
+}
+
+// ReceiveStream resumes one authenticated object. The caller binds the
+// stream to the manifest, serves exactly the suffix requested and owns
+// its lifetime. The receiver chooses the offset and checks all bytes
+// including the previous prefix before syncing the file.
+func ReceiveStream(ctx context.Context, f *os.File, m Manifest, open func(int64) (io.Reader, error)) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if f == nil || open == nil {
 		return errors.New("missing artifact transport or file")
 	}
 	if !m.valid() {
@@ -128,43 +183,17 @@ func ReceiveFrom(ctx context.Context, f *os.File, m Manifest, fetch func(context
 		return errors.New("unexpected staging file")
 	}
 	if start < m.Length {
-		headers := make(http.Header)
-		tag := strconv.Quote(m.SHA256)
-		headers.Set("If-Match", tag)
-		headers.Set("Accept-Encoding", "identity")
-		if start > 0 {
-			headers.Set("Range", fmt.Sprintf("bytes=%d-", start))
-		}
-		resp, err := fetch(ctx, headers)
+		body, err := open(start)
 		if err != nil {
 			return err
 		}
-		if resp == nil || resp.Body == nil {
-			return errors.New("missing artifact response")
-		}
-		defer resp.Body.Close()
-		if len(resp.Header.Values("ETag")) != 1 || resp.Header.Get("ETag") != tag ||
-			len(resp.Header.Values("Content-Encoding")) > 1 || (resp.Header.Get("Content-Encoding") != "" && resp.Header.Get("Content-Encoding") != "identity") ||
-			resp.Uncompressed {
-			return errors.New("unexpected artifact representation")
-		}
-		if resp.ContentLength != m.Length-start {
-			return errors.New("unexpected response length")
-		}
-		if start == 0 {
-			if len(resp.Header.Values("Content-Range")) != 0 {
-				return errors.New("unexpected range on a complete artifact")
-			}
-			if resp.StatusCode != http.StatusOK {
-				return fmt.Errorf("the source server answered the request for this move's archive with HTTP status %d instead of the archive. Choose Resume interrupted move (Manage → Moves) on the source to try again", resp.StatusCode)
-			}
-		} else if resp.StatusCode != http.StatusPartialContent || len(resp.Header.Values("Content-Range")) != 1 || resp.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/%d", start, m.Length-1, m.Length) {
-			return fmt.Errorf("the source server did not send the rest of this move's archive from byte %d as asked (HTTP status %d); the part received so far is kept. Choose Resume interrupted move (Manage → Moves) on the source to try again", start, resp.StatusCode)
+		if body == nil {
+			return errors.New("missing artifact stream")
 		}
 		if _, err := f.Seek(start, io.SeekStart); err != nil {
 			return err
 		}
-		if _, err := io.CopyN(f, bodyReader{ctx, resp.Body}, m.Length-start); err != nil {
+		if _, err := io.CopyN(f, bodyReader{ctx, body}, m.Length-start); err != nil {
 			return err
 		}
 	}

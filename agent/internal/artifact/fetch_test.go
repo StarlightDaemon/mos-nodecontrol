@@ -51,6 +51,69 @@ func TestRejectAmbiguousArtifactResponse(t *testing.T) {
 	}
 }
 
+func TestReceiveStreamResumesAtLocalOffset(t *testing.T) {
+	for _, why := range []string{"complete", "partial", "short", "invalid", "nil", "cancelled"} {
+		t.Run(why, func(t *testing.T) {
+			prefix := 7
+			if why == "complete" {
+				prefix = len(sample)
+			}
+			dir, f := staging(t, sample[:prefix])
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			calls := 0
+			open := func(start int64) (io.Reader, error) {
+				calls++
+				if start != int64(prefix) {
+					t.Fatal("invalid resume offset")
+				}
+				body := bytes.NewReader(sample[prefix:])
+				switch why {
+				case "short":
+					return io.LimitReader(body, 1), nil
+				case "invalid":
+					return bytes.NewReader(make([]byte, len(sample)-prefix)), nil
+				case "nil":
+					return nil, nil
+				case "cancelled":
+					return cancelReader{cancel, body}, nil
+				}
+				return body, nil
+			}
+			err := ReceiveStream(ctx, f, sampleManifest(), open)
+			if (why == "complete") != (calls == 0) || calls > 1 {
+				t.Fatal("unexpected fetch count")
+			}
+			switch why {
+			case "partial", "complete":
+				if err != nil {
+					t.Fatal(err)
+				}
+				onlyStaging(t, dir, sample)
+			case "invalid":
+				if err == nil {
+					t.Fatal("invalid stream accepted")
+				}
+				onlyStaging(t, dir, nil)
+			case "short":
+				if err == nil {
+					t.Fatal("short stream accepted")
+				}
+				onlyStaging(t, dir, sample[:prefix+1])
+			default:
+				if err == nil {
+					t.Fatal("missing or cancelled stream accepted")
+				}
+				onlyStaging(t, dir, sample[:prefix])
+			}
+			cancel()
+			if !errors.Is(ReceiveStream(ctx, f, sampleManifest(), nil), context.Canceled) {
+				t.Fatal("lost cancellation")
+			}
+		})
+	}
+}
+
 type cancelReader struct {
 	cancel context.CancelFunc
 	body   io.Reader
