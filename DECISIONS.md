@@ -1165,3 +1165,9 @@ Keep the current unlock revision in memory for running control tasks and incomin
 **2026-12-22.** Keep one immutable order per request on the approved local pool. An endpoint accepts a new order only against a matching local placement and an already fenced source or vacant destination. Preserve the old disk separately on return. No peer can select a filename or supply a local definition through the lookup.
 
 Reconstruct the catalog from independent local enrollment on worker restart. Check the record and live disk or directory again inside the transfer locks without reacquiring the ownership ledger. A retry must match the original request, endpoints, offer, placements, boot and authority directory. The record neither signs a request nor replaces confirmation. Never restore authority from a copied order or a surviving task. Keep VM execution disabled pending native integration and managed recovery.
+
+## D-134 Compare the selected LXC backup listing before an automatic move
+
+**2026-12-22.** MOS returns a flat list from `GET /lxc/containers/:name/backups` and can return an empty list for absent settings or a storage read error. Never infer the safety, age relative to preparation or completeness of backups from this response. Keep the warning visible for zero, absent and unreadable results.
+
+Read only the selected container on the source. Preserve a count for the plan and a private, order-independent comparison in the review. Reject a changed observation before preparation and again before entering source exclusion. Unchanged unknown results remain advisory. Keep the existing checks for active operations. Do not consult the listing to complete an interrupted handover. This is no protection against a later independent restore.

@@ -78,7 +78,11 @@ func newPeer(t *testing.T, index byte) testPeer {
 	must(t, os.Rename(filepath.Join(dir, "pool"), cfg.PoolMountPath()))
 	testutil.WriteFile(t, cfg.MountInfoPath, fmt.Sprintf("%s 1 1:1 / %s rw - ext4 pool rw\n", mid, cfg.PoolMountPath()))
 	overview := federation.NewOverview(cfg.StateDir, func() health.Report { return health.Report{NodeID: &ident.NodeID} })
-	s := &Service{Config: cfg, Federation: overview, NodeID: func() string { return ident.NodeID }, Write: inventory.New("http://127.0.0.1/api/v1")}
+	// Even optional reads must stay inside the fixture.
+	writer := inventory.WithTransport("http://127.0.0.1/api/v1", browserMOS(func(req *http.Request) (*http.Response, error) {
+		return nil, errors.New("no simulated MOS response")
+	}))
+	s := &Service{Config: cfg, Federation: overview, NodeID: func() string { return ident.NodeID }, Write: writer}
 	// No test peer may inspect the build host's virtual machines.
 	s.vm.Platform = func() (bool, bool) { return true, true }
 	s.vm.Run = func(ctx context.Context, args ...string) (string, error) {
@@ -182,6 +186,15 @@ func TestResumeArguments(t *testing.T) {
 
 func TestPeerMoveRecoveryAndAudit(t *testing.T) {
 	a, b := newPeer(t, 1), newPeer(t, 2)
+	// A delayed activation must resume from the recorded handover even
+	// when the advisory backup listing service is unavailable.
+	a.s.Write = inventory.WithTransport("http://127.0.0.1/api/v1", browserMOS(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/backups") {
+			t.Error("asked for a fresh backup list during recovery")
+		}
+		return nil, errors.New("unavailable")
+	}))
+	must(t, a.s.Write.Unlock("fixture"))
 	pair(t, a, b)
 	pair(t, b, a)
 	workload := uuid.NewString()
