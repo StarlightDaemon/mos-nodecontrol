@@ -157,7 +157,19 @@ func TestSocketInterruptedMask(t *testing.T) {
 }
 
 func TestSocketInterruptedCatalog(t *testing.T) {
-	b := newBoot(t, true)
+	checkInterruptedCatalog(t, true)
+}
+
+func TestSocketInterruptedServiceCatalog(t *testing.T) {
+	checkInterruptedCatalog(t, false)
+}
+
+// Exercise the catalog on a pool owned by the service as well as a pool
+// that requires an independently protected directory. Only the latter
+// fixture requires an unprivileged synthetic pool owner.
+func checkInterruptedCatalog(t *testing.T, protected bool) {
+	t.Helper()
+	b := newBoot(t, protected)
 	must(t, b.host.publish(b.set))
 	must(t, b.call("prepare"))
 	must(t, b.call("start"))
