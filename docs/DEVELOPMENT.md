@@ -1139,6 +1139,8 @@ The dashboard shows the current permissions, local ownership, unfinished transfe
 
 ### 2026-12-22 · Require confirmed pairing writes
 
+During repeated three-member tests a valid atomic registry replacement could be mistaken for a damaged record. Discard an unlinked descriptor and retry the current name up to three times. Reject a missing replacement, hard links, public files and continuing churn. A deterministic test replaces the file between open and inspection.
+
 The worker receives a filtered registry, validates the pending file and waits for confirmation before claiming a decision was saved. Fixed MOS reminders omit partner details. Local tests restored an earlier file after a failed decline, restarted the network worker and checked the request again under a new window. Other tests covered missing acknowledgments, failed sender and receiver writes, expired comparisons, removal, one-sided approval and invalid storage. Ambiguous or unknown registry fields block grants and worker updates. MOS notification delivery and upgrade behavior still need a field check.
 
 ### 2026-12-22 · Transfer the reviewed disk over a private session
