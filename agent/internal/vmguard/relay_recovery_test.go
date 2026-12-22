@@ -74,7 +74,25 @@ func TestVMRelayRejectsAlteredTransport(t *testing.T) {
 			f := vmguard.NewQueueFixture(t, true)
 			var changed atomic.Bool
 			var sent atomic.Int64
+			first := make(chan struct{})
+			var second atomic.Bool
 			dashboard, source, target := relayNodes(t, f, func(node, actor string, w http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
+				if why == "redirect" && r.URL.Path == "/v1/control/vm-ready" {
+					if node == f.Order.Offer.Grant.Source {
+						next(w, r)
+						close(first)
+						return
+					}
+					// Let the receiver learn the sender's ticket first. Even
+					// with the reverse lookup delayed, no early GET is safe.
+					select {
+					case <-first:
+					case <-r.Context().Done():
+						return
+					}
+					time.Sleep(150 * time.Millisecond)
+					second.Store(true)
+				}
 				if node == f.Order.Offer.Grant.Source && strings.HasPrefix(r.URL.Path, streamPrefix) {
 					switch why {
 					case "corrupt", "revoke":
@@ -100,6 +118,9 @@ func TestVMRelayRejectsAlteredTransport(t *testing.T) {
 					case "range":
 						r.Header.Set("Range", "bytes=0-10")
 					case "redirect":
+						if !second.Load() {
+							t.Error("started the download before the second lookup")
+						}
 						changed.Store(true)
 						http.Redirect(w, r, "/v1/control/command", http.StatusTemporaryRedirect)
 						return

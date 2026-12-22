@@ -204,6 +204,14 @@ func (s *Service) joinVM(parent context.Context, o vmguard.StoppedOrder) (net.Co
 		answer.Version != 1 || answer.Reference != p.reference || !id(answer.Ticket) {
 		return nil, tasks.ErrVMTask
 	}
+	// Do not begin the download until the other worker has also found
+	// this port. Otherwise a rejected GET can remove this port before
+	// the peer's lookup arrives, stranding it in a new wait.
+	select {
+	case <-ctx.Done():
+		return nil, tasks.ErrVMTask
+	case <-p.matched:
+	}
 	body, err := s.vmDownload(ctx, peer, answer.Ticket, receive)
 	if err != nil {
 		return nil, tasks.ErrVMTask
