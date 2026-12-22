@@ -4,6 +4,8 @@ Ordered record of bounded pieces of work, newest at the bottom, and a resume che
 
 ## Resume checkpoint
 
+**2026-12-22 · Stored node identity.** D-130 separates read-only signing from startup permission repair, pins the directory and both files and recovers an interrupted first commit. Test synthetic identities on supported storage. Verify an installed upgrade with the same identity, grants and workload records before closing the release check.
+
 **2026-12-22 · Stopped VM relay.** D-129 tested the disk path and restart through the real network proxy handlers and helper channels in one process. All three initiating positions passed. Resolve protected orders, enforce native exclusion, then prove these steps with separate processes and actual MOS controls. The installed agent still has no VM mover.
 
 **2026-12-22 · Signed VM review.** D-128 exercises review, confirmation and receipt lookup from an initiating server under the existing signed control protocol. The local tests supply matching orders at each endpoint. D-129 adds the local relay test. Prove safe recovery on MOS before enabling moves.
@@ -1149,6 +1151,8 @@ The dashboard shows the current permissions, local ownership, unfinished transfe
 
 ### 2026-12-22 · Require confirmed pairing writes
 
+A later full race run reported one registry refusal during three-member enrollment. Fifty focused repetitions and 192 further instrumented mesh runs did not repeat the original error. A separate stress test with three readers and 8,000 rapid synthetic publications exhausted all four reads 16 times. The local reader now shares a short lock with the final rename. The same stress test had zero rejected or torn reads after the change. Twelve rounds of concurrent publication, external file replacement and both mesh tests passed under the race detector. The stress result does not establish the cause of the single earlier refusal.
+
 During repeated three-member tests a valid atomic registry replacement could be mistaken for a damaged record. Discard an unlinked descriptor and retry the current name up to three times. Reject a missing replacement, hard links, public files and continuing churn. A deterministic test replaces the file between open and inspection.
 
 The worker receives a filtered registry, validates the pending file and waits for confirmation before claiming a decision was saved. Fixed MOS reminders omit partner details. Local tests restored an earlier file after a failed decline, restarted the network worker and checked the request again under a new window. Other tests covered missing acknowledgments, failed sender and receiver writes, expired comparisons, removal, one-sided approval and invalid storage. Ambiguous or unknown registry fields block grants and worker updates. MOS notification delivery and upgrade behavior still need a field check.
@@ -1178,3 +1182,7 @@ Three local race runs covered signed review and task recovery using test identit
 A later full-suite run exposed a redirect arriving before the second readiness request. One worker left and its partner waited for a registration that had already ended. Each worker now waits for both readiness lookups before downloading. A deliberately delayed reverse lookup and redirected response failed promptly on both tasks in 15 consecutive race runs. No transfer deadline was extended.
 
 The outbound handler now lives beside the inbound proxy in privsep. The integration test uses both handlers, descriptor passing, separate temporary mirrors, TLS over Unix sockets and two real task workers. The network filters observed encrypted records in both directions. The receiver, sender and a third server each initiated a successful test. Restarted workers reclaimed a verified prefix with fresh streams. Altered data, permission revocation during transfer, a missing signature, a query, a range request, a redirect, unexpected encoding and a changed ticket all left the source fenced with no destination owner. These scenarios passed three runs under the race detector. The tests simulate MOS accounts, placement lookup and native control. They do not run a guest or exercise a network interface.
+
+### 2026-12-22 · Preserve the identity across startup and repair
+
+The first interruption fixture used a searchable temporary directory and was rejected. The corrected test uses a private directory. The identity suite passed five local race runs with an interrupted setup, competing creators, existing modes, a missing public record, substituted files and a changed directory. A different remembered ID prevented permission changes. No local test identified or read an installed node key.
