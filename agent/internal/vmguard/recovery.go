@@ -48,6 +48,48 @@ func (h recoveryHost) watch(ctx context.Context, name string) error {
 }
 
 func (h recoveryHost) watchWith(ctx context.Context, name string, wait func(lifetime, context.Context) error) error {
+	return h.withProcess(ctx, name, false, func(p processProof) error {
+		watch, err := p.guard.WatchNative(p.binding)
+		if err != nil || p.recheck(ctx) != nil {
+			return ErrObservation
+		}
+		if err := wait(p.peer.handle, ctx); err != nil {
+			return err
+		}
+		if err := watch.RecordExit(func() error {
+			if ctx.Err() != nil || p.scope.recheck() != nil {
+				return ErrObservation
+			}
+			return p.peer.handle.exited()
+		}); err != nil {
+			return ErrObservation
+		}
+		return nil
+	})
+}
+
+// A receiving VM must be independently observed in a migration pause.
+// Keep this separate from the ordinary running and stopped checks.
+type incomingReader interface {
+	ObserveIncomingVM(context.Context, string, string) (LocalState, error)
+}
+
+// Valid only inside withProcess. Never pass the scope or process
+// descriptor to a peer, a task record or a later background job.
+type processProof struct {
+	scope      launchScope
+	guest      LaunchGuest
+	guard      migration.VMGuard
+	peer       nativePeer
+	definition Definition
+	binding    [32]byte
+	recheck    func(context.Context) error
+}
+
+func (processProof) String() string     { return "[private VM observation]" }
+func (p processProof) GoString() string { return p.String() }
+
+func (h recoveryHost) withProcess(ctx context.Context, name string, incoming bool, use func(processProof) error) error {
 	if ctx.Err() != nil || !vmName.MatchString(name) {
 		return ErrObservation
 	}
@@ -78,50 +120,48 @@ func (h recoveryHost) watchWith(ctx context.Context, name string, wait func(life
 	if err != nil || since == 0 {
 		return ErrObservation
 	}
-	check := func() (string, error) {
-		state, e := h.reader.ObserveVM(ctx, a.Name, a.UUID, true)
+	observe := func(ctx context.Context) (LocalState, error) {
+		if incoming {
+			reader, ok := h.reader.(incomingReader)
+			if !ok {
+				return LocalState{}, ErrObservation
+			}
+			return reader.ObserveIncomingVM(ctx, a.Name, a.UUID)
+		}
+		return h.reader.ObserveVM(ctx, a.Name, a.UUID, true)
+	}
+	check := func(ctx context.Context) (string, Definition, error) {
+		state, e := observe(ctx)
 		if e != nil {
-			return "", ErrObservation
+			return "", Definition{}, ErrObservation
 		}
 		d, e := state.VerifiedDefinition(a, gid, true)
 		if e != nil {
-			return "", ErrObservation
+			return "", Definition{}, ErrObservation
 		}
 		current, e := h.running(d, a, gid, pid)
 		if e != nil || g.Registration.Check(current) != nil {
-			return "", ErrObservation
+			return "", Definition{}, ErrObservation
 		}
 		now, ep := h.pid(name)
 		start, ei := h.identity(pid, a.RuntimeUID, gid)
 		service, ed := h.daemon()
 		if ep != nil || ei != nil || ed != nil || now != pid || start != since || service != daemon || scope.recheck() != nil || !handle.alive() || ctx.Err() != nil {
-			return "", ErrObservation
+			return "", Definition{}, ErrObservation
 		}
-		return state.Instance, nil
+		return state.Instance, d, nil
 	}
-	id, err := check()
+	id, d, err := check(ctx)
 	if err != nil {
 		return ErrObservation
 	}
-	watch, err := guard.WatchNative(daemon.binding(id, gid))
-	if err != nil {
-		return ErrObservation
-	}
-	if again, e := check(); e != nil || again != id {
-		return ErrObservation
-	}
-	if err := wait(handle, ctx); err != nil {
-		return err
-	}
-	if err := watch.RecordExit(func() error {
-		if ctx.Err() != nil || scope.recheck() != nil {
-			return ErrObservation
-		}
-		return handle.exited()
-	}); err != nil {
-		return ErrObservation
-	}
-	return nil
+	return use(processProof{scope: scope, guest: g, guard: guard, peer: nativePeer{pid, a.RuntimeUID, gid, handle},
+		definition: d, binding: daemon.binding(id, gid), recheck: func(ctx context.Context) error {
+			if again, fresh, e := check(ctx); e != nil || again != id || fresh != d {
+				return ErrObservation
+			}
+			return nil
+		}})
 }
 
 // StoppedAttempt identifies the exact current attempt for local review.

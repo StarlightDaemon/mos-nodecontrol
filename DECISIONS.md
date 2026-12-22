@@ -1185,3 +1185,9 @@ Send only the required receipt fields in a canonical message of at most 256 byte
 All local copies of a dispatch share one use. Spend it before authentication. Require both authenticated paths before the destination admits the exact paused invocation under exclusion. A missed admission reply cannot authorize another attempt. The workers can open their local data sockets independently so disk traffic need not wait for the state stream. Bound both directions, recheck access during the copy and require explicit end records and acknowledgements. A transport error leaves the records intact for investigation.
 
 The protected host integration must still validate the Unix endpoints, enforce writer and resume exclusion and independently verify a complete native checkpoint. A successful relay cannot prove guest continuity or a valid disk image. This decision introduces no listener, hook, remote management interface or running migration action.
+
+## D-137 Bind local VM data sockets to the observed guest process
+
+**2026-12-22.** Use the private boot catalog and the same kernel process observation as the exit check. Match the invocation, worker role, approved workload, portable definition and exact disk. Recheck the full observation around socket acquisition outside libvirt callbacks. Keep the process handle open while both channels are in use. A refused local setup consumes the pending source dispatch.
+
+Only accept a connected local stream for the expected role and purpose in the reviewed request directory. Require matching kernel UID, GID, PID and a fresh process descriptor obtained directly from the socket. An incoming observation must show a persistent definition, active XML and a stable migration pause. Reject other creators and unverified states. No socket is created by this verifier. The invoker must protect creation and retention, exclude other writers and resume paths, and independently prove the final checkpoint and process exit.

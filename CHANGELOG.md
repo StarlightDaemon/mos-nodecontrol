@@ -4,6 +4,8 @@ Versions are plain `X.Y.Z`.
 
 ## Unreleased
 
+- **Live VM socket checks in development.** Workers check which local process owns each data connection and whether an incoming VM reports a migration pause. More native integration and guest testing are required before VM moves are available.
+
 - **Live VM data transfer in development.** Two approved test workers can exchange simulated VM state and disk traffic over separate encrypted connections. A failed attempt consumes the request. Native migration stays disabled.
 
 - **Live VM handover in development.** Two workers can exchange the recorded decisions for a test move after checking both servers and their current permissions. The installed plugin still cannot move a VM.

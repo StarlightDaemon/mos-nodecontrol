@@ -64,3 +64,40 @@ func TestObserveVMRequiresStableLocalEvidence(t *testing.T) {
 		t.Fatal("a replacement instance was accepted")
 	}
 }
+
+func TestObserveIncomingVMRequiresMigrationPause(t *testing.T) {
+	p, data := simulated(t)
+	guest := "dominfo " + testID
+	reason := "domstate " + testID + " --reason"
+	data[reason] = "paused (migrating)\n"
+	read := func(want bool) {
+		t.Helper()
+		s, err := p.ObserveIncomingVM(t.Context(), "guest-a", testID)
+		if want != (err == nil) || (want && (s.Instance != "7" || s.Active != sampleXML || s.Inactive != sampleXML)) ||
+			(!want && (s.Active != "" || s.Inactive != "" || s.Instance != "")) {
+			t.Fatal("unexpected incoming observation", want, err)
+		}
+	}
+	read(false)
+	data[guest] = strings.Replace(details, "running", "paused", 1)
+	read(true)
+	for _, running := range []bool{false, true} {
+		if _, err := p.ObserveVM(t.Context(), "guest-a", testID, running); err == nil {
+			t.Fatal("migration pause accepted for ordinary transition")
+		}
+	}
+	for _, s := range []string{"", "paused", "paused (user)", "paused (I/O error)", "paused (post-copy)", "paused (migrating)\npaused (user)", "running (migrated)"} {
+		data[reason] = s
+		read(false)
+	}
+	data[reason] = "paused (migrating)"
+	run := p.Run
+	p.Run = func(ctx context.Context, args ...string) (string, error) {
+		value, err := run(ctx, args...)
+		if args[3] == "dumpxml" {
+			data[reason] = "paused (user)"
+		}
+		return value, err
+	}
+	read(false)
+}
