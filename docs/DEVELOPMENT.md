@@ -1320,3 +1320,5 @@ Focused host, desktop and journal tests cover changed settings or devices, forge
 D-150 adds two capacity observations to a source-side comparison. Estimate memory for a running guest or a future boot and calculate a full local disk copy. Retain the ownership blocker and recheck authorization around the local and peer reads. The dashboard discards a changed selection and keeps the report out of copied text.
 
 Local tests cover signed inventory replies, older peers, zero versus unknown space, complete disk totals, read-only capacity checks, a missing mount and revocation. Installed acceptance and migration remain open.
+
+The metrics export integration test could count a temporary file during the next atomic replacement. Check the exact file set while export is suspended and again after shutdown. Continue checking inode replacement across successive writes, directory permissions and recovery. The exporter is unchanged.
